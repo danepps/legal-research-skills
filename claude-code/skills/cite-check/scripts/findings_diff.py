@@ -21,7 +21,10 @@ Both files are the workflow's `findings` object: {"snapshotSha256": ..., "date":
 "items": [{"kind": ..., "footnote": ..., "key": ..., "label": ...}, ...]}. A support finding
 absent from the current run is "resolved" only if the current run actually read a unit
 with the same source and claim (the `read` list); otherwise it is listed as "not
-rechecked", never as resolved. `key` is computed
+rechecked", never as resolved. `history.cases` exports {cite, historyChecked,
+treatmentChecked, limitations} per citation. Absent history/treatment findings resolve only
+with an explicit true for the corresponding check; older exports without coverage leave them
+not rechecked. `key` is computed
 by the workflow (and recomputed here if absent) so the two sides agree. Stdlib only.
 """
 import hashlib
@@ -75,10 +78,9 @@ SUPPORT_KINDS = ("support", "support-confirm")
 
 
 def diff(prev, cur, prev_meta=None, cur_meta=None):
-    """`*_meta` are the findings files' top-level objects; their `support` block
-    ({ran, scope}) says whether the opt-in proposition-support pass ran. A support
-    finding absent from a run whose pass did not run, or ran at a different scope,
-    was NOT rechecked — it is never reported as resolved."""
+    """Use per-unit support and per-citation history/treatment coverage to decide
+    whether an absent finding was rechecked. Missing history/treatment coverage is
+    unknown, including in older exports; support retains its legacy scope fallback."""
     cs = (cur_meta or {}).get("support") or {}
     ps = (prev_meta or {}).get("support") or {}
     read = cs.get("read") if isinstance(cs.get("read"), list) else None
@@ -88,6 +90,13 @@ def diff(prev, cur, prev_meta=None, cur_meta=None):
     fallback = bool(cs.get("ran")) and (not ps or cs.get("scope") == ps.get("scope")) and cs.get("complete", True) is not False
 
     def rechecked(item):
+        if item.get("kind") in ("history", "treatment"):
+            cases = ((cur_meta or {}).get("history") or {}).get("cases") or []
+            field = "historyChecked" if item["kind"] == "history" else "treatmentChecked"
+            cite = norm(item.get("cite") or item.get("source"))
+            return bool(cite) and any(norm(c.get("cite")) == cite and c.get(field) is True for c in cases)
+        if item.get("kind") not in SUPPORT_KINDS:
+            return True
         if read is None:
             return fallback
         src, claim = norm(item.get("source"))[:80], norm(item.get("claim"))[:160]
@@ -96,8 +105,8 @@ def diff(prev, cur, prev_meta=None, cur_meta=None):
     new = [cur[k] for k in cur if k not in prev]
     still = [cur[k] for k in cur if k in prev]
     absent = [prev[k] for k in prev if k not in cur]
-    resolved = [i for i in absent if i.get("kind") not in SUPPORT_KINDS or rechecked(i)]
-    not_rechecked = [i for i in absent if i.get("kind") in SUPPORT_KINDS and not rechecked(i)]
+    resolved = [i for i in absent if rechecked(i)]
+    not_rechecked = [i for i in absent if not rechecked(i)]
     moved = [(prev[k], cur[k]) for k in cur if k in prev and prev[k].get("footnote") != cur[k].get("footnote")]
     return {"new": new, "still_open": still, "resolved": resolved, "not_rechecked": not_rechecked, "renumbered": moved}
 
@@ -117,12 +126,12 @@ def render(prev_meta, cur_meta, d):
                "Identity is by content (quote, source, verdict, find-string, cite), not by footnote number, "
                f"so a renumbered draft does not reset the count{'; ' + str(len(d['renumbered'])) + ' finding(s) moved to a different footnote' if d['renumbered'] else ''}.")
     if d.get("not_rechecked"):
-        out.append(f"{len(d['not_rechecked'])} proposition-support finding(s) from the last report were NOT rechecked "
-                   "(the support pass did not run this time, or ran at a different scope); they are neither resolved nor still open.")
+        out.append(f"{len(d['not_rechecked'])} finding(s) from the last report were NOT rechecked "
+                   "(the current run did not establish coverage for those checks); they are neither resolved nor still open.")
         out.append("")
     sections = [("New since last report", d["new"]), ("Still open", d["still_open"]), ("Resolved (no longer reported)", d["resolved"])]
     if d.get("not_rechecked"):
-        sections.append(("Not rechecked (support pass off or scope changed)", d["not_rechecked"]))
+        sections.append(("Not rechecked (coverage not established)", d["not_rechecked"]))
     for title, items in sections:
         out.append(f"### {title}")
         out.extend([line(i) for i in items] or ["- none"])
