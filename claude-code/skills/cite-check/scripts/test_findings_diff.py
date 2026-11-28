@@ -87,5 +87,30 @@ d_cm = fd.diff(P2, C2)
 check("fixing the name resolves the name item and keeps the year item open", [i["field"] for i in d_cm["resolved"]] == ["name"] and [i["field"] for i in d_cm["still_open"]] == ["year"])
 check("render labels the kind and verdict", "[case-metadata: year-mismatch]" in fd.render({}, {}, d_cm))
 
+
+print("history and treatment coverage on reruns (1.6.24)")
+t1 = dict(h1, kind="treatment", label="Gamma limits Alpha")
+P3 = {fd.key_of(i): i for i in (h1, t1)}
+for coverage in ({}, {"history": {"ran": False, "cases": []}},
+                 {"history": {"ran": True, "cases": [{"cite": "other", "historyChecked": True, "treatmentChecked": True}]}}):
+    d = fd.diff(P3, {}, {}, coverage)
+    check("absent/off/different-citation coverage leaves both unassessed", len(d["not_rechecked"]) == 2 and not d["resolved"])
+for history_checked, treatment_checked in ((True, False), (False, True), (True, True), (False, False)):
+    coverage = {"history": {"ran": True, "cases": [{"cite": "397 F. Supp. 3d 126", "historyChecked": history_checked,
+                                                   "treatmentChecked": treatment_checked, "limitations": ["synthetic limit"]}]}}
+    d = fd.diff(P3, {}, {}, coverage)
+    check("history and treatment are assessed separately: %s/%s" % (history_checked, treatment_checked),
+          {i["kind"] for i in d["resolved"]} == ({"history"} if history_checked else set()) | ({"treatment"} if treatment_checked else set()))
+    if d["not_rechecked"]:
+        rendered = fd.render({}, coverage, d)
+        check("render describes unchecked coverage without calling it proposition support",
+              "NOT rechecked" in rendered and "proposition-support finding(s)" not in rendered and "support pass off" not in rendered)
+    retained = fd.diff(P3, P3, {}, coverage)
+    check("present flags stay open regardless of coverage", len(retained["still_open"]) == 2 and not retained["not_rechecked"])
+coverage = {"history": {"cases": [{"cite": "397 F Supp 3d 126", "historyChecked": True, "treatmentChecked": True}]}}
+check("coverage identity normalizes citation punctuation", len(fd.diff(P3, {}, {}, coverage)["resolved"]) == 2)
+coverage = {"history": {"cases": [{"cite": h1["cite"], "historyChecked": "true", "treatmentChecked": "true"}]}}
+check("coverage requires boolean true", len(fd.diff(P3, {}, {}, coverage)["not_rechecked"]) == 2)
+
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)

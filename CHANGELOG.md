@@ -2,6 +2,49 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.24 (2026-11-28)
+
+`cite-check`: metadata findings say whether the draft differs from the source; history and
+treatment findings preserve explicit flags and export what was checked. No Codex skill
+changed (its metadata findings already use structured verdicts); the companion Codex version
+stays **1.7.9**.
+
+- Live run 10 exported a metadata line confirming that the caption, volume, page and court were
+  consistent with the case at 503 U.S. 540. The clean-result patterns did not recognize that wording.
+- The secondary-source existence and verify schemas now require `differs` and `text` on each
+  `metadataFindings` item. The prompts say to report only draft-vs-source discrepancies, with the
+  fix and the existing source evidence tag; a confirmation is false and should be left out.
+- One normalizer keeps the text when `differs` is true and drops it when false. Answers without
+  the field, older string answers and local-copy/Zotero confirm strings keep the existing text
+  fallback. The evidence gate, report data and findings export still receive strings.
+- Tests: `scripts/test_workflow_case_metadata.py` covers both agent paths, true and false flags,
+  the run-10 wording, missing flags, mixed arrays, required schema fields and the evidence gate.
+- Review fixes: `treatmentFlag=true` survives a clean opening; only whole-field null confirmations
+  are removed by the null-result filter. Longer legacy explanations stay visible for review. The
+  existing `CLEAN_META` string fallback is unchanged; structured metadata still uses `differs`.
+- Treatment details are required in the schema. A positive flag with absent/blank or contradictory
+  clean details remains an unresolved finding, carries its note into the report, lowers confidence,
+  and makes the run `complete_with_limits`.
+- History deduplication uses the required `historyFindingIsMetadata` verdict and a matching metadata
+  discrepancy. Legacy answers deduplicate only known whole-field restatements; independent amended,
+  substituted and abbreviated history outcomes (including curly apostrophes) survive.
+- Findings exports now include per-citation history/treatment coverage and limitations.
+  `findings_diff.py` leaves absent history/treatment findings `not_rechecked` unless that check is
+  explicitly covered, including when older exports lack coverage. The comparison report describes
+  coverage gaps for all affected finding kinds.
+- The legacy reading-completeness fallback recognizes negated truncation and a completed reread
+  after an initial cut. Contradictory final reading claims lower confidence and request clarification;
+  the explicit `treatmentReadInFull` field still decides when present.
+- Regression coverage: `test_workflow_case_metadata.py` and its harness check findings, report data,
+  confidence, degradation and exported coverage; `test_findings_diff.py` checks absent, partial,
+  disabled and complete coverage, stable open findings and comparison wording.
+- Found by a read-only Codex review of 1.6.19 to 1.6.23 (2026-11-28); the review's findings were
+  reproduced with stubbed agents before each fix.
+- `proofread`: `extract_proof.py` puts the plugin's own `legal-research/` first on the import path,
+  as cite-check's `extract_cites.py` already did; a `~/.claude/skills/legal-research` copy used to
+  win when both were installed, so a host could run different `citeform.py` code than it shipped.
+- Not tested: a live run.
+
 ## 1.6.23 (2026-11-27)
 
 `cite-check`: a lower court's treatment is still a flag. No Codex skill changed; the companion

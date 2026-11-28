@@ -294,14 +294,29 @@ const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 // "empty if none", but agents sometimes write the clean result instead: "None naming this case as
 // overruled…", "No metadata problems: … matches the fetched record". Five live runs on one six-note
 // draft carried 0 to 4 such items each, so the same findings came out as 7 to 11, and a re-run's
-// "since the last report" diff would list them as new or resolved. A finding never opens this way.
+// "since the last report" diff would list them as new or resolved. An opening phrase alone
+// cannot establish a clean result: exceptions and mixed findings must survive.
 // A metadata line that only confirms the cite (2026-11-27: 'Citation 503 U.S. 540, 549 (1992) is
 // correct for the passage. [source: …]') is a clean result too, unless it also names a discrepancy.
 const CLEAN_META = /\b(is|are|was|were) (correct|accurate|right)\b|\bmatch(es|ed)? the (fetched |cited )?(record|source)\b/i
 const DISCREPANCY = /\b(should|wrong|incorrect|not|differ\w*|mismatch\w*|discrepan\w*|instead|rather than|but)\b|n't\b/i
 const isCleanMeta = (s) => isNullResult(s) || (CLEAN_META.test(String(s)) && !DISCREPANCY.test(String(s).replace(/\[source:[^\]]*\]/gi, '')))
-const NULL_RESULT = /^\W*(none|nothing|no (adverse|later|subsequent|treatment|history|omitted|metadata|problem|issue|discrepanc|record|case|row|result|finding|change|correction)\w*|not (found|applicable)|n\/a)\b/i
-const isNullResult = (s) => !String(s || '').trim() || NULL_RESULT.test(String(s).trim())
+// Remove only whole-field confirmations (plus an optional source tag). Longer explanations
+// are retained for review; in structured answers the explicit verdict decides instead.
+const NULL_RESULT = /^(?:none|nothing|not found|not applicable|n\/a|no (?:(?:adverse|later|subsequent) treatment|(?:later|subsequent|omitted) history|history|treatment|metadata (?:problems|issues|discrepancies)|problems|issues|discrepancies|findings|changes|corrections)(?: (?:found|identified|reported))?)[.!]?$/i
+const isNullResult = (s) => {
+  const text = String(s || '').replace(/\[source:[^\]]*\]/gi, '').trim()
+  return !text || NULL_RESULT.test(text)
+}
+
+// Structured answers decide explicitly; older agents and local/Zotero confirm strings retain
+// the text fallback. Normalize each raw array at its read sites, never re-filter normalized text:
+// that would lose an explicit differs:true when its wording happens to match CLEAN_META.
+const normalizeMetadataFindings = (items) => (items || []).flatMap((item) => {
+  const text = typeof item === 'string' ? item : item && item.text
+  const differs = typeof item === 'string' ? undefined : item && item.differs
+  return typeof text === 'string' && (differs === true || (differs === undefined && !isCleanMeta(text))) ? [text] : []
+})
 
 // Scratch files (2026-11-15 review; the legal-research workflow fixed the same thing as CLAUDE-07).
 // Agents run concurrently and share /tmp. The prompts used to name /tmp/src-<slug>.txt and
@@ -762,6 +777,15 @@ const EXIST_SCHEMA = {
   },
 }
 
+const METADATA_FINDING_ITEM = {
+  type: 'object',
+  required: ['differs', 'text'],
+  properties: {
+    differs: { type: 'boolean', description: 'true only when the draft citation differs from the source as located: wrong volume/page/year/court/caption/author/title/journal/edition, publisher discrepancy, or impossible pincite. A confirmation is false; omit it rather than report it as a finding.' },
+    text: { type: 'string', description: 'one-line draft-vs-source discrepancy with the fix, ending in [source: <URL, Zotero key or record you actually read>]' },
+  },
+}
+
 const SECONDARY_EXIST_SCHEMA = {
   type: 'object',
   required: ['sources'],
@@ -776,7 +800,7 @@ const SECONDARY_EXIST_SCHEMA = {
           exists: { type: 'boolean' },
           basis: { type: 'string', enum: ['local', 'zotero', 'web', 'unconfirmed'] },
           identified: { type: 'string', description: 'the source as located (URL / Zotero key / catalog record)' },
-          metadataFindings: { type: 'array', items: { type: 'string' }, description: 'author/title/journal/volume/first-page/year/publisher/edition discrepancies between the draft cite and the located source — one line each with the fix; empty if clean' },
+          metadataFindings: { type: 'array', items: METADATA_FINDING_ITEM, description: 'only author/title/journal/volume/first-page/year/publisher/edition discrepancies between the draft cite and the located source; set differs, never put a confirmation in as a finding; empty if clean' },
           note: { type: 'string' },
         },
       },
@@ -795,8 +819,8 @@ const VERIFY_SCHEMA = {
     yearCourtOk: { type: 'boolean', description: 'cases: are the year and court right?' },
     metadataFindings: {
       type: 'array',
-      items: { type: 'string' },
-      description: 'citation-metadata problems: reporter typo, wrong volume/page, wrong year/court, author/title/journal discrepancy, impossible pincite (page outside the work) — one line each with the fix',
+      items: METADATA_FINDING_ITEM,
+      description: 'only draft-vs-source citation-metadata discrepancies: reporter typo, wrong volume/page/year/court/caption, author/title/journal/edition discrepancy, impossible pincite (page outside the work); set differs, never put a confirmation in as a finding; empty if clean',
     },
     versionDrift: { type: 'string', description: 'manuscripts only: if the quoted language is absent or moved in the CURRENT version, say so with the current revision date and the new location — flag "superseded-source"' },
     urlFinding: { type: 'string', description: 'internet sources: "live" / "dead — suggest archived URL <url>" / "bot-blocked but presumptively live"' },
@@ -1147,9 +1171,11 @@ For EACH source:
 - other / unparsed: do your best from the cite text; if you cannot tell what it is, exists=false with
   basis "unconfirmed" and say why.
 Cap effort at ${MIRROR_CAP} attempts per source. NEVER call a source fabricated: "not found in the
-sources checked" (exists=false, basis "unconfirmed") is the strongest negative allowed. Put any
-draft-vs-source discrepancy (wrong volume/year/author/title/edition) in metadataFindings, quoting the
-draft's cite text verbatim.
+sources checked" (exists=false, basis "unconfirmed") is the strongest negative allowed. Report only
+draft-vs-source discrepancies (wrong volume/page/year/author/title/journal/edition) in metadataFindings
+as objects with differs and text. Set differs=true only when the draft citation differs from the source
+as located; text is the one-line finding with the fix, quoting the draft's cite text verbatim. A line
+confirming the citation is right has differs=false; leave it out, and never put a confirmation in as a finding.
 
 METADATA CORRECTIONS — EVIDENCE RULE (the Bressman & Gluck lesson, 2026-10-19). A metadataFinding
 that tells the author to CHANGE something (author name or order, volume, first page, year, title,
@@ -1159,7 +1185,7 @@ record, the HeinOnline or SSRN citation page. Search-result titles, snippets and
 count, and neither do third-party casebooks, syllabi, reading lists, CVs or other articles' footnotes
 — they copy each other's mistakes (a real run "corrected" the author order of 66 Stan. L. Rev. 725
 from an opencasebook.org URL slug; the Stanford Law Review's own page showed the draft was right).
-- Every metadataFindings line ends with the evidence tag "[source: <URL or record you opened>]".
+- Every metadataFindings item's text ends with the evidence tag "[source: <URL or record you opened>]".
 - If the only evidence is a snippet or a third-party listing, do NOT write a metadataFinding: put the
   possible discrepancy in the note field as "confirm: …" with what you saw, or open the source page first.
 - Multi-part and companion articles ("Part I"/"Part II", symposium pairs, "Foreword"/"Afterword")
@@ -1211,7 +1237,7 @@ for (const r of existRaw.filter(Boolean)) {
 }
 const secBad = secondaryExistence.filter((s) => s.exists === false && s.basis !== 'unconfirmed')
 const secUnconfirmed = secondaryExistence.filter((s) => s.exists === false && s.basis === 'unconfirmed')
-const secMetaAll = secondaryExistence.flatMap((s) => (s.metadataFindings || []).filter((m) => !isCleanMeta(m)).map((m) => `[${s.key}] ${m}`))
+const secMetaAll = secondaryExistence.flatMap((s) => normalizeMetadataFindings(s.metadataFindings).map((m) => `[${s.key}] ${m}`))
 // Evidence gate (2026-10-19): a metadata CORRECTION is only an "Error (fix)" when the agent tagged
 // the source record it actually opened ("[source: …]"). Untagged lines were derived from search
 // snippets / third-party listings and go to the report as "confirm", never as a fix — the
@@ -1564,9 +1590,12 @@ altered match, look at who is speaking in the source at that spot — the court 
 court reciting a party's position, a dissent, or another case. If the draft says "the Court held/
 explained/reasoned" and the matched words are a recital, that is the misattributed verdict above.
 Set severity honestly; fill sourceText for every high-severity verdict; report basis per verdict.
-Collect citation-metadata problems (reporter typo, wrong volume/page/year/court, author/title/journal
-discrepancy, impossible pincite) in metadataFindings. EVIDENCE TAG (2026-10-19): end EVERY
-metadataFindings line with "[source: <the URL, Zotero key or record you actually read>]" — the fetched
+Report only draft-vs-source citation-metadata discrepancies (reporter typo, wrong volume/page/year/court/
+caption, author/title/journal/edition discrepancy, impossible pincite) in metadataFindings as objects
+with differs and text. Set differs=true only when the draft citation differs from the source as located;
+text is the one-line finding with the fix. A line confirming the citation is right has differs=false;
+leave it out, and never put a confirmation in as a finding. EVIDENCE TAG (2026-10-19): end EVERY
+metadataFindings item's text with "[source: <the URL, Zotero key or record you actually read>]" — the fetched
 full text you verified the quotes against counts, and is usually the right tag. A line without a
 non-empty tag is treated as unevidenced and reaches the report only as "confirm …", never as a fix.
 Bibliographic corrections (author name or order, volume, first page, year, title, edition) rest on the
@@ -1728,7 +1757,7 @@ for (const v of verifyResults) {
       pinciteFinding: q.pinciteFinding || '',
       basis: q.basis || v.fetchBasis || '',
       note: q.note || '',
-      metadataFindings: v.metadataFindings || [],
+      metadataFindings: normalizeMetadataFindings(v.metadataFindings),
       versionDrift: v.versionDrift || '',
       urlFinding: v.urlFinding || '',
     })
@@ -2318,16 +2347,17 @@ const HISTORY_SCHEMA = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['cite', 'status', 'treatmentFlag', 'treatmentReadInFull'],
+        required: ['cite', 'status', 'historyFindingIsMetadata', 'treatmentFlag', 'treatmentReadInFull', 'treatment'],
         properties: {
           cite: { type: 'string', description: 'the citation, echoed exactly' },
           status: { type: 'string', enum: ['checked', 'not-resolved', 'tool-error', 'skipped'] },
           subsequentHistory: { type: 'string', description: 'the subsequent history found, in Bluebook order with cites, e.g. "aff\'d, 980 F.3d 157 (1st Cir. 2020), rev\'d, 600 U.S. 181 (2023)"; empty if none was found' },
           historyBasis: { type: 'string', enum: ['docket+opinions', 'opinions-only', 'docket-only', 'none-found', 'not-checked'], description: 'what the history rests on' },
           historyFinding: { type: 'string', description: 'ONLY when the draft\'s citation omits history you found (or states history the record contradicts): one line, quoting the draft\'s cite text and giving the history to add. Empty otherwise.' },
+          historyFindingIsMetadata: { type: 'boolean', description: 'true only when historyFinding solely repeats a draft case-name or year discrepancy, with no independent history issue. false for an omitted or incorrect history outcome, including a mixed finding.' },
           treatmentReadInFull: { type: 'boolean', description: 'true when you read the whole citing output for this case (in the tool result or from a saved file); false when any of it went unread' },
           treatmentFlag: { type: 'boolean', description: 'true ONLY when a row says THIS case was overruled / abrogated / limited / declined to follow / superseded. false when no row does, including when a signal row turned out to concern a different case or to show this case treating another one' },
-          treatment: { type: 'string', description: 'ONLY when treatmentFlag is true: the adverse treatment that names THIS case, with the treating case\'s name, cite and date and the scope as far as the snippet shows ("scope unconfirmed" otherwise). Empty when treatmentFlag is false; rows you looked at and set aside go in note.' },
+          treatment: { type: 'string', description: 'Required: nonempty when treatmentFlag is true; empty when false. The adverse treatment that names THIS case, with the treating case\'s name, cite and date and the scope as far as the snippet shows ("scope unconfirmed" otherwise). Empty when treatmentFlag is false; rows you looked at and set aside go in note.' },
           treatmentRoutes: { type: 'string', description: 'coverage line: graph N (M with treatment language) / name-search N (K not in graph) / D distinct cases; most recent citing date' },
           coverage: { type: 'string', description: 'what was and was not checked: docket read (N entries after decision, truncated?), docket skipped (state court / no RECAP record), same-litigation opinions found, name resolution route' },
           confidence: { type: 'string', enum: ['high', 'moderate', 'low'] },
@@ -2369,7 +2399,7 @@ FOR EACH CASE, via Bash (load with ToolSearch "select:Bash" if needed):
    Read treatment_probe.most_relevant (mentions_target=true rows first) and
    name_search_treatment_probe. A signal row whose snippet names THIS case's parties and says it
    was overruled / abrogated / limited / declined to follow / superseded is a treatment flag:
-   set treatmentFlag true and, in treatment, name the treating case, cite, date, and the scope if
+   set treatmentFlag true and supply NONEMPTY treatment details: name the treating case, cite, date, and the scope if
    the snippet shows it, else "scope unconfirmed — open <case>". The treating court's rank does
    not matter: a state or lower court that declines to follow or limits THIS case is a flag; name
    the court in treatment, and the author decides what it means for the draft. Rows about other
@@ -2389,6 +2419,8 @@ WHAT COUNTS AS A FINDING (historyFinding) — only these:
 NOT a finding: a notice of appeal with no outcome (say so in coverage); history the draft already
 gives (draftHasHistory YES and consistent); a denial of rehearing (R. 10.7.1 lets it be omitted
 unless particularly relevant); a Supreme Court decision (no history to add).
+Set historyFindingIsMetadata true ONLY if historyFinding solely repeats a case-name or year
+discrepancy; false if it includes an independent history issue (or is empty).
 Treatment is reported in its own field, never as a history finding: the draft may cite the case
 for its history or as a foil, which you cannot tell from here.
 
@@ -2435,37 +2467,69 @@ if (historyBatches.length && !tight(RESERVE_REPORT + COST.history)) {
 } else if (!HISTORY_ON && CASE_CITES.length) {
   degradation.push('subsequent-history / treatment pass turned off by the caller (history:false)')
 }
-// Keep only real findings in historyFinding and treatment (see NULL_RESULT). A historyFinding that
-// only restates a case-name or year mismatch already reported for the same cite (two of the five
-// 2026-11-27 runs: "Year error, not a history item.") is the same finding twice; it names no
-// history outcome, so it is dropped here and the case-metadata item stands.
-const HISTORY_OUTCOME = /\b(aff'?d|affirm\w*|rev'?d|revers\w*|vacat\w*|remand\w*|cert\w*|overrul\w*|abrogat\w*|supersed\w*|modif\w*|withdr[ae]wn|rehearing|en banc|dismiss\w*)/i
-const metaMismatchCites = citeMeta.map((m) => norm(m.cite)).filter(Boolean)
+// Deduplicate only an identified repeat of the same case metadata discrepancy. An unrelated
+// history issue must survive even if its wording does not use a familiar outcome keyword.
+const HISTORY_OUTCOME = /\b(aff'?d|affirm\w*|rev'?d|revers\w*|vacat\w*|remand\w*|cert\w*|overrul\w*|abrogat\w*|supersed\w*|modif\w*|withdr[ae]wn|reh'?g|rehearing|en banc|dismiss\w*|amend\w*|substitut\w*)/i
+const treatmentIncomplete = []
 for (const h of historyResults) {
   if (h.historyFinding && isNullResult(h.historyFinding)) h.historyFinding = ''
-  if (h.historyFinding && !HISTORY_OUTCOME.test(h.historyFinding) &&
-      metaMismatchCites.some((c) => ` ${norm(h.cite)} `.includes(` ${c} `))) h.historyFinding = ''
-  if (h.treatment && isNullResult(h.treatment)) h.treatment = ''
-  // treatmentFlag false is the agent saying 'not a flag' (2026-11-27: 'That row says Russell
-  // disapproved a different case, Bueno, so it is not adverse treatment of Russell', written into
-  // treatment, reached the report's treatment flags). Its reasoning moves to note.
-  if (h.treatment && h.treatmentFlag === false) {
-    h.note = [h.note, `set aside: ${h.treatment}`].filter(Boolean).join(' ')
+  const sameMeta = citeMeta.filter((m) => norm(m.cite) === norm(h.cite))
+  if (h.historyFinding && sameMeta.length) {
+    const text = h.historyFinding.replace(/[’‘]/g, "'")
+    const duplicate = h.historyFindingIsMetadata === true || (h.historyFindingIsMetadata === undefined &&
+      !HISTORY_OUTCOME.test(text) && sameMeta.some((m) =>
+        // Only known whole-field restatements, bound to both sides of this discrepancy.
+        (m.yearOff && norm(text) === norm(`Draft cite says "(${m.draftYear})"; CourtListener shows decided ${m.dateFiled}. Year error, not a history item.`)) ||
+        (m.nameOff && norm(text) === norm(`Draft cite "${m.find}" does not match: ${m.cite} resolves to ${m.caseName}.`))))
+    if (duplicate) h.historyFinding = ''
+  }
+  // Explicit verdicts decide. Text filtering is only for older answers without a flag.
+  if (h.treatmentFlag === false) {
+    if (h.treatment) h.note = [h.note, `set aside: ${h.treatment}`].filter(Boolean).join(' ')
     h.treatment = ''
+  } else if (h.treatmentFlag === true) {
+    if (!String(h.treatment || '').trim() || isNullResult(h.treatment)) {
+      h.treatmentLimit = !String(h.treatment || '').trim()
+        ? 'treatment details missing despite treatmentFlag=true; confirm the treating case and scope'
+        : 'treatment details contradict treatmentFlag=true; clarify the adverse-treatment verdict'
+      h.treatment = `Unresolved treatment flag: ${h.treatmentLimit}.${h.treatment ? ` Agent text: ${h.treatment}` : ''}`
+      h.confidence = 'low'
+      treatmentIncomplete.push(h)
+    }
+  } else if (h.treatment && isNullResult(h.treatment)) h.treatment = ''
+}
+if (treatmentIncomplete.length) degradation.push(`subsequent-history / treatment pass: incomplete treatment details for ${treatmentIncomplete.length} case cite(s) (${treatmentIncomplete.map((h) => h.cite).join('; ')}); positive flags remain unresolved`)
+
+// Explicit completeness wins. Legacy answers may describe an initial cut that was repaired by
+// a full reread. Conflicting claims without that chronology require clarification, not a guess.
+const treatmentReading = (h) => {
+  if (h.treatmentReadInFull === true || h.treatmentReadInFull === false) return h.treatmentReadInFull
+  const text = `${h.note || ''} ${h.coverage || ''}`.replace(/\b(?:(?:not|never|without|no)(?: any)? truncat\w*|untruncated)\b/gi, '')
+  const cut = /\btruncat\w*|\bfirst ~?\d[\d.,]*\s*(kb|bytes|characters|chars|lines)\b|\bnot (?:read|seen) in full\b/gi
+  const cuts = [...text.matchAll(cut)]
+  const full = /\b(?:both (?:citing )?routes|(?:full|whole|entire) (?:citing )?output|(?:citing )?output) (?:was |were )?(?:(?:then|later|subsequently|finally) )?(?:read|reread|re-read) (?:in full|completely)\b|\b(?:full|whole|entire) (?:citing )?output (?:was )?(?:(?:then|later|subsequently|finally) )?(?:read|reread|re-read)\b|\bcomplete reread of both (?:citing )?routes\b/i
+  const completion = full.exec(text)
+  if (!cuts.length) return completion ? true : undefined
+  if (!completion) return false
+  const initial = /\binitial(?:ly)?\b/i.test(text.slice(0, completion.index))
+  const reread = /\b(?:reread|re-read|then|later|subsequently|finally)\b/i.test(completion[0])
+  if (initial && reread && cuts.every((m) => m.index < completion.index)) return true
+  return null // contradictory: request clarification in the report and keep coverage unchecked
+}
+const historyTruncated = []
+for (const h of historyResults.filter((h) => h.status === 'checked')) {
+  const reading = treatmentReading(h)
+  if (reading === false || reading === null) {
+    h.confidence = 'low'
+    h.treatmentLimit = [h.treatmentLimit, reading === false ? 'the citing output was not read in full'
+      : 'reading-completeness claims conflict; clarify treatmentReadInFull before treating this as checked'].filter(Boolean).join('; ')
+    historyTruncated.push(h)
   }
 }
-// A treatment probe the agent did not read in full is not a treatment check (2026-11-27: a live
-// run cut every citing output at 3,500 bytes, said so in each case's note, and the report still
-// said "Treatment flags: none" with no limit). The case stays listed as checked for history, its
-// confidence drops to low, and the cut is a run limit.
-// treatmentReadInFull is the agent's own answer; the text test is the fallback for an answer
-// without it, and skips 'not truncated' (2026-11-27: 'Full output read, not truncated' on all five
-// cases set this off when it was text only).
-const TRUNCATED = /(?<!\bnot |\bnever |\bno |\bun)\btruncat\w*|\bfirst ~?\d[\d.,]*\s*(kb|bytes|characters|chars|lines)\b|\bnot (read|seen) in full\b/i
-const historyTruncated = historyResults.filter((h) => h.status === 'checked' &&
-  (h.treatmentReadInFull === false || (h.treatmentReadInFull !== true && TRUNCATED.test(`${h.note || ''} ${h.coverage || ''}`))))
-for (const h of historyTruncated) h.confidence = 'low'
-if (historyTruncated.length) degradation.push(`subsequent-history / treatment pass: the citing output was not read in full for ${historyTruncated.length} case cite(s) (${historyTruncated.map((h) => h.cite).join('; ')}), so treatment for ${historyTruncated.length === 1 ? 'it is' : 'them is'} unchecked`)
+const unreadTreatment = historyTruncated.filter((h) => treatmentReading(h) === false)
+const conflictingTreatment = historyTruncated.filter((h) => treatmentReading(h) === null)
+if (unreadTreatment.length) degradation.push(`subsequent-history / treatment pass: the citing output was not read in full for ${unreadTreatment.length} case cite(s) (${unreadTreatment.map((h) => h.cite).join('; ')}), so treatment for ${unreadTreatment.length === 1 ? 'it is' : 'them is'} unchecked`)
+if (conflictingTreatment.length) degradation.push(`subsequent-history / treatment pass: conflicting reading-completeness claims for ${conflictingTreatment.length} case cite(s) (${conflictingTreatment.map((h) => h.cite).join('; ')}); clarify treatmentReadInFull; treatment is unchecked`)
 const historyByCite = new Map(historyResults.map((h) => [norm(h.cite), h]))
 const historyFindings = historyResults.filter((h) => h.status === 'checked' && h.historyFinding)
 const treatmentFlags = historyResults.filter((h) => h.status === 'checked' && h.treatment)
@@ -2728,7 +2792,7 @@ const fmtSupport = (f) => `- n.${f.footnote} [${f.verdict}${f.severity === 'high
   `\n    basis: ${f.basis || 'unstated'}`
 const supportSec = (pred) => supportFindings.filter((f) => !f.artifact && !f.unaudited && pred(f)).map(fmtSupport).join('\n') || '(none)'
 
-const metaFindingsFlat = [...new Set(verifyResults.flatMap((v) => v.metadataFindings || []))].filter((m) => !isCleanMeta(m))
+const metaFindingsFlat = [...new Set(verifyResults.flatMap((v) => normalizeMetadataFindings(v.metadataFindings)))]
 // Same evidence gate as the existence pass: a verify agent's metadata correction is a fix only
 // when it names the record it read; untagged lines are "confirm" items.
 const metaFindingsEvidenced = metaFindingsFlat.filter((m) => EVIDENCED.test(m))
@@ -2891,7 +2955,7 @@ TREATMENT FLAGS (a later case says this one was overruled / abrogated / limited 
 ${treatmentFlags.filter((h) => !h.historyFinding).map(histLine).join('\n') || '(none)'}
 NOT CHECKED / NOT RESOLVED:
 ${[...historyUnchecked.map((h) => `- ${h.cite} — ${h.status}: ${h.coverage || h.note || ''}`),
-   ...historyTruncated.map((h) => `- ${h.cite} — treatment unchecked: the citing output was not read in full (${(h.coverage || h.note || '').slice(0, 160)})`)].join('\n') || '(none)'}
+   ...[...new Set([...historyTruncated, ...treatmentIncomplete])].map((h) => `- ${h.cite} — treatment unchecked: ${h.treatmentLimit} (${(h.coverage || h.note || '').slice(0, 160)})`)].join('\n') || '(none)'}
 
 === PROPOSITION SUPPORT (section H${SUPPORT_ON ? '; contradicted items ALSO go in A' : ''}) ===
 ${SUPPORT_ON ? `Pass ran: ${supportRan ? 'yes' : 'NO (' + (degradation.find((d) => /^support/.test(d)) || 'no units in scope') + ')'}; scope ${SUPPORT_SCOPE}; ${counts.support.unitsInScope} unquoted instances in scope (${counts.support.unitsOutOfScope} whole-work cites out of scope, not read); ${counts.support.unitsChecked} read; ${counts.support.artifactsCaught} first-checker findings re-derived as artifacts (EXCLUDED below); ${counts.support.unauditedAdverse} adverse verdict(s) not re-derived (NOT findings — section I); ${counts.support.rejected} agent result(s) not accepted.
@@ -3038,13 +3102,31 @@ return {
   formFindings: formAll,
   formConventions,
   ledger: LEDGER,                 // every instance with its disposition `d` — render with citation_ledger.py --render
-  secondaryExistence,
+  secondaryExistence: secondaryExistence.map((s) => ({ ...s, metadataFindings: normalizeMetadataFindings(s.metadataFindings) })),
   localIdentityChecks,
   quoteResults: findings,
   history: historyResults,        // per-case subsequent-history / treatment results (section G)
   support: supportFindings,       // per-unit proposition-support verdicts (section H; opt-in)
   findings: {
     items: findingItems,
+    // Per-citation coverage, including unlaunched/disabled cases. An absent flag resolves only
+    // when that part of this citation's check completed; missing legacy coverage is unknown.
+    history: {
+      on: HISTORY_ON, ran: historyRan,
+      cases: historyCases.map((c) => {
+        const h = historyByCite.get(norm(c.cite))
+        const checked = !!h && h.status === 'checked'
+        const historyChecked = checked && ['docket+opinions', 'opinions-only', 'docket-only', 'none-found'].includes(h.historyBasis)
+        const treatmentChecked = checked && treatmentReading(h) === true && !h.treatmentLimit
+        return {
+          cite: c.cite, historyChecked, treatmentChecked,
+          limitations: [
+            ...(!historyChecked ? [`history unchecked: ${h ? h.status + '; ' + (h.coverage || h.note || h.historyBasis || 'basis unstated') : 'pass did not run for this citation'}`] : []),
+            ...(!treatmentChecked ? [`treatment unchecked: ${h ? h.treatmentLimit || h.coverage || h.note || 'full reading not established' : 'pass did not run for this citation'}`] : []),
+          ],
+        }
+      }),
+    },
     // what the support pass actually read this run, so a later diff can tell "resolved" from
     // "not rechecked" per item (Codex review, 2026-10-25, item 4) rather than by scope name
     support: {
@@ -3052,6 +3134,6 @@ return {
       complete: supportRan && !supportSkippedUnits.length && !supportNoVerdict.length && !supportRejected.length,
       read: supportFindings.filter((f) => READ_VERDICTS.has(f.verdict) && !f.unaudited).map((f) => ({ source: f.source, claim: f.claim })),
     },
-  }, // for scripts/findings_diff.py — SKILL.md adds snapshotSha256 + date and saves it next to the report; `support` lets a later diff tell "resolved" from "not rechecked"
+  }, // for scripts/findings_diff.py — SKILL.md adds snapshotSha256 + date and saves it next to the report; `support` and `history` let a later diff tell "resolved" from "not rechecked"
   report: report.report,
 }

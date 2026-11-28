@@ -56,9 +56,12 @@ from endnotes import index as endnote_index, reference_copy, visible, references
 # reader) lives with the other cross-skill machinery in legal-research/, so
 # /cite-check runs the identical checks. Sibling skill directory first (the plugin
 # layout), then a plain ~/.claude/skills install.
-for _p in (os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "..", "..", "legal-research"),
-           os.path.expanduser("~/.claude/skills/legal-research")):
+# Inserted in REVERSE so the sibling directory ends up first on sys.path, as in
+# cite-check's extract_cites.py: inserting both at index 0 in listed order made a
+# ~/.claude copy win over the plugin's own citeform whenever both were installed.
+for _p in reversed([os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                 "..", "..", "legal-research"),
+                    os.path.expanduser("~/.claude/skills/legal-research")]):
     if os.path.isdir(_p) and _p not in sys.path:
         sys.path.insert(0, _p)
 from citeform import (                                       # noqa: E402
