@@ -154,7 +154,10 @@ AND the authorities each read source itself relies on are carried into the draft
 hardwired soft ceiling (~250k output tokens lean, ~1M deep — raised from 600k on 2026-07-15 after
 a deep historical run bound mid-ladder and left 35 of 43 citations unchecked) arms the same
 graceful-degradation ladder as an explicit `+500k` budget — trim reads → skip gap-fill → verify
-only load-bearing cites — so a runaway run degrades instead of spiraling. Read, gap-fill, and
+only load-bearing cites — so a runaway run degrades instead of spiraling. In a lean run with no
+user budget the ceiling grows at the Verify stage by the cite-check's estimated cost (2,500 per
+cited authority, at most 200k), so a draft that cites many authorities still gets them all
+checked; the check is cut only when the run overspent before reaching it. Read, gap-fill, and
 verify agents all carry an **access-discipline block** (added same date): hard attempt caps,
 WebSearch/WebFetch only, and an explicit ban on browser automation, library proxies, and SSO/login
 flows — a paywalled source is an honest `opened=false`, not a reason to grind. Models: **Haiku** only for the search-snippet

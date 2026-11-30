@@ -2,6 +2,28 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.25 (2026-11-30)
+
+`legal-research`: a lean run's spending ceiling grows to cover the check of the authorities its
+own draft cites. No Codex skill changed; the companion Codex version stays **1.7.9**.
+
+- A lean run whose draft cited 41 authorities (44 with gap-fill) checked 10 and left 34
+  unchecked. The fixed 250k soft cap could not fund it: on the workflow's planning figures
+  (8 reads at 12k and a 60k draft) only about 21 citations fit before the check was cut to
+  the load-bearing and gap-fill authorities.
+- At the Verify stage, a lean run with no user budget now adds the check's estimated cost to the
+  soft cap: 2,500 output tokens per cited authority, at most 200k (80 citations). The run log
+  reports the raise.
+- The check is still cut when the run overspent before reaching it, and the rest of the ladder
+  (trim reads, skip gap-fill) is unchanged. Deep mode's 1M cap and runs with a user budget are
+  unchanged.
+- A lean run on a citation-heavy draft costs more than before: about 110k more output tokens for
+  44 citations.
+- Tests: `test_workflow_pipeline.py` covers a 44-citation draft after a 150k draft stage (all
+  checked), a run that overspent before the check (still degrades), deep mode (no raise) and the
+  two-citation baseline; three new harness scenarios (`many-cites`, `costly-draft`,
+  `runaway-draft`).
+
 ## 1.6.24 (2026-11-28)
 
 `cite-check`: metadata findings say whether the draft differs from the source; history and
