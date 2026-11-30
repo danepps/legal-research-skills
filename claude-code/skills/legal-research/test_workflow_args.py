@@ -99,6 +99,8 @@ check(refused(run(dict(GOOD, question=["Q"])), "question"), "a question that is 
 check(refused(run(dict(GOOD, mode="everything")), "mode must be"), "an unknown mode")
 check(refused(run(dict(GOOD, outputStyle="memo")), "outputStyle must be"), "an unknown outputStyle")
 check(refused(run(dict(GOOD, notes={"a": 1})), "notes must be a string"), "notes as an object")
+check(refused(run(dict(GOOD, readCited="everything")), "readCited must be"), "an unknown readCited")
+check(all(passed(run(dict(GOOD, readCited=v))) for v in ("loadBearing", "all", True, False)), "readCited accepts loadBearing, all, true and false")
 r = run({"mode": "x", "jurisdiction": 3})
 check(refused(r, "question") and "mode must be" in r["message"] and "jurisdiction must be a string" in r["message"], "every problem is named at once")
 

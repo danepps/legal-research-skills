@@ -55,7 +55,7 @@ HERE = Path(__file__).resolve().parent
 VERIFIER = HERE.parent / "cite-check" / "scripts" / "verify_quotes.py"
 FETCH_PAGE = HERE / "fetch_page.py"
 
-REPORTER = r"(U\.\s?S\.|S\.\s?Ct\.|L\.\s?Ed\.(?:\s?2d)?|F\.(?:\s?(?:2d|3d|4th))?|F\.\s?Supp\.(?:\s?[23]d)?)"
+REPORTER = r"(U\.\s?S\.|S\.\s?Ct\.|L\.\s?Ed\.(?:\s?2d)?|F\.(?:\s?(?:2d|3d|4th))?|F\.\s?Supp\.(?:\s?[23]d)?|Op\.\s?O\.\s?L\.\s?C\.|Op\.\s?Att'?y\s?Gen\.)"
 CITE = re.compile(r"\b(\d{1,3})\s+" + REPORTER + r"\s+(?:\([^)]{1,20}\)\s+)?(\d{1,5})\b")
 SHORT = re.compile(r"\b(\d{1,3})\s+" + REPORTER + r"\s+at\s+(\d{1,5})")
 FOOTNOTE_DEF = re.compile(r"^\[\^([^\]]+)\]:\s*(.*)$")
@@ -71,9 +71,77 @@ def key_of(vol, rep, page):
     return "%s %s %s" % (vol, re.sub(r"[^a-z0-9]", "", rep.lower()), page)
 
 
+# How a key's reporter is written out again. Only "us" and "sct" used to be mapped, so every
+# other cite went to CourtListener's lookup as "951 f3d 510" and was not found (first live run,
+# 2026-11-30: 8 of 39 quotations could be checked).
+REPORTER_NAMES = {"us": "U.S.", "sct": "S. Ct.", "led": "L. Ed.", "led2d": "L. Ed. 2d", "f": "F.", "f2d": "F.2d", "f3d": "F.3d", "f4th": "F.4th",
+                  "fsupp": "F. Supp.", "fsupp2d": "F. Supp. 2d", "fsupp3d": "F. Supp. 3d", "opolc": "Op. O.L.C.", "opattygen": "Op. Att'y Gen."}
+DOC_NAMES = {}  # key of a source that has no reporter cite ("0 doc 3") -> how the run named it
+
+
 def show_key(k):
+    if k in DOC_NAMES:
+        return DOC_NAMES[k]
     vol, rep, page = k.split(" ")
-    return "%s %s %s" % (vol, {"us": "U.S.", "sct": "S. Ct."}.get(rep, rep), page)
+    return "%s %s %s" % (vol, REPORTER_NAMES.get(rep, rep), page)
+
+
+def norm_url(u):
+    return re.sub(r"[.,;:]+$", "", u.strip()).rstrip("/").lower()
+
+
+def load_run_sources(entries):
+    """Sources the run's own readers kept (the workflow result's sourceTexts, or a --manifest file):
+    [{citation, url, file}]. Returns (files by key, keys by URL). A source with a reporter cite is
+    keyed by it; one without (a memorandum, a report, an order) gets a key of its own and is
+    reached through its URL in the memo's footnote."""
+    files, by_url = {}, {}
+    for i, e in enumerate(entries or []):
+        f = os.path.expanduser(str((e or {}).get("file") or ""))
+        if not f or not os.path.isfile(f) or os.path.getsize(f) < 200:
+            continue
+        keys = [key_of(*m.groups()) for m in CITE.finditer(str(e.get("citation") or ""))]
+        if not keys:
+            k = "0 doc %d" % (i + 1)
+            DOC_NAMES[k] = re.sub(r"\s+", " ", str(e.get("citation") or e.get("url") or "source %d" % (i + 1)))[:70]
+            keys = [k]
+        for k in keys:
+            files.setdefault(k, f)
+        if e.get("url"):
+            by_url.setdefault(norm_url(str(e["url"])), keys[0])
+    return files, by_url
+
+
+# A line with a parenthesis in it is a citation that wrapped ("Ginsburg, J., concurring in the
+# judgment)). That risk is ..."), not a heading: on the first live memo that line made an en banc
+# majority's words look like a concurrence's.
+# The heading a separate opinion starts under: "ROGERS, Circuit Judge, dissenting:",
+# "Justice Thomas, concurring in the judgment.", "TATEL, Circuit Judge, concurring in the ...".
+SEPARATE = re.compile(
+    r"(?im)(?:^|(?<=\f))[ \t]*(?:(?:chief\s+)?justice\s+[A-Z][\w'’.\- ]{1,30},"
+    r"|[A-Z][\w'’.\- ]{1,40},\s+(?:(?:chief|senior|circuit|district|associate)\s+)*(?:judge|justice|j\.|c\.\s?j\.),)"
+    r"[^\n()]{0,120}?\b(dissenting|concurring)\b[^\n()]{0,80}$")
+
+
+def opinion_section(text, quote):
+    """Which opinion the quotation sits in, read off the last separate-opinion heading before it:
+    None if the words cannot be placed or the text has no such heading at all; ("lead", "") if
+    they come before every separate opinion; ("dissenting" | "concurring", the heading) otherwise."""
+    heads = [(m.start(), m.group(1).lower(), " ".join(m.group(0).split())[:90]) for m in SEPARATE.finditer(text) if len(m.group(0)) <= 220]
+    if not heads:
+        return None
+    words = re.findall(r"[A-Za-z0-9]+", quote)[:8]
+    if len(words) < 3:
+        return None
+    found = set()
+    for m in re.finditer(r"[^A-Za-z0-9]+".join(map(re.escape, words)), text, re.I):
+        before = [h for h in heads if h[0] < m.start()]
+        found.add(("lead", "") if not before else (before[-1][1], before[-1][2]))
+    # The same words in two opinions (a headnote that repeats a concurrence, a dissent quoting
+    # the majority): the text cannot say which the memo means, and the caller says only that.
+    if len(found) > 1:
+        return ("both", "; ".join(sorted(h for _, h in found if h))[:120])
+    return found.pop() if found else None
 
 
 def page_ranges(text):
@@ -95,8 +163,11 @@ def page_ranges(text):
     return out
 
 
-def parse_memo(text):
-    """Footnotes (id -> {text, keys, pins, urls}) and the quotations with their candidate notes."""
+def parse_memo(text, by_url=None):
+    """Footnotes (id -> {text, keys, pins, urls}) and the quotations with their candidate notes.
+    by_url maps a URL to the key of a source the run kept, so a footnote that gives the URL of a
+    memorandum or an order with no reporter cite still finds its text."""
+    by_url = by_url or {}
     end = END_OF_BODY.search(text)
     body = text[: end.start()] if end else text
     notes, order, body_lines, current = {}, [], [], None
@@ -121,7 +192,11 @@ def parse_memo(text):
             firsts = [p for p in full.get((m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower())), ()) if p <= int(m.group(3))]
             if firsts:
                 keys.append(key_of(m.group(1), m.group(2), max(firsts)))
-        if not keys and fallback and re.match(r"\W*id\b", s, re.I):
+        for u in URL.findall(s):
+            k = by_url.get(norm_url(u))
+            if k:
+                keys.append(k)
+        if not keys and fallback and re.match(r"\W*(?:see\W+)?id\b", s, re.I):
             keys = [fallback]
         return list(dict.fromkeys(keys))
 
@@ -133,6 +208,17 @@ def parse_memo(text):
         n["urls"] = URL.findall(n["text"])
         if n["keys"]:
             previous = n["keys"][0]
+        elif not re.match(r"\W*(?:see\W+)?id\b", n["text"], re.I):
+            # A note that cites something with no key (a memorandum by short name) ends the run:
+            # an Id. after it means that source, not the last one that had a reporter cite.
+            previous = None
+    # "Supra note 12, at 4" (the form a renumbered Id. note takes) points at note 12's source.
+    for fid in order:
+        n = notes[fid]
+        m = re.match(r"\W*(?:see\W+)?(?:supra|infra)\W+note\W+(\w+)", n["text"], re.I)
+        if m and not n["keys"] and notes.get(m.group(1), {}).get("keys"):
+            n["keys"] = list(notes[m.group(1)]["keys"])
+            n["urls"] = n["urls"] or list(notes[m.group(1)].get("urls") or [])
 
     quotes = []
 
@@ -140,9 +226,13 @@ def parse_memo(text):
         q = re.sub(r"\[\^[^\]]+\]", "", q)
         q = re.sub(r"\*+|(?<!\w)_+|_+(?!\w)", "", q).strip()
         if len(q.split()) >= 2:
-            quotes.append({"quote": q, "notes": note_ids, "inlineKeys": inline_keys, "inlinePins": inline_pins, "where": where})
+            quotes.append({"quote": q, "notes": note_ids, "inlineKeys": inline_keys, "inlinePins": inline_pins, "where": where, "context": context})
+
+    context = ""
 
     def inline_quotes(par, where, own_note=None):
+        nonlocal context
+        context = par
         for m in re.finditer(r"“([^”]+)”|\"([^\"]+)\"", par):
             q = m.group(1) or m.group(2)
             after = MARKER_RUN.search(par, m.end())
@@ -160,6 +250,7 @@ def parse_memo(text):
             continue
         if all(l.lstrip().startswith(">") for l in lines):
             q = " ".join(re.sub(r"^\s*>\s?", "", l) for l in lines)
+            context = q
             add(q, MARKER.findall(q) or last_markers, [], "blockquote")
         elif all(l.lstrip().startswith("|") for l in lines):
             for row in lines:
@@ -177,8 +268,10 @@ def parse_memo(text):
 class Sources:
     """Finds and caches one text file per reporter cite."""
 
-    def __init__(self, dirs, fetch, workdir):
+    def __init__(self, dirs, fetch, workdir, run_files=None):
         self.fetch, self.workdir, self.cache, self.local = fetch, Path(workdir), {}, {}
+        # What the run's own readers kept comes first: it is the text the memo was written from.
+        self.run_files = dict(run_files or {})
         seen = 0
         for d in dirs:
             for root, subdirs, files in os.walk(os.path.expanduser(d)):
@@ -190,6 +283,21 @@ class Sources:
                     if f.lower().endswith((".pdf", ".txt")):
                         for m in CITE.finditer(f):
                             self.local.setdefault(key_of(*m.groups()), os.path.join(root, f))
+
+    @staticmethod
+    def _parts(f):
+        """The text files a reader saved under the same prefix as f (its name up to the last
+        hyphen), in name order; [f] when the name has no such prefix or nothing else shares it."""
+        d, base = os.path.dirname(f), os.path.basename(f)
+        if "-" not in base:
+            return [f]
+        prefix = base[: base.rindex("-") + 1]
+        try:
+            sib = sorted(n for n in os.listdir(d) if n.startswith(prefix) and n.lower().endswith((".txt", ".md")) and os.path.getsize(os.path.join(d, n)) > 200)
+        except OSError:
+            return [f]
+        key = lambda n: (len(re.sub(r"\D", "", n[len(prefix):])) and int(re.sub(r"\D", "", n[len(prefix):])[:6]) or 0, n)
+        return [os.path.join(d, n) for n in sorted(sib, key=key)][:12] or [f]
 
     def _out(self, key, tag):
         return self.workdir / ("%s-%s.txt" % (re.sub(r"\W+", "_", key), tag))
@@ -250,9 +358,27 @@ class Sources:
     def get(self, key, urls=()):
         if key in self.cache:
             return self.cache[key]
-        first = int(key.split(" ")[2])
+        is_doc = key.split(" ")[1] == "doc"
+        first = 1 if is_doc else int(key.split(" ")[2])
         src = {"key": key, "path": None, "firstPage": first, "origin": None, "pages": None, "why": "no local copy" + ("" if self.fetch else "; --fetch not given")}
-        local = self.local.get(key)
+        kept = self.run_files.get(key)
+        if kept:
+            out = self._out(key, "run")
+            err = self._pdf_text(kept, out) if kept.lower().endswith(".pdf") else None
+            # A reader that took a long text in several pages saves several files under its one
+            # prefix (text.txt, text2.txt, text3.txt) and names one of them. All of them are the
+            # source (second live run: three quotations from an opinion's first pages were 'not
+            # found' in its third).
+            parts = self._parts(kept) if not kept.lower().endswith(".pdf") else [kept]
+            if len(parts) > 1:
+                out.write_text("\n\f".join(Path(f).read_text(encoding="utf-8", errors="replace") for f in parts), encoding="utf-8")
+                kept_path, label = str(out), "%s and %d more" % (os.path.basename(parts[0]), len(parts) - 1)
+            else:
+                kept_path, label = str(out if kept.lower().endswith(".pdf") else kept), os.path.basename(kept)
+            if not err:
+                src.update(path=kept_path, origin="the run's own copy: " + label,
+                           pages="page marks in the text the run kept, where present")
+        local = None if src["path"] else self.local.get(key)
         if local:
             out = self._out(key, "local")
             err = self._pdf_text(local, out) if local.lower().endswith(".pdf") else None
@@ -261,7 +387,7 @@ class Sources:
                            pages="counted from the first page of the file" if local.lower().endswith(".pdf") else "from the file's own page marks")
             else:
                 src["why"] = err
-        if not src["path"] and self.fetch:
+        if not src["path"] and self.fetch and not is_doc:
             tries = [u for u in urls if any(h in u for h in FETCHABLE)]
             if key.split(" ")[1] == "us":
                 tries.append("https://static.case.law/us/%s/html/%04d-01.html" % (key.split(" ")[0], first))
@@ -313,8 +439,31 @@ def verify_once(src, quote, workdir):
         return {"status": "error", "error": (p.stderr or p.stdout)[:200]}
 
 
-def check(memo_text, sources, workdir):
-    notes, quotes = parse_memo(memo_text)
+def check(memo_text, sources, workdir, by_url=None):
+    notes, quotes = parse_memo(memo_text, by_url)
+    texts = {}
+
+    def text_of(path):
+        if path not in texts:
+            try:
+                texts[path] = Path(path).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                texts[path] = ""
+        return texts[path]
+
+    def could_hold(path, quote):
+        """A cheap look before the verifier is asked: do four consecutive words of the quotation
+        occur in this text at all? The verifier's search for a near miss takes half a minute on a
+        whole bound volume, and the look in every other source ran it once per quotation per
+        source (second live run, 2026-11-30: 96 quotations, 44 sources, no result after 25
+        minutes). A quotation the source spells differently in every four-word run is not found
+        this way; that is what 'not found' already means."""
+        words = re.findall(r"[A-Za-z0-9]+", quote)
+        if len(words) < 4:
+            return True
+        t = text_of(path)
+        runs = [words[i:i + 4] for i in sorted({0, max(0, len(words) // 2 - 2), max(0, len(words) - 4)})]
+        return any(re.search(r"[^A-Za-z0-9]+".join(map(re.escape, r)), t, re.I) for r in runs)
     rows = []
     for q in quotes:
         cand, pins, urls, cited = [], [], [], []
@@ -336,6 +485,12 @@ def check(memo_text, sources, workdir):
             if not src["path"]:
                 missing.append("%s (%s)" % (show_key(k), src["why"]))
                 continue
+            # A second or later candidate, or a very large text, is asked only if it could hold the words.
+            if (k != cand[0] or os.path.getsize(src["path"]) > 400_000) and not could_hold(src["path"], q["quote"]):
+                if row["status"] in ("no_source",):
+                    row["status"] = "not_found"
+                row["checkedAgainst"] = row.get("checkedAgainst") or "%s — %s" % (show_key(k), src["origin"])
+                continue
             r = verify(src, q["quote"], workdir)
             if row["status"] in ("no_source",):
                 row["status"] = "not_found"
@@ -343,6 +498,24 @@ def check(memo_text, sources, workdir):
                 row.update(status=r["status"], page=r.get("page"), checkedAgainst="%s — %s" % (show_key(k), src["origin"]),
                            pageBasis=src["pages"] if r.get("pageMarks") != "none" else "no page marks in this text")
                 row.pop("hint", None)
+                # A copy the run kept that has page breaks but no printed page numbers may be a slip
+                # opinion or a whole bound volume: counting its pages from the cite's first page
+                # gave 392 for a passage on 192 (second live run). No page is better than that one.
+                if str(src["origin"]).startswith("the run's own copy") and r.get("pageMarks") == "form-feed":
+                    row.update(page=None, pageBasis="the run's copy has page breaks but no printed page numbers, so no page is reported")
+                # Whose words: the opinion the quotation sits in, against what the memo says of it.
+                sec = opinion_section(text_of(src["path"]), q["quote"])
+                note_text = " ".join(notes[f]["text"] for f in q["notes"] if f in notes)
+                says_separate = re.search(r"\([^()]*\b(dissenting|concurring)\b[^()]*\)", note_text, re.I)
+                if sec and sec[0] == "both":
+                    if says_separate:
+                        row["attribution"] = "check: the footnote's parenthetical says '%s', and the words appear both in the lead opinion and under %s" % (says_separate.group(0)[:60], sec[1])
+                elif sec and sec[0] == "lead" and says_separate:
+                    row["attribution"] = "differs: the footnote's parenthetical says '%s', and the words are in the lead opinion, before any separate opinion" % says_separate.group(0)[:60]
+                elif sec and sec[0] != "lead" and not re.search(r"dissent|concurr", note_text + " " + (q.get("context") or ""), re.I):
+                    row["attribution"] = "differs: the words are in a separate opinion (%s), and neither the sentence nor its footnote says so" % sec[1]
+                elif sec:
+                    row["attribution"] = "consistent"
                 break
             row["hint"] = (r.get("hint") or {}).get("text") if isinstance(r.get("hint"), dict) else r.get("hint")
             row["checkedAgainst"] = "%s — %s" % (show_key(k), src["origin"])
@@ -355,6 +528,9 @@ def check(memo_text, sources, workdir):
                 row["pin"] = "no pin in the memo"
             else:
                 row["pin"] = "matches" if any(a <= page <= b for a, b in pins) else "differs"
+        # A quotation's pin is a page. A range of five pages or more does not tell a reader where to look.
+        if pins and min(b - a for a, b in pins) >= 4:
+            row["pinWide"] = "%d-%d" % min(pins, key=lambda r: r[1] - r[0])
         rows.append(row)
     # A quotation not found in its own source, or with no citation attached (a table cell), is
     # looked for in the memo's other sources once all of them are in hand.
@@ -362,7 +538,7 @@ def check(memo_text, sources, workdir):
         cand = row.pop("_cand")
         if row["status"] in ("not_found", "no_source") and not (row["status"] == "no_source" and cand):
             for k, src in list(sources.cache.items()):
-                if src["path"] and k not in cand:
+                if src["path"] and k not in cand and could_hold(src["path"], row["quote"]):
                     r = verify(src, row["quote"], workdir)
                     if r.get("status") in ("verbatim", "normalized", "altered"):
                         row.update(status="found_elsewhere", page=r.get("page"), tier=r["status"],
@@ -383,11 +559,14 @@ def addendum(rows, today):
            "searched for in a copy of the source its footnote cites, using the cite-check skill's deterministic verifier. "
            "Of %d quotations, %d were checked and %d could not be, for want of a source." % (len(rows), len(checked), len(rows) - len(checked)),
            "", "A result of NOT FOUND is a prompt to look at the page, not proof of a misquotation. A page 'counted' from a local PDF "
-           "is right only if the PDF begins on the report's first page. Paraphrases and the pins attached to them were not checked.", "",
+           "is right only if the PDF begins on the report's first page. Paraphrases and the pins attached to them were not checked. "
+           "Where a source's text has the headings of separate opinions, each quotation found in it was also placed in the opinion "
+           "it sits in and compared with what the memo says of it.", "",
            "| Quotation (opening words) | Cited to | Result | Page found | Memo's pin | Pin | Checked against |", "|---|---|---|---|---|---|---|"]
     for r in rows:
         out.append("| %s | %s | %s | %s | %s | %s | %s |" % (
-            cell(r["opening"]), cell("; ".join([r["citedTo"]] + r["sources"][:1])), names.get(r["status"], r["status"]), cell(r["page"]),
+            cell(r["opening"]), cell("; ".join([r["citedTo"]] + r["sources"][:1])),
+            names.get(r["status"], r["status"]) + ("; WHOSE WORDS: " + cell(r["attribution"][9:]) if str(r.get("attribution", "")).startswith("differs") else ""), cell(r["page"]),
             cell(", ".join(r["memoPins"][:4])), cell(r["pin"]), cell(r["checkedAgainst"] or "; ".join(r["missingSources"][:2]))))
     return "\n".join(out) + "\n"
 
@@ -398,6 +577,8 @@ def main(argv=None) -> int:
     ap.add_argument("--sources", action="append", default=[], help="folder of local case PDFs or text files (repeatable)")
     ap.add_argument("--fetch", action="store_true", help="fetch a public copy when there is no local one")
     ap.add_argument("--append", action="store_true", help="write the results into the memo as an addendum")
+    ap.add_argument("--run-output", default="", help="the workflow's <output-file>: check against the text files the run's own readers kept (its sourceTexts)")
+    ap.add_argument("--manifest", default="", help="a JSON file listing sources as [{citation, url, file}], checked like --run-output")
     ap.add_argument("--workdir", default="", help="folder for extracted source text")
     ap.add_argument("--verifier", default=str(VERIFIER), help="path to verify_quotes.py")
     a = ap.parse_args(argv)
@@ -417,8 +598,24 @@ def main(argv=None) -> int:
         return 2
     workdir = a.workdir or tempfile.mkdtemp(prefix="memo-quotes-")
     Path(workdir).mkdir(parents=True, exist_ok=True)
-    sources = Sources(a.sources, a.fetch, workdir)
-    rows = check(text, sources, workdir)
+    entries, run_note = [], None
+    if a.run_output:
+        try:
+            sys.path.insert(0, str(HERE))
+            import save_memo  # noqa: E402  (same folder)
+
+            result = save_memo.find_result(json.loads(Path(a.run_output).expanduser().read_text(encoding="utf-8")))
+            entries += list((result or {}).get("sourceTexts") or [])
+        except (OSError, ValueError) as e:
+            run_note = "could not read --run-output (%s); checked without the run's own copies" % str(e)[:80]
+    if a.manifest:
+        try:
+            entries += list(json.loads(Path(a.manifest).expanduser().read_text(encoding="utf-8")))
+        except (OSError, ValueError) as e:
+            run_note = "could not read --manifest (%s)" % str(e)[:80]
+    run_files, by_url = load_run_sources(entries)
+    sources = Sources(a.sources, a.fetch, workdir, run_files)
+    rows = check(text, sources, workdir, by_url)
 
     appended = False
     if a.append:
@@ -431,12 +628,16 @@ def main(argv=None) -> int:
     counts = {}
     for r in rows:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
-    brief = lambda r: {k: r.get(k) for k in ("opening", "citedTo", "sources", "status", "page", "memoPins", "pin", "checkedAgainst", "hint") if r.get(k) not in (None, [], "")}
+    brief = lambda r: {k: r.get(k) for k in ("opening", "citedTo", "sources", "status", "page", "memoPins", "pin", "pinWide", "attribution", "checkedAgainst", "hint") if r.get(k) not in (None, [], "")}
     print(json.dumps({
         "ok": True, "memo": str(memo), "quotations": len(rows), "counts": counts, "appended": appended, "workdir": str(workdir),
         "pinDiffers": [brief(r) for r in rows if r["pin"] == "differs"],
         "notFound": [brief(r) for r in rows if r["status"] == "not_found"],
         "foundElsewhere": [brief(r) for r in rows if r["status"] == "found_elsewhere"],
+        "attributionDiffers": [brief(r) for r in rows if str(r.get("attribution", "")).startswith("differs")],
+        "attributionCheck": [brief(r) for r in rows if str(r.get("attribution", "")).startswith("check")],
+        "pinTooWide": [brief(r) for r in rows if r.get("pinWide")],
+        "runSources": {"listed": len(entries), "usable": len(set(run_files.values())), "note": run_note},
         "noSource": sorted({m for r in rows if r["status"] == "no_source" for m in (r["missingSources"] or ["(no citation attached to the quotation)"])}),
         "sources": [{"cite": show_key(k), "origin": s["origin"], "pages": s["pages"]} for k, s in sources.cache.items() if s["path"]],
         "rows": [brief(r) for r in rows],

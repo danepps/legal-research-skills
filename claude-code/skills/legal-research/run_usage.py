@@ -47,6 +47,7 @@ def agent_kind(label: str, phase: str) -> str:
     and Finalize carry no label, so their phase names them)."""
     L = label or ""
     for prefix, kind in (("survey", "survey"), ("triage", "triage"), ("read", "read"), ("gapfill", "gapfill"),
+                         ("cited-read", "citedRead"), ("named-retry", "namedRetry"), ("history-read", "historyRead"),
                          ("verify", "verify"), ("refute", "refute"), ("calibrate", "calibrate"),
                          ("finalize:revise", "callIn"), ("finalize:repair", "editRepair")):
         if L.startswith(prefix):

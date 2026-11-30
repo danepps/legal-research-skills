@@ -15,7 +15,10 @@ export const meta = {
 // args = { skillsDir: '<plugin root>/skills', question, mode: 'caselaw'|'scholarship'|'both', outputStyle: 'academic'|'practitioner',
 //          jurisdiction, asOfDate, notes, deep:boolean, projectDir:string,
 //          finalizeModel:string (optional; unset = the session model), escalate:boolean (default true),
-//          runTag:string (optional), scratchDir:string (optional; the folder for agents' temporary files, default /tmp) }
+//          runTag:string (optional), scratchDir:string (optional; the folder for agents' temporary files, default /tmp),
+//          mainModel:string (optional; the model for the stages that otherwise inherit the session model),
+//          readCited:'loadBearing'|'all' (optional; unset or false = off. After the draft, open and read
+//          the authorities it cites that no reader opened: the ones it rests on, or every one) }
 // The arguments are checked before any agent starts (1.6.11, 2026-11-23). Arguments that
 // arrived as a string that does not parse used to be replaced with none, and the whole pipeline
 // then ran on the placeholder question below. The proofread workflow failed live that way on
@@ -32,7 +35,8 @@ else {
   if (typeof A.question !== 'string' || !A.question.trim()) argProblems.push('question (the legal question to research) is missing')
   if (A.mode != null && !['caselaw', 'scholarship', 'both'].includes(String(A.mode).toLowerCase())) argProblems.push('mode must be caselaw, scholarship or both')
   if (A.outputStyle != null && !['academic', 'practitioner'].includes(String(A.outputStyle).toLowerCase())) argProblems.push('outputStyle must be academic or practitioner')
-  for (const k of ['jurisdiction', 'asOfDate', 'notes', 'projectDir', 'skillsDir', 'finalizeModel']) if (A[k] != null && typeof A[k] !== 'string') argProblems.push(`${k} must be a string`)
+  for (const k of ['jurisdiction', 'asOfDate', 'notes', 'projectDir', 'skillsDir', 'finalizeModel', 'mainModel']) if (A[k] != null && typeof A[k] !== 'string') argProblems.push(`${k} must be a string`)
+  if (A.readCited != null && ![false, true, 'false', 'true', 'off', 'loadBearing', 'all'].includes(A.readCited)) argProblems.push('readCited must be "loadBearing", "all" or false')
 }
 if (A && typeof A === 'object' && !Array.isArray(A) && A.scratchDir != null && (typeof A.scratchDir !== 'string' || !/^\/+[^/]/.test(A.scratchDir.trim()) || /["`$\\\n\r]/.test(A.scratchDir))) argProblems.push('scratchDir must be the absolute path of a folder, with no double quote, backtick, dollar sign, backslash or line break')
 if (argProblems.length) throw new Error(`legal-research workflow: unusable arguments (${argProblems.join('; ')}). No agent was started. Launch the workflow again with args as a JSON object, as in SKILL.md step 4.`)
@@ -44,6 +48,11 @@ const AS_OF = A.asOfDate || 'today'
 const NOTES = A.notes || ''
 // On only for true (or the string 'true'): the string 'false' is truthy and used to turn deep mode on (1.6.11).
 const DEEP = A.deep === true || A.deep === 'true' // opt-in heavier mode: more vectors, more reads, adversarial verify
+// Read what the draft cites (1.6.27). Off unless asked for. 'loadBearing' reads, after
+// the draft, each authority the draft marks load-bearing that no reader opened; 'all' reads every
+// cited authority no reader opened. true means 'loadBearing'. Why: a 2026-11 lean run cited 44
+// authorities and had read 7, so most of its citations rested on a search result's description.
+const READ_CITED = A.readCited === 'all' ? 'all' : (A.readCited === true || A.readCited === 'true' || A.readCited === 'loadBearing') ? 'loadBearing' : 'off'
 const PROJECT_DIR = A.projectDir || '' // the user's working directory — enables the local-corpus sweep
 // Run tag for scratch filenames (CLAUDE-07): cite-check chunks and refutation voters run
 // concurrently and share /tmp, so every source dump needs a path unique to this run AND to the
@@ -101,6 +110,9 @@ const CANDIDATES_PER_VECTOR = 10 // hits per survey agent — search-only is nea
 const GAPFILL_CAP = 3 // targeted post-draft retrievals if the draft flags missing authorities
 const VERIFY_CHUNK = 8 // authorities per cite-check agent — small chunks keep attention fresh
 const REFUTE_CAP = 8 // deep mode: max load-bearing authorities that get the 3-vote refutation pass
+const BASIS_RANK_EARLY = { 'full-text': 2, 'partial': 1, 'analysis-tool': 0 }
+const MUST_READ_CAP = 15 // most sources named in the question that are read whatever triage ranks
+const READ_CITED_CAP = 40 // args.readCited: most cited authorities read after the draft in one run
 
 // Graceful degradation, ALWAYS armed. Two ceilings can bind: a user "+500k"-style budget (the
 // harness makes agent() THROW once that pool is dry, which would kill the run mid-pipeline with
@@ -158,7 +170,12 @@ const READ_MODEL = 'sonnet'   // triage, full reads, gap-fill reads
 const VERIFY_MODEL = 'sonnet' // cite-checking
 // Finalize's clerical pass and the edit-repair round. '' = no override (the session model).
 const FINALIZE_MODEL = String(A.finalizeModel || '').trim().replace(/[^A-Za-z0-9._-]/g, '')
-const withFinalizeModel = (opts) => (FINALIZE_MODEL ? { ...opts, model: FINALIZE_MODEL } : opts)
+// args.mainModel (1.6.27): run the stages that otherwise inherit the session model (Scope, Draft,
+// deep calibration, the call-in, and Finalize when finalizeModel is not set) on a named model
+// instead, for a session whose user wants the whole run on another model. Unset, nothing changes.
+const MAIN_MODEL = String(A.mainModel || '').trim().replace(/[^A-Za-z0-9._-]/g, '')
+const withMainModel = (opts) => (MAIN_MODEL ? { ...opts, model: MAIN_MODEL } : opts)
+const withFinalizeModel = (opts) => (FINALIZE_MODEL ? { ...opts, model: FINALIZE_MODEL } : withMainModel(opts))
 const ESCALATE = A.escalate !== false && A.escalate !== 'false'
 
 const SOURCES = `Opinions, articles and dockets that POSTDATE your training data are real — a 2025 or 2026
@@ -364,6 +381,19 @@ const PLAN_SCHEMA = {
     issues: { type: 'array', items: { type: 'string' } },
     doctrines: { type: 'array', items: { type: 'string' } },
     keyAuthorities: { type: 'array', items: { type: 'string' } },
+    mustRead: {
+      type: 'array',
+      description: 'specific sources the QUESTION or the EXTRA CONTEXT names, or each member of a specific set of documents the question is built around; empty if it names none',
+      items: {
+        type: 'object',
+        required: ['source'],
+        properties: {
+          source: { type: 'string', description: 'the one document, described precisely enough to find it: issuer or court, title or subject, date; a citation only if the question gives it or you are certain of it' },
+          kind: { type: 'string', enum: ['case', 'statute', 'article', 'other'] },
+          why: { type: 'string' },
+        },
+      },
+    },
     searchVectors: {
       type: 'array',
       items: {
@@ -411,6 +441,11 @@ const TRIAGE_SCHEMA = {
   required: ['selected'],
   properties: {
     selected: { type: 'array', items: { type: 'integer' }, description: 'indices of candidates to fully read, best first, followed by the backups, best first' },
+    sameAs: {
+      type: 'array',
+      description: 'only when the list has MUST READ entries: each pair where another candidate is the SAME document as a MUST READ entry',
+      items: { type: 'object', required: ['mustRead', 'candidate'], properties: { mustRead: { type: 'integer' }, candidate: { type: 'integer' } } },
+    },
     notes: { type: 'string' },
   },
 }
@@ -455,6 +490,28 @@ const READ_SCHEMA = {
       description: 'up to 5 authorities THIS source itself most relies on, citations copied as printed — only if you actually read it',
     },
     opened: { type: 'boolean', description: 'true ONLY if you fetched and read the real source' },
+    passages: {
+      type: 'array',
+      description: 'verbatim passages that carry the source\'s reasoning on the question, each with its own pinpoint and whose words they are',
+      items: {
+        type: 'object',
+        required: ['quote', 'speaker'],
+        properties: {
+          quote: { type: 'string', description: 'verbatim, one to three sentences' },
+          pincite: { type: 'string', description: 'the ONE page (or section, or paragraph) the passage is on; not a range' },
+          speaker: { type: 'string', description: 'whose words: "opinion of the court (Griffith, J.)" / "per curiam" / "plurality (X, J.)" / "concurrence (X, J.)" / "dissent (X, J.)"; for anything else the author or issuing office; "quoting <whom>" when the source is itself quoting' },
+          point: { type: 'string', description: 'what the passage establishes, in a few words' },
+        },
+      },
+    },
+    textFile: { type: 'string', description: 'absolute path of the file holding the text you read (the capped fetcher\'s --out file or a saved download), if you saved one' },
+    readBasis: {
+      type: 'string',
+      enum: ['full-text', 'partial', 'analysis-tool'],
+      description: 'HOW you read it: "full-text" = the whole document in its own words; "partial" = only some pages or an excerpt; "analysis-tool" = only another model\'s or tool\'s account of it (a research tool\'s answer about it, a search summary, an abstract)',
+    },
+    readBasisNote: { type: 'string', description: 'for "partial": which pages or parts you read and why not the rest; for "analysis-tool": which tool' },
+    isNamedSource: { type: 'boolean', description: 'only for a source marked NAMED IN THE QUESTION: true if the document you read IS that document; false if you could only read something else (a summary of it, an excerpt, a different memorandum)' },
     fetchNote: { type: 'string', description: 'if the fetch failed or the page was not the source, say so here' },
   },
 }
@@ -512,6 +569,20 @@ const VERDICT_SCHEMA = {
           quoteAccurate: { type: 'boolean' },
           examined: { type: 'boolean', description: 'false ONLY if you ran no check of your own on this authority (no lookup, no citator, nothing opened); otherwise true or omitted' },
           currentTreatment: { type: 'string' },
+          laterHistory: {
+            type: 'array',
+            description: 'cases only: each later order or opinion IN THE SAME LITIGATION that changed this decision\'s force (vacated the judgment or the opinion, reversed, modified, granted rehearing or rehearing en banc, dismissed as moot)',
+            items: {
+              type: 'object',
+              required: ['event'],
+              properties: {
+                event: { type: 'string', description: 'what it did, in a few words' },
+                citation: { type: 'string', description: 'reporter cite, or docket number and court, as far as known' },
+                date: { type: 'string' },
+                readThisRun: { type: 'boolean', description: 'true only if YOU opened that later order or opinion and read the operative words' },
+              },
+            },
+          },
           notes: { type: 'string' },
         },
       },
@@ -537,6 +608,20 @@ const REFUTE_SCHEMA = {
     correctedCitation: { type: 'string' },
     quoteAccurate: { type: 'boolean' },
     currentTreatment: { type: 'string' },
+    laterHistory: {
+      type: 'array',
+      description: 'cases only: each later order or opinion IN THE SAME LITIGATION that changed this decision\'s force (vacated the judgment or the opinion, reversed, modified, granted rehearing or rehearing en banc, dismissed as moot)',
+      items: {
+        type: 'object',
+        required: ['event'],
+        properties: {
+          event: { type: 'string', description: 'what it did, in a few words' },
+          citation: { type: 'string', description: 'reporter cite, or docket number and court, as far as known' },
+          date: { type: 'string' },
+          readThisRun: { type: 'boolean', description: 'true only if YOU opened that later order or opinion and read the operative words' },
+        },
+      },
+    },
   },
 }
 
@@ -570,6 +655,16 @@ const FINAL_SCHEMA = {
     limits: { type: 'string', description: 'the complete Limits of this research section in Markdown, starting with its heading' },
   },
 }
+// The memo's body is about the law (first live run, 2026-11-30: the analysis was full of "this run",
+// "a research agent read" and "the cite-check could not extract", which is what the Limits section
+// is for).
+const BODY_RULE = `WHERE THE RESEARCH PROCESS GOES: the body of the memo states the law and what the sources say.
+It does not narrate how the research was done: no "this run", "a research agent read", "the reader",
+"the cite-check could not", "the checkers". A limit on a source goes in that source's footnote in a
+few words ("read in part: pp. 1, 4-5"; "not read; described from the 2019 opinion's account") and,
+in full, in the Limits section. The two exceptions: a source the question names that was not read
+in full gets ONE plain sentence in the body where the memo discusses it, and a conclusion that
+depends on an unread or partly read source says so in the sentence that states it.`
 const EDIT_RULES = `HOW TO RETURN CHANGES — you do NOT return the memo. You return a list of edits, and a script applies
 each one to the memo exactly as you wrote it. Text that no edit names stays as it is, so there is
 nothing to preserve by retyping it.
@@ -725,6 +820,19 @@ vectors too, but do not let them crowd out this direct lane — a run that maps 
 literatures and misses the on-point one has failed the assignment. Tag this vector's goal with
 "[DIRECT-ANSWER]".` : ''}
 
+MUST-READ SOURCES (mustRead): list every specific source that the QUESTION or the EXTRA CONTEXT
+names, or plainly points to as something the memo has to deal with: a named case, statute or
+article, or EACH member of a specific set of documents the question is built around ("the OLC
+opinions on X from 1995, 2007 and 2019" is three entries). Describe each one precisely enough for
+a researcher to find that one document (issuer or court, title or subject, date; a citation only
+if the question gives it or you are certain of it). These are read in full whatever the search
+ranks them. ONE DOCUMENT PER ENTRY, always: an entry such as "the later D.C. Circuit proceedings:
+the panel opinion, the en banc opinion, the order granting rehearing" is three entries, one for
+each ruling, because each entry is handed to one reader who reads one document. If the question
+points to a set without listing its members, list the members you can identify, each on its own.
+Do NOT list sources you merely expect to be relevant: those go in keyAuthorities.
+Leave it empty if the question names none. At most ${MUST_READ_CAP}.
+
 Also CLASSIFY the question (methodClass + historical):
 - methodClass: "doctrinal" (what the law is / how courts decide) or "scholarly" (literature
   mapping, theory, intellectual history). A doctrinal question researched for an academic audience
@@ -738,7 +846,7 @@ era, and the most recent developments. A question-worded search alone will clust
 canon and miss the early material.
 ${tempFiles('scope')}
 ${SOURCES}`,
-  { schema: PLAN_SCHEMA, phase: 'Scope', effort: 'medium' }
+  withMainModel({ schema: PLAN_SCHEMA, phase: 'Scope', effort: 'medium' })
 ))
 const vectors = (plan.searchVectors || []).slice(0, VECTOR_CAP)
 // Assemble the analytical-method brief for Draft/Finalize from Scope's classification.
@@ -880,6 +988,31 @@ for (const s of surveys.filter(Boolean)) {
 const pool = [...poolMap.values()]
 log(`Survey collected ${pool.length} distinct candidates (search-only, nothing fetched yet).`)
 
+// Must-read sources (1.6.27). A question built around a known set of documents used
+// to have them ranked like any other candidate: a 2026-11 lean run on a question about a series
+// of OLC opinions read 7 of 54 candidates and never opened three of the opinions the question was
+// about. The sources Scope finds NAMED in the question or the notes are read whatever triage
+// ranks, outside the read cap, and one that cannot be opened is a headline limit of the memo.
+// A named source the survey also found (same string, or same reporter cite) is that candidate;
+// otherwise it joins the pool as described, and its reader finds it.
+const TRIPLE_KEYS = (x) => [...String(x || '').matchAll(/\b(\d{1,3})\s+([A-Z][A-Za-z.' ]{0,18}?)\s+(\d{1,5})\b/g)].map((m) => `${m[1]} ${m[2].toLowerCase().replace(/[^a-z0-9]/g, '')} ${m[3]}`)
+const mustAll = (plan.mustRead || []).filter((m) => m && typeof m.source === 'string' && m.source.trim())
+const mustNamed = mustAll.slice(0, MUST_READ_CAP)
+let mustIdx = []
+for (const m of mustNamed) {
+  const ks = TRIPLE_KEYS(m.source)
+  let i = pool.findIndex((c) => norm(c.citation) === norm(m.source))
+  if (i < 0 && ks.length) i = pool.findIndex((c) => TRIPLE_KEYS(c.citation).some((k) => ks.includes(k)))
+  if (i < 0) {
+    i = pool.length
+    pool.push({ kind: m.kind || 'other', citation: m.source.trim(), why: m.why || 'named in the question', authority: 'high' })
+    poolMap.set(norm(m.source), pool[i])
+  }
+  pool[i] = { ...pool[i], mustRead: true }
+  if (!mustIdx.includes(i)) mustIdx.push(i)
+}
+if (mustIdx.length) log(`Scope found ${mustIdx.length} source${mustIdx.length === 1 ? '' : 's'} named in the question — read in full whatever triage ranks, outside the read cap.`)
+
 // ---- Phase 3: READ — triage, then fully read each chosen source ONCE -------
 // Triage (no tools): pick the READ_CAP candidates most worth a full read. What gets read is the
 // memo's evidentiary base, so this judgment call runs on Sonnet, not the scout model. Since 1.6.26
@@ -887,10 +1020,15 @@ log(`Survey collected ${pool.length} distinct candidates (search-only, nothing f
 // not open.
 let selectedIdx = []
 let backupIdx = []
-if (pool.length > READ_CAP) {
+const mustDropped = new Set() // a named entry that turned out to be a candidate the survey found
+if (pool.length - mustIdx.length > READ_CAP) {
   const triage = await agent(
     `You are triaging search results for a ${OUTPUT} legal memo. From the candidate list, choose the
-${READ_CAP} sources MOST worth reading in full. Optimize for: directly on-point to the question,
+${READ_CAP} sources MOST worth reading in full${mustIdx.length ? ` IN ADDITION to the entries marked MUST READ, which
+are already selected: never return a MUST READ index in your list, and never spend a pick on a
+candidate that is the same document as a MUST READ entry. Where another candidate IS the same
+document as a MUST READ entry (the survey found it under its full citation), report the pair in
+sameAs so that one copy is read` : ''}. Optimize for: directly on-point to the question,
 authoritativeness (landmark cases / leading scholarship), and COVERAGE across the distinct issues —
 avoid picking five sources that all make the same point. CENTRALITY FIRST: any candidate that
 treats the question's NAMED PHENOMENON as its own object (flagged as central/direct-answer in the
@@ -911,22 +1049,36 @@ QUESTION: ${QUESTION}
 ISSUES: ${(plan.issues || []).join(' | ')}
 
 CANDIDATES:
-${pool.map((c, i) => `[${i}] (${c.authority || '?'}) ${c.citation} — ${c.why || ''}`).join('\n')}`,
+${pool.map((c, i) => `[${i}] ${c.mustRead ? '[MUST READ: named in the question] ' : ''}(${c.authority || '?'}) ${c.citation} — ${c.why || ''}`).join('\n')}`,
     { schema: TRIAGE_SCHEMA, label: 'triage', phase: 'Read', model: READ_MODEL, effort: 'low' }
   ).catch(() => null)
   // agent() returns null when the agent dies (it rejects only when the budget is spent), so the
   // .catch alone left `triage.selected` to throw a TypeError after the surveys were paid for.
   // Indices are de-duplicated: a repeated index read the same source twice.
-  const ranked = [...new Set((triage?.selected || []).filter((i) => Number.isInteger(i) && i >= 0 && i < pool.length))]
+  // A named source the survey also found under another description: read the survey's copy (it
+  // has the URL), once. The named entry's own slot is dropped.
+  const valid = (i) => Number.isInteger(i) && i >= 0 && i < pool.length
+  for (const p of (triage?.sameAs || [])) {
+    if (!p || !valid(p.mustRead) || !valid(p.candidate) || p.mustRead === p.candidate) continue
+    const at = mustIdx.indexOf(p.mustRead)
+    if (at < 0 || mustIdx.includes(p.candidate)) continue
+    pool[p.candidate] = { ...pool[p.candidate], mustRead: true }
+    mustIdx[at] = p.candidate
+    mustDropped.add(p.mustRead)
+  }
+  const ranked = [...new Set((triage?.selected || []).filter((i) => valid(i) && !mustIdx.includes(i) && !mustDropped.has(i)))]
   selectedIdx = ranked.slice(0, READ_CAP)
   backupIdx = ranked.slice(READ_CAP, READ_CAP + REFILL_CAP)
   if (!triage) log('Triage agent returned nothing — falling back to survey order for the read list.')
 }
 // With no ranking from triage, survey order supplies the picks and the backups alike.
 if (!selectedIdx.length) {
-  selectedIdx = pool.slice(0, READ_CAP).map((_, i) => i)
-  backupIdx = pool.slice(READ_CAP, READ_CAP + REFILL_CAP).map((_, i) => READ_CAP + i)
+  const rest = pool.map((_, i) => i).filter((i) => !mustIdx.includes(i) && !mustDropped.has(i))
+  selectedIdx = rest.slice(0, READ_CAP)
+  backupIdx = rest.slice(READ_CAP, READ_CAP + REFILL_CAP)
 }
+// The named sources go first and are never trimmed.
+selectedIdx = [...mustIdx, ...selectedIdx]
 // Budget check: trim the read list (worst-ranked first) rather than die before Draft. The floor
 // scales with declared issues on historical questions so trimming can't zero out whole eras.
 // Degradation events are collected so the run can return an honest exit state (ported from the
@@ -936,21 +1088,28 @@ if (!selectedIdx.length) {
 const degradation = []
 const coverageGaps = []
 const plannedReads = selectedIdx.length
-while (selectedIdx.length > READ_FLOOR && tight(RESERVE_DRAFT + RESERVE_FINALIZE + selectedIdx.length * PER_READ)) selectedIdx.pop()
+while (selectedIdx.length > Math.max(READ_FLOOR, mustIdx.length) && tight(RESERVE_DRAFT + RESERVE_FINALIZE + selectedIdx.length * PER_READ)) selectedIdx.pop()
 if (selectedIdx.length < plannedReads) {
   degradation.push(`reads trimmed ${plannedReads} → ${selectedIdx.length} (budget)`)
   log(`Budget tight — trimmed full reads ${plannedReads} → ${selectedIdx.length} (floor ${READ_FLOOR}).`)
 }
-const selectedSet = new Set(selectedIdx)
+const selectedSet = new Set([...selectedIdx, ...mustDropped])
 const toRead = selectedIdx.map((i) => pool[i])
-log(`Triaged to ${toRead.length} sources for full reads (of ${pool.length} candidates; ${backupIdx.length} backup${backupIdx.length === 1 ? '' : 's'} ranked).`)
+log(`Triaged to ${toRead.length} sources for full reads${mustIdx.length ? ` (${mustIdx.length} named in the question)` : ''} (of ${pool.length} candidates; ${backupIdx.length} backup${backupIdx.length === 1 ? '' : 's'} ranked).`)
 
 // Read each selected source exactly once (Lever 1: fetch-once).
-const readPrompt = (c) => `You are extracting from ONE legal source. Fetch and read it, then report.
+const readPrompt = (c, slotKind = 'rd') => `You are extracting from ONE legal source. Fetch and read it, then report.
 
 OVERALL QUESTION: ${QUESTION}
 SOURCE TO READ: ${c.citation}
-URL: ${c.url || '(none — find it via a single WebSearch, then fetch)'}
+${c.mustRead ? `NAMED IN THE QUESTION: the person asking named this source, and the memo has to deal with it. The
+line above may be a description, not a citation: identify the one document it means first (one
+WebSearch if needed), and report its precise citation as printed on the document itself.
+Set isNamedSource=true only if what you read IS that document. If you could open only something
+else (a summary or description of it, a later document quoting it, a different memorandum), report
+what you did read in the ordinary fields, with ITS citation, set isNamedSource=false, and say in
+fetchNote what you found and where the named document might be.
+` : ''}URL: ${c.url || '(none — find it via a single WebSearch, then fetch)'}
 ${c.zoteroKey ? `ZOTERO KEY: ${c.zoteroKey} — this source is in the user's Zotero library. Load the
 Zotero tools (ToolSearch query "select:mcp__zotero__zotero_item_fulltext") and read the full text
 from there instead of the web. If that fails, fall back to the web instructions below.` : ''}
@@ -985,8 +1144,30 @@ INSTRUCTIONS:
   "never"), and any corrections or caveats it has already established (into limitation). Say in
   fetchNote that this is a local research memo, not citable authority. This lets the draft build
   on prior work instead of silently re-asserting claims it already qualified.
+- A PDF WITH NO TEXT LAYER (a scan; the capped fetcher says it has no extractable text): do not
+  give up and do not sample a few pages. Save it to a temporary file and read it as page images
+  with the Read tool and its pages parameter (load Read via ToolSearch "select:Read"): every page
+  when the document is short, and for a long one every page that bears on the question.
+- READ THE DOCUMENT ITSELF. For a court opinion, read its text (CourtListener, LII, Justia, or
+  a court's own site). An analysis tool's answer about
+  the opinion is a way to FIND a passage, not a read of the opinion.
+- readBasis: report HOW you read it, honestly. "full-text" = you had the whole document in its own
+  words. "partial" = only some pages or an excerpt (say which, and why, in readBasisNote).
+  "analysis-tool" = you had only another model's or tool's account of it (name the tool in
+  readBasisNote). opened=true with readBasis "partial" or "analysis-tool" is an honest answer and
+  far better than calling it a full read.
 - Extract: the precise citation, the key proposition it establishes, ONE short verbatim quote that
   supports it, and a pinpoint cite. Set opened=true.
+- PASSAGES: besides the one quote, return up to ${c.mustRead ? 8 : 3} verbatim passages that carry the
+  source's reasoning on the question (its rule, its reasons, its limits, what it says of the
+  other authorities). Each gets ITS OWN pinpoint, one page and not a range, and its speaker:
+  whose words they are. For a case that means which opinion the passage sits in (the opinion of
+  the court and its author, a concurrence, a dissent), checked against the heading the passage
+  falls under, not assumed. The memo will quote from these and attribute them by this field.
+- KEEP THE TEXT: when you had the source's text in a file (the capped fetcher with --out, a saved
+  download), keep the file, named as TEMPORARY FILES says, and return its path in textFile. A
+  script checks the memo's quotations against it afterward. Do not write a file by hand to do
+  this, and leave textFile empty when you read page images or a tool's output.
 - Also extract (one line each, ONLY from text you actually read — leave empty otherwise):
   * posture — is the proposition a holding, dicta, alternative reasoning, an ARGUENDO concession
     or assumption ("conceding that..."), a concurrence, a dissent, or a NONPRECEDENTIAL
@@ -1005,7 +1186,7 @@ INSTRUCTIONS:
   one-line relevance from the search snippet ONLY. Do NOT supply a proposition, holding, quote, or
   pin cite from memory; leave them empty.
 - Never invent anything. Verbatim means verbatim.
-${tempFiles(slotOf('rd', `${c.citation || ''}|${c.url || ''}`))}
+${tempFiles(slotOf(slotKind, `${c.citation || ''}|${c.url || ''}`))}
 ${BLUEBOOK}
 ${SOURCES}`
 
@@ -1045,15 +1226,90 @@ for (let round = 1; round <= 2; round++) {
   refilled += n
   if (n < want) break
 }
+// A second try for a source the question names (first live run, 2026-11-30: the reader for the 1971
+// Rehnquist memorandum hit a scanned PDF with no text layer and came back with a summary held in
+// another archive; a later agent read three of the memorandum's nine pages). A named source that
+// was not opened, turned out to be a different document, or was read only in part or through an
+// analysis tool gets ONE more reader with a wider search and a higher fetch cap. What the first
+// reader did open is kept as an ordinary finding.
+const namedScore = (r) => (!r || !r.opened ? -1 : r.isNamedSource === false ? 0 : 1 + (BASIS_RANK_EARLY[r.readBasis] !== undefined ? BASIS_RANK_EARLY[r.readBasis] : 2))
+const extraReads = []
+let namedRetries = 0
+{
+  const need = toRead.slice(0, mustIdx.length).map((c, i) => ({ c, i })).filter(({ i }) => namedScore(readResults[i]) < 3)
+  let n = need.length
+  while (n > 0 && tight(RESERVE_DRAFT + RESERVE_FINALIZE + n * PER_READ)) n--
+  if (n < need.length) degradation.push(`${need.length - n} source${need.length - n === 1 ? '' : 's'} named in the question not given a second read attempt (budget)`)
+  if (n) {
+    log(`${need.length} source${need.length === 1 ? '' : 's'} named in the question not read in full — one more attempt at ${n === need.length ? 'each' : n} with a wider search.`)
+    const why = (r) => !r ? 'died without reporting'
+      : !r.opened ? `could not open it${r.fetchNote ? ` (${r.fetchNote})` : ''}`
+        : r.isNamedSource === false ? `could open only a different document (${r.citation || 'not identified'})${r.fetchNote ? `; its note: ${r.fetchNote}` : ''}`
+          : `read it only ${r.readBasis === 'analysis-tool' ? "through an analysis tool's account" : 'in part'}${r.readBasisNote ? ` (${r.readBasisNote})` : ''}${r.url ? `, at ${r.url}` : ''}`
+    const retryPrompt = (c, old) => `${readPrompt(c, 'nr')}
+
+SECOND ATTEMPT AT A SOURCE NAMED IN THE QUESTION. A first reader ${why(old)}. Try harder, still
+bounded. This overrides the caps above for this one source: up to THREE WebSearches with varied
+phrasings (the title in quotation marks, the author and date, the issuing office) and up to FIVE
+fetch attempts. Look where such documents live: the issuing court's or agency's own site and
+reading room, govinfo, CourtListener, a presidential library, a FOIA collection (the Knight First
+Amendment Institute's OLC opinions, the Federation of American Scientists), HathiTrust, or a
+congressional hearing record that reprints it. If the first reader named a copy it could not
+fully read, start with that copy. A scanned PDF must be read as page images, every page (the
+instruction above). Report readBasis and isNamedSource exactly as they are.`
+    const rs = await parallel(need.slice(0, n).map(({ c, i }) => () => agent(retryPrompt(c, readResults[i]), {
+      label: `named-retry:${(c.citation || '').slice(0, 50)}`,
+      phase: 'Read',
+      schema: READ_SCHEMA,
+      model: READ_MODEL,
+      effort: 'medium',
+    })))
+    namedRetries = n
+    rs.forEach((r, j) => {
+      const { i } = need[j]
+      const old = readResults[i]
+      if (r && namedScore(r) > namedScore(old)) {
+        if (old && old.opened) extraReads.push(old)
+        readResults[i] = r
+      }
+    })
+  }
+}
 // Selected sources whose reader died twice. They used to vanish: dropped from the read results
 // and, being "selected", excluded from the unread leads too, so triage's top pick could be
 // missing from the draft's findings with the run still "complete" (2026-11-15 review). They are
 // carried as unread leads and counted as a coverage gap.
 const deadReads = toRead.filter((_, i) => !readResults[i])
+// The named sources are the first mustIdx.length entries of toRead (never trimmed). Each one that
+// was not opened is a headline limit: the memo is about a source nobody read.
+const mustReport = toRead.slice(0, mustIdx.length).map((c, i) => {
+  const r = readResults[i]
+  if (r && !(r.opened && r.isNamedSource === false)) r.mustRead = true
+  else if (r) r.readInPlaceOf = c.citation
+  // A reader that could open only a different document (first live run, 2026-11-30: a Ford Library
+  // summary in place of the 1971 Rehnquist memorandum, reported in the citation field as "NOT the
+  // named source") read something, but not the source the question names.
+  const other = !!(r && r.opened && r.isNamedSource === false)
+  return {
+    source: c.citation,
+    citation: r && r.opened && !other ? r.citation : '',
+    opened: !!(r && r.opened) && !other,
+    basis: r && r.opened && !other ? (BASIS_RANK_EARLY[r.readBasis] !== undefined ? r.readBasis : 'full-text') : 'unread',
+    basisNote: (r && r.readBasisNote) || '',
+    note: !r ? 'the reading agent failed twice' : other ? `the reader could open only a different document: ${r.citation || '(not identified)'}${r.fetchNote ? ` — ${r.fetchNote}` : ''}` : (r.fetchNote || ''),
+  }
+})
+const mustMissed = mustReport.filter((m) => !m.opened)
+if (mustAll.length > mustNamed.length) coverageGaps.push(`the question names ${mustAll.length} sources; only the first ${MUST_READ_CAP} were guaranteed a read`)
+for (const m of mustMissed) coverageGaps.push(`A SOURCE NAMED IN THE QUESTION WAS NOT READ: ${m.source}${m.note ? ` (${m.note})` : ''}`)
+const mustWeak = mustReport.filter((m) => m.opened && m.basis !== 'full-text')
+const weakWord = (m) => (m.basis === 'analysis-tool' ? "KNOWN ONLY THROUGH AN ANALYSIS TOOL'S ACCOUNT" : 'READ ONLY IN PART')
+for (const m of mustWeak) coverageGaps.push(`A SOURCE NAMED IN THE QUESTION WAS ${weakWord(m)}: ${m.source}${m.basisNote ? ` (${m.basisNote})` : ''}`)
+if (mustReport.length) log(`Sources named in the question: ${mustReport.length - mustMissed.length} of ${mustReport.length} read.`)
 
 // Findings = the fully-read sources, PLUS the un-selected candidates carried as unread leads
 // (Lever 2: breadth without paying to fetch them — the draft may mention, but must hedge, these).
-const readFindings = readResults.filter(Boolean)
+const readFindings = [...readResults.filter(Boolean), ...extraReads]
 // Citation-network harvest: authorities the fully-read sources themselves rely on. Nearly free —
 // the reader already had the text in context — and approximates Westlaw's cited-reference
 // expansion. These join the unread-leads pool (hedged in the draft, cite-checked if cited).
@@ -1088,6 +1344,19 @@ const HARVEST_SLOTS = Math.min(harvestOrdered.length, Math.ceil(LEADS_CAP / 3))
 const harvestLeads = harvestOrdered.slice(0, HARVEST_SLOTS)
 const leads = [...deadReadLeads, ...poolLeads.slice(0, Math.max(0, LEADS_CAP - HARVEST_SLOTS - deadReadLeads.length)), ...harvestLeads]
 const findings = [...readFindings, ...leads]
+// How each opened source was read (first live run, 2026-11-30: two named D.C. Circuit opinions were
+// "read" only through a research tool's analysis of them, and three pages of a nine-page scanned memorandum,
+// and all of it counted as read in full). A reader that says nothing is taken at its word as a
+// full read, as before.
+const BASIS_RANK = { 'full-text': 2, 'partial': 1, 'analysis-tool': 0 }
+const basisOfFinding = (f) => (f && f.opened ? (BASIS_RANK[f.readBasis] !== undefined ? f.readBasis : 'full-text') : 'unread')
+const BASIS_LABEL = (f) => {
+  const b = basisOfFinding(f)
+  const note = f.readBasisNote ? `: ${f.readBasisNote}` : ''
+  if (b === 'partial') return `(read IN PART only${note}. Say so in its footnote, and rest nothing on a part that was not read)`
+  if (b === 'analysis-tool') return `(NOT read: known only through an analysis tool's account${note}. Treat like an unread source, except that a verbatim quote the tool returned as a quote may be used; say so in its footnote)`
+  return '(read in full)'
+}
 const openedCount = readFindings.filter((f) => f.opened).length
 log(`Read ${openedCount} of ${READ_TARGET} planned sources in full${refilled ? ` (${refilled} replacement read${refilled === 1 ? '' : 's'} attempted)` : ''}; carrying ${leads.length} unread leads (${harvestLeads.length} of ${citedWithin.length} harvested from within read sources${deadReads.length ? `; ${deadReads.length} selected source(s) unread after a reader failure` : ''}).`)
 
@@ -1107,11 +1376,12 @@ const memoFormat =
 const bundle = findings
   .map(
     (f, i) =>
-      `[${i}] ${f.citation} ${f.opened ? '(read in full)' : '(from search extract — UNREAD)'}\n  URL: ${f.url || ''}\n  Kind: ${f.kind || '?'} ${f.court || ''} ${f.year || ''}\n  Proposition: ${f.proposition}\n  Holding: ${f.holding || '(n/a)'}\n  Quote: ${f.quote || '(none)'} ${f.pincite ? '@ ' + f.pincite : ''}${
+      `[${i}] ${f.citation} ${f.opened ? BASIS_LABEL(f) : '(from search extract — UNREAD)'}${f.mustRead ? ` [NAMED IN THE QUESTION${f.opened ? '' : ': it could NOT be opened, so say so where the memo would have discussed it'}]` : ''}${f.readInPlaceOf ? ` [READ IN PLACE OF A SOURCE NAMED IN THE QUESTION, which could NOT be opened: ${f.readInPlaceOf}. Say in the memo that the named source itself was not read, and never cite this document as if it were that one]` : ''}\n  URL: ${f.url || ''}\n  Kind: ${f.kind || '?'} ${f.court || ''} ${f.year || ''}\n  Proposition: ${f.proposition}\n  Holding: ${f.holding || '(n/a)'}\n  Quote: ${f.quote || '(none)'} ${f.pincite ? '@ ' + f.pincite : ''}${
         f.posture ? `\n  Posture: ${f.posture}` : ''
       }${f.bearing ? `\n  Bearing on the question: ${f.bearing}` : ''}${f.limitation ? `\n  Limitation/adverse: ${f.limitation}` : ''}${
         f.separateOpinions ? `\n  Separate opinions: ${f.separateOpinions}` : ''
-      }${f.significance ? `\n  Adds: ${f.significance}` : ''}`
+      }${f.significance ? `\n  Adds: ${f.significance}` : ''}${
+        (f.passages || []).filter((x) => x && x.quote).slice(0, 8).map((x) => `\n  Passage [${x.speaker || 'speaker not stated'}]${x.pincite ? ` @ ${x.pincite}` : ''}: "${x.quote}"${x.point ? ` (${x.point})` : ''}`).join('')}`
   )
   .join('\n\n')
 
@@ -1138,6 +1408,18 @@ RULES:
 - A finding whose fetchNote marks it a LOCAL RESEARCH MEMO is a map, not authority: you may use it
   to structure coverage, but cite the underlying authorities, never the memo itself.
 - Candid about contrary authority and weaknesses; thoughtful analysis over advocacy.
+- QUOTATIONS: quote only words that appear in a finding's Quote or one of its Passages, exactly as
+  given, with that passage's own pinpoint. A Passage names its speaker. Words from a concurrence
+  or a dissent are attributed to it in the sentence and in the citation's parenthetical; words
+  from the opinion of the court never carry a separate-opinion parenthetical; words the source
+  is itself quoting are attributed to whom it quotes. Where the findings give no passage for a
+  point, state the point in your own words with the citation and no quotation marks.
+- ${BODY_RULE}
+- FOOTNOTES in a footnoted memo: number them 1, 2, 3 in the order they first appear, one number
+  per note (no 3a, 3b), and give a pinpoint page for a quotation, never a range of ten pages.
+- A finding marked [NAMED IN THE QUESTION] is a source the person asking pointed to. The memo
+  must deal with each one by name. One that could not be opened is not skipped and not described
+  from memory: say in the text that this run could not read it.
 
 SKELETON BEFORE PROSE (do this FIRST; return it via the skeleton field):
 Before writing any prose, build the analytical skeleton — for each issue: the conclusion, the
@@ -1170,7 +1452,7 @@ After the memo:
 ${bundle || '(none)'}
 
 Return the memo draft (Markdown), the cited authorities, and any missing authorities.`,
-  { schema: DRAFT_SCHEMA, phase: 'Draft', effort: 'high' }
+  withMainModel({ schema: DRAFT_SCHEMA, phase: 'Draft', effort: 'high' })
 ))
 
 const cited = (draft.citedAuthorities || []).filter((c) => c && c.citation)
@@ -1209,7 +1491,7 @@ QUESTION: ${QUESTION}
 
 === DRAFT ===
 ${draft.memoDraft || ''}`,
-    { schema: EDITS_SCHEMA, label: 'calibrate:thesis', phase: 'Draft', effort: 'high' }
+    withMainModel({ schema: EDITS_SCHEMA, label: 'calibrate:thesis', phase: 'Draft', effort: 'high' })
   ).catch(() => null)
   if (cal && Array.isArray(cal.edits) && cal.edits.length) {
     const r = await applyWithRepair(draft.memoDraft, cal.edits, 'calibration', 'Draft')
@@ -1272,11 +1554,7 @@ ${SOURCES}`
   log(`Gap-fill recovered ${gapFindings.length} of ${missing.length}.`)
 }
 
-// ---- Phase 5: verify ONLY the cited authorities (+ gap-fill finds) ---------
-phase('Verify')
-// gi = stable global index used to join verdicts back to authorities. wasRead marks authorities a
-// research agent already opened and quoted THIS run — cite-checkers skip existence re-confirmation
-// for those and spend their effort on citation format + negative treatment.
+// ---- Which cited authorities did a reader open? ------------------------------------------------
 // Matched on the reporter cite, not the whole string (second live run, 2026-11-16): a reader
 // returns its citation with pincites, a parallel cite or an opinion parenthetical
 // ("364 U.S. 587, 596-97", "595 U.S. 360 (2022) (Kavanaugh, J., concurring…)"), the Draft cites
@@ -1291,13 +1569,123 @@ for (const f of readFindings.filter((f) => f.opened)) {
   for (const k of citeKeys(f.citation)) readKeys.add(k)
 }
 const wasReadThisRun = (citation) => readKeys.has(norm(citation)) || citeKeys(citation).some((k) => readKeys.has(k))
+// The best basis on which any reader opened this citation (the same matching as wasReadThisRun).
+const readBasisFor = (citation) => {
+  const ks = citeKeys(citation)
+  const hits = readFindings.filter((f) => f.opened && (norm(f.citation) === norm(citation) || citeKeys(f.citation).some((k) => ks.includes(k))))
+  if (!hits.length) return 'full-text'
+  return hits.map(basisOfFinding).sort((a, b) => BASIS_RANK[b] - BASIS_RANK[a])[0]
+}
+
+// ---- Phase 4.6 (opt-in, args.readCited): read what the draft cites --------------------------
+// The draft may cite a source no reader opened, hedged, on the strength of a search result. A lean
+// run in 2026-11 cited 44 authorities and had read 7. With readCited set, each such authority (the
+// load-bearing ones, or all of them) gets one reader AFTER the draft, which is told what the memo
+// says the source establishes and reports whether the source supports it. The results go to the
+// passes that already change the memo after the draft: one that does not support the memo's
+// statement, or supports it only with a qualification, changes what the memo can claim and goes to
+// the session-model call-in; one that supports it only loses its hedge, in Finalize.
+// The readers come after the draft, so the Draft prompt is no larger than before.
+const CITED_READ_SCHEMA = {
+  ...READ_SCHEMA,
+  properties: {
+    ...READ_SCHEMA.properties,
+    support: {
+      type: 'string',
+      enum: ['supports', 'supports-with-qualification', 'does-not-support', 'not-addressed'],
+      description: 'does the source, as you read it, support what the memo says it establishes? leave empty if you could not open it',
+    },
+    supportNote: {
+      type: 'string',
+      description: 'one or two sentences: what the source actually says on the point, with the pincite; for anything other than "supports", what the memo should say instead',
+    },
+  },
+}
+// Same source? A reader may come back with a different reporter cite than the draft's (the search
+// result had the volume wrong, or the reader opened another case). Then the draft's citation was
+// not read, and the cite-check must do its full existence check on it.
+const sameSource = (a, b) => {
+  const ka = citeKeys(a), kb = citeKeys(b)
+  return !ka.length || !kb.length || ka.some((k) => kb.includes(k))
+}
+const citedReads = new Map() // index in `cited` -> what the reader returned (opened sources only)
+const citedUnread = cited.map((c, i) => ({ c, i })).filter(({ c }) => !wasReadThisRun(c.citation))
+let citedReadsAttempted = 0
+let citedReadsFailed = 0
+if (READ_CITED !== 'off' && citedUnread.length) {
+  const seen = new Set()
+  const inScope = citedUnread
+    .filter(({ c }) => READ_CITED === 'all' || c.loadBearing)
+    .filter(({ c }) => { const k = citeKeys(c.citation)[0] || norm(c.citation); if (seen.has(k)) return false; seen.add(k); return true })
+    .sort((a, b) => (b.c.loadBearing ? 1 : 0) - (a.c.loadBearing ? 1 : 0)) // the ones the memo rests on first
+  const want = Math.min(inScope.length, READ_CITED_CAP)
+  if (inScope.length > want) coverageGaps.push(`${inScope.length - want} cited authorit${inScope.length - want === 1 ? 'y' : 'ies'} beyond the ${READ_CITED_CAP}-read limit of the read-what-you-cite pass were not read`)
+  // Asked for by the user, so with no user budget the soft cap grows to cover it, as it does for
+  // the cite-check. With a user budget the pass is trimmed to what fits.
+  if (!budget.total && want) {
+    SOFT_CAP += want * PER_READ
+    log(`Soft cap raised by ${want * PER_READ} output tokens to cover reading ${want} cited authorit${want === 1 ? 'y' : 'ies'} (now ${SOFT_CAP}).`)
+  }
+  let n = want
+  while (n > 0 && tight(RESERVE_FINALIZE + n * PER_READ)) n--
+  if (n < want) {
+    degradation.push(`${want - n} cited authorit${want - n === 1 ? 'y' : 'ies'} not read after drafting (budget)`)
+    log(`Budget tight — ${want - n} of the ${want} cited authorities to be read after drafting were not attempted.`)
+  }
+  const batch = inScope.slice(0, n)
+  if (batch.length) {
+    log(`Reading ${batch.length} cited authorit${batch.length === 1 ? 'y' : 'ies'} the draft cites unread (${READ_CITED === 'all' ? 'every cited authority' : 'the load-bearing ones'}; ${citedUnread.length} of ${cited.length} cited were unread).`)
+    // The search pool may hold the URL or the Zotero key the draft's own entry lacks.
+    const poolFor = (c) => {
+      const ks = citeKeys(c.citation)
+      return pool.find((p) => norm(p.citation) === norm(c.citation)) || (ks.length ? pool.find((p) => citeKeys(p.citation).some((k) => ks.includes(k))) : undefined)
+    }
+    const citedReadPrompt = (c) => {
+      const p = poolFor(c) || {}
+      return `${readPrompt({ kind: c.kind || p.kind, citation: c.citation, url: c.url || p.url, zoteroKey: p.zoteroKey }, 'rc')}
+
+THE MEMO ALREADY CITES THIS SOURCE, UNREAD. A draft memo cites it on the strength of a search
+result or another source's description; nobody has opened it. Besides the fields above, report:
+- support: does the source, as you read it, support what the memo says it establishes?
+  "supports" — it says that, in the opinion or section the memo attributes it to.
+  "supports-with-qualification" — true only with a limit, condition or narrower scope that the
+  memo's statement leaves out, or the passage is dicta, a concurrence or a dissent.
+  "does-not-support" — the source says something else or the opposite.
+  "not-addressed" — the source is real but does not speak to the point.
+- supportNote: one or two sentences on what the source actually says on the point, with the
+  pincite; for anything other than "supports", what the memo should say instead.
+Leave both empty if you could not open the source.
+WHAT THE MEMO SAYS IT ESTABLISHES: ${c.proposition || '(the draft gave no proposition; judge against the overall question)'}`
+    }
+    const citedLabel = (c) => `cited-read:${(c.citation || '').slice(0, 50)}`
+    const results = await parallel(batch.map(({ c }) => () => retryOnce(citedLabel(c), () => agent(citedReadPrompt(c), {
+      label: citedLabel(c),
+      phase: 'Read',
+      schema: CITED_READ_SCHEMA,
+      model: READ_MODEL,
+      effort: 'low',
+    }))))
+    citedReadsAttempted = batch.length
+    results.forEach((r, j) => { if (r && r.opened) citedReads.set(batch[j].i, r) })
+    citedReadsFailed = batch.length - citedReads.size
+    if (citedReadsFailed) coverageGaps.push(`${citedReadsFailed} cited authorit${citedReadsFailed === 1 ? 'y' : 'ies'} could not be opened for the read after drafting — still cited from a search result, and hedged`)
+    log(`Read after drafting: ${citedReads.size} of ${batch.length} opened.`)
+  }
+}
+
+// ---- Phase 5: verify ONLY the cited authorities (+ gap-fill finds) ---------
+phase('Verify')
+// gi = stable global index used to join verdicts back to authorities. wasRead marks authorities a
+// research agent already opened and quoted THIS run — cite-checkers skip existence re-confirmation
+// for those and spend their effort on citation format + negative treatment.
 const toVerify = [
-  ...cited,
+  ...cited.map((c, i) => (citedReads.has(i) ? { ...c, citedRead: citedReads.get(i) } : c)),
   ...gapFindings.map((f) => ({
     citation: f.citation, url: f.url, proposition: f.proposition,
-    quote: f.quote, pincite: f.pincite, kind: f.kind, gapFill: true,
+    quote: f.quote, pincite: f.pincite, kind: f.kind, gapFill: true, readBasis: basisOfFinding(f),
   })),
-].map((c, i) => ({ ...c, gi: i, wasRead: !!c.gapFill || wasReadThisRun(c.citation) }))
+].map((c, i) => ({ ...c, gi: i, wasRead: !!c.gapFill || wasReadThisRun(c.citation) || (!!c.citedRead && sameSource(c.citation, c.citedRead.citation)) }))
+  .map((c) => ({ ...c, readBasis: !c.wasRead ? 'unread' : c.gapFill ? (c.readBasis || 'full-text') : (c.citedRead && sameSource(c.citation, c.citedRead.citation)) ? basisOfFinding(c.citedRead) : readBasisFor(c.citation) }))
 
 // Per-run, per-chunk, per-authority scratch path for source dumps (CLAUDE-07). `idx` is the
 // authority's global index, or the literal "<index>" placeholder the agent substitutes.
@@ -1357,6 +1745,12 @@ ACCESS DISCIPLINE: at most 2 access attempts per authority, via WebSearch/WebFet
 browser automation, library proxies, or SSO/login flows. If a source sits behind a paywall or bot
 wall, stop and report the strongest basis you actually reached (secondary-corroboration or
 citation-only are honest answers); do not grind on access.
+LATER HISTORY (cases): if anything you saw (the history tool, a citator, a citing opinion, the
+docket) shows a later order or opinion in the SAME litigation that changed this decision's force
+(judgment or opinion vacated, reversed, modified, rehearing or rehearing en banc granted, dismissed
+as moot), list each one in laterHistory with what it did, its citation or docket number, its date,
+and readThisRun=true only if you opened it and read the operative words. List it even if you
+could not open it: another agent will go and read it. Do not list ordinary citing cases.
 Return one verdict per authority: "verified", "needs-correction" (give correctedCitation), or
 "unverified" (could not confirm). Echo each authority's index EXACTLY as given in [brackets].
 "unverified" is a FINDING: you looked and could not confirm it, or found evidence against it. If
@@ -1544,7 +1938,10 @@ are noise; distinct_cases_returned, not row counts, is the number of citing case
 will not resolve is a search problem (python3 "${CL_TOOLS}" find "<name>" --cite "<cite>"), not a
 refutation. For a LOWER-COURT case cited for current law, also run python3 "${CL_TOOLS}" history
 "<cite>" and report in currentTreatment any reversal, vacatur or cert. disposition the docket or a
-later same-litigation opinion shows. Opinions that postdate your training data are real. For a
+later same-litigation opinion shows, and list each such event in laterHistory (what it did, its
+citation or docket number, its date; readThisRun=true only if you opened it and read the
+operative words; list it even if you could not open it, because another agent will go and read
+it). Opinions that postdate your training data are real. For a
 STATUTE, REGULATION, RULE or CONSTITUTION, none of these tools apply: existence and text are the
 official code or register (uscode.house.gov, govinfo, eCFR, the state legislature's site; LII as a
 reproduction) at the version in force on the relevant date. For an ARTICLE or BOOK, none apply
@@ -1680,6 +2077,7 @@ const refuteJob = (c) => () =>
       basis, // what the voters reported; undefined if none reported one
       correctedCitation: corrected,
       currentTreatment: treatment,
+      laterHistory: vs.flatMap((v) => (Array.isArray(v.laterHistory) ? v.laterHistory : [])),
       objections,
       notes: [...objections, ...disputed, panelNote, basis ? '' : 'basis not reported by any voter', reasons || `${refutes}/${vs.length} refute votes`].filter(Boolean).join(' | '),
     }]
@@ -1770,7 +2168,10 @@ const vFor = (c) => {
   // CourtListener / LII HTML, which this vocabulary calls a reproduction, and the checker did not
   // re-open the source: the floor is "authoritative-reproduction", a checker's own stronger
   // report stands, and the note says whose read the basis rests on (2026-11-15 review).
-  if (c.wasRead && v.verdict === 'verified') {
+  if (c.wasRead && v.verdict === 'verified' && c.readBasis === 'analysis-tool') {
+    // Known to the run only through an analysis tool: no floor, and the note says so.
+    v = { ...v, notes: [v.notes, "this run knew the source only through an analysis tool's account of it; nobody read its text"].filter(Boolean).join(' — ') }
+  } else if (c.wasRead && v.verdict === 'verified') {
     const lvl = BASIS_LEVELS.indexOf(v.basis)
     const floor = BASIS_LEVELS.indexOf('authoritative-reproduction')
     v = {
@@ -1821,6 +2222,139 @@ const checkGapReport = [
 ].join('\n')
 log(`Authorities checked: ${okCount} verified, ${fixCount} need correction, ${badCount} unverified${skipCount ? `, ${skipCount} unchecked (budget)` : ''}${refuteGaps.length || noVerdict.length ? `; ${refuteNoVotes.length + noVerdict.length} NOT CHECKED (dead checkers), ${refuteShort.length} on a short panel` : ''}.`)
 
+// ---- Phase 5.5: read the later history the checkers reported --------------------------------
+// First live run, 2026-11-30: the checkers reported, from recall, that the D.C. Circuit had granted
+// rehearing en banc in October 2020. Nobody read the order, the memo said only that it had not
+// been read, and its assessment rested on a panel ruling whose judgment that order had vacated.
+// A later order or opinion a checker lists and did not open, for an authority the memo rests on,
+// is now fetched and read by one agent, and what it did goes to the passes that revise the memo.
+const HISTORY_READ_CAP = 6
+const HISTORY_SCHEMA = {
+  type: 'object',
+  required: ['opened'],
+  properties: {
+    opened: { type: 'boolean', description: 'true ONLY if you fetched and read the later order or opinion itself' },
+    citation: { type: 'string', description: 'the later order or opinion, cited as it is printed (docket number, court, date, and a reporter cite if it has one)' },
+    date: { type: 'string' },
+    url: { type: 'string' },
+    effect: {
+      type: 'string',
+      enum: ['judgment-vacated', 'opinion-vacated', 'reversed', 'modified', 'rehearing-granted', 'dismissed', 'affirmed', 'no-change', 'other'],
+      description: 'what it did to the earlier decision',
+    },
+    effectNote: { type: 'string', description: 'one or two sentences: what it ordered, and what force the earlier decision has after it' },
+    quote: { type: 'string', description: 'the operative sentence, verbatim' },
+    textFile: { type: 'string' },
+    fetchNote: { type: 'string' },
+  },
+}
+const historyByGi = new Map() // gi -> [{ reported, read }]
+const historyUnread = [] // reported, not read by a checker, and not read here either
+{
+  const strong = /vacat|revers|rehear|overrul|abrogat|supersed|moot|modif|dismiss|settl/i
+  // One later order is reported many times: by each of three voters, for each decision in the
+  // same litigation, in different words (second live run, 2026-11-30: 30 reports, of which the
+  // six reads allowed went to four copies of one clerk's order). An event is identified by its
+  // docket number and its month, or by its reporter cite; one agent reads it, and what it finds
+  // is attached to every authority it was reported for. A report somebody already opened this
+  // run (readThisRun, or a citation a reader opened) settles the event for everyone.
+  const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 }
+  const yearMonth = (d) => {
+    const s = String(d || '').toLowerCase()
+    const y = (s.match(/\b(19|20)\d\d\b/) || [])[0]
+    if (!y) return ''
+    const iso = s.match(/\b(?:19|20)\d\d-(\d{1,2})\b/)
+    const word = s.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?/)
+    const m = iso ? Number(iso[1]) : word ? MONTHS[word[1]] : 0
+    return m >= 1 && m <= 12 ? `${y}-${String(m).padStart(2, '0')}` : y
+  }
+  const eventKey = (h) => {
+    const cite = citeKeys(h.citation)[0]
+    if (cite) return `cite:${cite}`
+    const docket = (String(h.citation || '').match(/\b\d{2}-(?:[a-z]{2}-)?\d{2,5}\b/i) || [''])[0].toLowerCase()
+    const ym = yearMonth(h.date)
+    return docket || ym ? `docket:${docket}|${ym}` : `event:${norm(h.event)}`
+  }
+  const groups = new Map() // event key -> { h (the fullest report), ts (authorities), settled }
+  for (const t of tagged) {
+    for (const h of (Array.isArray(t.v.laterHistory) ? t.v.laterHistory : [])) {
+      if (!h || !h.event) continue
+      const k = eventKey(h)
+      const g = groups.get(k) || { h, ts: [], settled: false, wantedBy: false }
+      if (h.readThisRun === true || (h.citation && wasReadThisRun(h.citation))) g.settled = true
+      if (t.loadBearing || strong.test(h.event)) g.wantedBy = true
+      if (!g.ts.includes(t)) g.ts.push(t)
+      if (`${h.citation || ''}${h.date || ''}`.length > `${g.h.citation || ''}${g.h.date || ''}`.length) g.h = h
+      groups.set(k, g)
+    }
+  }
+  // A report with a month is preferred to one with only a year, which may be the same event again.
+  const wanted = [...groups.values()].filter((g) => !g.settled && g.wantedBy)
+    .map((g) => ({ t: g.ts.find((t) => t.loadBearing) || g.ts[0], ts: g.ts, h: g.h }))
+    .sort((a, b) => (b.ts.some((t) => t.loadBearing) ? 1 : 0) - (a.ts.some((t) => t.loadBearing) ? 1 : 0)
+      || (/-\d\d$/.test(yearMonth(b.h.date)) ? 1 : 0) - (/-\d\d$/.test(yearMonth(a.h.date)) ? 1 : 0))
+  let n = Math.min(wanted.length, HISTORY_READ_CAP)
+  if (!budget.total && n) SOFT_CAP += n * PER_READ
+  while (n > 0 && tight(RESERVE_FINALIZE + n * PER_READ)) n--
+  const batch = wanted.slice(0, n)
+  for (const w of wanted.slice(n)) historyUnread.push(w)
+  if (wanted.length > n) (wanted.length > HISTORY_READ_CAP && n === HISTORY_READ_CAP ? coverageGaps : degradation).push(`${wanted.length - n} reported later-history event${wanted.length - n === 1 ? '' : 's'} not read (${n === HISTORY_READ_CAP ? `limit of ${HISTORY_READ_CAP}` : 'budget'})`)
+  if (batch.length) {
+    log(`The checkers reported ${wanted.length} later order${wanted.length === 1 ? '' : 's'} or opinion${wanted.length === 1 ? '' : 's'} they did not read — reading ${batch.length}.`)
+    const histPrompt = ({ t, h }) => `A cite-checker reports that a later order or opinion changed the force of a decision a legal memo
+relies on, but did not read it. Find it and read it.
+
+THE DECISION THE MEMO RELIES ON: ${t.citation}
+WHAT THE CHECKER REPORTED: ${h.event}${h.citation ? `\nWHERE: ${h.citation}` : ''}${h.date ? `\nDATE: ${h.date}` : ''}
+
+- Locate the later order or opinion itself: python3 "${CL_TOOLS}" history "<the decision's cite>"
+  lists the docket entries after the decision and later same-litigation opinions; CourtListener
+  holds many orders as opinions or RECAP documents; the court's own site posts orders and
+  judgments. Up to THREE searches and FOUR fetch attempts, then stop.
+- Read its operative words and report: its citation as printed, its date, what it did to the
+  earlier decision (effect), and what force the earlier decision has after it (effectNote). Give
+  the operative sentence verbatim in quote. Distinguish an order that vacates the JUDGMENT from
+  one that vacates the OPINION, and a grant of rehearing from a decision on rehearing.
+- A docket entry whose own text states the disposition counts when the order itself is not
+  posted: opened=true, quote the entry, and say in effectNote that this is the docket entry and
+  not the order.
+- If it does not exist, or does something other than what was reported, say so: effect
+  "no-change" or "other" with the facts in effectNote. If you cannot open it, opened=false and
+  say in fetchNote what you tried. Never report from memory what an order says.
+${tempFiles(slotOf('hist', `${t.gi}|${h.citation || ''}|${h.date || ''}|${h.event}`))}
+${SOURCES}`
+    const rs = await parallel(batch.map((w) => () => retryOnce(`history-read:${(w.t.citation || '').slice(0, 40)}`, () => agent(histPrompt(w), {
+      label: `history-read:${(w.t.citation || '').slice(0, 40)}`,
+      phase: 'Verify',
+      schema: HISTORY_SCHEMA,
+      model: READ_MODEL,
+      effort: 'low',
+    }))))
+    rs.forEach((r, j) => {
+      const w = batch[j]
+      if (r && r.opened) {
+        for (const t of w.ts) {
+          if (!historyByGi.has(t.gi)) historyByGi.set(t.gi, [])
+          historyByGi.get(t.gi).push({ reported: w.h, read: r })
+        }
+      } else historyUnread.push(w)
+    })
+    log(`Later history: ${batch.length - historyUnread.filter((w) => batch.includes(w)).length} of ${batch.length} read.`)
+  }
+  if (historyUnread.length) coverageGaps.push(`${historyUnread.length} later order${historyUnread.length === 1 ? '' : 's'} or opinion${historyUnread.length === 1 ? '' : 's'} reported by a checker could not be read — named in Limits; the memo must not state the earlier decision's present force as settled`)
+}
+const historyReads = [...new Map([...historyByGi.values()].flat().map((x) => [x.read, x])).values()] // one per order read
+const historyBlock = (t) => (historyByGi.get(t.gi) || []).map(({ read: r }) =>
+  `  LATER HISTORY, read this run: ${r.citation || '(not identified)'}${r.date ? ` (${r.date})` : ''} — effect on the decision above: ${r.effect || 'not stated'}. ${r.effectNote || ''}${r.quote ? `\n  Operative words: "${r.quote}"` : ''}${r.url ? `\n  URL: ${r.url}` : ''}`).join('\n')
+const HISTORY_WEAVE = `A research agent opened and read the later order or opinion listed for it. Where the memo
+  relies on the earlier decision, state its present force accurately and with the date: what was
+  vacated (the judgment, the opinion, or both), reversed, or set for rehearing, and when. Add the
+  later history to the citation ("vacated, No. … (D.C. Cir. Oct. 15, 2020) (en banc)") and cite
+  the later order where the memo relies on it. Then check every sentence that depends on the
+  earlier decision having been in force: how long it stood, what it settled, what followed from
+  it. Correct each one, and narrow any conclusion that leaned on it.`
+const historyUnreadReport = historyUnread.map(({ t, h }) => `- ${t.citation}: a checker reports "${h.event}"${h.citation ? ` (${h.citation})` : ''}${h.date ? `, ${h.date}` : ''} — NOT READ by anyone this run`).join('\n')
+
 // ---- Phase 6: finalize -----------------------------------------------------
 phase('Finalize')
 // How a post-draft addition is woven in; shared by the call-in and the Finalize pass. Written
@@ -1860,8 +2394,45 @@ const gapReport = tagged
   )
   .join('\n')
 
+// Read what the draft cites (args.readCited): what each post-draft reader found, and how the memo
+// takes it in. Shared by the call-in and the Finalize pass, like GAP_WEAVE.
+const SUPPORT_LABEL = {
+  'supports': 'SUPPORTS the memo\'s statement',
+  'supports-with-qualification': 'supports it only WITH A QUALIFICATION',
+  'does-not-support': 'DOES NOT SUPPORT the memo\'s statement',
+  'not-addressed': 'DOES NOT ADDRESS the point',
+}
+const supportOf = (t) => SUPPORT_LABEL[t.citedRead && t.citedRead.support] || 'support not reported by the reader'
+const citedReadBlock = (t) => {
+  const r = t.citedRead
+  return `- ${t.citation} [read after drafting by a research agent | the source ${supportOf(t)} | cite-check: ${t.v.verdict}]${
+    r.citation && !sameSource(t.citation, r.citation) ? `\n  THE READER OPENED A SOURCE WITH A DIFFERENT CITATION: ${r.citation}. Treat the memo's citation as unconfirmed unless the cite-check corrected it to this.` : ''}
+  The memo cites it for: ${t.proposition || '(not stated)'}
+  What the source says: ${r.supportNote || r.proposition || '(the reader gave no note)'}
+  Quote: ${r.quote || '(none)'} ${r.pincite ? '@ ' + r.pincite : ''}${r.posture ? `\n  Posture: ${r.posture}` : ''}${r.limitation ? `\n  Limitation/adverse: ${r.limitation}` : ''}${r.separateOpinions ? `\n  Separate opinions: ${r.separateOpinions}` : ''}
+  URL: ${r.url || t.url || ''}`
+}
+const CITED_WEAVE = `The draft cited each of these from a search result or another source's description, hedged
+  as unread. A research agent has since opened and read it, so it is now part of what the memo
+  read: never describe one as unread. What to do depends on what the reader found:
+  * SUPPORTS: remove the unread hedge ("reportedly", "per its abstract", "according to a
+    summary") from the memo's use of it. Where it strengthens the sentence, you may add the
+    reader's verbatim quote with its pincite, copied exactly as given.
+  * WITH A QUALIFICATION: remove the hedge and restate the sentence so that it carries the limit,
+    condition or posture (dicta, concurrence, dissent) the reader reports.
+  * DOES NOT SUPPORT, or DOES NOT ADDRESS the point: the memo may not cite it for that statement.
+    Say what the source does say, per the reader's note, or remove the cite, and narrow any
+    conclusion that leaned on it to what the remaining authorities support.
+  * SUPPORT NOT REPORTED: remove the hedge only; change nothing else on the reader's account.
+  * COUNTS: where the memo counts the sources it read (the title, a scope note, a table, the
+    Conclusion), update every count.
+  * All of this is subject to the cite-check verdict: for an "unverified" one, state plainly what
+    the cite-check did not confirm, and let no conclusion rest on it alone.`
+
 const researchGapReport = [
   ...deadSurveys.map((j) => `- ${j.what} did not run (the search agent failed twice)`),
+  ...mustMissed.map((m) => `- A SOURCE THE QUESTION NAMES WAS NOT READ: ${m.source}${m.note ? ` (${m.note})` : ''}. Put this FIRST in Limits, in plain words, and make sure nothing in the memo describes that source as if it had been read`),
+  ...mustWeak.map((m) => `- A SOURCE THE QUESTION NAMES WAS ${weakWord(m)}: ${m.source}${m.basisNote ? ` (${m.basisNote})` : ''}. Put this near the top of Limits, and make sure the memo rests nothing on a part of it nobody read`),
   ...deadReads.map((c) => `- ${c.citation || c.url} — selected for a full read, never read (the reading agent failed twice); it appears in the findings only as an unread lead`),
 ].join('\n')
 
@@ -1887,6 +2458,14 @@ for (const t of tagged) {
     addSubstantive(t, t.v.verdict === 'unverified' ? 'POST-DRAFT ADDITION that the cite-check did NOT confirm' : 'POST-DRAFT ADDITION to weave in')
     continue
   }
+  // A source read after drafting that does not bear out what the memo says of it changes what
+  // the memo can claim. One that supports it only loses its hedge, which Finalize does.
+  if ((historyByGi.get(t.gi) || []).some(({ read: r }) => !['affirmed', 'no-change'].includes(r.effect))) {
+    addSubstantive(t, 'LATER HISTORY of this authority, read this run')
+  }
+  if (t.citedRead && t.citedRead.support !== 'supports') {
+    addSubstantive(t, `READ AFTER DRAFTING: the source ${supportOf(t)}`)
+  }
   if (!t.loadBearing) continue
   if (t.v.verdict === 'unverified') addSubstantive(t, /NOT CHECKED/.test(t.v.notes || '') ? 'load-bearing authority that NO CHECKER EXAMINED' : 'load-bearing authority that FAILED VERIFICATION')
   else if (hasNegativeTreatment(t.v.currentTreatment)) addSubstantive(t, 'NEGATIVE TREATMENT of a load-bearing authority')
@@ -1910,7 +2489,9 @@ if (callIn === 'wanted') {
   log(`Cite-check results change what the memo can claim for ${substantive.length} authorit${substantive.length === 1 ? 'y' : 'ies'} — calling in the session model for those before the ${FINALIZE_MODEL} Finalize pass.`)
   const itemBlock = ({ t, reasons }) =>
     `- ${t.citation}\n  Why it is here: ${reasons.join('; ')}\n  Cite-check: [${t.v.verdict}${t.v.basis ? ` | ${t.v.basis}` : ''} | tier: ${t.check}]${t.v.correctedCitation ? ` -> ${t.v.correctedCitation}` : ''}${t.v.currentTreatment ? ` (${t.v.currentTreatment})` : ''}${t.v.notes ? ` — ${t.v.notes}` : ''}${
-      t.gapFill ? `\n  Read this run: a research agent opened this source and reported what follows.\n  Proposition: ${t.proposition || ''}\n  Quote: ${t.quote || '(none)'} ${t.pincite ? '@ ' + t.pincite : ''}\n  URL: ${t.url || ''}` : ''}`
+      t.gapFill ? `\n  Read this run: a research agent opened this source and reported what follows.\n  Proposition: ${t.proposition || ''}\n  Quote: ${t.quote || '(none)'} ${t.pincite ? '@ ' + t.pincite : ''}\n  URL: ${t.url || ''}` : ''}${
+      t.citedRead ? `\n  Read after drafting:\n  ${citedReadBlock(t).replace(/\n/g, '\n  ')}` : ''}${
+      historyByGi.has(t.gi) ? `\n${historyBlock(t)}` : ''}`
   const revise = await retryOnce('finalize:revise', () => agent(
     `You are revising a legal research memo after its citations were checked. A separate clerical pass
 runs after you: it corrects citation forms, tags unchecked authorities, runs the quantifier and
@@ -1939,8 +2520,14 @@ What each kind of item calls for:
 - POST-DRAFT ADDITION (one to weave in, or one the cite-check did NOT confirm): an authority
   retrieved after drafting to fill a gap the draft itself flagged.
   ${GAP_WEAVE}
+- READ AFTER DRAFTING: an authority the draft cited unread, which a research agent has now read.
+  ${CITED_WEAVE}
+- LATER HISTORY of this authority, read this run:
+  ${HISTORY_WEAVE}
 - FOLLOW-THROUGH: if a change above leaves the title, the Brief Answer, the Introduction or the
   Conclusion saying more or less than the Discussion now supports, edit those lines too.
+
+${BODY_RULE}
 
 ${EDIT_RULES}
 ${substantive.some((s) => s.t.gapFill) ? BLUEBOOK : ''}
@@ -1952,7 +2539,7 @@ ${substantive.map(itemBlock).join('\n')}
 
 === MEMO ===
 ${memo || '(empty draft)'}`,
-    { schema: EDITS_SCHEMA, label: 'finalize:revise', phase: 'Finalize', effort: 'medium' }
+    withMainModel({ schema: EDITS_SCHEMA, label: 'finalize:revise', phase: 'Finalize', effort: 'medium' })
   ))
   if (revise && Array.isArray(revise.edits)) {
     const r = await applyWithRepair(memo, revise.edits, 'revision call-in', 'Finalize')
@@ -1972,9 +2559,22 @@ ${memo || '(empty draft)'}`,
   if (callIn !== 'ran') log(`Revision call-in ${callIn} — the ${FINALIZE_MODEL} Finalize pass applies those items itself.`)
 }
 const gapHandled = handled.some((h) => h.t.gapFill)
+const historyLeft = tagged.filter((t) => historyByGi.has(t.gi) && !handled.some((h) => h.t.gi === t.gi))
+// Post-draft reads the call-in did not take: the ones that support the memo's statement, and all
+// of them when there was no call-in.
+const citedReadLeft = tagged.filter((t) => t.citedRead && !handled.some((h) => h.t.gi === t.gi))
+const readInFull = tagged.filter((t) => t.wasRead && t.readBasis === 'full-text').length
+const readPartial = tagged.filter((t) => t.wasRead && t.readBasis === 'partial')
+const readAnalysis = tagged.filter((t) => t.wasRead && t.readBasis === 'analysis-tool')
+const citedUnreadEnd = tagged.length - readInFull - readPartial.length - readAnalysis.length
 
 const finalizePrompt = `You are finalizing a legal research memo. Apply the cite-check results to the draft with the
 LIGHTEST touch needed. Do not rewrite, restyle, or compress.
+
+${BODY_RULE} This binds your edits: what a checker or a reader did or could not do belongs in the
+Limits section you write, in a footnote in a few words, or nowhere. In Limits, give each proposed
+but unconfirmed citation correction ONE line (the authority and what needs confirming); do not
+reproduce the checkers' proposals.
 
 ${EDIT_RULES}
 
@@ -2032,9 +2632,18 @@ ${researchGapReport}` : ''}
 ${gapReport && !gapHandled ? `- POST-DRAFT ADDITIONS: the authorities below were retrieved after drafting to fill
   gaps the draft itself flagged.
   ${GAP_WEAVE}` : ''}
+${historyLeft.length ? `- LATER HISTORY: for the authorities listed under that heading below.
+  ${HISTORY_WEAVE}` : ''}
+${historyUnreadReport ? `- LATER HISTORY REPORTED BUT NOT READ: a checker reported the events below and nobody opened
+  them. Do not state them as fact in the body. Where the memo relies on the earlier decision's
+  present force, say that its later history was not confirmed, and list each one in Limits under
+  "Later history to confirm".
+${historyUnreadReport}` : ''}
+${citedReadLeft.length ? `- READ AFTER DRAFTING: the authorities listed under that heading below.
+  ${CITED_WEAVE}` : ''}
 ${handled.length ? `- ALREADY REVISED: an earlier pass has changed the memo's text for the authorities below (a
-  failed verification, negative treatment, a minority objection, or a post-draft addition woven
-  in). For these authorities this overrides the text instructions above: do NOT edit the memo's
+  failed verification, negative treatment, a minority objection, a post-draft addition woven
+  in, a source read after drafting, or later history read this run). For these authorities this overrides the text instructions above: do NOT edit the memo's
   reliance on them again. Correct a citation's form if the results call for it, and report them
   in the Table of Authorities and the Limits section exactly as their verdicts require.
 ${handled.map((h) => `  - ${h.t.citation} (${h.reasons.join('; ')})`).join('\n')}` : ''}
@@ -2051,7 +2660,9 @@ ${handled.map((h) => `  - ${h.t.citation} (${h.reasons.join('; ')})`).join('\n')
     tell them apart. Under the table, ONE sentence naming which authorities got the refutation
     panel and why (load-bearing), and which were only checked; if NO authority got the panel
     (lean mode), say so in as many words — never let an unlabeled table read as "all verified".
-  * **Limits of this research** — what could not be verified, gaps, that ONLY free/open-web sources
+  * **Limits of this research** — open it with the read coverage, in these numbers: of the
+    ${tagged.length} authorit${tagged.length === 1 ? 'y' : 'ies'} the memo cites, ${readInFull} ${readInFull === 1 ? 'was' : 'were'} opened and read in full by a research agent this run${citedReads.size ? ` (${citedReads.size} of them after the draft was written)` : ''},${readPartial.length ? ` ${readPartial.length} ${readPartial.length === 1 ? 'was' : 'were'} read only in part (${readPartial.map((t) => t.citation).join('; ')}),` : ''}${readAnalysis.length ? ` ${readAnalysis.length} ${readAnalysis.length === 1 ? 'is' : 'are'} known only through an analysis tool's account, which is not a read (${readAnalysis.map((t) => t.citation).join('; ')}),` : ''} and
+    ${citedUnreadEnd} ${citedUnreadEnd === 1 ? 'is' : 'are'} cited from a search result, an abstract or another source's description. Then: what could not be verified, gaps, that ONLY free/open-web sources
     were used, and that a Westlaw/Lexis pass plus a manual Bluebook check is recommended before
     publication or filing. Disclose the VERIFICATION BASIS mix using the labels in the cite-check
     results (direct-full-text / authoritative-reproduction / secondary-corroboration /
@@ -2063,7 +2674,7 @@ ${BLUEBOOK}
 
 === CITE-CHECK RESULTS ===
 ${verifyReport || '(none)'}
-${gapReport ? `\n=== POST-DRAFT ADDITIONS ===\n${gapReport}\n` : ''}
+${gapReport ? `\n=== POST-DRAFT ADDITIONS ===\n${gapReport}\n` : ''}${historyLeft.length ? `\n=== LATER HISTORY ===\n${historyLeft.map((t) => `- ${t.citation}\n${historyBlock(t)}`).join('\n')}\n` : ''}${citedReadLeft.length ? `\n=== READ AFTER DRAFTING ===\n${citedReadLeft.map(citedReadBlock).join('\n')}\n` : ''}
 === DRAFT MEMO ===
 ${memo || '(empty draft)'}
 
@@ -2088,6 +2699,63 @@ const unappliedNotice = unapplied.length
 if (unapplied.length) coverageGaps.push(`${unapplied.length} edit${unapplied.length === 1 ? '' : 's'} could not be placed in the memo text — listed at the end of its Limits section and returned in finalize.unappliedEdits to be applied by hand`)
 memo = [memo.replace(/\s+$/, ''), String(final.tableOfAuthorities || '').trim(), String(final.limits || '').trim(), unappliedNotice]
   .filter(Boolean).join('\n\n') + '\n'
+
+// Footnotes in order (first live run, 2026-11-30: the memo's notes ran 0, 41, 18, 9, 13, ..., with
+// 3a-3e and 4b-4c beside them, because the Draft labels notes by finding and later passes add
+// more). Done here in code, after every pass that edits the memo: markers are numbered 1, 2, 3 by
+// first appearance, the definitions are put in that order where the first one stood, and a
+// cross-reference in the memo's own words ("see note 42") follows its note. A note that begins
+// "Id." points at the note before it, so when the reordering puts a different note there it is
+// rewritten as "Supra note N" for the note it meant.
+function renumberFootnotes(text) {
+  const DEF = /^\[\^([^\]\s]+)\]:[ \t]?/
+  const lines = text.split('\n')
+  const keep = []
+  const defs = new Map()
+  const order = []
+  let firstAt = -1
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(DEF)
+    if (!m) { keep.push(lines[i]); continue }
+    if (defs.has(m[1])) return { text, renumbered: 0 } // two notes with one label: leave it alone
+    const block = [lines[i]]
+    while (i + 1 < lines.length && /^(?: {2,}|\t)\S/.test(lines[i + 1])) block.push(lines[++i])
+    if (firstAt < 0) firstAt = keep.length
+    defs.set(m[1], block.join('\n'))
+    order.push(m[1])
+    if (i + 1 < lines.length && lines[i + 1].trim() === '') i++
+  }
+  if (!defs.size) return { text, renumbered: 0 }
+  const REF = /\[\^([^\]\s]+)\](?!:)/g
+  const seen = []
+  for (const m of keep.join('\n').matchAll(REF)) if (defs.has(m[1]) && !seen.includes(m[1])) seen.push(m[1])
+  const finalOrder = [...seen, ...order.filter((l) => !seen.includes(l))]
+  const num = new Map(finalOrder.map((l, i) => [l, String(i + 1)]))
+  const remap = (t) => t
+    .replace(REF, (m, l) => (num.has(l) ? `[^${num.get(l)}]` : m))
+    .replace(/\b(notes?)[ \u00a0](\d+[a-z]?)\b/g, (m, w, l) => (num.has(l) ? `${w} ${num.get(l)}` : m))
+  const body = remap(keep.slice(0, firstAt).join('\n')).replace(/\s+$/, '')
+  const rest = remap(keep.slice(firstAt).join('\n')).replace(/^\s+/, '')
+  const bodyOf = (l) => defs.get(l).replace(DEF, '')
+  const ID = /^(\*?)(?:see )?id\.(\*?)/i
+  const isId = (l) => ID.test(bodyOf(l))
+  const antecedent = (list, l) => { for (let i = list.indexOf(l) - 1; i >= 0; i--) if (!isId(list[i])) return list[i]; return null }
+  const noteText = (l) => {
+    const t = remap(bodyOf(l))
+    if (!isId(l)) return t
+    const was = antecedent(order, l)
+    if (!was || was === antecedent(finalOrder, l)) return t
+    const dir = Number(num.get(was)) < Number(num.get(l)) ? 'Supra' : 'Infra'
+    return t.replace(ID, `*${dir}* note ${num.get(was)}`).replace(/^(\*(?:Supra|Infra)\* note \d+) at /, '$1, at ')
+  }
+  const block = finalOrder.map((l) => `[^${num.get(l)}]: ${noteText(l)}`).join('\n\n')
+  const out = [body, block, rest].filter(Boolean).join('\n\n').replace(/\s+$/, '') + '\n'
+  const moved = finalOrder.filter((l, i) => l !== String(i + 1) || order[i] !== l).length
+  return { text: moved ? out : text, renumbered: moved }
+}
+const footnotes = renumberFootnotes(memo)
+memo = footnotes.text
+if (footnotes.renumbered) log(`Footnotes renumbered in order of appearance (${footnotes.renumbered} of ${[...memo.matchAll(/^\[\^[^\]]+\]:/gm)].length} changed).`)
 
 // Exit state (ported from the Codex deep-research-cli contract): make degradation machine-visible
 // so the orchestrator's deliver step can react deterministically instead of parsing logs.
@@ -2114,6 +2782,14 @@ return {
   mode: MODE,
   outputStyle: OUTPUT,
   deep: DEEP,
+  readCited: READ_CITED,
+  // The text files the readers kept, for check_memo_quotes.py --run-output: one entry per source
+  // an agent opened and saved, so the memo's quotations can be checked against what was read.
+  sourceTexts: [...readFindings, ...gapFindings, ...citedReads.values(), ...historyReads.map((h) => h.read)]
+    .filter((f) => f && f.opened && typeof f.textFile === 'string' && f.textFile.trim().startsWith('/'))
+    .map((f) => ({ citation: f.citation || '', url: f.url || '', file: f.textFile.trim() })),
+  laterHistory: tagged.filter((t) => historyByGi.has(t.gi)).flatMap((t) => historyByGi.get(t.gi).map(({ read: r }) => ({ authority: t.citation, order: r.citation || '', date: r.date || '', effect: r.effect || '', note: r.effectNote || '' }))),
+  mustRead: mustReport, // the sources the question names, and whether each was opened
   skeleton: draft.skeleton || '',
   exitState,
   degradation,
@@ -2123,9 +2799,23 @@ return {
     readTarget: READ_TARGET, // full reads planned after triage and any budget trim
     readsAttempted: toRead.length, // including replacements
     readsReplacement: refilled,
+    mustRead: mustReport.length,
+    mustReadOpened: mustReport.length - mustMissed.length,
+    mustReadInFull: mustReport.filter((m) => m.opened && m.basis === 'full-text').length,
+    mustReadRetries: namedRetries,
     leads: leads.length,
     cited: cited.length,
     gapFilled: gapFindings.length,
+    // How much of what the memo cites a research agent opened (reads, gap-fill, and the reads
+    // after drafting). citedUnreadAtDraft is the same gap before the read-what-you-cite pass.
+    citedReadInFull: readInFull,
+    citedReadPartial: readPartial.length,
+    citedReadAnalysisOnly: readAnalysis.length,
+    citedTotal: tagged.length,
+    citedUnreadAtDraft: citedUnread.length,
+    citedReadsAttempted,
+    citedReadsOpened: citedReads.size,
+    citedReadsNotSupporting: [...citedReads.values()].filter((r) => r.support && r.support !== 'supports').length,
     verified: okCount,
     corrected: fixCount,
     unverified: badCount,
@@ -2139,6 +2829,9 @@ return {
     readsFailed: deadReads.length,
     editsApplied,
     editsUnapplied: unapplied.length,
+    footnotesRenumbered: footnotes.renumbered,
+    historyReads: historyReads.length,
+    historyReportedUnread: historyUnread.length,
   },
   // What the budget guard saw (1.6.26). Output tokens only: the runtime meters nothing else, and
   // input tokens (each agent re-reading its context every turn) are most of what a run costs.
@@ -2153,7 +2846,7 @@ return {
   // called in for the changes that alter the memo's claims (and for which authorities), and any
   // edit that could not be placed — the skill applies those by hand before delivering.
   finalize: {
-    model: FINALIZE_MODEL || 'session model',
+    model: FINALIZE_MODEL || MAIN_MODEL || 'session model',
     callIn,
     callInAuthorities: substantive.map((s) => ({ citation: s.t.citation, reasons: s.reasons })),
     unappliedEdits: unapplied,

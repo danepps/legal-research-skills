@@ -391,5 +391,197 @@ check(r["tmpNamed"] == 0, "and no prompt names a /tmp path of this workflow")
 r = run("gapfill+refuted", extra={"runTag": "t1", "scratchDir": "/runs/r1/work/.tmp"})
 check(all(p.startswith("/runs/r1/work/.tmp/lr-t1-") for p in temp_prefixes(r).values()) and r["tmpNamed"] == 0, "a plain path is not quoted")
 
+print("main model (args.mainModel)")
+r = run("calibrate")
+check(r["optsByLabel"]["Scope"].get("model") is None and r["optsByLabel"]["Draft"].get("model") is None, "unset, Scope and Draft inherit the session model")
+r = run("calibrate+refuted", extra={"mainModel": "opus"})
+o = r["optsByLabel"]
+check(all(o[k]["model"] == "opus" for k in ("Scope", "Draft", "calibrate:thesis", "Finalize")), "set, Scope, Draft, calibration and Finalize run on it (%s)" % {k: o[k]["model"] for k in ("Scope", "Draft", "calibrate:thesis", "Finalize")})
+check(r["finalize"]["model"] == "opus" and all(v["model"] in ("opus", "sonnet", "haiku") for v in o.values()), "and no stage is left on the session model")
+r = run("refuted", extra={"mainModel": "opus", "finalizeModel": "sonnet"})
+check(r["optsByLabel"]["Finalize"]["model"] == "sonnet" and r["optsByLabel"]["finalize:revise"]["model"] == "opus", "finalizeModel still decides Finalize, and the call-in runs on the main model")
+
+# 2026-11-30, private: a question built around a set of OLC opinions had three of them left unread
+# by triage. Sources the question names are read whatever triage ranks, outside the read cap.
+print("sources the question names")
+V39 = "Case v3-9, 109 U.S. 39 (1990)"
+r = run("baseline")
+check(r["counts"]["mustRead"] == 0 and r["mustRead"] == [] and r["triageMust"] == 0 and not r["triageAsksInAddition"], "a question that names none changes nothing")
+r = run("must-read")
+check(r["readAgents"] == 14 and r["counts"]["read"] == 14 and r["counts"]["readTarget"] == 14, "the two named sources are read on top of the twelve (%d)" % r["readAgents"])
+check(r["readCitations"][:2] == ["Named Opinion A (O.L.C. 1995)", V39], "first, including the one triage did not pick and the one the survey never found (%s)" % r["readCitations"][:2])
+check(r["triageMust"] == 2 and r["triageAsksInAddition"] and r["triageAsks"] == [12, 12], "triage is shown them as already selected and still asked for twelve")
+check(r["namedReadPrompts"] == 2, "their readers are told the source is named in the question")
+check(len(r["draftNamedLines"]) == 2 and all("(read in full)" in l for l in r["draftNamedLines"]), "the draft is shown which findings they are (%s)" % r["draftNamedLines"])
+check(r["counts"]["mustRead"] == 2 and r["counts"]["mustReadOpened"] == 2 and r["exitState"] == "complete", "counted, and the run is complete")
+r = run("must-read+budget-1m", "930000")
+check(r["counts"]["readTarget"] < 14 and r["readCitations"][:2] == ["Named Opinion A (O.L.C. 1995)", V39],
+      "a budget that trims the reads does not trim them (%d reads planned)" % r["counts"]["readTarget"])
+r = run("must-read+must-paywalled")
+check(r["mustRead"][0]["opened"] is False and r["counts"]["mustReadOpened"] == 1 and r["exitState"] == "complete_with_limits", "a named source that will not open is reported as not read")
+check(any(d.startswith("A SOURCE NAMED IN THE QUESTION WAS NOT READ: Named Opinion A") for d in r["degradation"]), "as a limit of its own (%s)" % r["degradation"][:1])
+check("A SOURCE THE QUESTION NAMES WAS NOT READ: Named Opinion A" in r["researchGaps"] and "Put this FIRST in Limits" in r["researchGaps"], "Finalize is told to put it first in Limits")
+check(any("could NOT be opened" in l for l in r["draftNamedLines"]), "and the draft is told to say so")
+r = run("must-read+must-other")
+check(r["mustRead"][0]["opened"] is False and "A Later Summary of Opinion A (1975)" in r["mustRead"][0]["note"] and r["counts"]["mustReadOpened"] == 1,
+      "a reader that could open only a different document has not read the named source (%s)" % r["mustRead"][0]["note"][:70])
+check(any(d.startswith("A SOURCE NAMED IN THE QUESTION WAS NOT READ: Named Opinion A") for d in r["degradation"]) and r["exitState"] == "complete_with_limits", "and that is the same limit")
+check(r["counts"]["read"] == 14 and not any("Later Summary" in l for l in r["draftNamedLines"]), "what it did read is still a finding, but not marked as the named source")
+check(len(r["draftInPlaceLines"]) == 1 and "A Later Summary of Opinion A (1975)" in r["draftInPlaceLines"][0] and "Named Opinion A (O.L.C. 1995)" in r["draftInPlaceLines"][0],
+      "and the draft is told which named source it stands in for")
+r = run("must-read+must-same")
+check(r["readAgents"] == 14 and "Named Opinion A (O.L.C. 1995)" not in r["readCitations"] and r["readCitations"][0] == "Case v1-5, 105 U.S. 15 (1990)",
+      "a named source the survey found under another description is read once, from the survey's copy (%s)" % r["readCitations"][:2])
+check(len(set(r["readCitations"])) == 14 and not r["draftMentionsNamedA"], "nothing is read twice, and the dropped entry is not carried as an unread lead")
+
+# After the first live run (2026-11-30): a named source the first reader could not read whole gets a
+# second reader; a source known only through an analysis tool, or read in part, is not a full read;
+# the research process stays out of the memo's body; footnotes are renumbered in order by script.
+print("a second try for a source the question names")
+r = run("must-read")
+check(r["namedRetryPrompts"] == [] and r["counts"]["mustReadRetries"] == 0 and r["counts"]["mustReadInFull"] == 2, "none when every named source was read in full")
+r = run("must-read+must-paywalled")
+check(len(r["namedRetryPrompts"]) == 1 and "SECOND ATTEMPT AT A SOURCE NAMED IN THE QUESTION" in r["namedRetryPrompts"][0] and "could not open it (paywalled)" in r["namedRetryPrompts"][0],
+      "one more reader, told what happened the first time")
+check(r["optsByLabel"]["named-retry:Named Opinion A (O.L.C. 1995)"] == {"model": "sonnet", "effort": "medium"} and r["mustRead"][0]["opened"] is False, "and when it fails too the source is still reported as not read")
+r = run("must-read+must-paywalled+named-retry-ok")
+check(r["mustRead"][0]["opened"] is True and r["mustRead"][0]["basis"] == "full-text" and r["counts"]["mustReadInFull"] == 2 and r["exitState"] == "complete",
+      "when it succeeds the named source is read and no limit is raised (%s, %s)" % (r["exitState"], r["degradation"]))
+r = run("must-read+must-other+named-retry-ok")
+check(r["mustRead"][0]["opened"] is True and r["counts"]["read"] == 15 and len(r["draftNamedLines"]) == 2 and not r["draftInPlaceLines"],
+      "what the first reader did open is kept as an ordinary finding (%d read)" % r["counts"]["read"])
+r = run("must-read+must-partial")
+check(len(r["namedRetryPrompts"]) == 1 and "read it only in part (pp. 1, 4 and 5 of 9; the PDF is a scan)" in r["namedRetryPrompts"][0], "a named source read only in part gets the second reader too")
+check(r["mustRead"][0]["opened"] is True and r["mustRead"][0]["basis"] == "partial" and r["counts"]["mustReadInFull"] == 1 and r["exitState"] == "complete_with_limits"
+      and any(d.startswith("A SOURCE NAMED IN THE QUESTION WAS READ ONLY IN PART: Named Opinion A") for d in r["degradation"]),
+      "and if that fails it is reported as read in part, a limit of its own (%s)" % [d for d in r["degradation"] if "NAMED" in d])
+check("A SOURCE THE QUESTION NAMES WAS READ ONLY IN PART" in r["researchGaps"] and any("read IN PART only: pp. 1, 4 and 5 of 9" in l for l in r["draftBasisLines"]), "Finalize and the draft are both told")
+
+print("how a source was read")
+r = run("baseline")
+check(r["readPromptScan"], "readers are told to read a scanned PDF as page images and to report how they read the source")
+check(r["draftBasisLines"] == [] and r["counts"]["citedReadPartial"] == 0 and r["counts"]["citedReadAnalysisOnly"] == 0, "a reader that says nothing is still taken as a full read")
+r = run("was-read+analysis-read")
+check(r["counts"]["citedReadInFull"] == 0 and r["counts"]["citedReadAnalysisOnly"] == 1, "a source known only through an analysis tool is not counted as read in full (%s)" % {k: v for k, v in r["counts"].items() if k.startswith("citedRead")})
+check("0 were opened and read in full" in r["limitsCoverage"] and "1 is known only through an analysis tool's account, which is not a read (Case v1-1, 101 U.S. 11 (1990))" in r["limitsCoverage"] and "1 is cited from a search result" in r["limitsCoverage"],
+      "and Limits says which (%s)" % r["limitsCoverage"][90:330])
+check(len(r["draftBasisLines"]) == 12 and "Midpage analyzeCaseDocument" in r["draftBasisLines"][0], "the draft is told to treat each such finding like an unread source")
+check("nobody read its text" in r["citeCheck"] and "basis rests on this run's research read" not in r["citeCheck"], "and the cite-check basis is not raised on the strength of it")
+
+print("the research process stays out of the body")
+r = run("gapfill", extra=OPUS)
+check(r["draftHasBodyRule"] and r["finalHasBodyRule"] and r["reviseHasBodyRule"], "the Draft, the call-in and Finalize all carry the rule")
+
+print("footnotes renumbered in order")
+r = run("baseline")
+check(r["counts"]["footnotesRenumbered"] == 0 and r["memo"].startswith(r["draft"][:40]), "a memo without footnotes is untouched")
+r = run("footnotes")
+m = r["memo"]
+check("controls.[^1]" in m and "(checked).[^2]" in m and "[^2a]" not in m and "[^7]" not in m, "markers are numbered by first appearance")
+check(m.index("[^1]: Alpha, 500 U.S. at 4.\n  A second line of the same note.") < m.index("[^2]: Gamma, 501 U.S. at 3; see note 1."), "definitions follow in that order, continuation lines kept, and a cross-reference follows its note")
+check(m.index("[^2]: Gamma") < m.index("## Table of Authorities") < m.index("## Limits of this research") and r["counts"]["footnotesRenumbered"] == 3, "the appendices stay after the notes (%d renumbered)" % r["counts"]["footnotesRenumbered"])
+check("[^3]: *Supra* note 1, at 5 (same point)." in m, "a note that said Id. of the note before it names that note once another stands between them")
+
+# Second round, 2026-11-30: the three gaps the first live run left open. Whose words a quotation is
+# (a dissent parenthetical sat on two majority quotations), later history a checker reports and
+# nobody reads (an order vacating a judgment the memo relied on), and a quote check that could
+# test 8 of 39 quotations because it could not fetch the sources.
+print("passages, with whose words they are")
+r = run("must-read")
+check(r["readAsksPassages"] == "3" and r["namedAsksPassages"] == "8" and r["draftHasQuoteRule"], "readers are asked for passages with speakers (three; eight for a named source), and the draft is told to quote only those")
+check(r["draftPassageLines"] == [] and r["sourceTexts"] == [], "a reader that returns none changes nothing")
+r = run("passages")
+check(len(r["draftPassageLines"]) == 24 and '  Passage [dissent (Rogers, J.)] @ 31: "I would not reach it"' in r["draftPassageLines"], "each passage reaches the draft with its speaker and its own pinpoint (%d)" % len(r["draftPassageLines"]))
+check(len(r["sourceTexts"]) == 12 and r["sourceTexts"][0]["file"].startswith("/tmp/lr-x-") and r["sourceTexts"][0]["citation"].startswith("Case v1-0"), "the result lists the text file each reader kept (%d)" % len(r["sourceTexts"]))
+
+print("later history a checker reports and did not read")
+r = run("baseline")
+check(r["verifyAsksHistory"] and r["historyPrompts"] == [] and r["counts"]["historyReads"] == 0, "the cite-checker is asked to list it, and with none listed nothing runs")
+r = run("refuted")
+check(r["refuteAsksHistory"], "the panel's voters are asked too")
+r = run("later-history")
+check(len(r["historyPrompts"]) == 1 and "rehearing granted and judgment vacated" in r["historyPrompts"][0] and "Alpha v. Beta, 500 U.S. 1 (1991)" in r["historyPrompts"][0],
+      "one agent is sent to read the order the checker had not read, and not the one it had (%d)" % len(r["historyPrompts"]))
+check(r["optsByLabel"]["history-read:Alpha v. Beta, 500 U.S. 1 (1991)"] == {"model": "sonnet", "effort": "low"}, "on the read model")
+check(r["finalHasHistoryBullet"] and "effect on the decision above: judgment-vacated" in r["finalHistorySection"] and 'Operative words: "the judgment be vacated"' in r["finalHistorySection"],
+      "without a call-in, Finalize gets what the order did, with its operative words")
+check(r["laterHistory"] == [{"authority": "Alpha v. Beta, 500 U.S. 1 (1991)", "order": "Alpha v. Beta, No. 90-1 (U.S. Oct. 15, 1991) (order)", "date": "1991-10-15", "effect": "judgment-vacated", "note": "The judgment was vacated on rehearing."}]
+      and r["counts"]["historyReads"] == 1 and r["exitState"] == "complete", "the result reports it")
+check({"citation": "Alpha v. Beta, No. 90-1 (U.S. Oct. 15, 1991) (order)", "url": "https://example.org/order", "file": "/tmp/lr-x-hist-order.txt"} in r["sourceTexts"], "and the order's text file is kept for the quote check")
+r = run("later-history", extra=OPUS)
+reasons = [x for a in r["finalize"]["callInAuthorities"] for x in a["reasons"]]
+check(r["finalize"]["callIn"] == "ran" and "LATER HISTORY of this authority, read this run" in reasons and "state its present force accurately" in r["revisePrompt"] and "judgment-vacated" in r["revisePrompt"],
+      "with finalizeModel set it goes to the session-model call-in")
+check(not r["finalHasHistoryBullet"] and r["finalHasAlreadyRevised"], "and Finalize is not asked to redo it")
+r = run("later-history+history-dup")
+check(len(r["historyPrompts"]) == 1 and r["counts"]["historyReads"] == 1 and sorted(h["authority"][:5] for h in r["laterHistory"]) == ["Alpha", "Gamma"],
+      "one order reported for two decisions in different words is read once and attached to both (%d read, %s)" % (len(r["historyPrompts"]), [h["authority"][:5] for h in r["laterHistory"]]))
+r = run("later-history+history-dead")
+check(r["counts"]["historyReads"] == 0 and r["counts"]["historyReportedUnread"] == 1 and r["finalHasUnreadHistory"] and r["exitState"] == "complete_with_limits"
+      and any("could not be read" in d and "later order" in d for d in r["degradation"]),
+      "an order nobody could open is a named limit, and Finalize is told not to state it as fact (%s)" % r["degradation"])
+
+# 2026-11-30, private: a lean run cited 44 authorities and had read 7. With args.readCited the
+# authorities the draft cites unread are opened after the draft and the memo is corrected to them.
+print("read what the draft cites (args.readCited)")
+cited_reads = lambda r: [l for l in r["labels"] if l.startswith("cited-read")]
+r = run("baseline")
+check(r["readCited"] == "off" and not cited_reads(r) and r["counts"]["citedReadsAttempted"] == 0, "off unless asked for")
+check(r["counts"]["citedTotal"] == 2 and r["counts"]["citedReadInFull"] == 0 and r["counts"]["citedUnreadAtDraft"] == 2,
+      "the result still says how much of what the memo cites was read (%s)" % {k: v for k, v in r["counts"].items() if k.startswith("cited")})
+check("of the 2 authorities the memo cites, 0 were opened and read in full" in r["limitsCoverage"] and "2 are cited from a search result" in r["limitsCoverage"],
+      "and Finalize is told to open Limits with those numbers (%s)" % r["limitsCoverage"][:120])
+r = run("baseline", extra={"readCited": "loadBearing"})
+check(len(cited_reads(r)) == 1 and cited_reads(r)[0].startswith("cited-read:Alpha v. Beta"), "loadBearing reads the load-bearing authority only (%s)" % cited_reads(r))
+check(r["optsByLabel"][cited_reads(r)[0]] == {"model": "sonnet", "effort": "low"}, "on the read model at low effort")
+check(r["labels"].index(cited_reads(r)[0]) > r["labels"].index("Draft"), "after the draft")
+cp = r["citedReadPrompts"][0]
+check("THE MEMO ALREADY CITES THIS SOURCE, UNREAD" in cp and "WHAT THE MEMO SAYS IT ESTABLISHES: p" in cp and "probe_sources.py" in cp,
+      "the reader gets the ordinary read instructions plus what the memo says the source establishes")
+check(r["counts"]["citedReadsOpened"] == 1 and r["counts"]["citedReadInFull"] == 1 and r["counts"]["citedReadsNotSupporting"] == 0, "counted (%s)" % r["counts"]["citedReadInFull"])
+check("[0] [READ IN FULL THIS RUN] Alpha v. Beta" in "\n".join(p_ for p_ in [r["citeCheck"]]) or "research read of the source" in r["citeCheck"],
+      "the cite-check treats it as a source the run read")
+check(r["finalHasReadAfterBullet"] and "the source SUPPORTS the memo's statement" in r["finalReadAfterSection"] and "the rule applies narrowly @ 7" in r["finalReadAfterSection"],
+      "a source that supports the memo goes to Finalize, with the reader's quote and pin")
+check("1 was opened and read in full by a research agent this run (1 of them after the draft was written)" in r["limitsCoverage"], "Limits coverage counts it")
+check(r["exitState"] == "complete", "and the run is still complete (%s, %s)" % (r["exitState"], r["degradation"]))
+check(any("Soft cap raised by 12000" in l for l in r["logs"]), "the soft cap grows by the pass's planned cost")
+r = run("baseline", extra={"readCited": True})
+check(r["readCited"] == "loadBearing", "true means loadBearing")
+r = run("baseline", extra={"readCited": "all"})
+check(len(cited_reads(r)) == 2 and cited_reads(r)[0].startswith("cited-read:Alpha"), "all reads every cited authority no reader opened, the load-bearing first (%s)" % cited_reads(r))
+check(r["counts"]["citedReadInFull"] == 2, "both now count as read")
+r = run("was-read", extra={"readCited": "all"})
+check(len(cited_reads(r)) == 1, "an authority a reader already opened is not read again (%s)" % cited_reads(r))
+r = run("gapfill+refuted", extra={"readCited": "all", "runTag": "t1"})
+px = {t["label"]: t["prefix"] for t in r["tempFiles"] if t["label"].startswith(("read:", "cited-read:", "gapfill"))}
+check(len(set(px.values())) == len(px) and all(p_ for p_ in px.values()), "each post-draft reader has a temporary-file prefix of its own")
+
+print("read what the draft cites: a source that does not support the memo")
+r = run("cited-nosupport", extra={"readCited": "all", **OPUS})
+reasons = [x for a in r["finalize"]["callInAuthorities"] for x in a["reasons"]]
+check(r["finalize"]["callIn"] == "ran" and "READ AFTER DRAFTING: the source DOES NOT SUPPORT the memo's statement" in reasons, "goes to the session-model call-in (%s)" % reasons)
+check("The Court reserved the question at 7." in r["revisePrompt"] and "the memo may not cite it for that statement" in r["revisePrompt"], "with the reader's note and the rule for it")
+check("Alpha v. Beta" not in r["finalReadAfterSection"] and "Gamma v. Delta" in r["finalReadAfterSection"] and r["finalHasAlreadyRevised"],
+      "Finalize gets only the one that supports the memo, and is told the other is already revised")
+check(r["counts"]["citedReadsNotSupporting"] == 1, "and it is counted")
+r = run("cited-nosupport", extra={"readCited": "all"})
+check("finalize:revise" not in r["labels"] and "the source DOES NOT SUPPORT the memo's statement" in r["finalReadAfterSection"], "without finalizeModel, Finalize handles it")
+
+print("read what the draft cites: failures and limits")
+r = run("cited-paywalled", extra={"readCited": "all"})
+check(r["counts"]["citedReadsOpened"] == 0 and r["counts"]["citedReadInFull"] == 0 and r["exitState"] == "complete_with_limits"
+      and any("2 cited authorities could not be opened for the read after drafting" in d for d in r["degradation"]),
+      "a cited source that will not open stays unread and is a disclosed gap (%s)" % r["degradation"])
+check(not r["finalHasReadAfterBullet"], "and nothing is handed to Finalize as read")
+r = run("cited-other", extra={"readCited": "loadBearing"})
+check(r["counts"]["citedReadInFull"] == 0 and "[READ IN FULL THIS RUN] Alpha" not in r["citeCheck"] and "DIFFERENT CITATION: Alpha v. Beta, 777 U.S. 9 (1991)" in r["finalReadAfterSection"],
+      "a reader that comes back with a different reporter cite does not make the memo's citation a read one")
+r = run("many-cites", extra={"readCited": "all"})
+check(len(cited_reads(r)) == 40 and any("4 cited authorities beyond the 40-read limit" in d for d in r["degradation"]), "at most 40 in a run, and the rest are disclosed (%d)" % len(cited_reads(r)))
+r = run("many-cites+budget-1m", "960000", extra={"readCited": "all"})
+check(len(cited_reads(r)) < 40 and r["exitState"] == "budget_exhausted" and any("not read after drafting (budget)" in d for d in r["degradation"]),
+      "under a user budget the pass is trimmed to what fits (%d read; %s)" % (len(cited_reads(r)), [d for d in r["degradation"] if "after drafting" in d]))
+
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

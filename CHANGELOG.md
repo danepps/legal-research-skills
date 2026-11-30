@@ -2,6 +2,69 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.27 (2026-11-30)
+
+`legal-research`: a memo's named sources are always read, what it cites can be read after the
+draft, later history a checker reports is fetched and read, and the quotation check reaches
+sources it could not reach before. No Codex skill changed; the companion Codex version stays
+**1.7.9**.
+
+Why: a lean run on a question built around a set of agency opinions read 7 of 54 candidates,
+never opened three of the opinions the question was about, and cited 44 authorities. Two live
+test runs on a question of that kind (deep, every cited authority read; about 11.5M
+input-equivalent tokens and half an hour each) then showed what a careful reader would catch
+in the result, and each item below answers one of those findings.
+
+- **Sources the question names.** Scope lists the specific documents the question or the notes
+  name (one document per entry, at most 15). They are read first, whatever triage ranks, outside
+  the read cap, and the budget guard never trims them. One that was not opened, turned out to be
+  a different document, or was read only in part gets a second reader with a wider search. One
+  still unread is reported first in Limits, and the Draft says so in the text.
+- **Read what the draft cites (`readCited`).** Off by default. `"loadBearing"` or `"all"`: after
+  the draft, each cited authority no reader opened gets one reader, which is told what the memo
+  says the source establishes and reports whether the source supports it. The memo is corrected
+  to match. At most 40 in a run.
+- **An up-front dialog** (`SKILL.md` step 2b) asks Depth and Reading in one `AskUserQuestion`
+  call, each dropped when the request settles it. Depth used to be set only by the request's
+  wording.
+- **How a source was read.** Readers report `readBasis`: full text, part of it, or only an
+  analysis tool's or summary's account. Only full text counts as read in full; Limits opens with
+  how many of the cited authorities were read each way. Readers are told to read a scanned PDF
+  with no text layer as page images.
+- **Passages with a speaker.** Readers return up to three verbatim passages (eight for a named
+  source), each with its own one-page pinpoint and whose words they are (the opinion of the
+  court, a concurrence, a dissent, or whom the source quotes). The Draft quotes only from those
+  and attributes by that field.
+- **Later history.** Cite-checkers and panel voters list each later order or opinion in the same
+  litigation that changed a decision's force. Each one nobody opened, for an authority the memo
+  rests on, is fetched and read once however many times it was reported (at most six), and the
+  memo states the earlier decision's present force with the date. One that cannot be opened is
+  named in Limits and may not be stated as fact.
+- **Quotation check (`check_memo_quotes.py`).** Readers keep the text they read and the result
+  lists the files (`sourceTexts`); `--run-output <output-file>` checks against them first, so a
+  memorandum, an agency opinion or an order with no reporter cite can be checked through the URL
+  in its footnote. Each quotation found in a source with separate-opinion headings is placed in
+  the opinion it sits in and compared with the footnote's parenthetical (`attributionDiffers`).
+  `Op. O.L.C.` is a reporter; a `Supra note N` note resolves to note N's source; a pin that is a
+  range of five pages or more is flagged; a source saved in several part files is read as one.
+  **Fixed:** every reporter but U.S. and S. Ct. was written back out in a form CourtListener's
+  lookup does not accept, so lower-court opinions were reported as having no source. **Fixed:**
+  an `Id.` after a note with no reporter cite inherited the last reporter cite before it. A cheap
+  text look now precedes the verifier, which took half a minute per miss on a bound volume.
+- **The memo itself.** The research process stays out of the body (a few words in the source's
+  footnote, the rest in Limits). Footnotes are renumbered 1, 2, 3 in order of first appearance by
+  the script after the last editing pass, with cross-references and `Id.` notes kept pointing at
+  the right note.
+- **`mainModel`.** Runs the stages that otherwise inherit the session model on a named model.
+- New counts and result fields: `mustRead`, `counts.mustRead*`, `counts.cited*`,
+  `counts.history*`, `counts.footnotesRenumbered`, `laterHistory`, `sourceTexts`. `run_usage.py`
+  names the `citedRead`, `namedRetry` and `historyRead` kinds.
+
+Tested with stubbed agents throughout and by two live runs. The second live run predates two of
+the changes above (one document per named entry; reading each later order once), which have
+stubbed tests only. Not addressed: the Draft still works from the readers' extracts, not the
+sources' full text.
+
 ## 1.6.26 (2026-11-30)
 
 `legal-research`: more sources read in full, a read that does not open is replaced, a token
