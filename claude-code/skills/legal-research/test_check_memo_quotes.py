@@ -113,5 +113,82 @@ with tempfile.TemporaryDirectory() as d:
     code, out = run("--append")
     check(code == 2 and text == memo.read_text(encoding="utf-8"), "a second --append is refused and leaves the memo alone")
 
+# 2026-11-30, after the first live run: the run's own readers keep the text they read, and the
+# check uses it (so a memorandum or an order with no reporter cite can be checked through the URL
+# in its footnote); a quotation is placed in the opinion it sits in; a renumbered "Supra note N"
+# finds its source; a pin that is a long range is flagged; Op. O.L.C. is a reporter.
+GAMMA = ("GRIFFITH, Circuit Judge:\nSee Raines v. Byrd, 521 U.S. 811, 832 (1997) (Souter, J., joined by\nGinsburg, J., concurring in the judgment)). That risk is real.\nWe express no view on the merits of the claim.\n\f"
+         "The committee lacks a cause of action here.\n\f"
+         "ROGERS, Circuit Judge, dissenting:\nThe court today closes the courthouse door to the House.\n")
+MEMOFILE = "Memorandum for the Deputy.\nCongress may not compel him to appear before it.\n\fClose advisers are an extension of the President.\n"
+OLC = "Immunity of the Former Counsel.\n<<pg. 192>> The immunity is derivative of the President's own.\n"
+MEMO2 = """# Title
+
+## 1. Analysis
+
+The panel said: "We express no view on the merits of the claim."[^1] The dissent said the court "closes the courthouse door to the House."[^2] A 1982 memorandum said "Congress may not compel him to appear before it."[^3] It called advisers "an extension of the President."[^4] The 2007 opinion calls the immunity "derivative of the President's own."[^5]
+
+[^1]: *Gamma v. Delta*, 600 F.3d 100, 101 (9th Cir. 2010) (Rogers, J., dissenting).
+[^2]: *Id.* at 102.
+[^3]: Mem. for the Deputy from the Assistant, at 1 (July 29, 1982), https://example.org/memo/dl.
+[^4]: *Supra* note 3, at 2.
+[^5]: *Immunity of the Former Counsel*, 31 Op. O.L.C. 191, 191-99 (2007).
+
+---
+
+Production details: test.
+"""
+
+print("the run's own source texts, whose words, supra notes, wide pins")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "kept").mkdir()
+    # the opinion was saved in two pages under one prefix; the run named the second
+    (d / "kept" / "lr-t-rd-abc-text.txt").write_text(GAMMA.split("\f")[0] + "padding to pass the size floor. " * 8, encoding="utf-8")
+    for name, text in (("lr-t-rd-abc-text2.txt", "\f".join(GAMMA.split("\f")[1:])), ("memo.txt", MEMOFILE), ("olc.txt", OLC)):
+        (d / "kept" / name).write_text(text + "padding to pass the size floor. " * 8, encoding="utf-8")
+    entries = [{"citation": "Gamma v. Delta, 600 F.3d 100 (9th Cir. 2010)", "url": "https://example.org/gamma", "file": str(d / "kept" / "lr-t-rd-abc-text2.txt")},
+               {"citation": "Mem. for the Deputy from the Assistant (July 29, 1982)", "url": "https://example.org/memo/dl/", "file": str(d / "kept" / "memo.txt")},
+               {"citation": "Immunity of the Former Counsel, 31 Op. O.L.C. 191 (2007)", "url": "", "file": str(d / "kept" / "olc.txt")},
+               {"citation": "A file that is gone", "url": "https://example.org/gone", "file": str(d / "kept" / "gone.txt")}]
+    (d / "run.output").write_text(json.dumps({"result": json.dumps({"memo": "x", "sourceTexts": entries})}), encoding="utf-8")
+    (d / "manifest.json").write_text(json.dumps(entries), encoding="utf-8")
+    memo = d / "memo.md"
+    memo.write_text(MEMO2, encoding="utf-8")
+
+    def run2(*extra):
+        p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--workdir", str(d / "work"), *extra], capture_output=True, text=True)
+        try:
+            return p.returncode, json.loads(p.stdout)
+        except ValueError:
+            return p.returncode, {"raw": p.stdout + p.stderr}
+
+    code, out = run2()
+    check(code == 0 and out["counts"] == {"no_source": 5}, "with no copies, nothing can be checked (%s)" % out.get("counts"))
+    code, out = run2("--run-output", str(d / "run.output"))
+    rows = {r["opening"][:18]: r for r in out.get("rows", [])}
+    ok = lambda r: r.get("status") in ("verbatim", "normalized", "altered")
+    check(code == 0 and sum(ok(r) for r in out["rows"]) == 5 and out["runSources"] == {"listed": 4, "usable": 3, "note": None},
+          "with the run's output, all five are checked against the texts its readers kept (%s, %s)" % (out.get("counts"), out.get("runSources")))
+    r = rows["Congress may not c"]
+    check(ok(r) and "the run's own copy: memo.txt" in r["checkedAgainst"] and r["checkedAgainst"].startswith("Mem. for the Deputy"), "a memorandum with no reporter cite is found through the URL in its footnote")
+    check(ok(rows["an extension of th"]) and "memo.txt" in rows["an extension of th"]["checkedAgainst"], "a note that says Supra note 3 is checked against note 3's source")
+    check(rows["an extension of th"].get("page") is None and rows["an extension of th"].get("pin") == "page unknown",
+          "and no page is reported from a kept copy that has page breaks but no printed page numbers")
+    r = rows["derivative of the "]
+    check(ok(r) and r["sources"] == ["31 Op. O.L.C. 191"] and r.get("pinWide") == "191-199" and [x["opening"][:10] for x in out["pinTooWide"]] == ["derivative"],
+          "an Op. O.L.C. cite is a key, and a quotation pinned to nine pages is flagged (%s)" % r.get("pinWide"))
+    r = rows["We express no view"]
+    check(ok(r) and r.get("attribution", "").startswith("differs: the footnote's parenthetical says '(Rogers, J., dissenting)'") and len(out["attributionDiffers"]) == 1,
+          "words from the opinion of the court under a dissent parenthetical are flagged (%s)" % r.get("attribution", "")[:60])
+    check(rows["closes the courtho"].get("attribution") == "consistent", "words from the dissent, in a sentence that says so, are not")
+    memo.write_text(MEMO2.replace("The dissent said the court", "The court said it").replace(" (Rogers, J., dissenting).", "."), encoding="utf-8")
+    code, out = run2("--manifest", str(d / "manifest.json"))
+    flagged = [x for x in out["attributionDiffers"]]
+    check(len(flagged) == 1 and flagged[0]["opening"].startswith("closes the courthouse") and "ROGERS, Circuit Judge, dissenting" in flagged[0]["attribution"],
+          "words from a dissent that neither the sentence nor the footnote attributes to it are flagged (%s)" % [f["opening"][:20] for f in flagged])
+    code, out = run2("--manifest", str(d / "manifest.json"), "--append")
+    check("WHOSE WORDS: the words are in a separate opinion" in memo.read_text(encoding="utf-8"), "and the addendum says so in that quotation's row")
+
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

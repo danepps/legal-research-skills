@@ -52,6 +52,28 @@
 //   edit-ambiguous the find text occurs twice; the repair round sets all:true
 //   edit-shrink    the edit deletes most of the memo
 //   no-limits      Finalize returns an empty Limits section, twice
+// Sources the question names (2026-11-30):
+//   must-read      Scope names two sources: one the survey did not find (an OLC opinion) and one
+//                  it did (Case v3-9, which triage does not pick)
+//   must-paywalled (with must-read) the reader cannot open the OLC opinion
+//   must-other     (with must-read) the reader of the OLC opinion opens a different document and says so
+//   must-same      (with must-read) triage reports that candidate 5 is the OLC opinion
+//   named-retry-ok (with must-paywalled or must-other) the second reader of the OLC opinion reads it in full
+//   must-partial   (with must-read) the first reader of the OLC opinion reads three of its nine pages
+// How a source was read, and footnotes (2026-11-30, after the first live run):
+//   analysis-read  every reader reports that it knew its source only through an analysis tool
+//   footnotes      the draft's notes are labelled 7 and 2a, out of order, with a cross-reference
+// Reliability (2026-11-30, second round):
+//   passages       every reader returns two passages with speakers, and keeps a text file
+//   later-history  the cite-checker reports a later order vacating Alpha's judgment, unread
+//   history-dup    (with later-history) the checker reports the same order, in other words, for Gamma too
+//   history-dead   (with later-history) the agent sent to read that order cannot open it
+// Read what the draft cites (args.readCited, 2026-11-30). The baseline draft cites two cases no
+// reader opened (Alpha, load-bearing, and Gamma); with readCited set a reader opens each one in
+// scope after the draft and reports that the source supports the memo's statement:
+//   cited-nosupport   the reader of Alpha reports that the source does not support it
+//   cited-paywalled   the post-draft readers cannot open anything
+//   cited-other       the reader of Alpha comes back with a different reporter cite
 import fs from 'node:fs'
 const [,, wfPath, scenario = 'baseline', spent0 = '0', extra = '{}'] = process.argv
 const has = (name) => scenario.split('+').includes(name)
@@ -69,6 +91,11 @@ const calls = {}
 let finalPrompt = ''
 let draftPrompt = ''
 let readPrompt = ''
+const readPrompts = []
+const citedReadPrompts = []
+const namedRetryPrompts = []
+const historyPrompts = []
+let triagePrompt = ''
 let revisePrompt = ''
 let repairPrompt = ''
 const optsByLabel = {}
@@ -94,7 +121,7 @@ async function agent(prompt, opts) {
   calls[L] = (calls[L] || 0) + 1
   optsByLabel[L] = { model: opts.model, effort: opts.effort }
   spent += 2000
-  if (opts.phase === 'Scope') return { issues: has('many-issues') ? ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'] : ['i1', 'i2'], jurisdiction: 'federal', methodClass: 'doctrinal', historical: false,
+  if (opts.phase === 'Scope') return { mustRead: has('must-read') ? [{ source: 'Named Opinion A (O.L.C. 1995)', kind: 'other' }, { source: candidate('v3', 9) }] : [], issues: has('many-issues') ? ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'] : ['i1', 'i2'], jurisdiction: 'federal', methodClass: 'doctrinal', historical: false,
     searchVectors: [1, 2, 3, 4].map((n) => ({ label: 'v' + n, kind: 'caselaw', goal: 'g', queries: ['q'] })) }
   if (L.startsWith('survey')) {
     const v = L.split(':')[1]
@@ -102,23 +129,51 @@ async function agent(prompt, opts) {
     return { candidates: Array.from({ length: 10 }, (_, i) => ({ kind: 'case', citation: candidate(v, i), url: 'https://example.org/' + v + i, why: 'w', authority: 'high' })) }
   }
   if (L === 'triage') {
+    triagePrompt = prompt
     if (has('triage-null')) return null
     if (has('triage-dupes')) return { selected: [3, 3, 5, 5, 999, -1, 7] }
     // as many picks as asked for, then as many backups as asked for
     const picks = Number((prompt.match(/choose the\s+(\d+) sources/) || [])[1] || 8)
     const backups = Number((prompt.match(/up to (\d+) BACKUPS/) || [])[1] || 0)
-    return { selected: Array.from({ length: picks + backups }, (_, i) => i) }
+    return { selected: Array.from({ length: picks + backups }, (_, i) => i), sameAs: has('must-same') ? [{ mustRead: 40, candidate: 5 }] : [] }
+  }
+  if (L.startsWith('cited-read')) {
+    citedReadPrompts.push(prompt)
+    const cit = prompt.match(/SOURCE TO READ: (.+)/)[1]
+    if (has('cited-paywalled')) return { kind: 'case', citation: cit, proposition: '', opened: false, fetchNote: 'paywalled' }
+    const alpha = /^Alpha/.test(cit)
+    return { kind: 'case', citation: has('cited-other') && alpha ? 'Alpha v. Beta, 777 U.S. 9 (1991)' : cit, proposition: 'p', quote: 'the rule applies narrowly', pincite: '7', opened: true,
+      support: has('cited-nosupport') && alpha ? 'does-not-support' : 'supports',
+      supportNote: has('cited-nosupport') && alpha ? 'The Court reserved the question at 7.' : 'So held at 7.' }
+  }
+  if (L.startsWith('history-read')) {
+    historyPrompts.push(prompt)
+    if (has('history-dead')) return { opened: false, fetchNote: 'order not found' }
+    return { opened: true, citation: 'Alpha v. Beta, No. 90-1 (U.S. Oct. 15, 1991) (order)', date: '1991-10-15', effect: 'judgment-vacated', effectNote: 'The judgment was vacated on rehearing.', quote: 'the judgment be vacated', url: 'https://example.org/order', textFile: '/tmp/lr-x-hist-order.txt' }
+  }
+  if (L.startsWith('named-retry')) {
+    namedRetryPrompts.push(prompt)
+    const cit = prompt.match(/SOURCE TO READ: (.+)/)[1]
+    if (has('named-retry-ok')) return { kind: 'other', citation: 'Named Opinion A, 19 Op. O.L.C. 1 (1995)', proposition: 'p', quote: 'q', pincite: '7', opened: true, isNamedSource: true, readBasis: 'full-text' }
+    return { kind: 'other', citation: cit, proposition: '', opened: false, fetchNote: 'still paywalled' }
   }
   if (L.startsWith('read')) {
     readPrompt = prompt
+    readPrompts.push(prompt)
     const cit = prompt.match(/SOURCE TO READ: (.+)/)[1]
     if (/Case v1-0,/.test(cit) && (has('dead-read') || (has('flaky-read') && calls[L] === 1))) return null
     if (has('costly-reads')) spent += 20_000
+    if (has('must-paywalled') && /Named Opinion A/.test(cit)) return { kind: 'other', citation: cit, proposition: '', opened: false, fetchNote: 'paywalled' }
     if (has('all-paywalled') || (has('paywalled') && /Case v1-/.test(cit)) || (has('paywalled-backup') && /Case v2-[234],/.test(cit)))
       return { kind: 'case', citation: cit, proposition: '', opened: false, fetchNote: 'paywalled' }
     let readCit = cit
     if (has('read-pin')) readCit = cit.replace(/ \((\d{4})\)$/, ', 15-16, 99 S. Ct. 1234 ($1) (Kavanaugh, J., concurring, id. at 15-20)')
     if (has('read-other')) readCit = cit.replace(/U\.S\. (\d+)/, (m, p) => 'U.S. ' + (Number(p) + 500))
+    if (has('must-partial') && /Named Opinion A/.test(cit)) return { kind: 'other', citation: cit, proposition: 'p', quote: 'q', pincite: '4', opened: true, isNamedSource: true, readBasis: 'partial', readBasisNote: 'pp. 1, 4 and 5 of 9; the PDF is a scan' }
+    if (has('analysis-read')) return { kind: 'case', citation: cit, proposition: 'p', quote: 'q', pincite: '1', opened: true, readBasis: 'analysis-tool', readBasisNote: 'Midpage analyzeCaseDocument' }
+    if (has('must-other') && /Named Opinion A/.test(cit)) return { kind: 'other', citation: 'A Later Summary of Opinion A (1975)', proposition: 'p', quote: 'q', pincite: '4', opened: true, isNamedSource: false, fetchNote: 'summary only' }
+    if (has('passages')) return { kind: 'case', citation: readCit, proposition: 'p', quote: 'q', pincite: '1', opened: true, textFile: '/tmp/lr-x-' + cit.slice(5, 9) + '.txt', url: 'https://example.org/x',
+      passages: [{ quote: 'the rule applies', pincite: '12', speaker: 'opinion of the court (Griffith, J.)', point: 'the rule' }, { quote: 'I would not reach it', pincite: '31', speaker: 'dissent (Rogers, J.)' }] }
     return { kind: 'case', citation: readCit, proposition: 'p', quote: 'q', pincite: '1', opened: true,
       keyCited: [`Harvested by ${cit.slice(5, 9)} A, 1 U.S. 1`, `Harvested by ${cit.slice(5, 9)} B, 2 U.S. 2`] }
   }
@@ -132,6 +187,10 @@ async function agent(prompt, opts) {
     if (has('many-cites')) for (let i = 2; i < 44; i++) citedAuthorities.push({ citation: `Filler${i} v. Other, ${510 + i} U.S. ${i} (1993)`, kind: 'case', proposition: 'p', loadBearing: false })
     if (has('costly-draft')) spent += 150_000
     if (has('runaway-draft')) spent += 360_000
+    const memoDraft = has('footnotes')
+      ? DRAFT.replace('(1991), controls.', '(1991), controls.[^2a]').replace('is to the same effect.', 'is to the same effect.[^7]') + '[^9x]\n\n## Notes\n\n[^7]: Gamma, 501 U.S. at 3; see note 2a.\n\n[^2a]: Alpha, 500 U.S. at 4.\n  A second line of the same note.\n\n[^9x]: *Id.* at 5 (same point).'
+      : DRAFT
+    if (has('footnotes')) return { memoDraft, skeleton: 's', missingAuthorities: [], citedAuthorities }
     return { memoDraft: DRAFT, skeleton: 's', missingAuthorities: has('gapfill') ? ['Needed v. Case'] : [], citedAuthorities }
   }
   if (L === 'calibrate:thesis') return has('calibrate')
@@ -165,6 +224,11 @@ async function agent(prompt, opts) {
   if (L.startsWith('verify')) {
     const given = [...prompt.matchAll(/^\[(\d+)\]/gm)].map((m) => Number(m[1]))
     const verdicts = given.map((index) => ({ index, verdict: 'verified', basis: 'citation-only' }))
+    if (has('later-history') && given.includes(0)) verdicts[0].laterHistory = [
+      { event: 'rehearing granted and judgment vacated', citation: 'No. 90-1 (U.S.)', date: 'Oct. 15, 1991', readThisRun: false },
+      { event: 'cert. denied', citation: '502 U.S. 900', readThisRun: true }]
+    if (has('history-dup') && given.includes(1)) verdicts.find((v) => v.index === 1).laterHistory = [
+      { event: 'panel decision vacated pending rehearing', citation: 'U.S. No. 90-1 (order)', date: '1991-10 (approx.)', readThisRun: false }]
     if (has('foreign-index')) {
       // the first chunk (0-7) also answers for index 9, which the second chunk was given and could not confirm
       if (given.includes(0)) verdicts.push({ index: 9, citation: 'Somebody Else v. Nobody', verdict: 'verified', basis: 'citation-only', notes: 'returned under an index this checker was not given' })
@@ -230,6 +294,36 @@ try {
     // how many prompts still name a /tmp path of this workflow (none when args.scratchDir is set)
     tempFiles: prompts.map((p) => ({ label: p.label, prefix: (p.prompt.match(/gets a name that starts with\n  (.+)\n/) || [])[1] || '' })),
     tmpNamed: prompts.filter((p) => /(^|[^.\w])\/tmp\/lr-/.test(p.prompt)).length,
+    citedReadPrompts,
+    historyPrompts,
+    sourceTexts: out.sourceTexts,
+    laterHistory: out.laterHistory,
+    draftPassageLines: draftPrompt.match(/^  Passage \[.*$/gm) || [],
+    draftHasQuoteRule: /QUOTATIONS: quote only words that appear in a finding's Quote or one of its Passages/.test(draftPrompt),
+    readAsksPassages: (readPrompts[readPrompts.length - 1] || '').match(/return up to (\d) verbatim passages/)?.[1] || '',
+    namedAsksPassages: (readPrompts.find((x) => /NAMED IN THE QUESTION: the person asking/.test(x)) || '').match(/return up to (\d) verbatim passages/)?.[1] || '',
+    verifyAsksHistory: prompts.some((x) => x.label.startsWith('verify') && /LATER HISTORY \(cases\)/.test(x.prompt)),
+    refuteAsksHistory: prompts.some((x) => x.label.startsWith('refute') && /list each such event in laterHistory/.test(x.prompt)),
+    finalHistorySection: cut('=== LATER HISTORY ===', '=== DRAFT MEMO ==='),
+    finalHasHistoryBullet: /- LATER HISTORY: for the authorities listed/.test(finalPrompt),
+    finalHasUnreadHistory: /- LATER HISTORY REPORTED BUT NOT READ/.test(finalPrompt),
+    namedRetryPrompts,
+    draftBasisLines: draftPrompt.match(/^\[\d+\] .*\((?:read IN PART only|NOT read: known only through an analysis tool).*$/gm) || [],
+    draftHasBodyRule: /WHERE THE RESEARCH PROCESS GOES/.test(draftPrompt),
+    finalHasBodyRule: /WHERE THE RESEARCH PROCESS GOES/.test(finalPrompt),
+    reviseHasBodyRule: /WHERE THE RESEARCH PROCESS GOES/.test(revisePrompt),
+    readPromptScan: /A PDF WITH NO TEXT LAYER/.test(readPrompt) && /readBasis: report HOW you read it/.test(readPrompt),
+    mustRead: out.mustRead,
+    triageMust: (triagePrompt.match(/\[MUST READ: named in the question\]/g) || []).length,
+    triageAsksInAddition: /IN ADDITION to the entries marked MUST READ/.test(triagePrompt),
+    namedReadPrompts: readPrompts.filter((x) => /NAMED IN THE QUESTION: the person asking/.test(x)).length,
+    draftNamedLines: draftPrompt.match(/^\[\d+\] .*\[NAMED IN THE QUESTION.*$/gm) || [],
+    draftInPlaceLines: draftPrompt.match(/^\[\d+\] .*\[READ IN PLACE OF A SOURCE NAMED.*$/gm) || [],
+    draftMentionsNamedA: /Named Opinion A/.test(draftPrompt),
+    readCited: out.readCited,
+    finalHasReadAfterBullet: /- READ AFTER DRAFTING: the authorities listed/.test(finalPrompt),
+    finalReadAfterSection: cut('=== READ AFTER DRAFTING ===', '=== DRAFT MEMO ==='),
+    limitsCoverage: (finalPrompt.match(/open it with the read coverage[\s\S]*?another source's description\./) || [''])[0].replace(/\s+/g, ' '),
     finalMemoSection: finalPrompt.slice(finalPrompt.indexOf('=== DRAFT MEMO ===')),
   }))
 } catch (e) {

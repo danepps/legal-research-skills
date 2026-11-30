@@ -29,6 +29,14 @@ Extract from the user's prompt:
   (intro / landscape / analysis / footnotes). **Default: practitioner for caselaw, academic for
   scholarship and for both.** Honor an explicit override.
 - **jurisdiction**, **asOfDate** (default today), and any **notes** (facts, posture, scope).
+- **Sources the question names.** If the user names documents the memo has to deal with (a case,
+  an article, a set such as one office's opinions on a subject), keep their names in `question` or
+  list them in `notes`, each described well enough to find. Scope turns them into must-read
+  sources, which are read whatever the search ranks and outside the read cap. If the user points
+  to a set without listing it and the members are easy to establish, list them in `notes`
+  yourself; do not leave the set for the search to rediscover.
+- **deep** and **readCited** — how far the run goes. Settled by the request's wording when it
+  speaks to them, otherwise by the dialog in step 2b.
 
 ### 2. Clarify only if genuinely blocking
 If the question is too vague to research well, ask **2–3** targeted questions before launching.
@@ -52,6 +60,55 @@ the user so in a sentence or two and settle which of these they want:
   the common-law canon"), with the memo titled and scoped as leading cases, not a survey.
 If the user wants the pipeline run anyway, pass the lead list in `notes` and say in the delivery
 message, first, how many of how many were read.
+
+### 2b. Ask up front — depth and reading — in ONE dialog (added 2026-11-30)
+
+Until this step existed the only way to get a deeper run was to know the word for it. One user's
+lean run cited 44 authorities and had read 7 of them, and nothing had told him there was a choice.
+Stop the user **once**, before pre-flight, with a single `AskUserQuestion` call carrying the two
+questions below (the pattern, and the rules, are cite-check's step 1b and
+`../DESIGN-upfront-dialog.md`). Any step 2 clarifying question rides in the same call.
+
+**1. Depth** (header `Depth`)
+
+| Option | Args | Description shown |
+|---|---|---|
+| Standard | `deep:false` | About 12 sources read in full (up to 16 on a question with several issues), every cited authority checked for existence, citation and later treatment. Good for most questions. |
+| Deep | `deep:true` | About 20 sources read in full (up to 24), more search lanes, a second reviewer on the memo's claims, and a three-checker panel that re-opens the sources the memo rests on. Roughly twice the run. For a memo someone will rely on. |
+
+**2. Reading** (header `Reading`): what happens to the authorities the memo cites but no agent
+opened. A memo routinely cites more sources than it read, on the strength of a search result, and
+says so with a hedge.
+
+| Option | Args | Description shown |
+|---|---|---|
+| As selected | omit `readCited` | Only the sources chosen before drafting are read. Anything else the memo cites is cited from a search result and hedged. The memo says how many of its authorities were read. |
+| Read what it rests on | `readCited:"loadBearing"` | After drafting, an agent opens each unread source the memo's analysis rests on, reports whether it supports what the memo says, and the memo is corrected to match. One more reading agent per such source, usually a handful. |
+| Read everything it cites | `readCited:"all"` | The same for every unread source the memo cites, up to 40. One more reading agent per source, which can double the size of a run that cites many authorities. For a memo whose every citation has to hold. |
+
+**The fullest run is Deep with Read everything it cites.** That is the combination for a memo
+someone will rely on that is built around a known set of documents: the documents the question
+names are read first whichever options are chosen, Deep reads about twenty more sources and puts
+the ones the memo rests on before the checking panel, and Read everything it cites opens whatever
+the memo cites beyond those. If the user says the memo is for a project of that kind and asks
+what to pick, say so; otherwise leave the choice to them.
+
+Rules:
+- **Skip a question the request settles**, dropping it from the call, not asking it with a default
+  preselected. Words such as deep, thorough, quick or lean settle Depth. A request to read
+  everything the memo cites, or not to cite anything unread, settles Reading as `all`; a request
+  to read the key sources settles it as `loadBearing`. If both are settled, make no call.
+- **No `(Recommended)` tag** on any option. How much the memo will be relied on is something the
+  user knows and the skill does not.
+- **Cost is not yet measured for the reading pass** (no live run as of 2026-11-30). If the user
+  asks what it will cost, say that each source is one Sonnet reading agent, that the one run
+  measured so far averaged roughly a quarter of a million tokens per agent across all its agents,
+  and that the count is not known until the draft exists. Do not quote a figure as measured.
+- **When `AskUserQuestion` is unavailable** (a headless or scheduled run, or a program that passes
+  the choices in the prompt as settled): use what the prompt says, else Standard and As selected,
+  and state the choices in the delivery message and in `Production details`.
+- The enumeration warning above still applies: reading what the memo cites does not turn a sample
+  into a census.
 
 ### 3. Pre-flight: ensure web tools are allowed (do this BEFORE launching)
 The research subagents call **WebSearch** and **WebFetch** heavily. If those tools are not
@@ -90,7 +147,9 @@ Workflow({
     jurisdiction: "<e.g. federal / 9th Cir. / Missouri / U.S. Supreme Court>",
     asOfDate: "<YYYY-MM-DD or 'today'>",
     notes: "<facts, posture, scope, anything the user emphasized>",
-    deep: false,  // true only when the user asks for a deep/thorough/high-stakes pass
+    deep: false,  // true only when the user asks for a deep/thorough/high-stakes pass, or picks Deep in step 2b
+    readCited: "loadBearing" | "all",  // ONLY when the request or the step 2b dialog chose it; otherwise OMIT the line
+    mainModel: "opus",  // ONLY when the user asks for the whole run on a named model (Scope, Draft, calibration and Finalize otherwise inherit this session's model); otherwise OMIT the line
     finalizeModel: "opus",  // ONLY when this session's model ranks above Opus (Fable, Mythos); otherwise OMIT the line
     projectDir: "<the current working directory — enables the local-corpus survey vector;
                   omit only if the cwd is clearly unrelated to the question>"
@@ -199,7 +258,60 @@ citation (capped at 8) a **3-vote adversarial refutation pass** (re-opens source
 voters lead with different routes — the record, the passage in context, the strongest adverse
 reading — meant to reduce correlated omissions; all three still run on the same model, so this is
 not independence, and a refutation the majority outvotes is carried into the memo as a disclosed
-objection rather than erased). The
+objection rather than erased).
+**Sources the question names (1.6.27; always on).** Scope returns `mustRead`:
+the specific sources the question or the notes name, or each member of a set the question is
+built around (at most 15). They are read first, whatever triage ranks, in addition to the read
+cap, and the budget guard never trims them. One the survey also found is read from the survey's
+copy. Its reader is told the source is named in the question and may have to identify the
+document from a description. A named source that cannot be opened is a limit of its own, first in
+the Limits section, and the Draft is told to say in the text that the run could not read it. The
+result lists them (`mustRead`, with `opened` for each; `counts.mustReadOpened` of
+`counts.mustRead`). Why: a lean run on a question about a series of OLC opinions read 7 of 54
+candidates and never opened three of the opinions it was about.
+**Passages, later history, and kept texts (1.6.27).** Each reader
+returns up to three `passages` (eight for a named source): verbatim, each with its own one-page
+pinpoint and its `speaker` (the opinion of the court and its author, a concurrence, a dissent,
+or whom the source is quoting). The Draft is told to quote only from a finding's quote or
+passages, with that passage's pinpoint, and to attribute by its speaker. Each reader also keeps
+the text file it read and returns its path (`textFile`); the result lists them in `sourceTexts`
+for the quotation check. Cite-checkers and panel voters list in `laterHistory` each later order
+or opinion in the same litigation that changed a decision's force, saying whether they opened
+it. For an authority the memo rests on, each one a checker did not open is fetched and read by
+one agent (`history-read:`, at most six), which reports what it did and its operative words;
+that goes to the call-in or Finalize with a rule to state the earlier decision's present force
+with the date and to correct every sentence that depended on it. One that cannot be opened is a
+named limit, and the memo may not state it as fact (`laterHistory` in the result;
+`counts.historyReads`, `counts.historyReportedUnread`).
+**How a source was read, and four fixes from the first live run (1.6.27).**
+Every reader reports `readBasis`: `full-text`, `partial` (some pages or an excerpt) or
+`analysis-tool` (only another model's or tool's account, such as a research tool's answer about the document).
+Only `full-text` counts as read in full; the Draft is told to treat an analysis-tool finding like
+an unread source and to say in a footnote when a source was read in part; Limits names the
+partly read and analysis-only authorities; the cite-check basis is not raised on an
+analysis-only read. Readers are told to read a scanned PDF with no text layer as page images.
+A named source that was not opened, turned out to be a different document (`isNamedSource`
+false), or was read only in part or through an analysis tool gets **one second reader** with a
+wider search and a higher fetch cap; if that fails too, the limit is reported. The Draft, the
+call-in and Finalize carry a rule that **the research process stays out of the memo's body**
+(a few words in the source's footnote, the rest in Limits). After every editing pass the script
+**renumbers the footnotes** 1, 2, 3 in order of first appearance, reorders the definitions, makes
+memo cross-references follow, and turns an Id. note whose antecedent moved into a supra or infra
+reference (`counts.footnotesRenumbered`).
+**Read what the draft cites (`readCited`, 1.6.27).** Off unless chosen. After
+the Draft, every cited authority that no reader opened (`"loadBearing"`: the ones the draft marks
+load-bearing; `"all"`: every one, load-bearing first, at most 40) gets one Sonnet reader, which is
+told what the memo says the source establishes and reports `support` (supports / supports with a
+qualification / does not support / does not address the point) with a note, a verbatim quote and
+a pincite. A source that does not bear the memo out changes what the memo can claim, so it goes
+to the session-model call-in (or to Finalize when there is no call-in); one that supports the
+memo only loses its unread hedge, in Finalize. The readers run after the Draft, so the Draft
+prompt is no larger. A source read this way is tagged as read for the cite-check, unless the
+reader came back with a different reporter cite than the memo's. With no user budget the soft
+cap grows by 12k per planned read; under a user budget the pass is trimmed to what fits and the
+cut is reported. Whether or not the pass runs, Finalize opens the Limits section with how many of
+the cited authorities were read in full, and the result carries the same numbers
+(`counts.citedReadInFull` of `counts.citedTotal`). The
 workflow runs in the background and notifies you on completion.
 
 ### 5. Deliver
@@ -244,7 +356,14 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
 - **Check the memo's quotations by script (2026-11-16).** In lean mode the cite-check confirms
   that each authority exists and is cited correctly; it does not re-open an opinion to confirm
   the words quoted from it or their page. After saving, run
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/check_memo_quotes.py "<saved memo>" --sources "<project dir>" --fetch --append`.
+  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/check_memo_quotes.py "<saved memo>" --run-output "<output-file>" --sources "<project dir>" --fetch --append`.
+  `--run-output` is the same `<output-file>` the memo was saved from: the run's readers keep the
+  text they read, the result lists those files (`sourceTexts`), and the script checks each
+  quotation against the copy the memo was written from before it tries anything else. That is
+  what lets it check a memorandum, an agency opinion or an order that has no reporter cite (it
+  is found through the URL in its footnote). Run it in the background if it has many sources to
+  fetch; it can take several minutes. The files are in the run's temporary folder, so run the
+  check in the same sitting.
   No model reads anything: the script takes each quotation and the citation it hangs on out of
   the memo, finds a copy of the source (a local PDF or text file whose name carries the reporter
   cite, else a public copy: a URL in the memo's footnote, the Caselaw Access Project page for a
@@ -263,7 +382,20 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   - `foundElsewhere`: the words are in a different source the memo cites. For a table cell with no
     footnote that is the expected result; for a footnoted quotation it means a quotation inside a
     quotation or a wrong footnote, and the sentence needs a look.
+  - `attributionDiffers`: where a source's text has the headings of its separate opinions, the
+    script places each quotation in the opinion it sits in. This lists a quotation from the
+    opinion of the court whose footnote carries a dissent or concurrence parenthetical, and one
+    from a separate opinion that neither the sentence nor its footnote attributes to it. Open
+    the source at that passage and correct the parenthetical or the sentence. A heading inside a
+    quoted block can mislead it, so look before changing anything.
+  - `attributionCheck`: the same words appear in the lead opinion and in a separate one (a
+    headnote, or one opinion quoting another) under a footnote with a separate-opinion
+    parenthetical. Look once; most are fine.
+  - `pinTooWide`: a quotation pinned to a range of five pages or more. Replace it with the page
+    the script found, or find the page.
   - `noSource`: say in the delivery message which cases could not be checked.
+  - `runSources`: how many source texts the run listed and how many were still on disk. If few
+    were usable, say so; the check then covered less than it should have.
   Paraphrases and their pins are not checked by this. Give the counts in the delivery message.
 - **Apply any unapplied edits before delivering.** If the summary's `unappliedEdits` is not
   empty (`counts.editsUnapplied` > 0), the checking passes called for changes whose target text
@@ -303,6 +435,30 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   cost. Orchestrator overhead is in none of these. If rescue/fill passes ran after the
   workflow, add their agent counts and note the duration covers the workflow run only. These
   figures are how the read budget gets calibrated, so do not skip them.
+- **Say what happened to the sources the question named** (`mustRead` in the result), first in
+  the delivery message when any was not opened: name each one that was not read and why. Do not
+  deliver a memo about a document the run could not read without either reading it yourself (one
+  bounded agent per document, same access discipline as a rescue pass) or asking.
+- **Say what later history was read** (`laterHistory` in the result): for each entry, the
+  authority, the later order and what it did. If `counts.historyReportedUnread` is not zero, a
+  checker reported later history nobody could open: name it first among the limits, and open
+  it yourself (one CourtListener or court-site lookup) before delivering if the memo's
+  conclusion depends on that authority.
+- **Say how the named and cited sources were read, not only whether.** `mustRead[].basis` and
+  `counts.mustReadInFull` say which named sources were read in full; `counts.citedReadPartial`
+  and `counts.citedReadAnalysisOnly` say how many cited authorities were read in part or known
+  only through an analysis tool. Give those numbers beside the read-in-full count; never fold
+  them into it.
+- **Say how much of what the memo cites was read**, in the delivery message and in
+  `Production details`: `counts.citedReadInFull` of `counts.citedTotal` cited authorities were
+  opened by an agent this run. Keep this apart from two other numbers people run together with
+  it: the reads planned before drafting (`counts.read` of `counts.readTarget`), and any budget
+  cut (`degradation`). A run that read 7 sources and cited 44 did not run out of budget after
+  seven reads; say which limit was which. If `readCited` ran, also give
+  `counts.citedReadsOpened` of `counts.citedReadsAttempted`, and name every authority counted in
+  `counts.citedReadsNotSupporting`: the memo was changed for each one, so re-read its treatment of
+  them before delivering. If the pass was off and most of the memo's authorities are unread,
+  offer it as the follow-up.
 - Surface the **verification counts** ("N authorities verified, M unverified") so they know how
   much to trust it, and point to the memo's **"Limits of this research"** appendix (which now
   discloses each authority's verification basis: direct-full-text / authoritative-reproduction /
