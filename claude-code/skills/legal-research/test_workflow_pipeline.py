@@ -12,9 +12,12 @@ asserts what that review found and fixed:
   * authorities harvested from the read sources reach the draft (they used to be cut by the
     lead cap every time the search leftovers filled it), spread across the read sources;
   * the soft cap is measured from the start of this run, not from the start of the turn;
-  * a lean run's soft cap grows by the cite-check's estimated cost (2,500 per cited authority,
-    at most 200k), so a draft that cites many authorities gets them all checked; a run that
-    overspent before the check still degrades, and deep mode's cap is unchanged;
+  * a run's soft cap grows by the cite-check's estimated cost (2,500 per cited authority, at
+    most 200k; deep 9,000, at most 720k, since 1.6.26), so a draft that cites many authorities
+    gets them all checked; a run that overspent before the check still degrades;
+  * read budget (1.6.26): 12 reads lean and 20 deep, three (deep four) per declared issue up to
+    16 / 24; triage ranks backups, and a pick that does not open is replaced by the next backup,
+    in at most two rounds and within the budget; a user budget no longer shrinks deep mode;
   * deep mode: a refuted authority is labelled refuted, not "verified (3-voter panel)"; one
     voter's negative treatment is not hidden by another's "none found"; a citation correction
     proposed by one voter of three is disclosed, not applied, while one proposed by two is;
@@ -80,16 +83,16 @@ def run(scenario, spent="0", extra=None):
 print("baseline")
 r = run("baseline")
 check(r.get("exitState") == "complete" and r["degradation"] == [], "a clean run ends complete with nothing to disclose")
-check(r["readAgents"] == 8 and r["counts"]["read"] == 8 and r["counts"]["leads"] == 16, "8 reads, 16 unread leads (%s)" % r["counts"])
-check(r["harvestedInDraft"] == 6 and r["harvestSources"] == 6,
-      "6 of the 16 lead slots carry authorities harvested from the read sources, one per source (%d from %d sources)" % (r["harvestedInDraft"], r["harvestSources"]))
-check(any("6 of 16 harvested" in l for l in r["logs"]), "the log reports the harvested leads actually carried")
+check(r["readAgents"] == 12 and r["counts"]["read"] == 12 and r["counts"]["leads"] == 24, "12 reads, 24 unread leads (%s)" % r["counts"])
+check(r["harvestedInDraft"] == 8 and r["harvestSources"] == 8,
+      "8 of the 24 lead slots carry authorities harvested from the read sources, one per source (%d from %d sources)" % (r["harvestedInDraft"], r["harvestSources"]))
+check(any("8 of 24 harvested" in l for l in r["logs"]), "the log reports the harvested leads actually carried")
 check(r["readPromptProbes"], "the read prompt tells readers to probe candidate URLs with probe_sources.py")
 check(not r["finalMentionsResearchGaps"], "no research-gap block in Finalize when nothing failed")
 
 print("soft cap is baselined")
 r = run("baseline", "200000")
-check(r["exitState"] == "complete" and r["counts"]["read"] == 8,
+check(r["exitState"] == "complete" and r["counts"]["read"] == 12,
       "200k of output tokens spent earlier in the turn does not trim this run's reads (%s, %s)" % (r["exitState"], r["degradation"]))
 
 print("lean cite-check allowance")
@@ -102,24 +105,71 @@ r = run("many-cites+runaway-draft")
 check(r["exitState"] == "budget_exhausted" and any("43 citations left unchecked" in d for d in r["degradation"]) and verify_agents(r) == 1,
       "a run that overspent before the check still degrades to the load-bearing cite (%s, %s)" % (r["exitState"], r["degradation"]))
 r = run("many-cites+calibrate")
-check(not any("Soft cap raised" in l for l in r["logs"]), "deep mode keeps its fixed 1M cap")
+check(any("Soft cap raised by 396000" in l for l in r["logs"]), "deep mode's cap grows too: 44 x 9,000 (1.6.26)")
 r = run("baseline")
 check(any("Soft cap raised by 5000" in l for l in r["logs"]), "the allowance tracks the citation count: two citations add 5,000")
 
 print("triage")
 r = run("triage-null")
-check("threw" not in r and r["exitState"] == "complete" and r["readAgents"] == 8, "a dead triage agent falls back to survey order instead of crashing (%s)" % r.get("threw"))
+check("threw" not in r and r["exitState"] == "complete" and r["readAgents"] == 12, "a dead triage agent falls back to survey order instead of crashing (%s)" % r.get("threw"))
 r = run("triage-dupes")
 check(r["readAgents"] == 3 and r["distinctReads"] == 3, "repeated and out-of-range indices are dropped: three distinct reads (%d/%d)" % (r["readAgents"], r["distinctReads"]))
 
 print("dead reader")
 r = run("flaky-read")
-check(r["readAgents"] == 9 and r["counts"]["read"] == 8 and r["exitState"] == "complete", "a reader that dies once is retried and its source is read")
+check(r["readAgents"] == 13 and r["counts"]["read"] == 12 and r["exitState"] == "complete", "a reader that dies once is retried and its source is read")
 r = run("dead-read")
 check(r["exitState"] == "complete_with_limits" and any("never read" in d for d in r["degradation"]) and r["counts"]["readsFailed"] == 1,
       "a reader that dies twice is a coverage gap (%s)" % r["degradation"])
 check(r["firstPickInDraft"] and "UNREAD" in r["firstPickLine"], "the source stays in the draft's findings as an unread lead (%s)" % r["firstPickLine"])
 check(r["finalMentionsResearchGaps"] and "never read" in r["researchGaps"], "Finalize is told, for the Limits section")
+
+r = run("dead-read")
+check(r["counts"]["readsReplacement"] == 1 and r["counts"]["read"] == 12,
+      "the dead reader's slot goes to triage's first backup, so 12 sources are still read (%s)" % r["counts"])
+
+print("read budget (1.6.26)")
+r = run("baseline")
+check(r["triageAsks"] == [12, 12], "lean triage is asked for 12 picks and up to 12 backups (%s)" % r["triageAsks"])
+check(r["counts"]["readTarget"] == 12 and r["counts"]["readsReplacement"] == 0 and r["vectorCap"] == 4,
+      "lean: 12 planned reads, no replacements when every pick opens, 4 vectors (%s, %d)" % (r["counts"], r["vectorCap"]))
+check(any("Read target: 12 sources in full (lean, 2 issues)" in l for l in r["logs"]), "the log states the read target")
+r = run("many-issues")
+check(r["counts"]["readTarget"] == 16, "six issues raise lean reads to the cap of 16, not 18 (%d)" % r["counts"]["readTarget"])
+r = run("calibrate")
+check(r["counts"]["readTarget"] == 20 and r["vectorCap"] == 6, "deep: 20 reads, 6 vectors (%d, %d)" % (r["counts"]["readTarget"], r["vectorCap"]))
+r = run("calibrate+many-issues")
+check(r["counts"]["readTarget"] == 24, "deep with six issues: 24 reads (%d)" % r["counts"]["readTarget"])
+r = run("calibrate+budget-1m")
+check(r["counts"]["readTarget"] == 20 and r["vectorCap"] == 6,
+      "a 1,000k budget no longer shrinks deep mode to 4 vectors and 8 reads (%d, %d)" % (r["counts"]["readTarget"], r["vectorCap"]))
+r = run("budget-1m")
+check(r["counts"]["readTarget"] == 12 and r["vectorCap"] == 4, "nor lean mode below its own 12 reads (%d, %d)" % (r["counts"]["readTarget"], r["vectorCap"]))
+
+r = run("paywalled")
+check(r["counts"]["read"] == 12 and r["counts"]["readsReplacement"] == 10 and r["counts"]["readsAttempted"] == 22,
+      "ten picks that do not open are replaced by ten backups, and 12 sources are read (%s)" % r["counts"])
+backups = r["readCitations"][12:]
+check(len(backups) == 10 and all(not c.startswith("Case v1-") for c in backups) and backups[0].startswith("Case v2-2,"),
+      "the replacements are triage's backups, in its order (%s)" % backups[:2])
+check(r["exitState"] == "complete_with_limits" and any("10 sources selected for a full read could not be opened; 10 backup reads were tried and 12 of 12 planned reads opened" in d for d in r["degradation"]),
+      "the picks that did not open are still a disclosed gap (%s)" % r["degradation"])
+check(any("10 of 12 planned reads did not open — reading 10 backup sources (round 1)" in l for l in r["logs"]), "the log reports the replacement round")
+r = run("paywalled+paywalled-backup")
+check(r["counts"]["readsReplacement"] == 12 and r["counts"]["readsAttempted"] == 24 and r["counts"]["read"] == 11
+      and any("(round 2)" in l for l in r["logs"]),
+      "a second round replaces backups that also failed, until the 12 replacements are used (%s)" % r["counts"])
+r = run("all-paywalled")
+check(r["counts"]["readsAttempted"] == 24 and r["counts"]["read"] == 0 and r["counts"]["readsReplacement"] == 12,
+      "when nothing opens, replacements stop at the cap: 12 picks + 12 backups, two rounds at most (%s)" % r["counts"])
+check(r["exitState"] == "complete_with_limits" and "threw" not in r, "and the run still finishes (%s)" % r["exitState"])
+r = run("paywalled+costly-reads")
+check(r["exitState"] == "budget_exhausted" and any("replacement reads not attempted (budget)" in d for d in r["degradation"])
+      and 0 < r["counts"]["readsReplacement"] < 10,
+      "replacements stay within the budget, and the cut is disclosed (%s, %s)" % (r["counts"]["readsReplacement"], r["degradation"]))
+r = run("baseline")
+check(r["spend"]["outputTokens"] > 0 and r["spend"]["softCap"] == 405000 and r["spend"]["hardCeiling"] is False,
+      "the result carries what the budget guard saw: output tokens and the soft cap after raises (%s)" % r["spend"])
 
 print("dead survey vector")
 r = run("dead-survey")
@@ -329,7 +379,7 @@ check(kinds == set(FILE_AGENTS), "scope, survey, read, gap-fill, verify and refu
 check(all(re.fullmatch(r"/tmp/lr-t1-[A-Za-z0-9-]+-", p) for p in px.values()),
       "with no scratchDir each one's prefix is /tmp/lr-<runTag>-<its own slot>- (%s)" % sorted(set(px.values()))[:3])
 readers = [p for l, p in px.items() if l.startswith("read:")]
-check(len(readers) == 8 and len(set(readers)) == 8, "the eight readers have eight different prefixes")
+check(len(readers) == r["counts"]["readsAttempted"] == 20 and len(set(readers)) == 20, "the twenty readers of this deep run have twenty different prefixes")
 check(len(set(px.values())) == len(px), "no two of these agents share a prefix")
 check(r["tmpNamed"] > 0, "the /tmp paths are named in the prompts, as before")
 DIR = "/Users/a b/Proj/.dubitante/runs/r1/work/.tmp"

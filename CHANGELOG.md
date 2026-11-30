@@ -2,6 +2,49 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.26 (2026-11-30)
+
+`legal-research`: more sources read in full, a read that does not open is replaced, a token
+budget can no longer shrink a deep run, and the run's cost is measured. No Codex skill changed;
+the companion Codex version stays **1.7.9**.
+
+Why: the runs that recorded it opened about half of their eight planned reads (3 of 8 on
+2026-07-02; 4 on 2026-11-21), so a memo rested on three or four sources read in full and the rest
+on search snippets. Rebuilding the 2026-11-21 memo afterward from nine more readers cost 11.6M
+tokens against the run's own 7.4M.
+
+- **Read count.** 12 sources lean (was 8) and 20 deep (was 16); three per declared issue (deep:
+  four) up to 16 lean and 24 deep. The count is now set after Scope, since it depends on the issues.
+- **Replacement reads.** Triage ranks up to as many backups as picks. When a pick does not open
+  (paywall, dead link, or a reader that fails twice), the next backup is read, in at most two
+  rounds and at most one replacement per planned read, within the budget. A pick that did not open
+  is still reported as a coverage gap, now with how many backups were tried and how many of the
+  planned reads opened. New counts: `readTarget`, `readsAttempted`, `readsReplacement`.
+- **Budgets.** A `+Nk` budget used to replace deep mode's numbers, so deep with `+1000k` got 4
+  vectors and 8 reads where deep alone got 6 and 16. A budget now only widens a run. The budget
+  divisors (N ÷ 250k vectors, N ÷ 120k reads) are unchanged and still uncalibrated. `SKILL.md` said
+  `+800k` raised reads to 16 and deep mode gave up to 7 vectors; neither was true, and both are corrected.
+- **Soft cap.** Lean 250k → 400k output tokens, to fund 12 reads and their replacements at the
+  workflow's 12k planning figure. The 1.6.25 cite-check allowance now applies in deep mode too
+  (9,000 per cited authority, at most 720k), since deep reads also grew. Deep's 1M base is unchanged.
+- **Cost measurement.** New `run_usage.py` totals the agent transcripts by phase, agent kind and
+  model, in cite-check's input-equivalent unit, counting each response once (the transcript logs a
+  response once per content block). The result carries `spend` (output tokens and the soft cap
+  after raises). `SKILL.md` step 5 puts the measured line, the read counts and `spend` in the
+  memo's Production details, and labels the completion notification's `subagent_tokens` as the
+  sum of the agents' peak contexts rather than output tokens.
+- **Not changed:** the budget guard still meters output tokens. Gating on projected cost, as
+  cite-check does, needs per-kind costs measured from legal-research runs; there are none yet,
+  and cite-check's constants applied here would be guesses. `run_usage.py` is how to collect them.
+- A run costs more than before: half again as many reads lean and a quarter more deep, plus
+  replacements. Readers run on
+  Sonnet; the session-model Draft reads the larger set of findings.
+- Tests: `test_workflow_pipeline.py` covers the read targets (lean, deep, many issues, a budget
+  with and without deep), replacements (one round, a second round, the cap when nothing opens,
+  the budget cut) and the `spend` block; new harness scenarios `paywalled`, `paywalled-backup`,
+  `all-paywalled`, `costly-reads`, `many-issues`, `budget-1m`; `runaway-draft` now spends 360k to
+  clear the higher cap. New `test_run_usage.py`.
+
 ## 1.6.25 (2026-11-30)
 
 `legal-research`: a lean run's spending ceiling grows to cover the check of the authorities its
