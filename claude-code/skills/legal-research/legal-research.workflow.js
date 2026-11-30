@@ -1631,6 +1631,18 @@ const refuteJob = (c) => () =>
 // Budget check: if a full cite-check won't fit, verify only the load-bearing and gap-fill
 // authorities; the rest are marked "unchecked" (kept in the memo, flagged, never removed).
 const PER_CHECK = DEEP ? 9_000 : 2_500
+// Lean runs with no user budget: the cite-check's own estimated cost is added to the soft cap, so
+// the check is not cut merely because the draft cites many authorities. On the planning figures
+// (8 reads x 12k + a 60k draft = 156k) the fixed 250k cap could fund a full check of about 21
+// citations; a 2026-11 lean run cited 41 (44 with gap-fill), checked 10 and left 34 unchecked.
+// The run still degrades when it has overspent BEFORE this stage (the cap less the Finalize
+// reserve), and the allowance is bounded so a draft cannot raise the ceiling without limit.
+const CHECK_ALLOWANCE_MAX = 200_000 // 80 citations at the lean per-check estimate
+if (!DEEP && !budget.total && toVerify.length) {
+  const allowance = Math.min(CHECK_ALLOWANCE_MAX, toVerify.length * PER_CHECK)
+  SOFT_CAP += allowance
+  log(`Soft cap raised by ${allowance} output tokens to cover the cite-check of ${toVerify.length} authorities (now ${SOFT_CAP}).`)
+}
 let verifyList = toVerify
 let skippedSet = new Set()
 if (toVerify.length && tight(RESERVE_FINALIZE + toVerify.length * PER_CHECK)) {

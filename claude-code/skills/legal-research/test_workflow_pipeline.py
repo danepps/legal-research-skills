@@ -12,6 +12,9 @@ asserts what that review found and fixed:
   * authorities harvested from the read sources reach the draft (they used to be cut by the
     lead cap every time the search leftovers filled it), spread across the read sources;
   * the soft cap is measured from the start of this run, not from the start of the turn;
+  * a lean run's soft cap grows by the cite-check's estimated cost (2,500 per cited authority,
+    at most 200k), so a draft that cites many authorities gets them all checked; a run that
+    overspent before the check still degrades, and deep mode's cap is unchanged;
   * deep mode: a refuted authority is labelled refuted, not "verified (3-voter panel)"; one
     voter's negative treatment is not hidden by another's "none found"; a citation correction
     proposed by one voter of three is disclosed, not applied, while one proposed by two is;
@@ -88,6 +91,20 @@ print("soft cap is baselined")
 r = run("baseline", "200000")
 check(r["exitState"] == "complete" and r["counts"]["read"] == 8,
       "200k of output tokens spent earlier in the turn does not trim this run's reads (%s, %s)" % (r["exitState"], r["degradation"]))
+
+print("lean cite-check allowance")
+verify_agents = lambda r: len([l for l in r["labels"] if l.startswith("verify")])
+r = run("many-cites+costly-draft")
+check(r["exitState"] == "complete" and r["degradation"] == [] and verify_agents(r) == 6,
+      "a lean draft citing 44 authorities after a 150k draft gets all 44 checked (%s, %s, %d chunks)" % (r["exitState"], r["degradation"], verify_agents(r)))
+check(any("Soft cap raised by 110000" in l for l in r["logs"]), "the log reports the allowance: 44 x 2,500")
+r = run("many-cites+runaway-draft")
+check(r["exitState"] == "budget_exhausted" and any("43 citations left unchecked" in d for d in r["degradation"]) and verify_agents(r) == 1,
+      "a run that overspent before the check still degrades to the load-bearing cite (%s, %s)" % (r["exitState"], r["degradation"]))
+r = run("many-cites+calibrate")
+check(not any("Soft cap raised" in l for l in r["logs"]), "deep mode keeps its fixed 1M cap")
+r = run("baseline")
+check(any("Soft cap raised by 5000" in l for l in r["logs"]), "the allowance tracks the citation count: two citations add 5,000")
 
 print("triage")
 r = run("triage-null")

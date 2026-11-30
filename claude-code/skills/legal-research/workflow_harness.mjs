@@ -21,6 +21,9 @@
 //   correction-majority  (deep) two voters propose the same corrected citation
 //   foreign-index  ten cited authorities (two cite-check chunks); the first chunk's agent also returns
 //                  "verified" under index 9, which the second chunk was given and could not confirm
+//   many-cites     the draft cites 44 authorities (six cite-check chunks)
+//   costly-draft   the Draft agent spends 150k output tokens
+//   runaway-draft  the Draft agent spends 230k output tokens
 //   was-read       the draft cites a source a reader opened; the checker reports citation-only
 //   read-pin       (with was-read) the reader returns its citation with a pincite, a parallel cite and
 //                  an opinion parenthetical, which the draft's citation does not carry
@@ -107,6 +110,10 @@ async function agent(prompt, opts) {
     const citedAuthorities = [{ citation: 'Alpha v. Beta, 500 U.S. 1 (1991)', kind: 'case', proposition: 'p', quote: 'q', loadBearing: true }, { citation: second, kind: 'case', proposition: 'p', loadBearing: false }]
     // ten authorities make two cite-check chunks (8 + 2)
     if (has('foreign-index')) for (let i = 2; i < 10; i++) citedAuthorities.push({ citation: `Filler${i} v. Other, ${510 + i} U.S. ${i} (1993)`, kind: 'case', proposition: 'p', loadBearing: false })
+    // 44 authorities, as in the 2026-11 lean run that left 34 unchecked
+    if (has('many-cites')) for (let i = 2; i < 44; i++) citedAuthorities.push({ citation: `Filler${i} v. Other, ${510 + i} U.S. ${i} (1993)`, kind: 'case', proposition: 'p', loadBearing: false })
+    if (has('costly-draft')) spent += 150_000
+    if (has('runaway-draft')) spent += 230_000
     return { memoDraft: DRAFT, skeleton: 's', missingAuthorities: has('gapfill') ? ['Needed v. Case'] : [], citedAuthorities }
   }
   if (L === 'calibrate:thesis') return has('calibrate')
