@@ -88,17 +88,16 @@ another folder.${SCRATCH_Q ? '\nThe folder\'s path has a space or another specia
 const DO_CASES = MODE === 'caselaw' || MODE === 'both'
 const DO_SCHOLARSHIP = MODE === 'scholarship' || MODE === 'both'
 
-// Lean by default; widens only if the user opts into deep mode or sets a token budget.
-const VECTOR_CAP = budget.total
-  ? Math.min(7, Math.max(4, Math.floor(budget.total / 250_000)))
-  : DEEP ? 6 : 4
-// Lever 1+2: total number of UNIQUE sources fully fetched across the WHOLE run (not per vector).
-// This is the dominant cost knob — every full read is model-reading of raw source text.
-const READ_CAP = budget.total
-  ? Math.min(24, Math.max(8, Math.floor(budget.total / 120_000)))
-  : DEEP ? 16 : 8
+// Lean by default; widens if the user opts into deep mode or sets a token budget. A budget only
+// ever widens: until 1.6.26 it REPLACED deep mode's numbers, so deep:true with a "+1000k" budget
+// got 4 vectors and 8 reads where deep alone got 6 and 16. The budget divisors are unchanged and
+// are not calibrated: budget.total is metered in output tokens, and nothing has measured how many
+// output tokens a vector or a read costs in this workflow.
+const VECTOR_CAP = Math.max(DEEP ? 6 : 4,
+  budget.total ? Math.min(7, Math.max(4, Math.floor(budget.total / 250_000))) : 0)
 const CANDIDATES_PER_VECTOR = 10 // hits per survey agent — search-only is near-free, keep recall wide in lean mode too
-const LEADS_CAP = READ_CAP * 2 // unread search-extract leads carried into the draft for breadth
+// READ_CAP (how many sources to read in full), REFILL_CAP and LEADS_CAP are set after Scope,
+// because the read count scales with the number of issues Scope declares.
 const GAPFILL_CAP = 3 // targeted post-draft retrievals if the draft flags missing authorities
 const VERIFY_CHUNK = 8 // authorities per cite-check agent — small chunks keep attention fresh
 const REFUTE_CAP = 8 // deep mode: max load-bearing authorities that get the 3-vote refutation pass
@@ -117,7 +116,12 @@ const PER_READ = 12_000 // rough output-token cost of one full read
 // July 2026 pre-1960 run showed the lean cap starving 3 of 5 declared eras of any full read.
 // Deep cap raised 600k -> 1M (2026-07-15): a deep historical run bound mid-ladder and left 35 of
 // 43 citations unchecked, forcing manual rescue passes. Cite-check is the stage that must finish.
-let SOFT_CAP = DEEP ? 1_000_000 : 250_000 // output tokens; governs only when no user budget is set
+// Lean cap raised 250k -> 400k (1.6.26) with the read count: 12 reads plus up to 12 replacements
+// for reads that do not open, at the 12k planning figure, is 288k before the Draft and Finalize
+// reserves. The one lean run whose output was totaled (2026-07-02, 8 reads) spent 74.5k, so this
+// is a runaway guard, not a forecast. Neither cap measures what a run costs: input tokens dominate,
+// and budget.spent() counts output only (run_usage.py measures the rest from the transcripts).
+let SOFT_CAP = DEEP ? 1_000_000 : 400_000 // output tokens; governs only when no user budget is set
 // budget.spent() is turn-global (the main loop and every workflow this turn), so the soft cap is
 // measured from where THIS run started. Without the baseline, tokens spent earlier in the turn
 // (pre-flight, an earlier attempt, another workflow) came out of this run's cap: with 200k already
@@ -406,7 +410,7 @@ const TRIAGE_SCHEMA = {
   type: 'object',
   required: ['selected'],
   properties: {
-    selected: { type: 'array', items: { type: 'integer' }, description: 'indices of candidates to fully read, best first' },
+    selected: { type: 'array', items: { type: 'integer' }, description: 'indices of candidates to fully read, best first, followed by the backups, best first' },
     notes: { type: 'string' },
   },
 }
@@ -751,6 +755,21 @@ if (plan.historical && !budget.total) SOFT_CAP += 100_000
 const READ_FLOOR = plan.historical
   ? Math.min(6, Math.max(3, (plan.issues || []).length))
   : 3
+// How many sources to read in full (1.6.26). Lever 1+2: total number of UNIQUE sources fully read
+// across the WHOLE run (not per vector). It was a fixed 8 lean / 16 deep whatever the question,
+// and on the runs that recorded it about half of them opened (3 of 8 on 2026-07-02, 4 on
+// 2026-11-21), so a memo rested on three or four sources read in full and the rest on search
+// snippets; rebuilding the 2026-11-21 memo from nine more readers cost 11.6M tokens against the
+// run's 7.4M. Now 12 lean / 20 deep, three (deep: four) per declared issue up to 16 / 24, and a
+// user budget can only raise it (budget.total is in output tokens; the divisor is uncalibrated).
+const ISSUE_COUNT = (plan.issues || []).length
+const MODE_READS = DEEP ? Math.min(24, Math.max(20, 4 * ISSUE_COUNT)) : Math.min(16, Math.max(12, 3 * ISSUE_COUNT))
+const READ_CAP = Math.max(MODE_READS, budget.total ? Math.min(24, Math.max(8, Math.floor(budget.total / 120_000))) : 0)
+// A read that does not open (paywall, dead link, reader failure) is replaced by triage's next
+// backup, in at most two rounds, up to this many replacements in all.
+const REFILL_CAP = READ_CAP
+const LEADS_CAP = READ_CAP * 2 // unread search-extract leads carried into the draft for breadth
+log(`Read target: ${READ_CAP} sources in full (${DEEP ? 'deep' : 'lean'}, ${ISSUE_COUNT} issue${ISSUE_COUNT === 1 ? '' : 's'}), with up to ${REFILL_CAP} replacements for reads that do not open.`)
 log(`Scoped ${vectors.length} vectors across ${plan.issues?.length || 0} issues (${plan.methodClass || 'doctrinal'}${plan.historical ? ', historical' : ''}).`)
 
 // ---- Phase 2: SURVEY — broad search-only sweep (Lever 2/3: no fetches, cheap model) ----
@@ -863,8 +882,11 @@ log(`Survey collected ${pool.length} distinct candidates (search-only, nothing f
 
 // ---- Phase 3: READ — triage, then fully read each chosen source ONCE -------
 // Triage (no tools): pick the READ_CAP candidates most worth a full read. What gets read is the
-// memo's evidentiary base, so this judgment call runs on Sonnet, not the scout model.
+// memo's evidentiary base, so this judgment call runs on Sonnet, not the scout model. Since 1.6.26
+// it also ranks up to REFILL_CAP backups after its picks; a backup is read only when a pick does
+// not open.
 let selectedIdx = []
+let backupIdx = []
 if (pool.length > READ_CAP) {
   const triage = await agent(
     `You are triaging search results for a ${OUTPUT} legal memo. From the candidate list, choose the
@@ -880,6 +902,10 @@ paywalled and fail to open). Return their
 indices, best first — and ORDER BY INTERLEAVED COVERAGE: first the single best source for each
 distinct issue/era, then each issue's second-best, and so on. If the budget later trims the list
 from the end, this ordering loses depth instead of silently zeroing out whole issues or eras.
+AFTER those ${READ_CAP}, continue the same list with up to ${REFILL_CAP} BACKUPS, best first. A backup
+is read only when one of your picks cannot be opened (paywall, dead link), so among the backups
+prefer sources whose full text is likely fetchable, and a backup for an issue whose picks look hard
+to open. Never repeat an index.
 
 QUESTION: ${QUESTION}
 ISSUES: ${(plan.issues || []).join(' | ')}
@@ -891,10 +917,16 @@ ${pool.map((c, i) => `[${i}] (${c.authority || '?'}) ${c.citation} — ${c.why |
   // agent() returns null when the agent dies (it rejects only when the budget is spent), so the
   // .catch alone left `triage.selected` to throw a TypeError after the surveys were paid for.
   // Indices are de-duplicated: a repeated index read the same source twice.
-  selectedIdx = [...new Set((triage?.selected || []).filter((i) => Number.isInteger(i) && i >= 0 && i < pool.length))].slice(0, READ_CAP)
+  const ranked = [...new Set((triage?.selected || []).filter((i) => Number.isInteger(i) && i >= 0 && i < pool.length))]
+  selectedIdx = ranked.slice(0, READ_CAP)
+  backupIdx = ranked.slice(READ_CAP, READ_CAP + REFILL_CAP)
   if (!triage) log('Triage agent returned nothing — falling back to survey order for the read list.')
 }
-if (!selectedIdx.length) selectedIdx = pool.slice(0, READ_CAP).map((_, i) => i)
+// With no ranking from triage, survey order supplies the picks and the backups alike.
+if (!selectedIdx.length) {
+  selectedIdx = pool.slice(0, READ_CAP).map((_, i) => i)
+  backupIdx = pool.slice(READ_CAP, READ_CAP + REFILL_CAP).map((_, i) => READ_CAP + i)
+}
 // Budget check: trim the read list (worst-ranked first) rather than die before Draft. The floor
 // scales with declared issues on historical questions so trimming can't zero out whole eras.
 // Degradation events are collected so the run can return an honest exit state (ported from the
@@ -911,7 +943,7 @@ if (selectedIdx.length < plannedReads) {
 }
 const selectedSet = new Set(selectedIdx)
 const toRead = selectedIdx.map((i) => pool[i])
-log(`Triaged to ${toRead.length} sources for full reads (of ${pool.length} candidates).`)
+log(`Triaged to ${toRead.length} sources for full reads (of ${pool.length} candidates; ${backupIdx.length} backup${backupIdx.length === 1 ? '' : 's'} ranked).`)
 
 // Read each selected source exactly once (Lever 1: fetch-once).
 const readPrompt = (c) => `You are extracting from ONE legal source. Fetch and read it, then report.
@@ -985,9 +1017,34 @@ const readAgent = (c) => agent(readPrompt(c), {
   model: READ_MODEL,
   effort: 'low',
 })
-const readResults = await parallel(
-  toRead.map((c) => () => retryOnce(`read:${(c.citation || c.url || '').slice(0, 50)}`, () => readAgent(c)))
-)
+const readOne = (c) => () => retryOnce(`read:${(c.citation || c.url || '').slice(0, 50)}`, () => readAgent(c))
+const readResults = await parallel(toRead.map(readOne))
+// Replacement reads (1.6.26). A pick that did not open (opened=false, or a reader that died twice)
+// used to leave its slot empty: the memo got fewer full reads than planned, and nothing tried the
+// next-best candidate. Each round reads as many of triage's backups as there are missing reads,
+// within REFILL_CAP and the budget; a second round covers backups that also failed. A pick that
+// did not open is still reported (it stays in the findings as unread, and as a coverage gap).
+const READ_TARGET = toRead.length
+let refilled = 0
+for (let round = 1; round <= 2; round++) {
+  const openedSoFar = readResults.filter((r) => r && r.opened).length
+  const want = Math.min(READ_TARGET - openedSoFar, REFILL_CAP - refilled, backupIdx.length)
+  if (want <= 0) break
+  let n = want
+  while (n > 0 && tight(RESERVE_DRAFT + RESERVE_FINALIZE + n * PER_READ)) n--
+  if (n) log(`${READ_TARGET - openedSoFar} of ${READ_TARGET} planned reads did not open — reading ${n} backup source${n === 1 ? '' : 's'} (round ${round}).`)
+  if (n < want) {
+    degradation.push(`${want - n} replacement read${want - n === 1 ? '' : 's'} not attempted (budget)`)
+    log(`Budget tight — ${want - n} replacement read${want - n === 1 ? '' : 's'} not attempted.`)
+  }
+  if (!n) break
+  const batch = backupIdx.splice(0, n)
+  for (const i of batch) selectedSet.add(i)
+  toRead.push(...batch.map((i) => pool[i]))
+  readResults.push(...(await parallel(batch.map((i) => readOne(pool[i])))))
+  refilled += n
+  if (n < want) break
+}
 // Selected sources whose reader died twice. They used to vanish: dropped from the read results
 // and, being "selected", excluded from the unread leads too, so triage's top pick could be
 // missing from the draft's findings with the run still "complete" (2026-11-15 review). They are
@@ -1032,7 +1089,7 @@ const harvestLeads = harvestOrdered.slice(0, HARVEST_SLOTS)
 const leads = [...deadReadLeads, ...poolLeads.slice(0, Math.max(0, LEADS_CAP - HARVEST_SLOTS - deadReadLeads.length)), ...harvestLeads]
 const findings = [...readFindings, ...leads]
 const openedCount = readFindings.filter((f) => f.opened).length
-log(`Read ${openedCount} sources in full; carrying ${leads.length} unread leads (${harvestLeads.length} of ${citedWithin.length} harvested from within read sources${deadReads.length ? `; ${deadReads.length} selected source(s) unread after a reader failure` : ''}).`)
+log(`Read ${openedCount} of ${READ_TARGET} planned sources in full${refilled ? ` (${refilled} replacement read${refilled === 1 ? '' : 's'} attempted)` : ''}; carrying ${leads.length} unread leads (${harvestLeads.length} of ${citedWithin.length} harvested from within read sources${deadReads.length ? `; ${deadReads.length} selected source(s) unread after a reader failure` : ''}).`)
 
 // ---- Phase 4: draft the memo from findings --------------------------------
 const memoFormat =
@@ -1631,14 +1688,16 @@ const refuteJob = (c) => () =>
 // Budget check: if a full cite-check won't fit, verify only the load-bearing and gap-fill
 // authorities; the rest are marked "unchecked" (kept in the memo, flagged, never removed).
 const PER_CHECK = DEEP ? 9_000 : 2_500
-// Lean runs with no user budget: the cite-check's own estimated cost is added to the soft cap, so
-// the check is not cut merely because the draft cites many authorities. On the planning figures
+// Runs with no user budget: the cite-check's own estimated cost is added to the soft cap, so the
+// check is not cut merely because the draft cites many authorities. On the planning figures
 // (8 reads x 12k + a 60k draft = 156k) the fixed 250k cap could fund a full check of about 21
 // citations; a 2026-11 lean run cited 41 (44 with gap-fill), checked 10 and left 34 unchecked.
 // The run still degrades when it has overspent BEFORE this stage (the cap less the Finalize
 // reserve), and the allowance is bounded so a draft cannot raise the ceiling without limit.
-const CHECK_ALLOWANCE_MAX = 200_000 // 80 citations at the lean per-check estimate
-if (!DEEP && !budget.total && toVerify.length) {
+// Deep mode too since 1.6.26 (it had a fixed 1M): its reads went from 16 to 20-24 plus
+// replacements, and a 2026-07-15 deep run had already left 35 of 43 citations unchecked.
+const CHECK_ALLOWANCE_MAX = 80 * PER_CHECK // 80 citations: 200k lean, 720k deep
+if (!budget.total && toVerify.length) {
   const allowance = Math.min(CHECK_ALLOWANCE_MAX, toVerify.length * PER_CHECK)
   SOFT_CAP += allowance
   log(`Soft cap raised by ${allowance} output tokens to cover the cite-check of ${toVerify.length} authorities (now ${SOFT_CAP}).`)
@@ -2039,7 +2098,7 @@ memo = [memo.replace(/\s+$/, ''), String(final.tableOfAuthorities || '').trim(),
 // - complete: planned coverage met and every cited authority checked.
 const failedOpens = readFindings.filter((f) => !f.opened).length
 const unrecoveredGaps = Math.max(0, (draft.missingAuthorities || []).length - gapFindings.length)
-if (failedOpens) coverageGaps.push(`${failedOpens} selected sources could not be opened`)
+if (failedOpens) coverageGaps.push(`${failedOpens} source${failedOpens === 1 ? '' : 's'} selected for a full read could not be opened${refilled ? `; ${refilled} backup read${refilled === 1 ? ' was' : 's were'} tried and ${openedCount} of ${READ_TARGET} planned reads opened` : ''}`)
 if (deadReads.length) coverageGaps.push(`${deadReads.length} selected source${deadReads.length === 1 ? '' : 's'} never read — the reading agent failed twice (carried as unread leads)`)
 if (deadSurveys.length) coverageGaps.push(`${deadSurveys.length} survey lane${deadSurveys.length === 1 ? '' : 's'} did not run (agent failure after one retry): ${deadSurveys.map((j) => j.what).join('; ')}`)
 if (unrecoveredGaps) coverageGaps.push(`${unrecoveredGaps} draft-flagged authorities never retrieved`)
@@ -2061,6 +2120,9 @@ return {
   counts: {
     candidates: pool.length,
     read: openedCount,
+    readTarget: READ_TARGET, // full reads planned after triage and any budget trim
+    readsAttempted: toRead.length, // including replacements
+    readsReplacement: refilled,
     leads: leads.length,
     cited: cited.length,
     gapFilled: gapFindings.length,
@@ -2077,6 +2139,15 @@ return {
     readsFailed: deadReads.length,
     editsApplied,
     editsUnapplied: unapplied.length,
+  },
+  // What the budget guard saw (1.6.26). Output tokens only: the runtime meters nothing else, and
+  // input tokens (each agent re-reading its context every turn) are most of what a run costs.
+  // The skill runs run_usage.py on the run's transcripts for the measured cost.
+  spend: {
+    outputTokens: budget.spent() - SPENT0,
+    softCap: budget.total || SOFT_CAP, // after the historical and cite-check raises
+    hardCeiling: !!budget.total,
+    note: 'output tokens only; run run_usage.py on the transcript directory for input, cache and output by phase, kind and model',
   },
   // How the memo was finalized: which model ran the Finalize pass, whether the session model was
   // called in for the changes that alter the memo's claims (and for which authorities), and any

@@ -7,7 +7,8 @@
 // A scenario may join several of the names below with "+", e.g. "refuted+revise-dead". The extra
 // args are merged into the workflow's args: {"finalizeModel":"opus"}, {"escalate":false}.
 //
-// Baseline: 4 survey vectors x 10 candidates, triage picks 8, every reader opens its source and
+// Baseline: 4 survey vectors x 10 candidates, triage picks as many as it is asked for (12 lean) and
+// ranks as many backups, every reader opens its source and
 // reports two authorities it relies on, the draft cites one load-bearing and one ordinary case.
 // Scenarios (what the stubbed agents do differently):
 //   triage-null    the triage agent dies (agent() returns null)
@@ -23,7 +24,16 @@
 //                  "verified" under index 9, which the second chunk was given and could not confirm
 //   many-cites     the draft cites 44 authorities (six cite-check chunks)
 //   costly-draft   the Draft agent spends 150k output tokens
-//   runaway-draft  the Draft agent spends 230k output tokens
+//   runaway-draft  the Draft agent spends 360k output tokens
+// Read budget (1.6.26):
+//   paywalled      readers cannot open any source from vector v1 (opened=false), which is ten of
+//                  triage's twelve picks
+//   paywalled-backup  (with paywalled) three of the backups read in the first replacement round
+//                  cannot be opened either
+//   all-paywalled  no reader can open anything
+//   costly-reads   every reader spends 20k output tokens
+//   many-issues    Scope declares six issues
+//   budget-1m      the user set a 1,000k budget (budget.total)
 //   was-read       the draft cites a source a reader opened; the checker reports citation-only
 //   read-pin       (with was-read) the reader returns its citation with a pincite, a parallel cite and
 //                  an opinion parenthetical, which the draft's citation does not carry
@@ -50,7 +60,9 @@ const fn = new Function('args', 'budget', 'agent', 'parallel', 'phase', 'log', '
 const deep = ['refuted', 'treatment', 'correction', 'correction-majority', 'calibrate'].some(has)
 const args = { question: 'Q', mode: 'caselaw', deep, asOfDate: '2026-11-15', ...JSON.parse(extra) }
 let spent = Number(spent0)
-const budget = { spent: () => spent, total: null, remaining: () => Infinity }
+const budget = has('budget-1m')
+  ? { spent: () => spent, total: 1_000_000, remaining: () => Math.max(0, 1_000_000 - spent) }
+  : { spent: () => spent, total: null, remaining: () => Infinity }
 const labels = []
 const logs = []
 const calls = {}
@@ -82,7 +94,7 @@ async function agent(prompt, opts) {
   calls[L] = (calls[L] || 0) + 1
   optsByLabel[L] = { model: opts.model, effort: opts.effort }
   spent += 2000
-  if (opts.phase === 'Scope') return { issues: ['i1', 'i2'], jurisdiction: 'federal', methodClass: 'doctrinal', historical: false,
+  if (opts.phase === 'Scope') return { issues: has('many-issues') ? ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'] : ['i1', 'i2'], jurisdiction: 'federal', methodClass: 'doctrinal', historical: false,
     searchVectors: [1, 2, 3, 4].map((n) => ({ label: 'v' + n, kind: 'caselaw', goal: 'g', queries: ['q'] })) }
   if (L.startsWith('survey')) {
     const v = L.split(':')[1]
@@ -92,12 +104,18 @@ async function agent(prompt, opts) {
   if (L === 'triage') {
     if (has('triage-null')) return null
     if (has('triage-dupes')) return { selected: [3, 3, 5, 5, 999, -1, 7] }
-    return { selected: [0, 1, 2, 3, 4, 5, 6, 7] }
+    // as many picks as asked for, then as many backups as asked for
+    const picks = Number((prompt.match(/choose the\s+(\d+) sources/) || [])[1] || 8)
+    const backups = Number((prompt.match(/up to (\d+) BACKUPS/) || [])[1] || 0)
+    return { selected: Array.from({ length: picks + backups }, (_, i) => i) }
   }
   if (L.startsWith('read')) {
     readPrompt = prompt
     const cit = prompt.match(/SOURCE TO READ: (.+)/)[1]
     if (/Case v1-0,/.test(cit) && (has('dead-read') || (has('flaky-read') && calls[L] === 1))) return null
+    if (has('costly-reads')) spent += 20_000
+    if (has('all-paywalled') || (has('paywalled') && /Case v1-/.test(cit)) || (has('paywalled-backup') && /Case v2-[234],/.test(cit)))
+      return { kind: 'case', citation: cit, proposition: '', opened: false, fetchNote: 'paywalled' }
     let readCit = cit
     if (has('read-pin')) readCit = cit.replace(/ \((\d{4})\)$/, ', 15-16, 99 S. Ct. 1234 ($1) (Kavanaugh, J., concurring, id. at 15-20)')
     if (has('read-other')) readCit = cit.replace(/U\.S\. (\d+)/, (m, p) => 'U.S. ' + (Number(p) + 500))
@@ -113,7 +131,7 @@ async function agent(prompt, opts) {
     // 44 authorities, as in the 2026-11 lean run that left 34 unchecked
     if (has('many-cites')) for (let i = 2; i < 44; i++) citedAuthorities.push({ citation: `Filler${i} v. Other, ${510 + i} U.S. ${i} (1993)`, kind: 'case', proposition: 'p', loadBearing: false })
     if (has('costly-draft')) spent += 150_000
-    if (has('runaway-draft')) spent += 230_000
+    if (has('runaway-draft')) spent += 360_000
     return { memoDraft: DRAFT, skeleton: 's', missingAuthorities: has('gapfill') ? ['Needed v. Case'] : [], citedAuthorities }
   }
   if (L === 'calibrate:thesis') return has('calibrate')
@@ -188,6 +206,10 @@ try {
     firstPickInDraft: /Case v1-0,/.test(draftPrompt),
     firstPickLine: (draftPrompt.match(/^\[\d+\] Case v1-0,.*$/m) || [''])[0],
     readPromptProbes: /probe_sources\.py/.test(readPrompt),
+    vectorCap: Number(((prompts.find((x) => x.label === 'Scope') || {}).prompt || '').match(/Produce up to (\d+)/)?.[1] || 0),
+    triageAsks: ((prompts.find((x) => x.label === 'triage') || {}).prompt || '').match(/choose the\s+(\d+) sources[\s\S]*up to (\d+) BACKUPS/)?.slice(1).map(Number) || null,
+    readCitations: prompts.filter((x) => x.label.startsWith('read')).map((x) => x.prompt.match(/SOURCE TO READ: (.+)/)[1]),
+    spend: out.spend,
     logs,
     citeCheck: cut('=== CITE-CHECK RESULTS ===', '=== DRAFT MEMO ==='),
     finalMentionsResearchGaps: /RESEARCH COVERAGE GAPS/.test(finalPrompt),

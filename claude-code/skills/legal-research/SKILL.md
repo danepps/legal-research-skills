@@ -39,7 +39,8 @@ defaults and note them.
 **Enumeration questions are a different job (2026-11-16).** A question that asks for *every*
 member of a set ("every opinion Justice X has written on Y", "all the cases citing Z", "each
 circuit's rule") cannot be answered by this pipeline as asked: it triages to a fixed number of
-full reads (8 lean, 16 deep) however many candidates the search finds, so the memo comes back
+full reads (12 lean and 20 deep, more for a question with many issues, at most 16 / 24) however
+many candidates the search finds, so the memo comes back
 describing a sample. On the first live run of this kind the search found 42 candidates, 8 were
 read, and the findings about frequency and trend were artifacts of the 8. Before launching, tell
 the user so in a sentence or two and settle which of these they want:
@@ -128,8 +129,10 @@ audit** (in the scholarly method brief): no "no scholarship directly addresses X
 phenomenon-targeted search AND a both-directions citation-chase actually ran — otherwise the claim
 is scoped to "in the sources reviewed" and the un-run search is flagged. Fan-out is organized around
 coverage cells, and the agent cap is a ceiling, not a quota — nonoverlapping lanes beat many
-overlapping generalist searches. Pipeline: survey vectors → dedup → **≤8 unique full reads total** (not per-vector;
-readers fall back to open-access mirrors — the journal's own site, author pages, CourtListener/LII —
+overlapping generalist searches. Pipeline: survey vectors → dedup → **12 unique full reads total, 20 deep**
+(three per declared issue up to 16, deep four up to 24; not per-vector; triage also ranks backups,
+and a read that does not open is replaced by the next backup, in up to two rounds, so the memo is
+not left with half its planned reads after paywalls; readers fall back to open-access mirrors — the journal's own site, author pages, CourtListener/LII —
 before giving up, test every candidate URL in one deterministic call first (`probe_sources.py`:
 HTTP status, known-host rules for SSRN/bepress/Hein/sign-in walls, Wayback snapshot), route PDFs
 through a hard size-capped fetcher, `fetch_page.py`, and extract
@@ -151,13 +154,17 @@ one sentence naming which authorities got the panel, because a screened case and
 look identical in prose. Unselected candidates
 AND the authorities each read source itself relies on are carried into the draft as hedged
 **unread leads**, so breadth stays wide while fetches stay few. Every run is spend-guarded: a
-hardwired soft ceiling (~250k output tokens lean, ~1M deep — raised from 600k on 2026-07-15 after
-a deep historical run bound mid-ladder and left 35 of 43 citations unchecked) arms the same
-graceful-degradation ladder as an explicit `+500k` budget — trim reads → skip gap-fill → verify
-only load-bearing cites — so a runaway run degrades instead of spiraling. In a lean run with no
-user budget the ceiling grows at the Verify stage by the cite-check's estimated cost (2,500 per
-cited authority, at most 200k), so a draft that cites many authorities still gets them all
-checked; the check is cut only when the run overspent before reaching it. Read, gap-fill, and
+hardwired soft ceiling (~400k output tokens lean, raised from 250k in 1.6.26 with the read count;
+~1M deep, raised from 600k on 2026-07-15 after a deep historical run bound mid-ladder and left 35
+of 43 citations unchecked) arms the same graceful-degradation ladder as an explicit `+500k`
+budget — trim reads → fewer replacement reads → skip gap-fill → verify only load-bearing cites —
+so a runaway run degrades instead of spiraling. In a run with no user budget the ceiling grows at
+the Verify stage by the cite-check's estimated cost (2,500 per cited authority, at most 200k; in
+deep mode 9,000, at most 720k), so a draft that cites many authorities still gets them all
+checked; the check is cut only when the run has less than the 40k Finalize reserve left of its
+earlier ceiling, or cites more than 80 authorities. The ceiling counts **output tokens**, the
+only figure the runtime meters; it stops a runaway run but does not measure what a run costs,
+which is mostly input (each agent re-reads its context every turn). Step 5 measures the cost. Read, gap-fill, and
 verify agents all carry an **access-discipline block** (added same date): hard attempt caps,
 WebSearch/WebFetch only, and an explicit ban on browser automation, library proxies, and SSO/login
 flows — a paywalled source is an honest `opened=false`, not a reason to grind. Models: **Haiku** only for the search-snippet
@@ -182,9 +189,13 @@ result's `finalize` block says which model ran Finalize, whether the call-in ran
 authorities, and lists any edit that could not be placed (`unappliedEdits`). Effort is pinned per
 call in the script (low for search, reads and cite-checks; medium for Scope, the refutation
 voters, the call-in and Finalize; high for Draft and calibration), so nothing inherits the
-session's effort setting. `deep:true` (or a `+800k`-style token budget) widens
-to up to 7 vectors, raises the read cap to 16, and gives each load-bearing citation (capped at 8)
-a **3-vote adversarial refutation pass** (re-opens sources to confirm quotes verbatim; the three
+session's effort setting. A token budget written in the request (`+Nk`) can only widen a run:
+N ÷ 250k search vectors (4 to 7) and N ÷ 120k full reads (8 to 24), each used only where it beats
+the mode's own number, so `+2000k` gives 7 vectors and 16 reads, and `+500k` changes neither. The
+budget is metered in output tokens and these divisors have not been measured against real runs.
+(Before 1.6.26 a budget replaced deep mode's numbers: deep with `+1000k` got 4 vectors and 8 reads.)
+`deep:true` widens to 6 vectors and 20 reads (24 with many issues), and gives each load-bearing
+citation (capped at 8) a **3-vote adversarial refutation pass** (re-opens sources to confirm quotes verbatim; the three
 voters lead with different routes — the record, the passage in context, the strongest adverse
 reading — meant to reduce correlated omissions; all three still run on the same model, so this is
 not independence, and a refutation the majority outvotes is carried into the memo as a disclosed
@@ -278,13 +289,20 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   off by a `---` rule) — never up top. `Date` is the local date/time the memo was
   delivered/written; `By` is `Claude-<orchestrating session model>` (exact id);
   `Production details` names the skill, the workflow-agent model(s) actually used (read
-  from the run's per-agent progress entries — don't assume), the wall-clock duration, and
-  the token count from the completion notification's `<usage>` block (labeled subagent
-  output tokens; orchestrator overhead not included). If you add a billed total from the agent
-  transcripts, count each response ONCE: a response is logged on one line per content block and
-  every line repeats its usage, so group by `message.id` before summing (a per-line sum doubled
-  the figures in the first memo that reported one, 2026-11-16). If rescue/fill passes ran after the
-  workflow, add their agent counts and note the duration covers the workflow run only.
+  from the run's per-agent progress entries — don't assume), the wall-clock duration, the
+  reads (`counts.read` opened of `counts.readTarget` planned, with `counts.readsReplacement`
+  replacements), and **the measured cost**: run
+  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/run_usage.py "<transcript dir>"`
+  on the transcript directory the Workflow launch result named and copy its `footer:` line
+  (input-equivalent tokens, agents, turns, and output and input by model), then
+  `spend.outputTokens` against `spend.softCap` (what the budget guard saw). The script counts
+  each response once (a response is logged on one line per content block, each repeating its
+  usage; a per-line sum doubled the figures in the first memo that reported one, 2026-11-16).
+  If you also give the completion notification's `subagent_tokens`, label it as the sum of the
+  agents' peak contexts (cite-check checked this on two runs), not output tokens and not a
+  cost. Orchestrator overhead is in none of these. If rescue/fill passes ran after the
+  workflow, add their agent counts and note the duration covers the workflow run only. These
+  figures are how the read budget gets calibrated, so do not skip them.
 - Surface the **verification counts** ("N authorities verified, M unverified") so they know how
   much to trust it, and point to the memo's **"Limits of this research"** appendix (which now
   discloses each authority's verification basis: direct-full-text / authoritative-reproduction /
