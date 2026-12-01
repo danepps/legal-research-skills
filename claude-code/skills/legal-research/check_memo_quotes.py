@@ -200,15 +200,50 @@ def parse_memo(text, by_url=None):
             keys = [fallback]
         return list(dict.fromkeys(keys))
 
+    # A source's short name, from "[hereinafter Simas Opinion]" or from its italic title, so that
+    # a later note that gives only the name ("Simas Opinion at 7") finds the source. Each name
+    # belongs to the part of its note, between semicolons, that it sits in.
+    names = {}
+
+    def learn_names(s):
+        for part in s.split(";"):
+            ks = keys_in(part, None)
+            if not ks:
+                continue
+            found = re.findall(r"\[hereinafter\s+([^\]]{4,80})\]", part) + [t for t in re.findall(r"(?<!\*)\*([^*]{12,160})\*(?!\*)", part) if not re.search(r"\bv\.", t)]
+            for name in found:
+                names.setdefault(" ".join(name.split()).strip(" ,.").lower(), ks)
+
+    def by_name(s):
+        flat = " ".join(re.sub(r"\*", "", s).split()).lower()
+        for name in sorted(names, key=len, reverse=True):
+            if name in flat:
+                return list(names[name])
+        return []
+
+    is_id = lambda s: re.match(r"\W*(?:see\W+)?id\b", s, re.I)
     previous = None
     for fid in order:
         n = notes[fid]
-        n["keys"] = keys_in(n["text"], previous)
-        n["pins"] = page_ranges(n["text"])
+        # What the note cites comes before any "(quoting ...)" or "(citing ...)". A source named
+        # only inside one is a second place to look, and its page is not this quotation's pin. On
+        # the second live memo "Id. at 192 (quoting Reno, 23 Op. O.L.C. at 5)" was read as a cite
+        # to Reno, and so was the Id. after it: 18 quotations paired with the wrong source.
+        lead = re.split(r"\((?:quoting|citing)\b", n["text"], maxsplit=1, flags=re.I)[0]
+        inner = n["text"][len(lead):]
+        keys = keys_in(lead, previous)
+        if not keys and not is_id(lead):
+            # A URL is the note's own source wherever in the note it stands.
+            keys = [k for k in (by_url.get(norm_url(u)) for u in URL.findall(n["text"])) if k] or by_name(lead)
+        if is_id(lead) and previous and previous not in keys:
+            keys = [previous] + keys
+        n["keys"] = list(dict.fromkeys(keys + keys_in(inner, None)))
+        n["pins"] = page_ranges(lead)
         n["urls"] = URL.findall(n["text"])
-        if n["keys"]:
-            previous = n["keys"][0]
-        elif not re.match(r"\W*(?:see\W+)?id\b", n["text"], re.I):
+        learn_names(n["text"])
+        if keys:
+            previous = keys[0]
+        elif not is_id(lead):
             # A note that cites something with no key (a memorandum by short name) ends the run:
             # an Id. after it means that source, not the last one that had a reporter cite.
             previous = None
@@ -423,7 +458,37 @@ def verify(src, quote, workdir):
         if r2.get("status") in ("verbatim", "normalized", "altered"):
             r2["closingMark"] = "the memo's closing punctuation mark is not in the source at that point"
             return r2
+    # A text copy of a PDF can lose the letters its typeface joined ("offcial", "frst", "confict").
+    # Tried last, with those letters dropped from the quotation as well, and reported as a
+    # difference of typography (second live run: Trump v. United States, 603 U.S. 593).
+    dropped = re.sub(r"ff[il]", "ff", quote)
+    dropped = re.sub(r"f[il]", "f", dropped)
+    if r.get("status") not in ("verbatim", "normalized", "altered") and dropped != quote:
+        r3 = verify_once(src, dropped.rstrip().rstrip(".,;:").rstrip() or dropped, workdir)
+        if r3.get("status") in ("verbatim", "normalized"):
+            r3["status"] = "normalized"
+            r3["ligatures"] = "the text copy has lost joined letters (fi, fl, ffi); matched with them dropped"
+            return r3
     return r
+
+
+def split_match(text, quote):
+    """A quotation a text copy interrupts: its opening words run up to a page break or a blank
+    line, a footnote or a page number stands in between, and the rest follows within a page. True
+    only when both halves are word for word and the gap holds a form feed or a blank line, so words
+    the memo left out of a running sentence are still a mismatch. (Second live run: a sentence of
+    Kupperman v. House, 436 F. Supp. 3d 186, split by the footnote at the foot of slip op. 12.)"""
+    words = re.findall(r"[A-Za-z0-9]+", quote)
+    if len(words) < 8:
+        return False
+    pat = lambda ws: r"[^A-Za-z0-9]+".join(map(re.escape, ws))
+    for cut in range(len(words) - 3, 3, -1):
+        for m in re.finditer(pat(words[:cut]), text, re.I):
+            for m2 in re.finditer(pat(words[cut:]), text[m.end(): m.end() + 2500], re.I):
+                gap = text[m.end(): m.end() + m2.start()]
+                if "\f" in gap or re.search(r"\n[ \t]*\n", gap):
+                    return True
+    return False
 
 
 def verify_once(src, quote, workdir):
@@ -492,12 +557,17 @@ def check(memo_text, sources, workdir, by_url=None):
                 row["checkedAgainst"] = row.get("checkedAgainst") or "%s — %s" % (show_key(k), src["origin"])
                 continue
             r = verify(src, q["quote"], workdir)
+            if r.get("status") not in ("verbatim", "normalized", "altered") and split_match(text_of(src["path"]), q["quote"]):
+                r = {"status": "normalized", "page": None, "pageMarks": "none"}
+                r["note"] = "the text copy breaks the passage (a page break or a footnote stands in the middle); both parts match"
             if row["status"] in ("no_source",):
                 row["status"] = "not_found"
             if r.get("status") in ("verbatim", "normalized", "altered"):
                 row.update(status=r["status"], page=r.get("page"), checkedAgainst="%s — %s" % (show_key(k), src["origin"]),
                            pageBasis=src["pages"] if r.get("pageMarks") != "none" else "no page marks in this text")
                 row.pop("hint", None)
+                if r.get("note") or r.get("ligatures"):
+                    row["note"] = r.get("note") or r.get("ligatures")
                 # A copy the run kept that has page breaks but no printed page numbers may be a slip
                 # opinion or a whole bound volume: counting its pages from the cite's first page
                 # gave 392 for a passage on 192 (second live run). No page is better than that one.
@@ -566,7 +636,7 @@ def addendum(rows, today):
     for r in rows:
         out.append("| %s | %s | %s | %s | %s | %s | %s |" % (
             cell(r["opening"]), cell("; ".join([r["citedTo"]] + r["sources"][:1])),
-            names.get(r["status"], r["status"]) + ("; WHOSE WORDS: " + cell(r["attribution"][9:]) if str(r.get("attribution", "")).startswith("differs") else ""), cell(r["page"]),
+            names.get(r["status"], r["status"]) + ("; WHOSE WORDS: " + cell(r["attribution"][9:]) if str(r.get("attribution", "")).startswith("differs") else "") + ("; " + cell(r["note"]) if r.get("note") else ""), cell(r["page"]),
             cell(", ".join(r["memoPins"][:4])), cell(r["pin"]), cell(r["checkedAgainst"] or "; ".join(r["missingSources"][:2]))))
     return "\n".join(out) + "\n"
 
@@ -628,7 +698,7 @@ def main(argv=None) -> int:
     counts = {}
     for r in rows:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
-    brief = lambda r: {k: r.get(k) for k in ("opening", "citedTo", "sources", "status", "page", "memoPins", "pin", "pinWide", "attribution", "checkedAgainst", "hint") if r.get(k) not in (None, [], "")}
+    brief = lambda r: {k: r.get(k) for k in ("opening", "citedTo", "sources", "status", "page", "memoPins", "pin", "pinWide", "attribution", "checkedAgainst", "note", "hint") if r.get(k) not in (None, [], "")}
     print(json.dumps({
         "ok": True, "memo": str(memo), "quotations": len(rows), "counts": counts, "appended": appended, "workdir": str(workdir),
         "pinDiffers": [brief(r) for r in rows if r["pin"] == "differs"],

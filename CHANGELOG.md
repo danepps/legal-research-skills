@@ -2,6 +2,31 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.28 (2026-12-01)
+
+`legal-research`: the quotation check pairs each quotation with the right source far more often,
+and a later order reported vaguely by several checkers is no longer read more than once. No Codex
+skill changed; the companion Codex version stays **1.7.9**.
+
+Why: on a 96-quotation memo the check confirmed 66, said 18 were in a different source than their
+footnote cited, and reported 4 not found. Read by hand, all four were accurate. The script had
+taken the case inside a "(quoting ...)" parenthetical as the footnote's source, and the Id. notes
+after it followed.
+
+- **Which source a footnote means.** A footnote's source is what it cites before any
+  "(quoting ...)" or "(citing ...)"; a source named inside one is a second place to look, and its
+  page is not the quotation's pin. An Id. note means the note before it.
+- **Short names.** A footnote that gives only a hereinafter name or an italic title finds the
+  source the name was given to.
+- **Imperfect text copies.** A copy that dropped joined letters (fi, fl, ffi) or that breaks a
+  sentence around a footnote at a page break still matches, reported as typography with a note
+  saying why. Words left out of a running sentence are still a mismatch.
+- On the same memo the check now confirms 85 of 96, with 1 not found (a garbled OCR copy).
+- **Later history.** A report of a later order with no docket number, or with only a year, is
+  folded into a fuller report of the same event instead of being read separately. Replaying one
+  real run's 33 reports left 7 events to read, where before it left 12 against a limit of 6.
+  Short docket numbers after "No." are recognized.
+
 ## 1.6.27 (2026-11-30)
 
 `legal-research`: a memo's named sources are always read, what it cites can be read after the

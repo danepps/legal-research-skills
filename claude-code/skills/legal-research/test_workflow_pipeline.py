@@ -516,6 +516,9 @@ check(not r["finalHasHistoryBullet"] and r["finalHasAlreadyRevised"], "and Final
 r = run("later-history+history-dup")
 check(len(r["historyPrompts"]) == 1 and r["counts"]["historyReads"] == 1 and sorted(h["authority"][:5] for h in r["laterHistory"]) == ["Alpha", "Gamma"],
       "one order reported for two decisions in different words is read once and attached to both (%d read, %s)" % (len(r["historyPrompts"]), [h["authority"][:5] for h in r["laterHistory"]]))
+r = run("later-history+history-dup+history-vague")
+check(len(r["historyPrompts"]) == 1 and r["counts"]["historyReads"] == 1 and r["counts"]["historyReportedUnread"] == 0,
+      "a report of the same order with no docket number, and one with only a year, add no reads (%d read, %d unread)" % (len(r["historyPrompts"]), r["counts"]["historyReportedUnread"]))
 r = run("later-history+history-dead")
 check(r["counts"]["historyReads"] == 0 and r["counts"]["historyReportedUnread"] == 1 and r["finalHasUnreadHistory"] and r["exitState"] == "complete_with_limits"
       and any("could not be read" in d and "later order" in d for d in r["degradation"]),

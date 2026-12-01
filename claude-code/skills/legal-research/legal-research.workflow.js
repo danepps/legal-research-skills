@@ -2268,10 +2268,16 @@ const historyUnread = [] // reported, not read by a checker, and not read here e
     const m = iso ? Number(iso[1]) : word ? MONTHS[word[1]] : 0
     return m >= 1 && m <= 12 ? `${y}-${String(m).padStart(2, '0')}` : y
   }
+  // A docket number: "19-5331", "19-cv-2379", or a short one when "No." comes before it ("No. 90-1").
+  const docketIn = (c) => {
+    const s = String(c || '')
+    const m = s.match(/\bNo\.?\s*(\d{2}-(?:[a-z]{2}-)?\d{1,5})\b/i) || s.match(/\b(\d{2}-(?:[a-z]{2}-)?\d{2,5})\b/i)
+    return m ? m[1].toLowerCase() : ''
+  }
   const eventKey = (h) => {
     const cite = citeKeys(h.citation)[0]
     if (cite) return `cite:${cite}`
-    const docket = (String(h.citation || '').match(/\b\d{2}-(?:[a-z]{2}-)?\d{2,5}\b/i) || [''])[0].toLowerCase()
+    const docket = docketIn(h.citation)
     const ym = yearMonth(h.date)
     return docket || ym ? `docket:${docket}|${ym}` : `event:${norm(h.event)}`
   }
@@ -2286,6 +2292,36 @@ const historyUnread = [] // reported, not read by a checker, and not read here e
       if (!g.ts.includes(t)) g.ts.push(t)
       if (`${h.citation || ''}${h.date || ''}`.length > `${g.h.citation || ''}${g.h.date || ''}`.length) g.h = h
       groups.set(k, g)
+    }
+  }
+  // Vaguer reports of an event that a fuller report already names. Replaying the second live
+  // run's 33 reports through the grouping above still left 16 events to read, because a report
+  // with no docket number ("settled, May 2021") or with only a year ("No. 19-5331, 2021") made a
+  // group of its own. Such a report is folded into a group for the same authority and the same
+  // month (or, for a year alone, the same year), and one that names a docket and a year into a
+  // group for that docket with a month in that year. Folded into a settled group when every
+  // candidate is settled: somebody opened it this run.
+  {
+    const docketOf = (g) => docketIn(g.h.citation)
+    const fold = (k, g, into) => {
+      for (const t of g.ts) if (!into.ts.includes(t)) into.ts.push(t)
+      into.wantedBy = into.wantedBy || g.wantedBy
+      groups.delete(k)
+    }
+    for (const [k, g] of [...groups]) {
+      const vague = k.match(/^docket:([^|]*)\|(\d{4})(-\d\d)?$/)
+      if (!vague || (vague[1] && vague[3])) continue
+      const [, docket, year, month] = vague
+      const cands = [...groups].filter(([k2, g2]) => {
+        if (k2 === k || !groups.has(k)) return false
+        const ym2 = yearMonth(g2.h.date)
+        if (!ym2.startsWith(year)) return false
+        if (docket) return docketOf(g2) === docket && /-\d\d$/.test(ym2)
+        // no docket number: the same authority reported it, and it is no vaguer than this one
+        const specific = k2.startsWith('cite:') || docketOf(g2)
+        return specific && g2.ts.some((t) => g.ts.includes(t)) && (month ? ym2 === year + month : true)
+      }).map(([, g2]) => g2)
+      if (cands.length) fold(k, g, cands.find((c) => !c.settled) || cands[0])
     }
   }
   // A report with a month is preferred to one with only a year, which may be the same event again.
