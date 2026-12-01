@@ -67,6 +67,7 @@
 //   passages       every reader returns two passages with speakers, and keeps a text file
 //   later-history  the cite-checker reports a later order vacating Alpha's judgment, unread
 //   history-dup    (with later-history) the checker reports the same order, in other words, for Gamma too
+//   history-vague (with later-history) the checker reports that order twice more, without a docket number and with only a year
 //   history-dead   (with later-history) the agent sent to read that order cannot open it
 // Read what the draft cites (args.readCited, 2026-11-30). The baseline draft cites two cases no
 // reader opened (Alpha, load-bearing, and Gamma); with readCited set a reader opens each one in
@@ -229,6 +230,10 @@ async function agent(prompt, opts) {
       { event: 'cert. denied', citation: '502 U.S. 900', readThisRun: true }]
     if (has('history-dup') && given.includes(1)) verdicts.find((v) => v.index === 1).laterHistory = [
       { event: 'panel decision vacated pending rehearing', citation: 'U.S. No. 90-1 (order)', date: '1991-10 (approx.)', readThisRun: false }]
+    // the same order again, vaguer: once with no docket number and once with only a year
+    if (has('history-vague') && given.includes(0)) verdicts[0].laterHistory.push(
+      { event: 'judgment vacated on rehearing (from recall)', date: 'October 1991', readThisRun: false },
+      { event: 'vacated; later proceedings not read', citation: 'No. 90-1', date: '1991', readThisRun: false })
     if (has('foreign-index')) {
       // the first chunk (0-7) also answers for index 9, which the second chunk was given and could not confirm
       if (given.includes(0)) verdicts.push({ index: 9, citation: 'Somebody Else v. Nobody', verdict: 'verified', basis: 'citation-only', notes: 'returned under an index this checker was not given' })

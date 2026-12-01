@@ -190,5 +190,59 @@ with tempfile.TemporaryDirectory() as d:
     code, out = run2("--manifest", str(d / "manifest.json"), "--append")
     check("WHOSE WORDS: the words are in a separate opinion" in memo.read_text(encoding="utf-8"), "and the addendum says so in that quotation's row")
 
+# Which source a note means when it also names another one (second live run, 2026-11-30: 18
+# quotations paired with the source inside a "(quoting ...)", and two reported NOT FOUND for it).
+GAMMA = ("Opinion of the offce.\n\fThe adviser acts in an offcial capacity and is the frst to confer with the President.\n\f"
+         "As the older case put it, a penal law is construed strictly. The immunity is derivative of the President's own.\n"
+         "The court must balance the power of Congress to investigate with the need of the President to have\n\n"
+         "1 A footnote at the foot of the page.\n12\nadvisers who are immune from process. But the adviser shall appear, without fail, when summoned by the House.\n")
+MEMO3 = """# Title
+
+## 1. Analysis
+
+The opinion says the adviser "acts in an official capacity and is the first to confer with the President."[^1] It borrowed the point that a penal law "is construed strictly."[^2] It added that the immunity "is derivative of the President's own."[^3] The older case says "The remedy is for Congress."[^4] By its short name, the opinion says the adviser "acts in an official capacity."[^5] And again that it "is derivative of the President's own."[^6] It spoke of the need to "balance the power of Congress to investigate with the need of the President to have advisers who are immune from process."[^7] It did not say "the adviser shall appear when summoned by the House."[^8]
+
+[^1]: *Immunity of the Adviser to the Office*, 30 U.S. 20, 21 (1990) [hereinafter Adviser Opinion].
+[^2]: *Id.* at 22 (quoting *Beta v. Gamma*, 90 U.S. 40, 41 (1875)).
+[^3]: *Id.* at 22.
+[^4]: *Beta v. Gamma*, 90 U.S. 40, 42 (1875).
+[^5]: Adviser Opinion at 21.
+[^6]: *Id.* at 22.
+[^7]: *Id.*
+[^8]: *Id.*
+
+---
+
+Production details: test.
+"""
+
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "cases").mkdir()
+    (d / "cases" / "Adviser, 30 U.S. 20 (1990).txt").write_text(GAMMA, encoding="utf-8")
+    (d / "cases" / "Beta v. Gamma, 90 U.S. 40 (1875).txt").write_text(BETA, encoding="utf-8")
+    memo = d / "memo.md"
+    memo.write_text(MEMO3, encoding="utf-8")
+    p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work")], capture_output=True, text=True)
+    out = json.loads(p.stdout)
+    by_note = {r["citedTo"]: r for r in out["rows"]}
+    ok = lambda r: r.get("status") in ("verbatim", "normalized", "altered")
+
+    print("which source a note means")
+    r = by_note["n.2"]
+    check(ok(r) and r["sources"][0] == "30 U.S. 20" and r["memoPins"] == ["22"] and r.get("pin") == "matches",
+          "an Id. note with a (quoting ...) is checked against the Id. source first, and the quoted case's page is not its pin (%s, %s, %s)" % (r.get("status"), r.get("sources"), r.get("memoPins")))
+    r = by_note["n.3"]
+    check(ok(r) and r["sources"] == ["30 U.S. 20"] and r.get("page") == 22, "the Id. after it still means the same source, not the case quoted in between (%s, %s)" % (r.get("status"), r.get("sources")))
+    r = by_note["n.5"]
+    check(ok(r) and r["sources"] == ["30 U.S. 20"], "a note that gives only a hereinafter name finds that source (%s, %s)" % (r.get("status"), r.get("sources")))
+    check(ok(by_note["n.6"]) and by_note["n.6"]["sources"] == ["30 U.S. 20"], "and the Id. after a short-name note follows it")
+    r = by_note["n.1"]
+    check(r.get("status") == "normalized" and r.get("page") == 21 and "joined letters" in r.get("note", ""), "a text copy that lost its fi and ffi letters still matches, as typography (%s)" % r.get("status"))
+    r = by_note["n.7"]
+    check(r.get("status") == "normalized" and "breaks the passage" in r.get("note", ""), "a passage the text copy splits around a footnote at a page break still matches (%s)" % r.get("status"))
+    check(by_note["n.8"].get("status") == "not_found", "words left out of a running sentence are still not found (%s)" % by_note["n.8"].get("status"))
+    check(out["counts"].get("found_elsewhere", 0) == 0 and out["counts"].get("not_found", 0) == 1, "nothing else is reported not found or found elsewhere (%s)" % out["counts"])
+
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)
