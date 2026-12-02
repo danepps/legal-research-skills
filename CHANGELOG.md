@@ -2,6 +2,20 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.29 (2026-12-01)
+
+`proofread`: a draft whose header or footer has italic or small-caps text no longer stops the
+extraction. No Codex skill changed; the companion Codex version stays **1.7.9**.
+
+Why: two of thirteen Word files in one project failed to extract, each with "Object of type
+frozenset is not JSON serializable". Both had formatted text in a running header.
+
+- The header and footer records written to `proof.json` and to the chunk files no longer carry
+  their typeface spans, which hold sets and cannot be written as JSON. The endnote records already
+  dropped them. `fulltext_fmt.txt` still marks the typeface, and the typeface lint still reads it.
+- The failure came after `fulltext.txt` was written, so a caller that checks the exit status saw a
+  failed extraction with a complete text file beside it.
+
 ## 1.6.28 (2026-12-01)
 
 `legal-research`: the quotation check pairs each quotation with the right source far more often,

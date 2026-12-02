@@ -137,6 +137,22 @@ class CoverageTests(unittest.TestCase):
                 self.assertEqual(len(hits), 1)
                 self.assertEqual(hits[0]['location']['occurrences'], records[0]['location']['occurrences'])
 
+    def test_formatted_header_text_is_extracted(self):
+        # An italic or small-caps run gives the record typeface spans, which hold
+        # sets. The chunk and proof files must still be written (1.6.29).
+        italic = '<w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">The Informed Jury</w:t></w:r>'
+        caps = '<w:r><w:rPr><w:smallCaps/></w:rPr><w:t xml:space="preserve">Virginia Law Review</w:t></w:r>'
+        stories = [('header', 'h', 'word/header1.xml', p(run('Draft of ') + italic)),
+                   ('footer', 'f', 'word/footer1.xml', p(caps))]
+        _, out, data, records = self.extract('claude', stories)
+        self.assertEqual(sorted(r['text'] for r in records), ['Draft of The Informed Jury', 'Virginia Law Review'])
+        self.assertTrue(all('spans' not in r for r in records))
+        chunks = [json.loads(f.read_text()) for f in sorted((out / 'chunks').glob('chunk-*.json'))]
+        owned = [r for c in chunks for r in c.get('headers_footers', [])]
+        self.assertEqual(len(owned), 2)
+        self.assertTrue(all('spans' not in r for r in owned))
+        self.assertIn('The Informed Jury', (out / 'fulltext_fmt.txt').read_text())
+
     def test_inheritance_unreferenced_parts_and_empty_parts(self):
         for tree in ('claude', 'codex'):
             with self.subTest(tree=tree):
