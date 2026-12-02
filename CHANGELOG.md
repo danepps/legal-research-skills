@@ -2,6 +2,18 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.30 (2026-12-02)
+
+The quotation hooks no longer write Python bytecode files. No skill changed; the companion Codex
+version stays **1.7.9**.
+
+Why: an app that bundles the plugin and its own Python found files added inside its signed bundle
+after the first reply of a session, which broke the bundle's code signature.
+
+- Both hook commands now run `python3 -I -B`. Isolated mode (`-I`) ignores the
+  `PYTHONDONTWRITEBYTECODE` environment variable, so a host that set it was not protected; `-B`
+  on the command is honoured. Nothing else about the hooks changed.
+
 ## 1.6.29 (2026-12-01)
 
 `proofread`: a draft whose header or footer has italic or small-caps text no longer stops the

@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/summary_note.py\"",
+            "command": "python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/summary_note.py\"",
             "timeout": 10
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/quote_check.py\"",
+            "command": "python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/quote_check.py\"",
             "timeout": 90
           }
         ]
