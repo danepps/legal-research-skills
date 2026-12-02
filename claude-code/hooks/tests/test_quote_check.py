@@ -667,5 +667,14 @@ out, _ = run(tool_pair("WebFetch", "summary"), "", script=NOTE, skill=False,
              extra_input={"tool_name": "WebFetch"})
 check("summary note silent when no skill is active", out == {})
 
+# ---- the hook commands -----------------------------------------------------------------
+# -I ignores PYTHONDONTWRITEBYTECODE, so each command must carry -B itself: a host that
+# ships its own Python inside a signed bundle must not have bytecode written into it (1.6.30).
+with open(os.path.join(HERE, "..", "hooks.json"), encoding="utf-8") as f:
+    commands = [h["command"] for groups in json.load(f)["hooks"].values()
+                for group in groups for h in group["hooks"]]
+check("every hook command runs Python with -I and -B",
+      len(commands) == 2 and all(c.startswith("python3 -I -B ") for c in commands))
+
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)
