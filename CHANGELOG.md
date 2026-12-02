@@ -2,6 +2,31 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.31 (2026-12-02)
+
+`cite-check` and `proofread`: a full case citation in a footnote is no longer read as a textual
+sentence, and the author is no longer told to italicize it, when it follows a quotation, the
+"with" of *Compare … with*, a lowercase signal inside a sentence, an explanatory parenthetical's
+verb, or subsequent history. No Codex skill changed; the companion Codex version stays **1.7.9**.
+
+Why: a report told an author to italicize full citations that were correctly roman. The
+typeface check decides whether a footnote case name opens a citation clause (roman under
+Bluebook R. 2.1(a)) or sits in a textual sentence (italic) from the words just before it, and
+several ordinary citation positions fell through to "textual". When a draft set all of those
+correctly in roman, the deviation was uniform, so it went into the report as one draft-wide
+"italicize these" row without the agent that reads each sentence ever seeing it.
+
+- New citation-clause openers in `legal-research/citeform.py`: the close of a quotation
+  (`…destroy.” McCulloch v. Maryland, …`), `), with`, `, see` / `, cf.` and the other
+  lowercase signals after a comma, an explanatory parenthetical's verb (`(discussing`,
+  `(relying on`), and subsequent history (`aff'd,`, `rev'd sub nom.`).
+- A sentence that opens `In Knowlton v. Moore, …, the Court …` is now textual (italic). The
+  case-name pattern had taken "In" for part of the first party's name and read the name as
+  opening a citation.
+- The typeface prompts in both workflows and `bluebook-typeface-and-short-forms.md` list the
+  same openers. No typeface rule changed: short-form case names stay italic.
+- New `legal-research/test_citeform_case_names.py` (19 checks).
+
 ## 1.6.30 (2026-12-02)
 
 The quotation hooks no longer write Python bytecode files. No skill changed; the companion Codex

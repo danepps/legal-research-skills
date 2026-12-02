@@ -493,7 +493,28 @@ _PURE_SIGNAL_TAIL = re.compile(
     r"quoting|citing|with)"
     r"(?:\s+(?:also|generally))?(?:,\s*e\.g\.)?,?\s*(?:and\s+)?$")
 _CITE_STRING_TAIL = re.compile(
-    r"(?:(?:\)[;,]?|;)\s*(?:and|see\s+also)?|\b(?:quoting|citing))\s*$")
+    r"(?:(?:\)[;,]?|;)\s*(?:and|with|see\s+also)?|\b(?:quoting|citing))\s*$")
+# More citation-clause openers (added 2026-12-02, after a report told an author to
+# italicize full cites that these patterns had filed as textual sentences):
+#   * a quotation the cite supports: “… destroy.” McCulloch v. Maryland, …
+#   * a lowercase signal set off by a comma inside a sentence: "…, see X v. Y"
+#   * an explanatory parenthetical's -ing verb: "(discussing X v. Y", "(relying on X v. Y"
+#   * subsequent history: "aff'd, X v. Y", "rev'd sub nom. X v. Y"
+_QUOTE_END_TAIL = re.compile(r"[.?!][”\"’']+\s*$")
+_COMMA_SIGNAL_TAIL = re.compile(
+    r",\s+(?:but\s+)?(?:see|cf\.|accord|contra|compare)"
+    r"(?:\s+(?:also|generally))?(?:,\s*e\.g\.)?,?\s*$")
+_PAREN_VERB_TAIL = re.compile(r"\(\s*[a-z]+ing(?:\s+(?:on|upon|to|in))?\s*$")
+_HISTORY_TAIL = re.compile(
+    r"\b(?:aff'd|aff’d|rev'd|rev’d|vacated|cert\.\s+(?:denied|granted|dismissed)|"
+    r"overruled\s+by|abrogated\s+by|superseded\s+by|modified|remanded)"
+    r"(?:\s+(?:in\s+part|on\s+other\s+grounds))*(?:\s+sub\s+nom\.)?,?\s*$")
+# Prose words the case-name regex swallows because they are capitalized at the
+# start of a sentence: "In Knowlton v. Moore, 178 U.S. 41 (1900), the Court held"
+# is a TEXTUAL sentence, not a citation clause headed by a party named "In".
+_PROSE_LEAD = re.compile(
+    r"^(?:In|Under|After|Before|Like|Unlike|Since|Following|As|When|While|"
+    r"Although|Though|Because|Both|Even|Until|Applying|Per)\s+(?=[A-Z])")
 # Court-document citations ("Brief for the United States at 46, Moore v. …",
 # "Transcript of Oral Argument, Moore v. …"): the typeface conventions there are
 # their own tangle (R. 10.8.3), so this pass stays out of them entirely.
@@ -509,6 +530,9 @@ def classify_case_name(text, start, end):
     of nine first-pass findings on the calibration draft false positives."""
     lead = _LEAD_SIGNAL.match(text[start:end])
     ns = start + lead.end() if lead else start
+    prose = _PROSE_LEAD.match(text[ns:end])
+    if prose:
+        return ("textual" if ns + prose.end() < end else None), ns + prose.end()
     if ns >= end:
         return None, start
     pre = text[:ns].rstrip()
@@ -517,7 +541,11 @@ def classify_case_name(text, start, end):
         return None, ns
     if (not pre or pre[-1] in ".;:("
             or _PURE_SIGNAL_TAIL.search(pre[-40:])
-            or _CITE_STRING_TAIL.search(pre[-24:])):
+            or _CITE_STRING_TAIL.search(pre[-24:])
+            or _QUOTE_END_TAIL.search(pre[-6:])
+            or _COMMA_SIGNAL_TAIL.search(pre[-40:])
+            or _PAREN_VERB_TAIL.search(pre[-24:])
+            or _HISTORY_TAIL.search(pre[-60:])):
         # starts its own citation clause
         return ("full" if FULL_CITE_TAIL.match(text[end:end + 30]) else "short"), ns
     return "textual", ns

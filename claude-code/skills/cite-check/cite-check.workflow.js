@@ -2594,7 +2594,10 @@ if (FORM_FMT_OK && FORM_CANDIDATES.length && !tight(RESERVE_REPORT + COST.form))
 Bluebook R. 2.1(a) for law review FOOTNOTES (not the Bluepages practitioner rule, which
 italicizes case names everywhere):
 - ROMAN: a case name in a FULL citation standing in a citation clause or citation sentence
-  ("See Knowlton v. Moore, 178 U.S. 41, 106 (1900).").
+  ("See Knowlton v. Moore, 178 U.S. 41, 106 (1900)."), including one right after a
+  quotation it supports, after "with" in "Compare … with …", after a lowercase signal set
+  off by a comma inside a sentence, after subsequent history ("aff'd,"), and inside an
+  explanatory parenthetical ("(discussing Knowlton v. Moore, …").
 - ITALIC: a case name in a TEXTUAL sentence — including a textual sentence inside a
   footnote ("Flint relied on Veazie Bank v. Fenno, 75 U.S. 533 (1869)") — and any
   SHORT-FORM case name ("Hylton, 3 U.S. at 174").
