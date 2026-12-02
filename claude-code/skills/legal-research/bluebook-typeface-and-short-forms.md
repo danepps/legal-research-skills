@@ -49,9 +49,15 @@ The same case name is roman or italic depending on **where it sits**, not on wha
 > See Knowlton v. Moore, 178 U.S. 41 (1900).   ← citation clause → **roman**
 > Flint relied on *Veazie Bank v. Fenno*, 75 U.S. 533 (1869). ← textual sentence → **italic**
 
-A name opens a citation clause when it follows a signal ("See, e.g.,"), an explanatory
-phrase ("(quoting"), a semicolon stringing cites together ("); and"), or the start of the
-footnote. It is textual when ordinary prose runs into it ("relied on", "in the case of").
+A name opens a citation clause when it follows a signal ("See, e.g.,", or a lowercase
+", see" inside a sentence), an explanatory phrase ("(quoting", "(discussing"), a semicolon
+or comma stringing cites together ("); and", "), with"), subsequent history ("aff'd,"),
+the close of a quotation the cite supports (“… destroy.” McCulloch v. Maryland, …), or the
+start of the footnote. It is textual when ordinary prose runs into it ("relied on", "in
+the case of", or a sentence that opens "In Knowlton v. Moore, …, the Court …"). The
+comma-signal, "with", parenthetical-verb, subsequent-history, quotation and "In …" cases
+were added 2026-12-02, after a report told an author to italicize full cites the script
+had filed as textual sentences.
 A deterministic pattern gets this wrong often enough that the script only *nominates*
 case names; a model agent reads the sentence and decides.
 

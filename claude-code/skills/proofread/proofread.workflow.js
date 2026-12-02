@@ -334,7 +334,8 @@ State the rule in your findings so the authors can check your work):
 3. ROMAN: case names in FULL citations that stand in a citation clause or citation sentence
    of a footnote ("See Knowlton v. Moore, 178 U.S. 41, 106 (1900)."). This is the one most
    drafts get backwards, and it is the distinction the script cannot reliably draw: a name
-   after "See," "(quoting," or "; and" opens a citation clause (roman), while a name after
+   after "See," "(quoting," "(discussing," "; and," ", with," "aff'd," or right after a
+   quotation the cite supports opens a citation clause (roman), while a name after
    ordinary prose words ("relied on", "the case of") is textual (italic).
 4. ROMAN: everything adjacent to the italicized bit — the "note 3" after an italicized
    "supra", the "at" of a short form, and the comma or period separating a case name or
