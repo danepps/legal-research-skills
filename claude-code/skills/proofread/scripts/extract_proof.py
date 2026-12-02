@@ -1225,8 +1225,10 @@ def main(argv):
     for group in groups:
         ci = len(chunk_files)
         path = os.path.join(outdir, 'chunks', 'chunk-%02d.json' % ci)
+        # Typeface spans hold sets and are not JSON; the endnote records drop them too.
         payload = {'chunk_id': ci, 'paragraphs': [], 'footnotes': [],
-                   'headers_footers': group, 'word_count': sum(r['words'] for r in group)}
+                   'headers_footers': [{k: v for k, v in r.items() if k != 'spans'} for r in group],
+                   'word_count': sum(r['words'] for r in group)}
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(payload, f, ensure_ascii=False, indent=1)
         chunk_files.append(path)
@@ -1278,7 +1280,7 @@ def main(argv):
     if limitations:
         data['limitations'] = limitations
     if headers_footers:
-        data['headers_footers'] = headers_footers
+        data['headers_footers'] = [{k: v for k, v in r.items() if k != 'spans'} for r in headers_footers]
     with open(os.path.join(outdir, "proof.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
 
