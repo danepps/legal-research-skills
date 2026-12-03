@@ -328,7 +328,18 @@ r = run("edit-shrink")
 check(r["memo"].startswith(r["draft"]) and r["exitState"] == "complete_with_limits" and any("discarded" in d for d in r["degradation"]),
       "an edit that would cut the memo by more than 40% is discarded and disclosed")
 r = run("no-limits")
-check("Finalize agent failed twice" in r.get("threw", ""), "a Finalize result with no Limits section is not accepted")
+check("threw" not in r and len([l for l in r["labels"] if l == "Finalize"]) == 2,
+      "a Finalize result with no Limits section is not accepted: the pass is tried twice, and the run does not abort")
+check(r["memo"].startswith(r["draft"].rstrip()) and r["finalize"]["ran"] is False and r["counts"]["editsApplied"] == 0,
+      "after two failed Finalize passes the memo is the draft as written")
+check(r["exitState"] == "complete_with_limits" and any("Finalize pass did not run" in d for d in r["degradation"]),
+      "... the run ends complete_with_limits and says the pass did not run (%s)" % r["exitState"])
+m = r["memo"]
+check("## Limits of this research" in m and "**This memo is an unrevised draft.**" in m and "## Table of Authorities" not in m,
+      "... its Limits section says it is an unrevised draft, and no Table of Authorities is claimed")
+check("Citation-check results, as the checkers returned them" in m and "Alpha v. Beta" in m.split("## Limits of this research")[1],
+      "... and lists the cite-check results that were not applied")
+check(run("baseline")["finalize"]["ran"] is True, "a run whose Finalize pass ran reports finalize.ran true")
 
 print("deep: calibration returns edits")
 r = run("calibrate")

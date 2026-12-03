@@ -51,7 +51,8 @@
 //   edit-tolerant  the find text differs from the memo only in whitespace and quote style
 //   edit-ambiguous the find text occurs twice; the repair round sets all:true
 //   edit-shrink    the edit deletes most of the memo
-//   no-limits      Finalize returns an empty Limits section, twice
+//   no-limits      Finalize returns an empty Limits section, twice (treated as a dead pass: the run
+//                  returns the draft with a Limits section written in code)
 // Sources the question names (2026-11-30):
 //   must-read      Scope names two sources: one the survey did not find (an OLC opinion) and one
 //                  it did (Case v3-9, which triage does not pick)

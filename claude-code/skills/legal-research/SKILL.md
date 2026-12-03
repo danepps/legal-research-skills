@@ -324,6 +324,11 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   only a minority of the panel proposed (`counts.panelDisputedCorrections`; not applied, listed in
   Limits), and panel voters who reported different treatment for the same case
   (`counts.panelTreatmentSplits`; every report is in the memo, and the case needs a citator check).
+  Since 1.6.33 they also include a Finalize pass that did not run (`finalize.ran` is `false`): the
+  workflow no longer aborts when that agent fails twice, and returns the DRAFT AS WRITTEN with a
+  Limits section that says so and lists the cite-check results, none of which reached the text.
+  Say that first when you deliver it, and offer to apply the results (you can, from the list in
+  Limits) or to run the research again.
   `budget_exhausted` → the budget guard cut actual coverage (trimmed reads, skipped gap-fill,
   unchecked cites — see `degradation` for specifics); the memo is not yet the deliverable. The proven
   rescue pattern (July 2026 pre-1960 run): launch targeted read-and-verify Agent passes — one per
