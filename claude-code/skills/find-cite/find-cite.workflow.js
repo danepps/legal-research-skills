@@ -3,7 +3,7 @@ export const meta = {
   description: 'Fill one footnote: find two to four verified authorities (cases and/or scholarship) for a single proposition, verify each at the source, and return structured cites plus a footnote-ready Markdown entry',
   phases: [
     { title: 'Scope', detail: 'resolve the authority type (a rule, else one small classifier agent)' },
-    { title: 'Search', detail: 'one search-only sweep per lane (cases, scholarship)' },
+    { title: 'Search', detail: 'one search-only sweep per lane (cases, scholarship); a second, wider sweep for a lane that found fewer than two' },
     { title: 'Verify', detail: 'one agent per chosen candidate: lookup, open the source, pincite, quotation receipt, treatment' },
     { title: 'Assemble', detail: 'rank, render the citations and the entry in code; no model writes the deliverable' },
   ],
@@ -87,13 +87,19 @@ refuse a write anywhere else. Do not cd to another folder.${SCRATCH_Q ? '\nThe f
 
 // ---- models, caps, budget -------------------------------------------------------------
 // Model constants follow legal-research.workflow.js: Haiku only where a weak read cannot
-// corrupt the result (the search-only sweeps, whose candidates are re-judged by a verifier,
-// and the no-tool authority-type classifier); Sonnet for every agent that reads a source and
-// decides what ships. No stage inherits the session model.
+// corrupt the result (the case sweep, whose candidates are re-judged by a verifier, and the
+// no-tool authority-type classifier); Sonnet for every agent that reads a source and decides
+// what ships. No stage inherits the session model.
+// The scholarship sweep runs on Sonnet (1.6.32). A verifier catches a bad candidate but cannot
+// supply a missing one, and a Haiku sweep on a narrow scholarly proposition stopped after a few
+// searches with one weak hit and a "nothing found" note, so the run delivered nothing.
 const SCOUT_MODEL = 'haiku'
+const SEARCH_MODEL = { cases: SCOUT_MODEL, scholarship: 'sonnet' }
 const VERIFY_MODEL = 'sonnet'
 // Agent cap: at most 12 agent starts per run, retries included. A normal run uses at most
-// 1 classifier + 2 sweeps + 5 verifiers + 2 top-up verifiers = 10; the rest is retry room.
+// 1 classifier + 2 sweeps + 5 verifiers + 2 top-up verifiers = 10; the rest is retry room. A
+// second sweep runs only for a lane whose first sweep found fewer than MIN_CITES, which leaves
+// that lane few candidates to verify, so the two together still fit in the cap.
 const MAX_AGENT_STARTS = 12
 const VERIFY_CAP = 5        // first verification round, all lanes together
 const TOPUP_CAP = 2         // one top-up round when fewer than MIN_CITES survive
@@ -310,6 +316,7 @@ ${CONTEXT}
 - Report up to ${CANDIDATES_PER_LANE} candidates, best first, each with the best citation the result shows,
   its URL, the snippet language that suggests support (it is NOT a quotation), one line on fit.
 - Never invent a citation, volume, page, holding or quotation. Stop when two searches in a row add nothing.
+- If nothing fits, return an empty list. Never put a note such as "nothing found" in the citation field.
 ${SOURCES}`
   : `You are a fast scholarship scout for ONE footnote. SEARCH ONLY: search results, abstracts and library
 records; open no full texts.
@@ -328,8 +335,26 @@ pieces that genuinely fit, prefer the more influential author and venue (citatio
 Report up to ${CANDIDATES_PER_LANE} candidates, best first: citation (author, title, volume, journal, first
 page, year as the record shows them), URL (prefer a repository or faculty-page copy over SSRN), the
 abstract language that suggests support (NOT a quotation), one line on fit. Never invent anything.
+If nothing fits, return an empty list. Never put a note such as "nothing found" in the citation field.
 ${SOURCES}`
 
+// The second, wider sweep for a lane whose first sweep came back with fewer than MIN_CITES usable
+// candidates. Same rules, new angles, and the first sweep's finds are named so they are not repeated.
+const widenPrompt = (lane, found) => `${sweepPrompt(lane)}
+
+THIS IS A SECOND SEARCH. A first search for this footnote found ${found.length ? `only:\n${found.map((c) => `- ${c.citation}`).join('\n')}` : 'nothing usable'}.
+Do not report those again. Search from different angles before giving up: synonyms and the terms
+the relevant literature actually uses for the idea; the broader phenomenon the proposition is an
+instance of; neighbouring fields that study it (${lane === 'cases'
+  ? 'lower-court decisions applying the rule, separate opinions, and older cases the modern ones rely on'
+  : 'political science, history, judicial administration, empirical legal studies, and books as well as articles'});
+and the leading authors on the topic, then their other work. Run at least four distinct searches.`
+
+// A sweep sometimes reports that it found nothing as if it were a candidate ("No law review
+// article found ..."). That is not a citation: it is discarded before ranking, never verified
+// or counted as found.
+const NOT_A_FIND = /^\s*(?:no|none|nothing|not found|n\/a)\b/i
+const usable = (cands) => (cands || []).filter((c) => c && c.citation && !NOT_A_FIND.test(c.citation))
 // Deterministic ranking of a lane's candidates: student notes last, then fit, role, venue, order.
 const FIT_RANK = { direct: 0, close: 1, adjacent: 2 }
 const ROLE_RANK = { canonical: 0, leading: 1, reaffirmation: 2, recent: 3, supporting: 4 }
@@ -441,13 +466,26 @@ let budgetCutVerify = 0
 let reservedVerify = 0 // verification agents already granted (the lanes run concurrently)
 await parallel(LANES.map((lane) => async () => {
   const r = await retryOnce(`search:${lane}`, sweepPrompt(lane),
-    { phase: 'Search', schema: CANDIDATES_SCHEMA, model: SCOUT_MODEL, effort: 'low' })
-  const st = { lane, failure: r.failure, candidates: [], picked: 0 }
+    { phase: 'Search', schema: CANDIDATES_SCHEMA, model: SEARCH_MODEL[lane], effort: 'low' })
+  const st = { lane, failure: r.failure, candidates: [], picked: 0, widened: null }
   laneState[lane] = st
   if (!r.value) return st
   const seen = new Set()
-  const cands = rankCandidates((r.value.candidates || []).filter((c) => c && c.citation))
+  const fresh = (list) => rankCandidates(usable(list))
     .filter((c) => { const k = citeKey(c.citation); if (seen.has(k)) return false; seen.add(k); return true })
+  let cands = fresh(r.value.candidates)
+  // A thin first sweep gets one wider second sweep before anything is verified.
+  if (cands.length < MIN_CITES) {
+    log(`The ${lane} search found ${cands.length} usable candidate(s); searching again more widely.`)
+    const w = await retryOnce(`widen:${lane}`, widenPrompt(lane, cands),
+      { phase: 'Search', schema: CANDIDATES_SCHEMA, model: SEARCH_MODEL[lane], effort: 'medium' })
+    st.widened = w.failure || 'ok'
+    if (w.value) {
+      const more = fresh(w.value.candidates)
+      log(`The second ${lane} search added ${more.length} candidate(s).`)
+      cands = rankCandidates([...cands, ...more])
+    }
+  }
   st.candidates = cands
   let quota = Math.min(QUOTAS[lane] || 0, cands.length)
   const allowed = Math.max(0, verifySlotsLeft() - reservedVerify)
@@ -468,6 +506,9 @@ for (const lane of LANES) {
   if (!st || st.failure === 'died') degradation.push(`The ${lane} search did not run (its agent failed twice), so no ${LANE_WORD[lane]} candidates were considered.`)
   else if (st.failure === 'cap') degradation.push(`The agent cap stopped the ${lane} search, so no ${LANE_WORD[lane]} candidates were considered.`)
   else if (st.failure === 'budget') degradation.push(`The token budget ran out before the ${lane} search, so no ${LANE_WORD[lane]} candidates were considered.`)
+  else if (st.widened === 'died') degradation.push(`The first ${lane} search found fewer than ${MIN_CITES} candidates, and the wider second search did not run (its agent failed twice).`)
+  else if (st.widened === 'cap') degradation.push(`The first ${lane} search found fewer than ${MIN_CITES} candidates, and the agent cap stopped the wider second search.`)
+  else if (st.widened === 'budget') degradation.push(`The first ${lane} search found fewer than ${MIN_CITES} candidates, and the token budget ran out before the wider second search.`)
 }
 
 // ---- 4. judge each verification in code -------------------------------------------------
