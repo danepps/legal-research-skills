@@ -2716,10 +2716,33 @@ ${memo || '(empty draft)'}
 
 Return the edits, the Table of Authorities section and the Limits section.`
 // A result with no Limits section is treated as a dead agent: the section is not optional.
-const final = await must('Finalize', async () => {
+// A Finalize pass that dies twice does NOT abort the run. Until 1.6.33 it did, which threw away a
+// finished draft and every read and check behind it at the last step (a usage limit or a dropped
+// connection late in a run is enough to kill the agent twice). The run now returns the draft as
+// it stands, with a Limits section written here in code: it says the pass did not run and gives
+// the cite-check results as the checkers returned them, since none of them reached the text.
+let final = await retryOnce('Finalize', async () => {
   const r = await agent(finalizePrompt, withFinalizeModel({ schema: FINAL_SCHEMA, phase: 'Finalize', effort: 'medium' }))
   return r && String(r.limits || '').trim() ? r : null
 })
+const finalizeRan = !!final
+if (!finalizeRan) {
+  log('Finalize failed twice — returning the draft as written, with the cite-check results listed under it.')
+  coverageGaps.push('the Finalize pass did not run (its agent failed twice) — the memo is the DRAFT AS WRITTEN: the cite-check results were NOT applied to its text and it has no Table of Authorities; the results are listed in its Limits section')
+  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`
+  final = {
+    edits: [],
+    tableOfAuthorities: '',
+    limits: [
+      '## Limits of this research',
+      '**This memo is an unrevised draft.** The last step of the research, which corrects the text against the citation check and writes the Table of Authorities, did not run: its agent failed twice. Nothing in the citation-check results below has been applied to the memo above. Before relying on an authority, read its result here.',
+      `Read coverage: of the ${n(tagged.length, 'authority', 'authorities')} the memo cites, ${n(readInFull, 'was', 'were')} opened and read in full by a research agent this run${readPartial.length ? `, ${n(readPartial.length, 'was', 'were')} read in part` : ''}${readAnalysis.length ? `, ${n(readAnalysis.length, 'is', 'are')} known only through an analysis tool` : ''}, and ${n(citedUnreadEnd, 'is', 'are')} cited from a search result, an abstract or another source's description.`,
+      `Citation-check results, as the checkers returned them (not applied to the text):\n\n${verifyReport || '(none)'}`,
+      gapReport ? `Authorities retrieved after drafting, not worked into the text:\n\n${gapReport}` : '',
+      'Only free and open-web sources were used. A Westlaw or Lexis pass and a manual Bluebook check are recommended before publication or filing.',
+    ].filter(Boolean).join('\n\n'),
+  }
+}
 const finalPass = await applyWithRepair(memo, final.edits, 'finalize', 'Finalize')
 memo = finalPass.text
 editsApplied += finalPass.applied
@@ -2886,6 +2909,7 @@ return {
     callIn,
     callInAuthorities: substantive.map((s) => ({ citation: s.t.citation, reasons: s.reasons })),
     unappliedEdits: unapplied,
+    ran: finalizeRan, // false: the pass failed twice and the memo is the draft as written (1.6.33)
   },
   memo,
 }

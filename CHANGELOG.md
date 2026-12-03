@@ -2,6 +2,29 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.33 (2026-12-03)
+
+`legal-research`: a run whose last step fails returns the draft instead of nothing. No Codex
+skill changed; the companion Codex version stays **1.7.9**.
+
+Why: a tester's research ran for more than 20 minutes and ended with no memo. The workflow
+aborted the whole run when its Finalize agent failed twice, and that agent runs last, after the
+survey, the reads, the draft and the cite-check are done and paid for. A usage limit or a dropped
+connection late in a run is enough to fail it twice.
+
+- A Finalize pass that fails twice (or twice returns no Limits section) no longer throws. The
+  run returns the draft as written and ends `complete_with_limits`, with the failure listed in
+  `degradation`.
+- The memo's Limits section is then written by the script: it says the memo is an unrevised
+  draft, gives the read coverage, and lists the cite-check results as the checkers returned them,
+  since none were applied to the text. No Table of Authorities is added.
+- The result carries `finalize.ran` (`false` in this case). `SKILL.md` step 5 tells the lead to
+  say so first when delivering.
+- Scope and Draft still abort the run when their agent fails twice: before a draft exists there
+  is no memo to return.
+- `test_workflow_pipeline.py`: the dead-Finalize check now covers the returned draft (6 checks
+  in place of 1).
+
 ## 1.6.32 (2026-12-02)
 
 `find-cite`: the scholarship search runs on Sonnet instead of Haiku, and a lane whose first
