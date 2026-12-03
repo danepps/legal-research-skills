@@ -2,6 +2,29 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.32 (2026-12-02)
+
+`find-cite`: the scholarship search runs on Sonnet instead of Haiku, and a lane whose first
+search finds fewer than two usable candidates searches once more, more widely, before anything
+is verified. No Codex skill changed; the companion Codex version stays **1.7.9**.
+
+Why: a scholarship request delivered nothing. The Haiku search stopped after seven tool calls
+with one weak hit and a "nothing found" note it reported as a candidate; the Sonnet verifiers
+rightly dropped both, and the run had no way to look again (the top-up round only verifies
+candidates the first search already found). A verifier can reject a bad candidate but cannot
+supply a missing one.
+
+- The scholarship sweep's model is now Sonnet (`SEARCH_MODEL`). The case sweep and the
+  authority-type classifier stay on Haiku; verification stays on Sonnet.
+- New second sweep (`widen:<lane>`, medium effort) for a lane whose first sweep returned fewer
+  than two usable candidates. It is told what the first sweep found, so it does not repeat it, and
+  to try new terms, the broader phenomenon, neighbouring fields and leading authors. Repeats are
+  merged. If it fails, that is listed under the run's limits. The 12-agent cap is unchanged and
+  still holds with both lanes widened.
+- A "nothing found" note in a sweep's results is discarded instead of being verified, dropped
+  and counted as a candidate; both sweep prompts now say to return an empty list instead.
+- `test_workflow.py`: 13 new checks.
+
 ## 1.6.31 (2026-12-02)
 
 `cite-check` and `proofread`: a full case citation in a footnote is no longer read as a textual

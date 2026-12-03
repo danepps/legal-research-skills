@@ -17,7 +17,10 @@ Drives scripts/workflow_harness.mjs and asserts that:
   * the agent cap (12 starts) holds, and what it cut is a limit; a budget cut is a limit;
   * the entry holds exactly the cites in `cites`, in order, and no other reporter citation;
   * exitState is complete_with_limits exactly when degradation is non-empty, in every run;
-  * the Zotero instruction follows zoteroServer; models follow the legal-research constants.
+  * the Zotero instruction follows zoteroServer; models follow the legal-research constants,
+    except that the scholarship sweep runs on Sonnet;
+  * a lane whose sweep finds fewer than two usable candidates gets one wider second sweep, whose
+    repeats are merged and whose failure is a limit; a "nothing found" note is never a candidate.
 Skipped without node.
 """
 from __future__ import annotations
@@ -316,6 +319,58 @@ r = run({"args": args(authorityType="scholarship", zoteroServer="zotero-fccl"), 
 check("mcp__zotero-fccl__zotero_search_items" in r["searchPrompts"]["search:scholarship"], "named server: searched first")
 r = run({"args": args(authorityType="scholarship"), "search": {"scholarship": []}})
 check("Do not search Zotero" in r["searchPrompts"]["search:scholarship"] and "mcp__" not in r["searchPrompts"]["search:scholarship"], "no server: told not to search Zotero")
+
+# ---------------------------------------------------------------------------------------
+print("a thin sweep gets one wider second sweep; a 'nothing found' note is not a candidate")
+ART1 = "Author One, Budgets and Courts, 100 Harv. L. Rev. 1 (1990)"
+ART2 = "Author Two, The Court's Purse, 50 J. Legal Stud. 7 (1995)"
+ART3 = "Author Three, Judicial Appropriations, 80 Yale L.J. 9 (2001)"
+NOTE = "No law review or SSRN article found directly on the proposition"
+va = lambda who, vol, j, first, yr: varticle(who, "T", vol, j, first, yr)  # noqa: E731
+plan = {"args": args(authorityType="scholarship"),
+        "search": {"scholarship": [cand(NOTE, kind="other"), cand(ART1, kind="article")]},
+        "widen": {"scholarship": [cand(ART1, kind="article"), cand(ART2, kind="article"), cand(ART3, kind="article")]},
+        "verify": {ART1: va("Author One", "100", "Harv. L. Rev.", "1", "1990"),
+                   ART2: va("Author Two", "50", "J. Legal Stud.", "7", "1995"),
+                   ART3: va("Author Three", "80", "Yale L.J.", "9", "2001")}}
+r = run(plan)
+out = r["out"]
+check(r["opts"]["search:scholarship"]["model"] == "sonnet", "the scholarship sweep runs on sonnet")
+check(r["calls"].get("widen:scholarship") == 1 and r["opts"]["widen:scholarship"]["model"] == "sonnet"
+      and r["opts"]["widen:scholarship"]["effort"] == "medium" and r["opts"]["widen:scholarship"]["phase"] == "Search",
+      "one usable candidate: one wider sweep, on sonnet at medium effort")
+wp = r["searchPrompts"]["widen:scholarship"]
+check("SECOND SEARCH" in wp and ART1 in wp and NOTE not in wp, "the second sweep is told what the first found, without the note")
+check(not any(NOTE in p for p in [r["verifyPrompt"]]) and all(NOTE not in d["citation"] for d in out["dropped"]),
+      "the 'nothing found' note is never verified or dropped")
+check(out["counts"]["candidatesFound"] == 3 and out["counts"]["duplicatesMerged"] == 0, "found = 3 distinct articles; the repeat of the first find is not counted (%s)" % out["counts"]["candidatesFound"])
+check(sum(1 for k in r["calls"] if k.startswith("verify:")) == 3 and len(out["cites"]) == 3, "all three are verified and delivered")
+check(out["exitState"] == "complete" and any("searching again more widely" in m for m in r["logs"]), "a successful second sweep is not a limit, but is logged")
+
+r = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(ART1, kind="article"), cand(ART2, kind="article")]},
+         "verify": {ART1: va("Author One", "100", "Harv. L. Rev.", "1", "1990"), ART2: va("Author Two", "50", "J. Legal Stud.", "7", "1995")}})
+check("widen:scholarship" not in r["calls"], "two usable candidates: no second sweep")
+
+r = run({"args": args(authorityType="cases"), "search": {"cases": [cand(cc(A))]}, "widen": {"cases": [cand(cc(B))]},
+         "verify": {cc(A): vcase(*A), cc(B): vcase(*B)}})
+check(r["opts"]["search:cases"]["model"] == "haiku" and r["opts"]["widen:cases"]["model"] == "haiku"
+      and len(r["out"]["cites"]) == 2, "the case lane widens too, on haiku")
+check("lower-court decisions" in r["searchPrompts"]["widen:cases"] and "political science" not in r["searchPrompts"]["widen:cases"],
+      "the case lane's second sweep gets case-law angles")
+
+r = run({"args": args(authorityType="scholarship"), "search": {"scholarship": []}, "widen": {"scholarship": "die"}})
+check(r["calls"].get("widen:scholarship") == 2 and r["out"]["exitState"] == "complete_with_limits"
+      and any("wider second search did not run" in d for d in r["out"]["degradation"]), "a second sweep that dies twice is a limit")
+
+r = run({"args": args(authorityType="both"), "search": {"cases": "die", "scholarship": []}})
+check("widen:cases" not in r["calls"] and r["calls"].get("widen:scholarship") == 1, "a dead lane is not widened; an empty one is")
+
+thin = [cand("Case%d v. Other, %d U.S. %d (1990)" % (i, 400 + i, i)) for i in range(6)]
+tarts = [cand("Author%d, Title %d, %d Harv. L. Rev. %d (1990)" % (i, i, 90 + i, i), kind="article") for i in range(6)]
+r = run({"args": args(authorityType="both"), "search": {"cases": [], "scholarship": []},
+         "widen": {"cases": thin, "scholarship": tarts}, "verify": {c["citation"]: "die" for c in thin + tarts}})
+check(len(r["labels"]) <= 12 and r["calls"].get("widen:cases") == 1 and r["calls"].get("widen:scholarship") == 1,
+      "both lanes widened and every verifier dying still fits the cap (%d starts)" % len(r["labels"]))
 
 # ---------------------------------------------------------------------------------------
 print("invariants over every run above")

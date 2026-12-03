@@ -8,6 +8,8 @@
 //     "argsUndefined": true,                 (pass no args at all)
 //     "scope": {authorityType, reason} | "die",
 //     "search": { "cases": [candidate, ...] | "die", "scholarship": [...] | "die" },
+//     "widen": { "<lane>": [candidate, ...] | "die" }  (the second, wider sweep for a thin lane;
+//                a lane with no entry gets an empty list),
 //     "verify": { "<candidate citation>": <verification object> | "die" },
 //                (a verification object with "dieOnce": true dies on the first call, answers on the retry),
 //     "budgetTotal": number (optional; agent() throws once spent reaches it),
@@ -51,6 +53,11 @@ async function agent(prompt, o) {
     if (s === 'die' || s == null) return null
     return { candidates: s }
   }
+  if (L.startsWith('widen:')) {
+    const s = (plan.widen || {})[L.split(':')[1]]
+    if (s === 'die') return null
+    return { candidates: s || [] }
+  }
   if (L.startsWith('verify:')) {
     const cand = (prompt.match(/^CANDIDATE: (.+)$/m) || [])[1]
     const v = (plan.verify || {})[cand]
@@ -69,7 +76,7 @@ try {
   const out = await run(args, budget, agent, parallel, () => {}, (m) => logs.push(m), null)
   console.log(JSON.stringify({ ok: true, out, labels, calls, opts, logs, unstubbed,
     verifyPrompt: Object.entries(prompts).filter(([k]) => k.startsWith('verify:')).map(([, v]) => v)[0] || '',
-    searchPrompts: Object.fromEntries(Object.entries(prompts).filter(([k]) => k.startsWith('search:'))) }))
+    searchPrompts: Object.fromEntries(Object.entries(prompts).filter(([k]) => k.startsWith('search:') || k.startsWith('widen:'))) }))
 } catch (e) {
   console.log(JSON.stringify({ ok: false, message: String(e && e.message), agents: labels.length, labels }))
 }

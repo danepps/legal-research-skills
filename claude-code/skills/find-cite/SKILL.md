@@ -77,8 +77,10 @@ to searching or fetching yourself.
 
 **What it does** (minutes, not tens of minutes):
 1. **Scope**: resolve `auto` (rule, else one Haiku classifier with no tools).
-2. **Search**: one search-only sweep per lane (Haiku), returning ranked candidates with URLs and
-   the snippet language that suggests support. Cases: the controlling authority for the
+2. **Search**: one search-only sweep per lane (Haiku for cases, Sonnet for scholarship), returning
+   ranked candidates with URLs and the snippet language that suggests support. A lane whose sweep
+   finds fewer than two usable candidates gets one wider second sweep (new search angles,
+   neighbouring fields, the first sweep's finds excluded) before anything is verified. Cases: the controlling authority for the
    jurisdiction, the *canonical* cite first, then one or two reinforcing or recent ones. Scholarship:
    the Zotero library first when named, then the open web, ranked (1) recognized scholars in
    flagship general law reviews and top peer-edited journals, (2) well-cited work in strong
