@@ -2,6 +2,27 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.34 (2026-12-04)
+
+`find-cite`: a `breadth` argument for the cases lane. No Codex skill changed; the companion
+Codex version stays **1.7.9** (the same option for the Codex skill is a handoff, not yet made).
+
+Why: a beta tester of the Dubitante app found that Find a Cite returns the canonical cite for a
+proposition and then cases downstream of it, where he sometimes wants the same rule from other
+settings. The default is unchanged, because a leading case and one follower is often exactly
+what a footnote needs.
+
+- `breadth`: `leading` (the default; nothing changes) or `across`. With `across` the case search
+  is told to look for the proposition under other statutes, in other areas of law and in other
+  courts' own lines, marks such a case `role: parallel`, and reports at most one case that only
+  follows the canonical one.
+- With `across`, a `parallel` case ranks ahead of a `reaffirmation` or `recent` one when the
+  candidates to verify are chosen. Fit still comes first, and every cite is verified as before.
+- The entry of an `across` run that searched cases carries one line saying so. A default run's
+  entry and prompts are the same as in 1.6.33.
+- Not done: gathering the followers of the leading case into one line under it.
+- `test_workflow.py`: 8 checks for the new argument. No live run has been made with `across`.
+
 ## 1.6.33 (2026-12-03)
 
 `legal-research`: a run whose last step fails returns the draft instead of nothing. No Codex

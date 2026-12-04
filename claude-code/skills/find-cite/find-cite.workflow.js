@@ -18,7 +18,11 @@ export const meta = {
 //
 // ---- args ------------------------------------------------------------------------------
 // { skillsDir (required), proposition (required), authorityType: cases|scholarship|both|auto
-//   (default auto), constraints, jurisdiction, asOfDate, zoteroServer, runTag, scratchDir }
+//   (default auto), breadth: leading|across (default leading), constraints, jurisdiction, asOfDate,
+//   zoteroServer, runTag, scratchDir }
+// breadth (1.6.34) is for the cases lane. leading: the canonical cite, then cases that reinforce it.
+// across: the canonical cite, then cases that reach the proposition by a different route (another
+// statute, another area of law, another court's line), ahead of cases that only follow the canonical one.
 // Unusable arguments throw before any agent starts.
 let A = args
 if (typeof A === 'string') {
@@ -27,8 +31,9 @@ if (typeof A === 'string') {
   }
 }
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
-const KNOWN_ARGS = ['skillsDir', 'proposition', 'authorityType', 'constraints', 'jurisdiction', 'asOfDate', 'zoteroServer', 'runTag', 'scratchDir']
+const KNOWN_ARGS = ['skillsDir', 'proposition', 'authorityType', 'breadth', 'constraints', 'jurisdiction', 'asOfDate', 'zoteroServer', 'runTag', 'scratchDir']
 const TYPES = ['cases', 'scholarship', 'both', 'auto']
+const BREADTHS = ['leading', 'across']
 const argProblems = []
 if (!isObj(A)) argProblems.push('args is missing or is not an object')
 else {
@@ -37,6 +42,7 @@ else {
   if (typeof A.proposition !== 'string' || !A.proposition.trim()) argProblems.push('proposition is missing or empty')
   else if (A.proposition.length > 3000) argProblems.push('proposition is longer than 3,000 characters; pass the one sentence the footnote hangs on')
   if (A.authorityType != null && !TYPES.includes(String(A.authorityType).trim().toLowerCase())) argProblems.push(`authorityType must be one of ${TYPES.join(', ')} (got ${JSON.stringify(A.authorityType)})`)
+  if (A.breadth != null && !BREADTHS.includes(String(A.breadth).trim().toLowerCase())) argProblems.push(`breadth must be one of ${BREADTHS.join(', ')} (got ${JSON.stringify(A.breadth)})`)
   for (const k of ['constraints', 'jurisdiction', 'asOfDate', 'runTag']) if (A[k] != null && typeof A[k] !== 'string') argProblems.push(`${k} must be a string`)
   if (A.zoteroServer != null && (typeof A.zoteroServer !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(A.zoteroServer))) argProblems.push('zoteroServer must be an MCP server name (letters, digits, dot, dash, underscore)')
   if (A.scratchDir != null && (typeof A.scratchDir !== 'string' || !/^\/+[^/]/.test(A.scratchDir.trim()) || /["`$\\\n\r]/.test(A.scratchDir))) argProblems.push('scratchDir must be the absolute path of a folder, with no double quote, backtick, dollar sign, backslash or line break')
@@ -48,6 +54,7 @@ if (argProblems.length) throw new Error(`find-cite workflow: unusable arguments 
 const SKILLS = A.skillsDir.trim().replace(/\/+$/, '')
 const PROPOSITION = A.proposition.trim()
 const REQUESTED_TYPE = String(A.authorityType || 'auto').trim().toLowerCase()
+const ACROSS = String(A.breadth || 'leading').trim().toLowerCase() === 'across'
 const CONSTRAINTS = (A.constraints || '').trim()
 const JURISDICTION = (A.jurisdiction || '').trim()
 const AS_OF = (A.asOfDate || '').trim() || 'today'
@@ -67,7 +74,7 @@ const fnv = (s) => {
   return h >>> 0
 }
 const RUN_TAG = String(A.runTag || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) ||
-  fnv(`${PROPOSITION}|${REQUESTED_TYPE}|${CONSTRAINTS}|${JURISDICTION}|${AS_OF}`).toString(36)
+  fnv(`${PROPOSITION}|${REQUESTED_TYPE}|${CONSTRAINTS}|${JURISDICTION}|${AS_OF}${ACROSS ? '|across' : ''}`).toString(36)
 // Where the agents' temporary files go (1.6.16). /tmp unless args.scratchDir names another folder:
 // a host that confines a run to its own folder (the Dubitante app) passes one inside it, because
 // such a run cannot write /tmp. The folder must exist. A path with a space or another character
@@ -195,7 +202,7 @@ const CANDIDATES_SCHEMA = {
           supportingLanguage: { type: 'string', description: 'the snippet or abstract language that suggests support (NOT a quotation)' },
           why: { type: 'string', description: 'one line on why it fits' },
           fit: { type: 'string', enum: ['direct', 'close', 'adjacent'] },
-          role: { type: 'string', enum: ['canonical', 'reaffirmation', 'recent', 'leading', 'supporting'] },
+          role: { type: 'string', enum: ['canonical', 'reaffirmation', 'recent', 'leading', 'supporting', 'parallel'] },
           venueTier: { type: 'integer', description: 'scholarship: 1 flagship general law review or top peer-edited journal; 2 strong secondary or specialty; 3 other' },
           studentNote: { type: 'boolean' },
         },
@@ -309,10 +316,19 @@ ${CONTEXT}
 - Prefer the authority that controls in the proposition's jurisdiction and supports it directly. A
   state-law or circuit-specific proposition gets its own controlling authority first, not a looser
   Supreme Court analogy.
-- For a well-worn proposition there is usually a CANONICAL cite (the case everyone cites): find that one
+${ACROSS ? `- For a well-worn proposition there is usually a CANONICAL cite (the case everyone cites): find that one
+  first (queries like "<proposition keywords>" Supreme Court held, or the proposition's signature
+  phrase) and mark it role=canonical.
+- BREADTH: the author wants authority from MORE THAN ONE LINE OF CASES. After the canonical cite, look
+  for cases that reach the same proposition by a different route: under another statute, in another
+  area of law, or in another court's own line of authority. Search for the rule in those other
+  settings by name, not only for cases citing the canonical one. Mark each such case role=parallel
+  and say in why which setting it comes from. A case that states the rule only by citing or applying
+  the canonical case is role=reaffirmation: report at most one of those, after the parallel ones.
+` : `- For a well-worn proposition there is usually a CANONICAL cite (the case everyone cites): find that one
   first (queries like "<proposition keywords>" Supreme Court held, or the proposition's signature
   phrase), then one or two reinforcing or more recent cases. Mark the canonical one role=canonical.
-- Fit over fame: a case squarely on the proposition outranks a famous adjacent one.
+`}- Fit over fame: a case squarely on the proposition outranks a famous adjacent one.
 - Report up to ${CANDIDATES_PER_LANE} candidates, best first, each with the best citation the result shows,
   its URL, the snippet language that suggests support (it is NOT a quotation), one line on fit.
 - Never invent a citation, volume, page, holding or quotation. Stop when two searches in a row add nothing.
@@ -357,7 +373,10 @@ const NOT_A_FIND = /^\s*(?:no|none|nothing|not found|n\/a)\b/i
 const usable = (cands) => (cands || []).filter((c) => c && c.citation && !NOT_A_FIND.test(c.citation))
 // Deterministic ranking of a lane's candidates: student notes last, then fit, role, venue, order.
 const FIT_RANK = { direct: 0, close: 1, adjacent: 2 }
-const ROLE_RANK = { canonical: 0, leading: 1, reaffirmation: 2, recent: 3, supporting: 4 }
+// across: a case from another line outranks one that only follows the canonical cite.
+const ROLE_RANK = ACROSS
+  ? { canonical: 0, leading: 1, parallel: 2, reaffirmation: 3, recent: 3, supporting: 4 }
+  : { canonical: 0, leading: 1, reaffirmation: 2, recent: 3, supporting: 4 }
 const rankCandidates = (cands) => cands
   .map((c, i) => ({ c, i }))
   .sort((a, b) =>
@@ -816,6 +835,7 @@ if (cites.length) {
 if (gaps.length) entryLines.push(`**Gaps:** ${gaps.join(' ')}`, '')
 if (degradation.length) entryLines.push(`**Limits of this run:** ${degradation.join(' ')}`, '')
 entryLines.push(`*Authority type: ${TYPE_LABEL[authorityType]} (${authorityTypeBasis.replace(/["“”*]/g, "'")}).*`, '')
+if (ACROSS && LANES.includes('cases')) entryLines.push('*Breadth: cases from more than one line of authority were preferred over cases that only follow the leading one.*', '')
 entryLines.push(`*Checked: ${counts.candidatesFound} candidates found; ${counts.verifiedInFull} verified in full, ${counts.partiallyVerified} partially verified, ${counts.dropped} dropped${counts.notChecked ? `, ${counts.notChecked} not checked` : ''}. Open-web sources only; no Westlaw, Lexis, KeyCite or Shepard's.*`)
 const entry = entryLines.join('\n') + '\n'
 
