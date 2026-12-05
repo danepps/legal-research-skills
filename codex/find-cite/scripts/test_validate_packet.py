@@ -23,7 +23,13 @@ def main() -> int:
                              "validity_basis": "Offline validity-check fixture."},
         }],
     }
+    assert "breadth" not in packet
     assert not validate(packet, True)
+    for breadth in ("leading", "across"):
+        assert not validate(dict(packet, breadth=breadth), True)
+    for breadth in ("wide", None, []):
+        errors = validate(dict(packet, breadth=breadth), False)
+        assert any(error.startswith("breadth:") for error in errors)
 
     historical = deepcopy(packet)
     authority = historical["authorities"][0]
