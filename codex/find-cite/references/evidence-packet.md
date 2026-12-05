@@ -70,6 +70,7 @@ Use one temporary JSON object per proposition. The validator is deliberately str
 ## Field rules
 
 - `requested_count`: integer from 1 through 4; default to 2.
+- The optional top-level `breadth` records the case search preference. Record `across` when used. Omitting the field means `leading`, which may also be recorded explicitly. These are the only accepted values.
 - `status`: use `ready` only when the requested number of authorities pass every applicable check. Otherwise use `limited` and explain why in top-level `limitations`.
 - `type`: one of `case`, `statute`, `regulation`, `scholarship`, `report`, `dataset`, `archive`, or `other`.
 - `citation`: full citation identity. Put the source-specific page or paragraph in `pinpoint` even if it is repeated in the final rendered citation.

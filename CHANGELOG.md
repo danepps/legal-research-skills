@@ -4,8 +4,9 @@ Releases of the `legal-research` plugin for Claude Code and the companion Codex 
 
 ## 1.6.34 (2026-12-04)
 
-`find-cite`: a `breadth` argument for the cases lane. No Codex skill changed; the companion
-Codex version stays **1.7.9** (the same option for the Codex skill is a handoff, not yet made).
+`find-cite`: a `breadth` argument for the cases lane. The Codex `find-cite` skill gained the
+same option later the same day, as companion Codex version **1.7.10** (see `codex/CHANGELOG.md`);
+the Claude Code version did not change for it.
 
 Why: a beta tester of the Dubitante app found that Find a Cite returns the canonical cite for a
 proposition and then cases downstream of it, where he sometimes wants the same rule from other

@@ -88,6 +88,9 @@ def validate(packet: dict[str, Any], require_ready: bool) -> list[str]:
         errors.append("requested_count: must be an integer from 1 through 4")
         requested_count = 2
 
+    if packet.get("breadth", "leading") not in ("leading", "across"):
+        errors.append("breadth: must be 'leading' or 'across'")
+
     status = packet.get("status")
     if status not in {"ready", "limited"}:
         errors.append("status: must be 'ready' or 'limited'")

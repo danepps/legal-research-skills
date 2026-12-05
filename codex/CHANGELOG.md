@@ -1,5 +1,12 @@
 # Codex plugin changes
 
+## 1.7.10 — 2026-12-04
+
+`find-cite` adds a choice of breadth for case searches. Companion Claude Code version **1.6.34**.
+
+- `leading` is the default. With `across`, start with the canonical case, then prefer cases that reach the same proposition through another line of authority. Include at most one case that merely follows the canonical case and state the preference in the answer.
+- Hosts can pass `breadth across` in the `Settled choices` sentence. Evidence packets can record a top-level `breadth`. An omitted field means `leading`.
+
 ## 1.7.9 — 2026-11-27
 
 `internal-proofread` reports start with their title and findings summary, with all

@@ -15,6 +15,9 @@ Extract before searching:
 - jurisdiction and relevant time, if legally material;
 - requested authority type or source constraints;
 - requested count, defaulting to two and never exceeding four without user direction.
+- `breadth` for cases, either `leading` (default) or `across`. Use `across` when the user asks for the same rule in other settings or for more than one line of cases.
+
+A host may include `breadth across` or `breadth leading` alongside the other inputs in its `Settled choices` sentence.
 
 Treat the sentence bearing the footnote as the target, not the surrounding section. Infer sensible defaults when the context is clear. Ask only when ambiguity would materially change the search.
 
@@ -47,6 +50,8 @@ For primary law:
 2. Prefer official court sources, government repositories, authenticated codes, and official agency materials.
 3. Use CourtListener, Google Scholar, Cornell LII, Justia, or comparable services for discovery and cross-checking, not as a substitute for opening the relevant text when an official source is available.
 4. Prefer controlling authority over persuasive authority and holdings over dicta.
+
+With `across`, start with the canonical or controlling case for the jurisdiction. Within the usual search limits, look for cases that reach the same proposition under another statute, in another area of law, or through another court's own line of authority. Among cases of comparable fit, prefer one of those cases over one that merely follows the canonical case. Include at most one such follower in the answer.
 
 For scholarship:
 
@@ -96,6 +101,8 @@ Lead with the best authority. For each authority provide:
 2. a short parenthetical or a brief verified quotation;
 3. one phrase explaining fit, such as controlling case, canonical formulation, recent reaffirmation, leading article, or closest available authority;
 4. the verification basis and a direct source link.
+
+When you searched cases with `across`, add one short line naming `across` and saying that the search preferred cases from more than one line of authority.
 
 Then add only material caveats: jurisdiction, nonmajority posture, incomplete validity checking, unavailable pagination, or the gap between the source and the user's wording. Suggest a citation signal only tentatively when signal choice depends on how the proposition is framed.
 
