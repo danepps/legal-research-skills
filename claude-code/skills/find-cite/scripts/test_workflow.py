@@ -447,5 +447,27 @@ for bad, why in (("runs/r1", "a relative path"), ("/", "the root alone"), ("/a/$
                  ("/a/`b`", "a backtick"), ("/a\\b", "a backslash"), ("/a\nb", "a line break"), (7, "a number")):
     check(refused(run({"args": args(scratchDir=bad)}), "scratchDir must be the absolute path of a folder"), "refused: " + why)
 
+# ---------------------------------------------------------------------------------------
+print("breadth: across prefers cases from another line over followers of the canonical one (1.6.34)")
+F = ("Lambda v. Mu", "540 U.S. 13", "2003")
+six = [cand(cc(A), role="canonical"), cand(cc(B), role="reaffirmation"), cand(cc(C), role="reaffirmation"),
+       cand(cc(D), role="reaffirmation"), cand(cc(E), role="parallel"), cand(cc(F), role="parallel")]
+ver = {cc(t): vcase(*t) for t in (A, B, C, D, E, F)}
+names = lambda r: sorted(c["citation"].split("*")[1] for c in r["out"]["cites"])  # noqa: E731
+lead = run({"args": args(authorityType="cases"), "search": {"cases": six}, "verify": ver})
+check(names(lead) == sorted(t[0] for t in (A, B, C, D)), "the default still takes the canonical cite and its followers")
+check("Breadth:" not in lead["out"]["entry"] and "MORE THAN ONE LINE" not in lead["searchPrompts"]["search:cases"],
+      "and neither its entry nor its search prompt mentions breadth")
+check(run({"args": args(authorityType="cases", breadth="leading"), "search": {"cases": six}, "verify": ver})["out"]["entry"] == lead["out"]["entry"],
+      "breadth leading is the default, entry for entry")
+wide = run({"args": args(authorityType="cases", breadth="Across"), "search": {"cases": six}, "verify": ver})
+check(names(wide) == sorted(t[0] for t in (A, B, E, F)), "across takes the canonical cite, both parallel cases, and one follower")
+check("MORE THAN ONE LINE OF CASES" in wide["searchPrompts"]["search:cases"] and "role=parallel" in wide["searchPrompts"]["search:cases"],
+      "the case search is told to look in other settings")
+check("*Breadth: cases from more than one line of authority" in wide["out"]["entry"], "the entry says which breadth was used")
+r = run({"args": args(authorityType="scholarship", breadth="across"), "search": {"scholarship": []}})
+check("Breadth:" not in r["out"]["entry"], "a scholarship-only run does not mention breadth")
+check(refused(run({"args": args(breadth="wide")}), "breadth must be one of leading, across"), "an unknown breadth is refused")
+
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

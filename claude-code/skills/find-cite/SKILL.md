@@ -33,6 +33,11 @@ is rendered by the script from the verified fields; no model writes it.
   Court has grown skeptical of…", "this doctrine is famously incoherent") and framing or
   background claims → both. Clear cases are settled by a rule in the script, the rest by one
   small classifier agent, and the result says which and why.
+- **breadth** (cases only): `leading` (the default) or `across`. `leading` returns the canonical
+  cite and then cases that reinforce it. Pass `across` when the user asks for authority from more
+  than one line of cases, a more varied set, or the same rule in other settings: the workflow then
+  prefers cases that reach the proposition by a different route (another statute, another area of
+  law, another court's own line) over cases that only follow the canonical one, and the entry says so.
 - **constraints**: era, "the canonical cite", "something recent", a particular justice or
   scholar. Pass them as one plain sentence.
 - **jurisdiction**: only when it is not the Supreme Court or federal constitutional law (a
