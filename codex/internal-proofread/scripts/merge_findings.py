@@ -8,7 +8,8 @@ import json
 from pathlib import Path
 
 from common import normalize_space, read_json, read_jsonl, report_order, stable_id, validate_finding_location, write_jsonl
-from replacements import FLAGS, allowed, basis, bind, clear, validate_replacement
+from make_rejection_packets import AUDIT_CATEGORIES
+from replacements import FLAGS, allowed, basis, bind, clear, same_correction, validate_replacement
 
 
 VALID_CATEGORIES = {
@@ -73,7 +74,9 @@ def normalize_agent_finding(raw: dict, source_hash: str, origin: str, source_id:
     return row
 
 
-def substantially_overlaps(left: dict, right: dict) -> bool:
+def substantially_overlaps(left: dict, right: dict, blocks: dict | None = None) -> bool:
+    if blocks is not None and same_correction(left, right, blocks):
+        return True
     left_location = left.get("location", {})
     right_location = right.get("location", {})
     if left_location.get("block_id") != right_location.get("block_id") or left.get("category") != right.get("category"):
@@ -146,7 +149,8 @@ def main() -> int:
     merged: list[dict] = []
     conflicts = set()
     for row in rows:
-        existing = next((item for item in reversed(merged) if substantially_overlaps(item, row)), None)
+        existing = next((item for item in reversed(merged)
+                         if substantially_overlaps(item, row, blocks if replacements else None)), None)
         if existing is None:
             copy = dict(row)
             copy["corroborated_by"] = [str(row.get("source_id") or row.get("origin"))]
@@ -162,6 +166,10 @@ def main() -> int:
         existing["confidence"] = max(float(existing.get("confidence", 0)), float(row.get("confidence", 0)))
         if row.get("impact") == "high":
             existing["impact"] = "high"
+        # Keep the first row's category unless doing so would lose a required
+        # rejection audit for an equivalent correction from another category.
+        if row.get("category") in AUDIT_CATEGORIES and existing.get("category") not in AUDIT_CATEGORIES:
+            existing["category"] = row["category"]
         if replacements:
             for key in ("quoted_material", "requires_author_judgment"):
                 if row.get(key):

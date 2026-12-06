@@ -1,5 +1,25 @@
 # Codex plugin changes
 
+## 1.7.11 — 2026-12-06
+
+`internal-proofread` merges repeated exact corrections across categories and
+proposes reviewed probable-error corrections as tracked changes. Companion
+Claude Code version **1.6.35** (unchanged).
+
+- With replacements enabled, findings at overlapping locations in one source
+  block merge when their exact corrections produce identical text. The merge
+  and readiness gate share that check. Source IDs and finding IDs remain in the
+  merged record; the first category remains unless another requires a rejection
+  audit. Missing, stale, or different corrections do not establish equivalence.
+  Runs without replacements keep their existing behavior.
+- In a requested marked draft, both `confirmed` and `likely` final dispositions
+  with reviewed exact replacements become tracked changes. Probable errors keep
+  their `likely` status in the report. Author queries, quoted material, style
+  choices, author-judgment choices, and findings without replacements stay comments.
+- Offline tests cover merging, readiness, repeat merges, provenance, distinct
+  occurrences, stale corrections, rejection audits, and the probable-error
+  correction lifecycle. No live proofreading run or Word rendering was performed.
+
 ## 1.7.10 — 2026-12-04
 
 `find-cite` adds a choice of breadth for case searches. Companion Claude Code version **1.6.34**.

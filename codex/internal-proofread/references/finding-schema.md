@@ -159,7 +159,7 @@ at `location.char_start:location.char_end`, without added ellipses or normalized
 spaces. Do not turn a prose `suggestion` into an edit automatically.
 
 Omit `replacement` for quoted material, formatting-only findings, author
-queries, judgment calls, style choices, publication-stage tasks, and any fix
+queries, choices requiring author judgment, style choices, publication-stage tasks, and any fix
 that cannot be made by editing the excerpt alone. Mark such findings with
 `quoted_material: true`, `requires_author_judgment: true`, or `excerpt_only: false`
 as applicable; use category `formatting` for formatting-only findings. These
@@ -192,6 +192,10 @@ still reconcile the disposition with the audit. Never attach a correction to
 This is the final correction record: join it to `findings.jsonl` by `finding_id`
 for source hash, excerpt, location, severity, and other original finding fields;
 use explicit disposition fields when present. The candidate ledger keeps a
-replacement only when its original fields still match. Apply only `confirmed`
-dispositions. Review `likely` findings manually.
+replacement only when its original fields still match. In a requested marked
+draft, `confirmed` and `likely` dispositions with a final replacement become
+tracked changes for the author to accept or reject. Keep `likely` findings
+labeled as probable errors in the report; an exact correction does not upgrade
+their certainty. Findings without a final replacement remain comments, as do
+author queries, quoted material, style choices, and author-judgment choices.
 The readiness validator must pass before a host uses either ledger.
