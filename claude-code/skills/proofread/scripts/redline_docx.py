@@ -1444,7 +1444,11 @@ def edits_from_findings(findings):
                 or ('replacement' in finding and not isinstance(finding['replacement'], str))):
             raise ValueError('Malformed findings: invalid fields in finding %d' % index)
         replacement = finding.get('replacement')
-        change = finding['severity'] == 'error' and bool(replacement) and replacement != finding['find']
+        # Errors and judgment calls ('likely') are both made as tracked changes when the finding
+        # carries an exact replacement: the author accepts or rejects each one in Word either way,
+        # and a redline that tracked one and only commented on the other read as uneven
+        # (2026-12-05). Style suggestions and author queries stay comments.
+        change = finding['severity'] in ('error', 'likely') and bool(replacement) and replacement != finding['find']
         period = finding['category'] == 'cite-terminal-punct' and not replacement
         edit = dict(id=str(index), location=finding['location'], find=finding['find'],
                     kind='append-period' if period else ('change' if change else 'comment'),

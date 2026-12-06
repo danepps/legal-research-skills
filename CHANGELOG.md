@@ -2,6 +2,33 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.35 (2026-12-05)
+
+`proofread`: one correction raised twice is one finding, and the redline tracks judgment calls
+that come with an exact replacement. No Codex skill changed; the companion Codex version stays
+**1.7.10**. A ticket for the Codex `internal-proofread` skill is in
+`reviews/2026-12-05-claude-proofread-duplicates-and-judgment-calls-ticket-for-codex.md`.
+
+Why: a redline of a long document carried comments that said the same thing twice ("Also at
+this place: ..."), and it tracked some corrections while leaving others of the same kind as
+comments. Two agents had raised one slip under different categories, or had worded the fix with
+no word in common, so the duplicate filter kept both. And the writer made a tracked change only
+for a finding graded an error: 84 of that run's 108 judgment calls had a replacement ready and
+became comments.
+
+- Duplicate filter (`proofread.workflow.js`): with `replacements` on, two findings in the same
+  paragraph are one finding when one find string contains the other and their replacements make
+  the same correction, compared exactly. Category and the wording of the fix no longer matter in
+  that case. A run without `replacements` is unchanged. Not caught: a repeat where one side has
+  no replacement, such as an author query beside a correction of the same passage.
+- Redline writer (`redline_docx.py`): a finding graded `likely` (a judgment call) that carries a
+  replacement is now a tracked change, as an `error` already was. Style suggestions, author
+  queries and findings without a replacement stay comments. On the run above: 38 tracked changes
+  before, 112 after.
+- `SKILL.md`: the Redline option's description and the deliver step say so.
+- New `scripts/test_workflow_dedup.py` (9 checks); two expectations in `test_redline_docx.py`
+  updated. Not tested: opening a result in Word.
+
 ## 1.6.34 (2026-12-04)
 
 `find-cite`: a `breadth` argument for the cases lane. The Codex `find-cite` skill gained the
