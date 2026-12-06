@@ -22,8 +22,8 @@ Default to report-only output. When the user requests a marked draft:
 
 1. Preserve the original file.
 2. Use a direct OOXML writer that does not launch an office application to create a new `.docx`; if none is available, stop after the report.
-3. Apply a `confirmed` correction as a tracked change only when its final row in `dispositions.jsonl` carries a `replacement`. Join that row to `findings.jsonl` by `finding_id`, using explicit disposition fields when present. Replace its exact excerpt at the recorded location with that string. If the field is absent, leave the correction for manual review; never apply prose from `suggestion`.
-4. Add comments for `likely`, `query`, and quoted-material findings.
+3. Apply a `confirmed` or `likely` correction as a tracked change only when its final row in `dispositions.jsonl` carries a `replacement` and the readiness validator has passed. Join that row to `findings.jsonl` by `finding_id`, using explicit disposition fields when present. Replace its exact excerpt at the recorded location with that string. A `likely` finding remains a probable error in the report; the author reviews the proposed change in Word. Never accept tracked changes automatically or turn prose from `suggestion` into an edit.
+4. Add comments for findings without a final replacement, author queries, quoted material, style suggestions, and choices flagged `requires_author_judgment`. These exclusions also apply to `likely` findings; a probable error with a reviewed exact correction is different from a choice that only the author can settle.
    For a header/footer finding, use a body-start comment beginning with its complete
    location and exact affected words unless Microsoft documentation establishes support
    for anchors in that story. Do not infer Word compatibility from the XML schema.

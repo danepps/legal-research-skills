@@ -12,7 +12,7 @@ import make_recall_packets
 import make_rejection_packets
 import test_workflow_integrity as fixtures
 from common import read_json, read_jsonl, write_json, write_jsonl
-from replacements import bind, bind_audit, effective_finding, resolve, validate_replacement
+from replacements import bind, bind_audit, effective_finding, resolve, same_correction, validate_replacement
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -179,6 +179,91 @@ class ReplacementLifecycleTests(unittest.TestCase):
         self.assertNotIn('replacement', self.final())
         self.call('merge_findings.py')
         self.assertNotIn('replacement', self.final())
+
+    def test_same_correction_across_categories_survives_the_full_lifecycle(self):
+        # A full-sentence grammar finding and a shorter consistency finding
+        # propose the same edit with unrelated prose instructions.
+        other = dict(self.finding, finding_id='OTHER', category='consistency',
+                     excerpt='consider', replacement='considers', suggestion='Use the singular form.',
+                     location=dict(self.finding['location'], char_start=10, char_end=18))
+        lane = self.run / 'lane-results/consistency.json'
+        self.raise_findings([other], lane)
+        merged = read_jsonl(self.run / 'findings.jsonl')
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]['category'], 'grammar')
+        self.assertEqual(merged[0]['merged_finding_ids'], ['EXACT1', 'OTHER'])
+        self.assertEqual(set(merged[0]['corroborated_by']), {'C0001', 'consistency'})
+        self.assertEqual(merged[0]['replacement'], self.finding['replacement'])
+        self.disposition()
+        final = self.final()
+        self.call('validate_run.py', '--require-ready')
+        self.call('merge_findings.py')
+        self.assertEqual(self.final(), final)
+        self.call('validate_run.py', '--require-ready')
+        self.assertIn('- Confirmed or fixed errors: 1', (self.run / 'report.md').read_text())
+
+        # A stale/unmerged ledger must not bypass the same rule at readiness.
+        write_jsonl(self.run / 'findings.jsonl', [bind(self.finding, True, self.blocks), bind(other, True, self.blocks)])
+        write_jsonl(self.run / 'dispositions.jsonl', [
+            {'finding_id': row['finding_id'], 'status': 'confirmed'} for row in (self.finding, other)])
+        self.call('build_report.py')
+        result = self.call('validate_run.py', '--require-ready', ok=False)
+        self.assertIn('overlapping duplicate findings were not merged', result.stderr)
+
+    def test_same_correction_preserves_stricter_rejection_audit_category(self):
+        other = dict(self.finding, finding_id='OTHER', category='possible_omission', impact='high',
+                     suggestion='Supply the missing s.', excerpt='consider', replacement='considers',
+                     location=dict(self.finding['location'], char_start=10, char_end=18))
+        self.raise_findings([self.finding, other])
+        merged = read_jsonl(self.run / 'findings.jsonl')
+        self.assertEqual(len(merged), 1)
+        self.assertEqual((merged[0]['category'], merged[0]['impact']), ('possible_omission', 'high'))
+        write_jsonl(self.run / 'dispositions.jsonl', [
+            {'finding_id': 'EXACT1', 'status': 'rejected', 'rationale': 'Provisional rejection.'}])
+        self.call('build_report.py')
+        self.call('make_rejection_packets.py')
+        packets = read_jsonl(self.run / 'rejection-packets.jsonl')
+        self.assertEqual(packets[0]['finding_ids'], ['EXACT1'])
+        self.assertIn('high-impact rejection lacks independent audit',
+                      self.call('validate_run.py', '--require-ready', ok=False).stderr)
+
+    def test_cross_category_findings_without_equal_live_corrections_stay_separate(self):
+        other = dict(self.finding, finding_id='OTHER', category='consistency')
+        for mode in ('missing', 'different', 'stale', 'disabled'):
+            with self.subTest(mode=mode):
+                first, second = deepcopy(self.finding), deepcopy(other)
+                if mode == 'missing':
+                    second.pop('replacement')
+                elif mode == 'different':
+                    second['replacement'] = 'The court considered this rule.'
+                elif mode == 'stale':
+                    second = bind(second, True, self.blocks)
+                    second['suggestion'] = 'Changed after the replacement was approved.'
+                self.manifest['replacements'] = mode != 'disabled'
+                write_json(self.run / 'run-manifest.json', self.manifest)
+                self.raise_findings([first, second])
+                self.assertEqual(len(read_jsonl(self.run / 'findings.jsonl')), 2)
+
+    def test_likely_correction_remains_probable_and_requires_its_audit(self):
+        self.raise_findings([dict(self.finding, impact='high')])
+        write_jsonl(self.run / 'dispositions.jsonl', [
+            {'finding_id': 'EXACT1', 'status': 'likely', 'rationale': 'Probable error in context.'}])
+        final = self.final()
+        self.assertEqual(final['status'], 'likely')
+        self.assertEqual(final['replacement'], self.finding['replacement'])
+        self.assertIn('- Likely errors: 1', (self.run / 'report.md').read_text())
+        self.assertIn('- Confirmed or fixed errors: 0', (self.run / 'report.md').read_text())
+        self.assertIn('high-impact finding lacks verifier audit',
+                      self.call('validate_run.py', '--require-ready', ok=False).stderr)
+        write_jsonl(self.run / 'verifier-audit.jsonl', [{
+            'finding_id': 'EXACT1', 'source_sha256': self.manifest['draft_sha256'],
+            'audit_status': 'confirmed', 'rationale': 'Exact correction checked in context.'}])
+        self.final()
+        self.call('validate_run.py', '--require-ready')
+        for flag in ('requires_author_judgment', 'quoted_material'):
+            _, final = resolve(bind(self.finding, True, self.blocks),
+                               {'status': 'likely', flag: True}, [], self.blocks)
+            self.assertNotIn('replacement', final)
 
     def test_final_disposition_does_not_mask_later_candidate_changes(self):
         self.disposition()
@@ -411,6 +496,50 @@ class ReplacementLifecycleTests(unittest.TestCase):
         self.call('merge_rejection_audit.py')
         self.assertNotIn('replacement', (self.run / 'rejection-audit.jsonl').read_text())
         self.assertNotIn('replacement', self.final())
+
+
+class SameCorrectionTests(unittest.TestCase):
+    def finding(self, text, start, end, replacement, **extra):
+        return dict(source_sha256='HASH', category='grammar', severity='warning',
+                    location={'block_id': 'B1', 'char_start': start, 'char_end': end},
+                    excerpt=text[start:end], replacement=replacement, **extra)
+
+    def test_contained_and_partly_overlapping_contexts(self):
+        text = 'The court consider this rule.'
+        blocks = {'B1': {'text': text}}
+        short = self.finding(text, 10, 18, 'considers')
+        whole = self.finding(text, 0, len(text), text.replace('consider', 'considers'))
+        left = self.finding(text, 0, 18, 'The court considers')
+        right = self.finding(text, 10, len(text), 'considers this rule.')
+        for a, b in ((short, whole), (left, right)):
+            self.assertTrue(same_correction(a, b, blocks))
+            self.assertTrue(same_correction(b, a, blocks))
+
+    def test_repeated_text_and_overlapping_distinct_edits_are_not_duplicates(self):
+        text = 'teh rule and teh court'
+        blocks = {'B1': {'text': text}}
+        first = self.finding(text, 0, 3, 'the')
+        second = self.finding(text, 13, 16, 'the')
+        self.assertFalse(same_correction(first, second, blocks))
+        a = self.finding(text, 0, len(text), 'the rule and teh court')
+        b = self.finding(text, 0, len(text), 'teh rule and the court')
+        self.assertFalse(same_correction(a, b, blocks))
+
+    def test_missing_ineligible_invalid_and_stale_edits_do_not_prove_equivalence(self):
+        text = 'teh rule'
+        blocks = {'B1': {'text': text}, 'B2': {'text': text}}
+        row = self.finding(text, 0, 3, 'the')
+        missing = deepcopy(row)
+        missing.pop('replacement')
+        stale = bind(row, True, blocks)
+        stale['severity'] = 'error'
+        for other in (missing, stale, dict(row, replacement=''), dict(row, replacement='teh'),
+                      dict(row, replacement=42), dict(row, quoted_material=True),
+                      dict(row, requires_author_judgment=True), dict(row, excerpt='wrong'),
+                      dict(row, source_sha256='OTHER'),
+                      dict(row, location=dict(row['location'], block_id='B2'))):
+            with self.subTest(other=other):
+                self.assertFalse(same_correction(row, other, blocks))
 
 
 if __name__ == '__main__':

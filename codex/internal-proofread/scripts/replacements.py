@@ -100,6 +100,31 @@ def bind(row: dict, enabled: bool, blocks: dict | None = None) -> dict:
     return row
 
 
+def same_correction(left: dict, right: dict, blocks: dict) -> bool:
+    """Compare live exact edits at overlapping coordinates in the frozen source."""
+    left_location = left.get('location', {})
+    right_location = right.get('location', {})
+    block_id = left_location.get('block_id')
+    if block_id not in blocks or block_id != right_location.get('block_id'):
+        return False
+    if left.get('source_sha256') != right.get('source_sha256'):
+        return False
+    try:
+        left, right = bind(left, True, blocks), bind(right, True, blocks)
+    except (ValueError, TypeError, KeyError):
+        return False  # Input validation reports malformed rows separately.
+    if 'replacement' not in left or 'replacement' not in right:
+        return False
+    ls, le = left_location['char_start'], left_location['char_end']
+    rs, re = right_location['char_start'], right_location['char_end']
+    if max(ls, rs) >= min(le, re):
+        return False
+    start, end = min(ls, rs), max(le, re)
+    text = blocks[block_id]['text']
+    return (text[start:ls] + left['replacement'] + text[le:end]
+            == text[start:rs] + right['replacement'] + text[re:end])
+
+
 def effective_finding(finding: dict, disposition: dict) -> dict:
     row = deepcopy(finding)
     for key in (*BOUND_FIELDS, 'category', *FLAGS, 'status'):

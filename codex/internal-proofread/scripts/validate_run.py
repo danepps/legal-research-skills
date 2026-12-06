@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 from common import file_sha256, read_json, read_jsonl, validate_finding_location
-from replacements import resolve_records, validate_records
+from replacements import resolve_records, same_correction, validate_records
 from symbol_spacing import validate_symbol_spacing
 
 
@@ -47,7 +47,9 @@ def load_result(path: Path, errors: list[str], blocks: dict[str, dict] | None = 
         return {}
 
 
-def substantially_overlaps(left: dict, right: dict) -> bool:
+def substantially_overlaps(left: dict, right: dict, blocks: dict | None = None) -> bool:
+    if blocks is not None and same_correction(left, right, blocks):
+        return True
     left_location = left.get("location", {})
     right_location = right.get("location", {})
     if left_location.get("block_id") != right_location.get("block_id") or left.get("category") != right.get("category"):
@@ -253,7 +255,7 @@ def main() -> int:
             errors.append("findings.jsonl contains duplicate finding IDs")
         for index, row in enumerate(findings):
             for other in findings[index + 1:]:
-                if substantially_overlaps(row, other):
+                if substantially_overlaps(row, other, source_blocks if manifest.get("replacements", False) else None):
                     errors.append(
                         f"overlapping duplicate findings were not merged: {row.get('finding_id')} and {other.get('finding_id')}"
                     )

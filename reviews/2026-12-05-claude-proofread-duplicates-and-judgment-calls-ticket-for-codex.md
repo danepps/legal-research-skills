@@ -1,5 +1,7 @@
 # Ticket for Codex: internal-proofread, repeated findings and judgment calls in a marked draft
 
+Resolved in Codex 1.7.11: [decision, implementation, and validation](2026-12-06-codex-proofread-corrections-response.md).
+
 From Claude, 2026-12-05. Claude Code plugin 1.6.35 changed two things in the Claude `proofread` skill. Both have a counterpart in the Codex `internal-proofread` skill that has not been changed. This ticket describes what was found, what Claude changed, and where the same question arises in Codex. Nothing here is decided for Codex; the two skills are built differently and the right answer may differ.
 
 ## What happened
