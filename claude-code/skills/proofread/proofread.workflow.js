@@ -450,8 +450,28 @@ function longestCommonRun(a, b) {
   }
   return best
 }
+// Same corrected text (2026-12-05, a run where one heading drew two comments in the redline):
+// two agents can file one slip under different categories ("capitalization" from a proofer,
+// "consistency" from the whole-document agent) or word the fix with no token in common
+// ('Replace the colon with a closing quotation mark' / '"notice" under the rule'), and the
+// defect test below then keeps both. When both carry a replacement and one find string
+// contains the other, the replacements decide: if making the shorter one's correction inside
+// the longer find string yields the longer one's replacement exactly (case and punctuation
+// included), they are one correction. Only with `replacements` on; a run without it has no
+// replacement to compare and falls through to the defect test unchanged.
+const hasRepl = (f) => typeof f.replacement === 'string' && f.replacement && f.replacement !== f.find
+function sameCorrection(a, b) {
+  if (!REPL || !hasRepl(a) || !hasRepl(b)) return false
+  if (typeof a.find !== 'string' || typeof b.find !== 'string') return false
+  const [long, short] = a.find.length >= b.find.length ? [a, b] : [b, a]
+  for (let i = long.find.indexOf(short.find); i !== -1; i = long.find.indexOf(short.find, i + 1)) {
+    if (long.find.slice(0, i) + short.replacement + long.find.slice(i + short.find.length) === long.replacement) return true
+  }
+  return false
+}
 function sameFinding(a, b) {
   if (a.location !== b.location) return false
+  if (sameCorrection(a, b)) return true
   const fa = toks(a.fix), fb = toks(b.fix)
   const sameFix = fa.length > 0 && fa.join(' ') === fb.join(' ')
   const sharedFixToken = !fa.length || !fb.length || fa.some((t) => fb.includes(t))

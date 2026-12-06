@@ -299,7 +299,8 @@ class RedlineTests(unittest.TestCase):
         cases = [base, dict(base, severity='likely'), dict(base, severity='style'), dict(base, severity='query'),
                  dict(base, replacement=''), dict(base, replacement='eror'), {k: v for k, v in base.items() if k != 'replacement'}]
         edits = redline.edits_from_findings(cases)
-        self.assertEqual([e['kind'] for e in edits], ['change'] + ['comment'] * 6)
+        # An error or a judgment call with a replacement is a tracked change; style and queries are comments.
+        self.assertEqual([e['kind'] for e in edits], ['change', 'change'] + ['comment'] * 5)
         self.assertEqual([e['id'] for e in edits], [str(i) for i in range(1, 8)])
         self.assertEqual(edits[0]['note'], 'Typo\nUse error.')
         # An object is read as a workflow output file (see WorkflowOutputInput below).
@@ -875,7 +876,7 @@ class RedlineTests(unittest.TestCase):
         cases = [finding, dict(finding, replacement=''), dict(finding, category='other'),
                  dict(finding, replacement='Synthetic citation.'), dict(finding, severity='error')]
         self.assertEqual([e['kind'] for e in redline.edits_from_findings(cases)],
-                         ['append-period', 'append-period', 'comment', 'comment', 'append-period'])
+                         ['append-period', 'append-period', 'comment', 'change', 'append-period'])
 
     def test_period_direct_edits_cli(self):
         draft = self.period_draft(zotero(citation('Synthetic citation')))
