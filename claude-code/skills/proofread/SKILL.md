@@ -269,7 +269,10 @@ reads `fulltext_fmt.txt` and is allowed to reason about italics; every candidate
 (proof + consistency + typeface + deterministic lint)
 is deduped and then re-derived by a skeptical verify agent that Greps the flagged passage
 out of `fulltext.txt` and re-reads it in context; only confirmed findings reach the report,
-sorted into draft order. Spend-guarded (soft cap ~250k lean / ~400k deep); runs in the
+sorted into draft order. The duplicate filter runs twice: before verification, and again on
+the confirmed findings, because a verifier's revision can turn two findings into the same
+one. An author query and a correction with the same find string are one finding: the
+correction is kept and its fix says a reader asked for a source check. Spend-guarded (soft cap ~250k lean / ~400k deep); runs in the
 background and notifies on completion. No web access needed — the whole run is local.
 
 ### 5. Deliver

@@ -469,9 +469,24 @@ function sameCorrection(a, b) {
   }
   return false
 }
+// A query and a correction on the same words (2026-12-06): one reader corrects a passage and
+// another, seeing the same words inside a quotation, asks the author to check the source. They
+// were kept as two findings and reached the redline as one comment said twice. When exactly one
+// of the two is an author query and their find strings are the same, they are one finding; the
+// correction is the one kept (see foldInto) and its fix says a reader asked for a source check.
+// The find strings must be equal, not merely overlapping: a query about a long quotation and a
+// typo fixed somewhere inside it are different findings.
+const isQuery = (f) => f.severity === 'query'
+function queryOfCorrection(a, b) {
+  if (isQuery(a) === isQuery(b)) return false
+  const na = normText(a.find)
+  return !!na && na === normText(b.find)
+}
+const QUERY_NOTE = 'Another reader raised this as a query: check the source before making the change.'
 function sameFinding(a, b) {
   if (a.location !== b.location) return false
   if (sameCorrection(a, b)) return true
+  if (queryOfCorrection(a, b)) return true
   const fa = toks(a.fix), fb = toks(b.fix)
   const sameFix = fa.length > 0 && fa.join(' ') === fb.join(' ')
   const sharedFixToken = !fa.length || !fb.length || fa.some((t) => fb.includes(t))
@@ -483,11 +498,32 @@ function sameFinding(a, b) {
   const ta = toks(a.find), tb = toks(b.find)
   return longestCommonRun(ta, tb) >= Math.min(3, ta.length, tb.length)
 }
+// A finding remembers what was merged into it, so a later candidate that matches a merged
+// reading is still recognised after that reading has gone (a second query about a passage whose
+// first query was folded into a correction).
+const matchKey = ({ location, find, fix, category, severity, replacement }) => ({ location, find, fix, category, severity, replacement })
+const readings = (f) => [f, ...(f.folded || [])]
+const linked = (a, b) => readings(a).some((x) => readings(b).some((y) => sameFinding(x, y)))
+const SEV_RANK = { error: 3, likely: 2, style: 1, query: 0 }
+// Merge `other` into `kept`. A correction always survives a query; `kept` keeps its id and place.
+function foldInto(kept, other, source) {
+  const folded = [...(kept.folded || []), matchKey(other), ...(other.folded || [])]
+  const asked = kept.alsoQuery || other.alsoQuery || isQuery(kept) !== isQuery(other)
+  if (isQuery(kept) && !isQuery(other)) {
+    folded.push(matchKey(kept))
+    const { id } = kept
+    for (const k of Object.keys(kept)) delete kept[k]
+    Object.assign(kept, { id, source, ...other })
+  }
+  kept.folded = folded
+  if (asked && !isQuery(kept)) kept.alsoQuery = true
+}
 const pool = []
 function addCandidate(f, source) {
   if (!f || !f.find || !f.problem) return
   if (f.severity === 'style' && !STYLE) return
-  if (pool.some(p => sameFinding(p, f))) return
+  const dup = pool.find((p) => linked(p, f))
+  if (dup) { foldInto(dup, f, source); return }
   pool.push({ id: pool.length, source, ...f })
 }
 // deterministic lint findings join the pool (verify kills e.g. legit "had had")
@@ -693,6 +729,34 @@ Return one result per id.`,
   }
   if (!res) degradation.push(`revised find-string check failed after one retry — ${pendingFind.length} verifier-revised find string(s) left unapplied; original find strings kept`)
   log(`revised find strings: ${findsRevised} applied, ${findsRevisedRejected} kept original`)
+}
+// Second pass of the duplicate filter (2026-12-06). The first pass runs before verification, and
+// a verifier can then revise a category, a fix or a find string so that two findings it
+// confirmed separately are now the same finding (three such pairs shipped in one run). Findings
+// that are linked, directly or through one another, form a group; the group keeps one member: a
+// correction before a query, then the higher severity, then one that carries a replacement,
+// then the earlier.
+let mergedAfterVerify = 0
+{
+  const parent = confirmed.map((_, i) => i)
+  const root = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i] } return i }
+  for (let i = 0; i < confirmed.length; i++) for (let j = i + 1; j < confirmed.length; j++) {
+    if (root(i) !== root(j) && linked(confirmed[i], confirmed[j])) parent[root(j)] = root(i)
+  }
+  const groups = new Map()
+  confirmed.forEach((f, i) => { const r = root(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(f) })
+  const score = (f) => (SEV_RANK[f.severity] ?? 0) * 2 + (typeof f.replacement === 'string' && f.replacement && f.replacement !== f.find ? 1 : 0)
+  const keep = new Set()
+  for (const members of groups.values()) {
+    const best = members.reduce((a, b) => (score(b) > score(a) ? b : a))
+    for (const m of members) if (m !== best) { foldInto(best, m, best.source); mergedAfterVerify++ }
+    keep.add(best)
+  }
+  for (let i = confirmed.length - 1; i >= 0; i--) if (!keep.has(confirmed[i])) confirmed.splice(i, 1)
+  if (mergedAfterVerify) log(`duplicate filter, second pass: ${mergedAfterVerify} finding(s) merged after verification`)
+}
+for (const f of [...confirmed, ...unvetted]) {
+  if (f.alsoQuery && !isQuery(f) && !String(f.fix || '').includes(QUERY_NOTE)) f.fix = `${String(f.fix || '').trim()} ${QUERY_NOTE}`.trim()
 }
 log(`verify: ${confirmed.length} confirmed, ${rejected.length} rejected, ${unvetted.length} unvetted`)
 
@@ -918,6 +982,7 @@ return {
     verifyNoVerdict: noVerdict.length,
     findsRevised,
     findsRevisedRejected,
+    mergedAfterVerify,
     errors: confirmed.filter(f => f.severity === 'error' && !CITE_MECH(f) && !TYPEFACE(f)).length,
     likely: confirmed.filter(f => f.severity === 'likely' && !CITE_MECH(f) && !TYPEFACE(f)).length,
     citeMechanics: confirmed.filter(CITE_MECH).length,
