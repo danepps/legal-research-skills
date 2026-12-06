@@ -2,6 +2,30 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.36 (2026-12-06)
+
+`proofread`: a query and a correction on the same words are one finding, and the duplicate
+filter runs again after verification. No Codex skill changed; the companion Codex version stays
+**1.7.11**.
+
+Why: a redline comment still said one thing three times. Two readers had asked the author to
+check a quotation against its source and a third had corrected the same words. A query carries
+no replacement, so the same-correction test added in 1.6.35 could not join them. Separately, the
+filter ran only before verification, and a verifier's revision of a category or a fix can make
+two confirmed findings the same afterwards; three such pairs shipped in one run.
+
+- Query and correction (`proofread.workflow.js`): when exactly one of two findings in the same
+  paragraph is an author query and their find strings are the same, they are one finding. The
+  correction is kept, with its replacement, and its fix gains one sentence saying a reader asked
+  for a source check. A finding remembers what was merged into it, so a later query that matches
+  the merged one goes with it. A query whose find string only contains the correction's stays a
+  separate finding. This applies with or without `replacements`.
+- Second pass: the duplicate filter runs again on the confirmed findings. A group of duplicates
+  keeps a correction before a query, then the higher severity, then a finding with a
+  replacement, then the earlier one. `counts.mergedAfterVerify` reports how many were merged.
+- `scripts/test_workflow_dedup.py` covers both. On a replay of one run's 232 confirmed findings,
+  the three query-and-correction pairs became three findings and nothing else changed.
+
 ## 1.6.35 (2026-12-05)
 
 `proofread`: one correction raised twice is one finding, and the redline tracks judgment calls
