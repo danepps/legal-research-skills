@@ -12,7 +12,7 @@
 ## Placement & invocation
 
 - Ships as one skill of the `law` plugin (`claude-code/skills/cite-check/`), beside legal-research, whose helper scripts it calls via `${CLAUDE_PLUGIN_ROOT}/skills/legal-research/`. Installed as a plugin it works from any folder (drafts live outside this repo).
-- Trigger: `/cite-check <path-to-draft>` or natural language ("cite-check this draft"). Optional args: `--footnotes 45-80` (partial pass), `deep` (adversarial re-verification of load-bearing quotes, mirroring legal-research's 3-vote pattern).
+- Trigger: `/cite-check <path-to-draft>` or natural language ("cite-check this draft"). Optional args: `--footnotes 45-80` (partial pass: every check keeps to those notes, see the 2026-12-09 addendum), `deep` (adversarial re-verification of load-bearing quotes, mirroring legal-research's 3-vote pattern).
 
 ## Pipeline
 
@@ -240,3 +240,36 @@ holds the regression cases. None came from a live run, so each is "the script al
 - **Report prompt** sent secondary-source items to sections G and H (history and support since
   2026-10); they go to E, I and J.
 - **SKILL.md** quoted the history batch at 110k against the script's 350k.
+
+## Addendum 2026-12-09 — a partial pass checks only its notes; a re-run resolves only what it checked (1.6.37)
+
+Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.py` and
+`scripts/test_findings_diff.py` hold the cases.
+
+- **An empty selection was the whole draft.** `prepare_units.py --footnotes` prints `unit_ids: []`
+  for notes with no quotation, and the workflow read an empty `unitIds` as "no partial pass". The
+  chosen notes are now an argument of their own, `footnotes` (printed beside `unit_ids`); with it,
+  an empty `unitIds` checks no quotation. A whole-draft call (no `unitIds`, no `footnotes`) is
+  unchanged; a `unitIds` list without `footnotes` is refused before any agent starts, with a
+  message telling the lead session to pass the `footnotes` list printed beside `unit_ids`.
+- **Only quotations were narrowed.** `caseCites`, `supraProblems`, `formChecks`, `ledger` and
+  `secondaryCites` reached the workflow for the whole draft, so existence, case name and year,
+  supra, form, secondary-source, ledger and history checks ran on, and reported, every note. The
+  workflow now narrows each from the note every item carries (ledger `n`, supra `footnote`,
+  secondary `notes`, form `location`, support `n`); a case cite, a bare string, is selected when a
+  ledger instance in a chosen note carries it. Form conventions are draft-wide counts and are
+  omitted on a partial pass. Earlier notes stay context: the ledger still resolves an `Id.`,
+  supra or short form in a chosen note to its antecedent, which is read, not checked. History
+  and treatment are limited to the chosen notes' cases, like everything else.
+- **The re-run diff assumed everything was rechecked.** `findings_diff.py` called every earlier
+  finding the new run did not report "resolved", except support, history and treatment items.
+  The findings export now carries `coverage`: per kind, what reached a verdict this run, keyed as
+  `key_of` keys a finding of that kind without the verdict, and `all` when the pass covered the
+  whole draft and everything it was given reached a verdict. An absent finding is resolved only
+  with that coverage. Coverage is read from the CURRENT file only: a previous file written before
+  1.6.37 needs none, so the first re-run after an upgrade diffs as usual. A current file without
+  it (one written before 1.6.37, or by another tool) is unknown coverage, and its absent findings
+  are "not rechecked", never resolved. Supra, form and metadata findings have no per-item
+  coverage: a partial pass leaves them "not rechecked". A finding whose draft text was edited
+  (a corrected quotation or cite) has no key in common with what a partial pass checked, so only
+  a complete whole-draft run (`all`) resolves it.

@@ -2,6 +2,55 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.37 (2026-12-09)
+
+`cite-check`: a partial pass checks only the footnotes chosen, and a re-run calls a finding
+resolved only when it checked that thing again. No Codex skill changed; the companion Codex
+version stays **1.7.11**. The Codex cite-check package was not examined.
+
+Why: a code review found three faults. An empty `unitIds` list, which `prepare_units.py
+--footnotes` prints for notes that hold no quotation, became the whole draft. Only quotations
+were narrowed on a partial pass: case existence, case name and year, supra, form,
+secondary-source, ledger and history checks ran on, and reported, every note. And
+`findings_diff.py` listed every earlier finding the new run did not report as resolved, except
+support, history and treatment items, whether or not the new run had looked at it; a partial
+re-run would have "resolved" every finding outside its notes.
+
+- Selection (`cite-check.workflow.js`): a new argument, `footnotes`, carries the chosen notes
+  (`prepare_units.py --footnotes` already prints them), with `unitIds` beside it. With
+  `footnotes`, an empty `unitIds` checks no quotation. The workflow narrows every other list
+  itself from the note each item carries: ledger instances, supra problems, secondary sources,
+  form findings and case-name candidates, and support units; a case cite is selected when a
+  ledger instance in a chosen note carries it. History and treatment are limited to the chosen
+  notes' cases. Form conventions, which are draft-wide counts, are left out of a partial pass.
+  Earlier notes stay context: an `Id.`, supra or short form in a chosen note still resolves to
+  its antecedent, which is read, not checked. The report's title, counts, section J and method
+  note describe the chosen notes only. A whole-draft call is unchanged; a `unitIds` list without
+  `footnotes` is refused before any agent starts, and the message tells the lead session to pass
+  the `footnotes` list `prepare_units.py --footnotes` printed beside `unit_ids`. The argument
+  check also refuses a `footnotes` list that is empty, not a list, or given without `unitIds`.
+  The unused `footnotesOnly` mention in the arguments comment is gone.
+- Coverage (`findings.coverage`): the findings export records, per kind, what reached a verdict
+  this run, keyed as `findings_diff.key_of` keys a finding of that kind without the verdict
+  (quotation and source; cite; source key; cite with the draft's own name or year), and `all`
+  when the pass covered the whole draft and everything it was given reached a verdict. Supra,
+  form and metadata carry `all` alone.
+- Re-run diff (`scripts/findings_diff.py`): an earlier finding absent from the new run is
+  resolved only when the new run's coverage shows that thing was checked; otherwise it is listed
+  as not rechecked. A current file without `coverage` (one written before this release) resolves
+  nothing but support, history and treatment items, whose rules are unchanged. The previous file
+  needs no coverage, so the first re-run after updating diffs as usual. A complete whole-draft
+  run resolves as before.
+- `SKILL.md` steps 3 to 5 and `DESIGN.md` (an addendum) describe the change.
+- Tests: `scripts/test_workflow_partial.py` (new) runs a six-note draft through the workflow
+  under stubbed agents: note 2 alone, note 5 with no quotation, an `Id.` in note 6 whose
+  antecedent sits in note 5, a full run then a partial re-run, a renumbered draft, and a current
+  file without coverage, and a `unitIds` list without `footnotes` refused.
+  `test_findings_diff.py`, `test_workflow_args.py` and `test_workflow_case_metadata.py` gained
+  cases; `test_local_lookup.py` and `test_workflow_support.py` pass `footnotes` with their
+  `unitIds`; `workflow_quote_harness.mjs` loads `--pick` units, stubs history, and returns the
+  findings export.
+
 ## 1.6.36 (2026-12-06)
 
 `proofread`: a query and a correction on the same words are one finding, and the duplicate

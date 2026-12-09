@@ -434,10 +434,9 @@ The first prints `unit_count`, `in_scope_pincited`, `whole_work`, `by_kind`, `un
 default scope will NOT read — say the number at deliver time. `units_without_anchor` should be
 0; a non-zero count means footnote markers the body parser could not place (the extractor
 warns). The `--compact` file holds the `units` array the workflow takes as `supportUnits`.
-For a partial pass, `--footnotes 45-80` prints the support unit ids for those notes (the
-workflow still takes the whole `supportUnits` array; restrict with `unitIds` only for quotes —
-support units outside the chosen footnotes are simply not in scope when you pass a filtered
-`supportUnits` array, so filter the compact list to those ids yourself).
+For a partial pass, pass the whole `supportUnits` array as for any run: with `footnotes` given
+(step 4) the workflow keeps only the units in the chosen notes itself (1.6.37). (`--footnotes
+45-80` on this script still prints those notes' support unit ids, for a look before launching.)
 
 `citation_ledger.py` prints instance_count / by_kind / unique_secondary_cites / unresolved_xrefs.
 Glance at `by_kind`: a large `other` or `text` count means the footnotes use a citation form the
@@ -463,10 +462,21 @@ For a **partial pass**, resolve the footnote range to unit ids:
 python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_units.py "<scratch>/extract.json" --footnotes 45-80
 ```
 
-(prints `unit_ids` — pass them as `unitIds`). The report then titles itself "partial pass —
-footnotes 45–80 of N" and its counts describe that range only; say the same in the deliver
-message, and label the report file for the range if a whole-draft report already sits next to
-the draft (a partial findings file would otherwise overwrite it and reset the re-run diff).
+It prints `unit_ids` and `footnotes`: pass them, exactly as printed, as `unitIds` and `footnotes`
+(step 4). Pass both even when `unit_ids` is `[]` (the chosen notes hold no quotation): with
+`footnotes` given, an empty `unitIds` checks no quotation. The workflow refuses `unitIds` without
+`footnotes` before any agent starts; if it does, pass the `footnotes` list printed beside
+`unit_ids` and launch again. For the whole draft, leave both out. Pass every other array (`caseCites`, `supraProblems`, `formChecks`,
+`ledger`, `secondaryCites`, `supportUnits`) for the WHOLE draft, unfiltered: the workflow keeps
+each to the chosen notes itself (1.6.37), from the note each item carries, so that existence,
+case name and year, supra, form, secondary sources, section J, and subsequent history and
+treatment cover those notes only. Earlier notes stay in the ledger as context, so an `Id.`, supra
+or short form in a chosen note still resolves to its antecedent; the antecedent is read, not
+checked. The report then titles itself "partial pass — footnotes 45–80 of N", its counts describe
+those notes only, and its method note says every pass ran on them alone; say the same in the
+deliver message, and label the report file for the range if a whole-draft report already sits
+next to the draft (a partial findings file would otherwise overwrite it, and the next diff would
+know only the chosen notes' findings).
 
 ### 3a. Say what it will cost before launching (2026-10-27)
 
@@ -518,7 +528,8 @@ Workflow({
     formChecks:    <extract.form_checks>,              // typeface + short forms (whole block)
     ledger:        <ledger_args.instances>,            // every citation instance (compact form)
     secondaryCites:<ledger_args.secondary>,            // unique unquoted secondary sources
-    unitIds:       <null | [ids from --footnotes]>,    // partial pass only
+    unitIds:       <null | [unit_ids from --footnotes]>, // partial pass only, always with footnotes; [] is a valid answer
+    footnotes:     <null | [footnotes from --footnotes]>, // partial pass only: every pass keeps to these notes
     deep:          false,
     history:       true,                               // false only if the user asks to skip subsequent history / treatment
     support:       false,                              // OPT-IN: true only when the user asks for proposition support
@@ -544,7 +555,9 @@ step-3 values into it without rewording or trimming them. The workflow checks it
 before it starts any agent (2026-11-23): `extractPath`, `footnoteCount`, `unitCount`,
 `caseCites`, `ledger` and `secondaryCites` are required for every run (pass `[]` or `0` when the
 draft has none, never leave the key out, because each missing one would silently turn a pass
-off), and `supportUnits` is required when `support` is true. If the arguments arrive as a
+off), `supportUnits` is required when `support` is true, and `unitIds` (a list, `[]` allowed)
+and `footnotes` go together: each is refused without the other (for the whole draft, pass
+neither). If the arguments arrive as a
 string that does not parse, a required one is missing, or a list or object has the wrong shape,
 the workflow fails at once with a message beginning `cite-check workflow:` that names every
 problem, and nothing has been spent. When that happens, fix the call and launch the workflow
@@ -664,10 +677,15 @@ support, findings, spend, … }`.
   `"snapshotSha256"` (from step 2b) and `"date"` (local date). Then
   `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/findings_diff.py "<previous findings.json>" "<scratch>/findings_new.json"`
   prints a "Since the last report" block (new / still open / resolved, keyed by content so a
-  renumbered draft does not reset the count; support findings from a previous run are listed as
-  "not rechecked", never resolved, when this run's support pass did not run or ran at a
-  different scope). Insert that block into the report immediately after the TL;DR, before
-  section A. Lead the deliver message with its three counts.
+  renumbered draft does not reset the count). A finding from the previous run that this run does
+  not report is "resolved" only if this run checked that thing again: the `findings` object's
+  `coverage` (1.6.37), `support.read` and `history.cases` say what it checked. Everything else is
+  listed as "not rechecked", never resolved: on a partial pass, every finding outside the chosen
+  notes; support findings when this run's support pass did not run or did not read that unit.
+  Save the whole `findings` object, `coverage` included: a current file without it resolves
+  nothing but support, history and treatment items. Insert that block into the report
+  immediately after the TL;DR, before section A. Lead the deliver message with its counts (new,
+  still open, resolved, and not rechecked when there are any).
 - Write **`report`** to `<draft's directory>/<draftName> — Cite Check (Claude).md` (next to the
   draft). The "(Claude)" tag is deliberate and never dropped: the Codex cite-check skill publishes
   its report as `<Draft name> — Cite Check.md` in the same folder, and the two must never

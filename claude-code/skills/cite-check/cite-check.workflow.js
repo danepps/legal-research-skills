@@ -20,7 +20,13 @@ export const meta = {
 //   unitCount, footnoteCount, caseCites:[...], supraProblems:[...],
 //   formChecks:<extract.json form_checks block>,
 //   ledger:[...], secondaryCites:[...]   (citation_ledger.py --compact)
-//   deep:boolean, footnotesOnly:[lo,hi]|null, zotero:boolean,
+//   deep:boolean, zotero:boolean,
+//   footnotes:[n, ...]|null — a PARTIAL pass: the footnote numbers the user chose
+//   (prepare_units.py --footnotes prints them as `footnotes`), given with unitIds:[...] (its
+//   `unit_ids`; [] when those notes hold no quotation). Every pass then keeps to those notes
+//   (1.6.37); null or absent = the whole draft, with unitIds null or absent. A unitIds list
+//   WITHOUT footnotes is refused: it used to narrow the quotations alone, and [] meant the whole
+//   draft. (Replaces footnotesOnly:[lo,hi], which nothing read.)
 //   history:boolean (default true) — the subsequent-history / treatment pass
 //   support:boolean (default FALSE — opt-in), supportUnits:[...] (prepare_support_units.py
 //   --compact), supportScope:'pincited'|'all' — the proposition-support pass (2026-10-24)
@@ -60,6 +66,16 @@ else {
   else if (A.supportUnits != null && !Array.isArray(A.supportUnits)) argProblems.push('supportUnits must be a list')
   if (A.supraProblems != null && (!Array.isArray(A.supraProblems) || A.supraProblems.some((x) => !isObj(x)))) argProblems.push('supraProblems must be a list of objects')
   if (A.unitIds != null && (!Array.isArray(A.unitIds) || A.unitIds.some((i) => !isCount(i)))) argProblems.push('unitIds must be null or a list of unit ids')
+  // A partial pass (1.6.37): the footnote numbers, with the unit ids printed beside them. An
+  // empty unitIds list then checks no quotation; it never stands for the whole draft.
+  // A unitIds list without footnotes is refused: that call used to narrow the quotations alone
+  // and check every other citation in the draft, and an empty list meant the whole draft.
+  if (A.footnotes != null) {
+    if (!Array.isArray(A.footnotes) || !A.footnotes.length || A.footnotes.some((n) => !isCount(n) || Number(n) < 1)) argProblems.push('footnotes must be null or a non-empty list of footnote numbers (prepare_units.py --footnotes prints them as footnotes)')
+    else if (!Array.isArray(A.unitIds)) argProblems.push('unitIds must be the list prepare_units.py --footnotes printed as unit_ids when footnotes is given ([] if the selected notes hold no quotation)')
+  } else if (Array.isArray(A.unitIds)) {
+    argProblems.push('unitIds was given without footnotes. For a partial pass, pass BOTH lists that prepare_units.py --footnotes printed: its unit_ids as unitIds and its footnotes list as footnotes (the chosen footnote numbers), then launch again; without footnotes only the quotations would be narrowed. For the whole draft, leave unitIds out or pass null')
+  }
   if (A.unitNotes != null && !Array.isArray(A.unitNotes) && !isObj(A.unitNotes)) argProblems.push('unitNotes must be a list of [id, footnote] pairs or an object')
   else if (Array.isArray(A.unitNotes) && A.unitNotes.some((p) => !Array.isArray(p) || p.length !== 2)) argProblems.push('unitNotes must be a list of [id, footnote] pairs')
   for (const k of ['formChecks', 'zoteroHits', 'sourceHits', 'sourceLookupSummary', 'costModel']) if (A[k] != null && !isObj(A[k])) argProblems.push(`${k} must be an object`)
@@ -70,14 +86,31 @@ const EXTRACT_PATH = A.extractPath || ''
 const DRAFT_NAME = A.draftName || 'draft'
 const UNIT_COUNT = Number(A.unitCount) || 0
 const FOOTNOTE_COUNT = Number(A.footnoteCount) || 0
-const CASE_CITES = A.caseCites || []
-const SUPRA_PROBLEMS = A.supraProblems || []
+const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+// Partial pass (1.6.37). A review of 1.6.36 found that only the quotations were narrowed: every
+// other pass ran on, and reported, the whole draft, and an empty unitIds list (the chosen notes
+// hold no quotation) became the whole draft. The chosen footnotes now come as their own argument,
+// and every list below is narrowed HERE, from the note each item carries, rather than by the lead
+// session retyping filtered lists: ledger instances (`n`), supra problems (`footnote`), secondary
+// sources (`notes`), form findings (`location.note`), case-name candidates (`location` "n.N") and
+// support units (`n`). Case cites are bare strings, so a case cite is in the selection when a
+// ledger instance in a chosen note carries it. Earlier notes stay available as context only:
+// LEDGER_ALL resolves an Id., supra or short form in a chosen note to its antecedent, and that
+// antecedent is read, not checked.
+const PARTIAL_NOTES = Array.isArray(A.footnotes) ? [...new Set(A.footnotes.map(Number))].sort((a, b) => a - b) : null
+const PARTIAL_SET = new Set(PARTIAL_NOTES || [])
+const inSelection = (n) => !PARTIAL_NOTES || PARTIAL_SET.has(Number(n))
 // Citation-instance LEDGER (citation_ledger.py --compact, added 2026-09-06): EVERY citation
 // instance in every footnote — quoted or not, case or secondary — with Id./supra/short-form
 // cross-references pre-resolved. Joined to agent results after re-verify so the report can say
 // per instance what was verified, what merely exists, and what was NOT checked at all.
-const LEDGER = Array.isArray(A.ledger) ? A.ledger : []
-const SECONDARY_CITES = Array.isArray(A.secondaryCites) ? A.secondaryCites : []
+const LEDGER_ALL = Array.isArray(A.ledger) ? A.ledger : []
+const LEDGER = PARTIAL_NOTES ? LEDGER_ALL.filter((x) => inSelection(x.n)) : LEDGER_ALL
+const CASE_CITES_ALL = A.caseCites || []
+const selectedCaseKeys = new Set(LEDGER.filter((x) => x.k === 'case' && x.case).map((x) => norm(x.case)))
+const CASE_CITES = PARTIAL_NOTES ? CASE_CITES_ALL.filter((c) => selectedCaseKeys.has(norm(c))) : CASE_CITES_ALL
+const SUPRA_PROBLEMS = (A.supraProblems || []).filter((s) => inSelection(s.footnote))
+const SECONDARY_CITES = (Array.isArray(A.secondaryCites) ? A.secondaryCites : []).filter((s) => !PARTIAL_NOTES || (s.notes || []).some(inSelection))
 const DEEP = flagOn(A.deep)
 const HISTORY_ON = !flagOff(A.history) // subsequent-history + treatment pass (2026-10-19)
 // Proposition-support pass (2026-10-24) — OPT-IN. Reads every unquoted citation instance in
@@ -86,7 +119,7 @@ const HISTORY_ON = !flagOff(A.history) // subsequent-history + treatment pass (2
 // with quotes" to "every source"; "overstated" is a CONFIRM item by the author's decision.
 const SUPPORT_ON = flagOn(A.support)
 const SUPPORT_SCOPE = A.supportScope === 'all' ? 'all' : 'pincited' // whole-work cites only on 'all'
-const SUPPORT_UNITS = SUPPORT_ON && Array.isArray(A.supportUnits) ? A.supportUnits : []
+const SUPPORT_UNITS = SUPPORT_ON && Array.isArray(A.supportUnits) ? A.supportUnits.filter((u) => inSelection(u.n)) : []
 const ZOTERO_OK = !flagOff(A.zotero) // assume available unless SKILL.md says otherwise
 const ZOTERO_SERVER = A.zoteroServer || 'zotero' // per-project; SKILL.md pre-flight resolves it (setup registers "zotero" for a personal library, "zotero-<name>" for a group)
 // Deterministic Zotero pre-lookup (2026-10-27): SKILL.md runs scripts/zotero_lookup.py before
@@ -103,25 +136,37 @@ const ZOTERO_PRELOOKED = ZOTERO_OK && !!ZOTERO_LOOKUP
 const SOURCE_LOOKUP = A.sourceLookupPath || ZOTERO_LOOKUP
 const SOURCE_PRELOOKED = !!A.sourceLookupPath || ZOTERO_PRELOOKED
 const SOURCE_LOOKUP_SUMMARY = A.sourceLookupSummary || {}
-// Partial pass (DESIGN.md: `--footnotes 45-80`): SKILL.md resolves a footnote
-// range/list to explicit unit ids and passes them here. Empty => full draft.
-const UNIT_IDS = Array.isArray(A.unitIds) && A.unitIds.length ? A.unitIds.slice() : null
 // id -> footnote number for every quote unit (prepare_units.py prints `unit_notes`; SKILL.md
 // passes it as unitNotes). Deterministic, so a report line never depends on an agent echoing
 // the footnote. Accepts [[id, note], ...] or {id: note}.
 const UNIT_NOTES = new Map()
 if (Array.isArray(A.unitNotes)) for (const [i, n] of A.unitNotes) UNIT_NOTES.set(Number(i), n)
 else if (A.unitNotes && typeof A.unitNotes === 'object') for (const [i, n] of Object.entries(A.unitNotes)) UNIT_NOTES.set(Number(i), n)
+// Partial pass (DESIGN.md: `--footnotes 45-80`): SKILL.md resolves a footnote range/list to
+// explicit unit ids and passes them here with the footnote numbers. The list is taken as it is,
+// even when empty (no quotation is checked), less any id unitNotes puts in a note outside the
+// selection. null = the whole draft (the argument check refuses unitIds without footnotes).
+const UNIT_IDS = PARTIAL_NOTES
+  ? A.unitIds.map(Number).filter((i) => !UNIT_NOTES.has(i) || inSelection(UNIT_NOTES.get(i)))
+  : null
 // Bluebook FORM checks (the author lifted the format-linter scope lock 2026-08-10 "insofar
 // as it's stopping you from checking obvious stuff"). Deterministic findings come
 // straight from the extractor via the shared `citeform` module — the SAME module
 // /proofread uses, so the two skills cannot give contradictory advice. Only the
 // case-name judgment call needs an agent.
 const FORM = A.formChecks || {}
-const FORM_FINDINGS = FORM.findings || []
+// On a partial pass only findings and candidates located in a chosen footnote are kept; a body
+// paragraph (¶N) belongs to no footnote, so it is outside every selection.
+const formNoteOf = (loc) => {
+  if (loc && typeof loc === 'object') return loc.where === 'footnote' ? Number(loc.note) : null
+  const m = /^n\.\s*(\d+)\b/.exec(String(loc || '').trim())
+  return m ? Number(m[1]) : null
+}
+const formInSelection = (loc) => !PARTIAL_NOTES || (formNoteOf(loc) != null && inSelection(formNoteOf(loc)))
+const FORM_FINDINGS = (FORM.findings || []).filter((f) => formInSelection(f.location))
 const FORM_FMT_OK = !!FORM.available
 const FORM_FMT_PATH = FORM.fulltext_fmt || ''
-const FORM_CANDIDATES = FORM.case_name_candidates || []
+const FORM_CANDIDATES = (FORM.case_name_candidates || []).filter((c) => formInSelection(c.location))
 
 // Bundled helper scripts. SKILL.md passes skillsDir = "${CLAUDE_PLUGIN_ROOT}/skills",
 // which Claude Code expands to the plugin's install directory before the call. The
@@ -288,7 +333,7 @@ async function gatedFanout(jobs, costs, reserve, strict = false) {
   return { results, dropped }
 }
 
-const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+// (norm is defined with the arguments above: the partial-pass filters use it.)
 
 // Clean results written into a finding field (2026-11-27). The history and metadata schemas say
 // "empty if none", but agents sometimes write the clean result instead: "None naming this case as
@@ -393,7 +438,7 @@ const hitFits = (h, source) => {
 }
 const collisionKeys = new Set()
 const titlesByKey = new Map()
-for (const x of LEDGER) {
+for (const x of LEDGER_ALL) {
   const title = citedTitle(x.c)
   if (!title || !x.key) continue
   if (!titlesByKey.has(x.key)) titlesByKey.set(x.key, new Set())
@@ -444,7 +489,7 @@ const zoteroHitFor = (key, source) => {
 // Distinct works by an author across the whole draft (ledger keys, leading signal words dropped:
 // the ledger keys "see also jane doe ..." and "jane doe ..." are one work).
 const SIGNAL_WORDS = /^(?:(?:see|also|cf|but|e g|eg|accord|contra|compare|generally|with)\s+)+/
-const draftWorksBy = (surname) => new Set(LEDGER
+const draftWorksBy = (surname) => new Set(LEDGER_ALL
   .filter((x) => x.k !== 'case' && x.k !== 'statute' && !['id', 'supra', 'case-short', 'text', 'internal'].includes(x.k) && x.c && norm(x.c).split(' ').includes(surname))
   .map((x) => (x.key || '').replace(SIGNAL_WORDS, ''))).size
 
@@ -456,7 +501,7 @@ const draftWorksBy = (surname) => new Set(LEDGER
 // is replaced by the full citation it stands for, and keyed by the ledger key the Zotero
 // pre-lookup used.
 const XREF_K = new Set(['id', 'supra', 'case-short'])
-const LEDGER_BY_I = new Map(LEDGER.map((x) => [x.i, x]))
+const LEDGER_BY_I = new Map(LEDGER_ALL.map((x) => [x.i, x])) // every note: an antecedent may sit outside a partial selection
 const SIGNAL_LEAD = /^\s*(?:(?:see|cf\.|but|also|e\.g\.,?|accord|contra|compare|generally|with)[\s,]+)*/i
 const isIdSource = (s) => /^id\.?(?=[\s,;]|$)/i.test((s || '').replace(SIGNAL_LEAD, '').trim())
 const isSupraSource = (s) => /\bsupra\b/i.test(s || '')
@@ -479,7 +524,7 @@ function ledgerTargetFor(r) {
   return t && t.c ? t : null
 }
 // A full citation the agent copied: find the ledger instance it came from, for the ledger key.
-const SUBST_LEDGER = LEDGER.filter((x) => !XREF_K.has(x.k) && x.k !== 'text' && x.k !== 'internal' && x.c)
+const SUBST_LEDGER = LEDGER_ALL.filter((x) => !XREF_K.has(x.k) && x.k !== 'text' && x.k !== 'internal' && x.c)
 function ledgerKeyFor(src, n) {
   const want = norm((src || '').replace(SIGNAL_LEAD, '')).slice(0, 40)
   if (want.length < 12) return null
@@ -1428,6 +1473,7 @@ const cmYearOf = (date) => { const m = /\b(1[5-9]\d\d|20\d\d)\b/.exec(date || ''
 const CM_ROUTE = /name[- ]search|citing|citer|cites the|candidate/i
 const cmExist = new Map(existence.map((e) => [norm(e.citation), e]))
 const citeMeta = [] // one record per flagged full-citation instance
+const cmCompared = [] // every full-citation instance whose name or year was compared
 for (const x of LEDGER) {
   if (x.k !== 'case' || !x.case) continue
   const e = cmExist.get(norm(x.case))
@@ -1439,8 +1485,12 @@ for (const x of LEDGER) {
   // A popular name ("The Prize Cases", "Legal Tender Cases") is the Bluebook form for a group of
   // decisions whose caption names one of them (The Brig Amy Warwick; Knox v. Lee): not compared.
   const popular = /\bCases?\s*$/i.test(parts.name) && !/\sv\.?\s/.test(parts.name)
+  const nameCompared = !!(parts.name && caption && !popular) && cmNameMatches(parts.name, caption) != null
   const nameOff = !!(parts.name && caption && !popular && cmNameMatches(parts.name, caption) === false)
   const yearOff = !!(parts.year && year && parts.year !== year)
+  // What was compared, flagged or not, for the findings export's coverage (1.6.37): the cite and
+  // the draft's own name / year, as findings_diff.key_of keys a case-metadata item.
+  if (nameCompared || (parts.year && year)) cmCompared.push({ cite: x.case, ...(nameCompared ? { name: parts.name } : {}), ...(parts.year && year ? { year: parts.year } : {}) })
   if (!nameOff && !yearOff) continue
   citeMeta.push({ i: x.i, n: x.n, cite: x.case, find: parts.find, draftName: parts.name, draftYear: parts.year, caseName: caption, dateFiled: e.dateFiled || '', nameOff, yearOff })
 }
@@ -2237,7 +2287,7 @@ const FINDING_V = new Set(['mismatch', 'not_found_in_sources', 'syllabus_quote',
 const caseExist = new Map(existence.map((e) => [norm(e.citation), e]))
 const secExist = new Map(secondaryExistence.map((s) => [s.key, s]))
 const ledgerByNote = new Map()
-for (const x of LEDGER) { if (!ledgerByNote.has(x.n)) ledgerByNote.set(x.n, []); ledgerByNote.get(x.n).push(x) }
+for (const x of LEDGER_ALL) { if (!ledgerByNote.has(x.n)) ledgerByNote.set(x.n, []); ledgerByNote.get(x.n).push(x) }
 const substantive = (x) => !XREF_KINDS.has(x.k) && x.k !== 'text' && x.k !== 'internal'
 // quote verdicts -> instances: (1) same source key, preferring the quote's own note, then the
 // nearest earlier note (an Id.-chain quote resolves to its antecedent's instance); (2) the
@@ -2252,7 +2302,7 @@ for (const f of findings) {
   const k = f.ledgerKey || (res && res.ledgerKey) || sourceKey(src)
   const note = f.footnote
   let hit = null
-  const byKey = LEDGER.filter((x) => substantive(x) && x.key === k)
+  const byKey = LEDGER_ALL.filter((x) => substantive(x) && x.key === k)
   if (byKey.length) {
     hit = byKey.find((x) => x.n === note) ||
       byKey.filter((x) => note == null || x.n <= note).sort((a, b) => b.n - a.n)[0] || byKey[0]
@@ -2269,6 +2319,8 @@ for (const f of findings) {
   if (!instVerdicts.has(hit.i)) instVerdicts.set(hit.i, [])
   instVerdicts.get(hit.i).push(f.verdict)
 }
+// Verdicts are matched against every note above (an Id. chain may end outside a partial
+// selection); dispositions, counts and section J cover the selected notes only.
 for (const x of LEDGER) {
   const vs = instVerdicts.get(x.i) || []
   const sd = supportDisposition(supportByInstance.get(x.i))
@@ -2586,6 +2638,7 @@ const FORM_SCHEMA = {
   },
 }
 let formAgentFindings = []
+let formAgentRan = false
 let formAgentConventions = []
 if (FORM_FMT_OK && FORM_CANDIDATES.length && !tight(RESERVE_REPORT + COST.form)) {
   const fr = await spawn(
@@ -2625,14 +2678,22 @@ CANDIDATES:
 ${JSON.stringify(FORM_CANDIDATES, null, 1)}
 
 DRAFT-WIDE COUNTS (how the draft actually sets case names in each position):
-${JSON.stringify(FORM.case_name_counts || {}, null, 1)}`,
+${JSON.stringify(FORM.case_name_counts || {}, null, 1)}${PARTIAL_NOTES ? `
+
+PARTIAL PASS: this run checks footnotes ${PARTIAL_NOTES.join(', ')} only. Every finding you return,
+including one you add yourself, must be located in one of those footnotes (location "n.N");
+return no finding elsewhere and no conventions. Other notes may be read for context only.` : ''}`,
     { schema: FORM_SCHEMA, phase: 'Form', model: VERIFY_MODEL, effort: DEEP ? 'medium' : 'low' })
-  formAgentFindings = fr?.findings || []
-  formAgentConventions = fr?.conventions || []
+  formAgentRan = !!fr
+  // On a partial pass, an added finding outside the chosen footnotes is dropped here too.
+  formAgentFindings = (fr?.findings || []).filter((f) => formInSelection(f.location))
+  formAgentConventions = PARTIAL_NOTES ? [] : fr?.conventions || []
 } else if (FORM_FMT_OK && FORM_CANDIDATES.length) {
   degradation.push('budget: case-name typeface candidates shipped unadjudicated')
 }
-const formConventions = [...(FORM.conventions || []), ...formAgentConventions]
+// Conventions are document-wide counts, so a partial pass reports none (its counts describe the
+// chosen notes only).
+const formConventions = PARTIAL_NOTES ? [] : [...(FORM.conventions || []), ...formAgentConventions]
 const formLoc = (l) => (l && l.where === 'footnote' ? `n.${l.note}` : `¶${l && l.para}`)
 const formAll = [
   ...FORM_FINDINGS.map((f) => ({
@@ -2710,6 +2771,8 @@ const counts = {
     notChecked: historyUnchecked.length,
   },
 }
+// A partial pass names its notes beside the counts, which describe those notes only (1.6.37).
+if (PARTIAL_NOTES) counts.footnotesChecked = PARTIAL_NOTES
 
 // ---- every limit says what it was (2026-11-23) ---------------------------------------------
 // The exit state used to turn complete_with_limits on counts alone (unverifiable quotes,
@@ -2803,16 +2866,16 @@ const metaFindingsSoft = metaFindingsFlat.filter((m) => !EVIDENCED.test(m))
 const urlFindings = verifyResults.map((v) => v.urlFinding).filter(Boolean)
 const supraReport = SUPRA_PROBLEMS.map((s) => `- n.${s.footnote}: "${s.claims}, supra note ${s.supra_note}" — target note ${s.supra_note} does not name ${s.claims} (holds: "${(s.target_excerpt || '').slice(0, 90)}…")`).join('\n')
 
-// A partial pass (SKILL.md resolved a footnote range to unitIds and filtered supportUnits) must
+// A partial pass (SKILL.md passes the chosen footnotes and their unitIds) must
 // say so in the title and TL;DR: the 2026-10-26 sample run of footnotes 1–30 came back headed
 // "293 footnotes swept", which reads as a whole-draft check.
-const partialNotes = UNIT_IDS
-  ? [...new Set(UNIT_IDS.map((i) => UNIT_NOTES.get(Number(i))).filter((n) => n != null))].sort((a, b) => a - b)
-  : []
-const supportNotes = SUPPORT_ON ? [...new Set(SUPPORT_UNITS.map((u) => u.n).filter((n) => n != null))].sort((a, b) => a - b) : []
-const partialRange = (ns) => (ns.length ? (ns.length === ns[ns.length - 1] - ns[0] + 1 ? `${ns[0]}–${ns[ns.length - 1]}` : ns.join(', ')) : '')
-const partialNote = UNIT_IDS
-  ? `PARTIAL PASS. This run checked ONLY the quote units for footnotes ${partialRange(partialNotes)}${supportNotes.length ? ` (support units for footnotes ${partialRange(supportNotes)})` : ''} of the draft's ${FOOTNOTE_COUNT} footnotes. The title must read "partial pass — footnotes ${partialRange(partialNotes)} of ${FOOTNOTE_COUNT}" instead of "${FOOTNOTE_COUNT} footnotes swept", the TL;DR must open by saying the same, and every count below describes that range only. Never imply the rest of the draft was checked.`
+// The selection is the chosen notes (1.6.37), whether or not they hold a quotation, and every
+// pass kept to them.
+const partialNotes = PARTIAL_NOTES || []
+const partialRange = (ns) => (ns.length > 1 && ns.length === ns[ns.length - 1] - ns[0] + 1 ? `${ns[0]}–${ns[ns.length - 1]}` : ns.join(', ')) // one note reads "2", not "2–2"
+const partialPasses = `quotations (${UNIT_IDS ? UNIT_IDS.length : 0} in these notes), case existence and case name/year, broken supra references, citation form (short forms and typeface), secondary-source existence, the citation ledger in section J, subsequent history and treatment${HISTORY_ON ? '' : ' (turned off this run)'}${SUPPORT_ON ? ', and proposition support' : ''}`
+const partialNote = PARTIAL_NOTES
+  ? `PARTIAL PASS. This run checked ONLY footnotes ${partialRange(partialNotes)} of the draft's ${FOOTNOTE_COUNT} footnotes. Every pass kept to those notes: ${partialPasses}. Earlier footnotes were read only to resolve an Id., supra or short form in the selected notes; nothing in them, and nothing in body text outside the selected notes' quotations, was checked, and no finding comes from them. The title must read "partial pass — footnotes ${partialRange(partialNotes)} of ${FOOTNOTE_COUNT}" instead of "${FOOTNOTE_COUNT} footnotes swept", the TL;DR must open by saying the same, every count below describes those notes only, and the method note's coverage limits must say in one plain line that each pass named above ran on footnotes ${partialRange(partialNotes)} only. Never imply the rest of the draft was checked.`
   : ''
 
 const report = await must('Report', () => spawn(
@@ -2823,7 +2886,7 @@ draft's text and the source's actual text side by side, keyed to footnote number
 substantive; this reader is sophisticated. Do NOT invent anything — use only the findings below.
 
 REPORT STRUCTURE (adapt section letters as the findings warrant; omit empty sections):
-- Title + TL;DR: ${UNIT_IDS ? `"partial pass — footnotes ${partialRange(partialNotes)} of ${FOOTNOTE_COUNT}"` : `"${FOOTNOTE_COUNT} footnotes swept"`} and the counts (verbatim / marked-alteration /
+- Title + TL;DR: ${PARTIAL_NOTES ? `"partial pass — footnotes ${partialRange(partialNotes)} of ${FOOTNOTE_COUNT}"` : `"${FOOTNOTE_COUNT} footnotes swept"`} and the counts (verbatim / marked-alteration /
   mismatch / unverifiable; case cites checked; case cites whose name or year does not match the
   reporter cite (counts.caseCiteMismatches — its own figure: never fold it into "pincite/metadata
   issues", and never write that case cites were confirmed with no issues while it is non-zero);
@@ -3006,7 +3069,7 @@ METADATA DISCREPANCIES — UNEVIDENCED (section E "Confirm" ONLY — untagged fi
 ${secMetaSoft.map((m) => `- ${m}`).join('\n') || '(none)'}
 
 === CITATION COVERAGE LEDGER (section J — REQUIRED; place it AFTER section I and BEFORE Citation form) ===
-${LEDGER.length} citation instances inventoried across ${FOOTNOTE_COUNT} footnotes. Dispositions: ${JSON.stringify(ledgerCounts)}.
+${LEDGER.length} citation instances inventoried across ${PARTIAL_NOTES ? `the selected footnotes ${partialRange(PARTIAL_NOTES)} (of ${FOOTNOTE_COUNT}; no other note's citations are listed or counted)` : `${FOOTNOTE_COUNT} footnotes`}. Dispositions: ${JSON.stringify(ledgerCounts)}.
 Write section J as: (1) one sentence with the counts; (2) one plain sentence that "existence-only"
 instances were confirmed to exist but were NOT read for whether they support the proposition they
 are cited for${SUPPORT_ON ? ' (the support pass read the "supported" / "support-confirm" / "support-finding" / "support-unverifiable" ones)' : ''}, and that "xref" instances (Id./supra/short forms) inherit their antecedent's status;
@@ -3040,7 +3103,10 @@ recommendation (including the ^s code) as given, say in a clause that it is not 
 point, and do not turn it into findings.
 ${JSON.stringify(formConventions, null, 1)}
 
-=== RUN LIMITS (for the method note's coverage limits: one plain line each, in this run's words; these are limits of the check, not findings) ===
+${PARTIAL_NOTES ? `=== SCOPE OF THIS PARTIAL PASS (for the method note's coverage limits: one plain line, not a finding) ===
+- Every pass ran on footnotes ${partialRange(PARTIAL_NOTES)} only (of ${FOOTNOTE_COUNT}): ${partialPasses}. Nothing in any other note was checked.
+
+` : ''}=== RUN LIMITS (for the method note's coverage limits: one plain line each, in this run's words; these are limits of the check, not findings) ===
 ${degradation.map((d) => `- ${d}`).join('\n') || '(none)'}
 
 Return ONLY the finished report in Markdown via the report field.`,
@@ -3077,6 +3143,39 @@ const findingItems = [
   })),
   ...treatmentFlags.map((h) => ({ kind: 'treatment', cite: h.cite, label: h.treatment.slice(0, 200) })),
 ]
+
+// Coverage for scripts/findings_diff.py (1.6.37). Before this, the diff called every earlier
+// finding this run did not report "resolved", whether or not this run looked at it; a partial
+// re-run then "resolved" every finding outside its notes. For each kind other than support and
+// history (which export their own coverage below), `checked` lists what reached a verdict this
+// run, keyed as findings_diff.key_of keys a finding of that kind but WITHOUT the verdict (so a
+// quotation flagged last time and verbatim now counts as checked) and never by footnote number.
+// `all` is true only when the pass covered the whole draft and everything it was given reached a
+// verdict: then any earlier finding of that kind not reported again is resolved, as before
+// (an edited quotation or a corrected cite has no key in common with the old finding). Kinds with
+// no per-item identity (supra, form, metadata) carry `all` alone.
+const quoteCovered = findings.filter((f) => VERIFIED_V.has(f.verdict) || FINDING_V.has(f.verdict))
+const covQuoteAll = !PARTIAL_NOTES && !unresolvedIds.length && !unverifiedUnits.length && !findings.some((f) => !VERIFIED_V.has(f.verdict) && !FINDING_V.has(f.verdict))
+const covCaseAll = !PARTIAL_NOTES && casePassRan && !existMissing.length
+const covSecondaryAll = !PARTIAL_NOTES && secondaryPassRan && !secMissing.length && !secUnconfirmed.length
+const uniqueRows = (xs) => [...new Map(xs.map((x) => [JSON.stringify(x), x])).values()]
+const coverage = {
+  partial: !!PARTIAL_NOTES,
+  footnotes: PARTIAL_NOTES,
+  quote: {
+    all: covQuoteAll,
+    checked: uniqueRows(quoteCovered.map((f) => {
+      const q = resById.get(f.id)
+      return { quote: norm((q && q.quote) || '').slice(0, 160).trim(), source: norm(f.sourceIdentified || f.source).slice(0, 80).trim() }
+    })),
+  },
+  existence: { all: covCaseAll, checked: [...new Set(existence.filter((e) => typeof e.exists === 'boolean').map((e) => e.citation))] },
+  'case-metadata': { all: covCaseAll, checked: uniqueRows(cmCompared) },
+  secondary: { all: covSecondaryAll, checked: [...new Set(secondaryExistence.filter((s) => s.exists === true || (s.exists === false && s.basis !== 'unconfirmed')).map((s) => s.key))] },
+  supra: { all: !PARTIAL_NOTES },
+  form: { all: !PARTIAL_NOTES && !(FORM_FMT_OK && FORM_CANDIDATES.length && !formAgentRan) },
+  metadata: { all: covQuoteAll && covSecondaryAll },
+}
 
 mark('Done')
 // What this run cost. `projected` is the gates' figure (cost model × agents launched, in the
@@ -3137,6 +3236,7 @@ return {
       complete: supportRan && !supportSkippedUnits.length && !supportNoVerdict.length && !supportRejected.length,
       read: supportFindings.filter((f) => READ_VERDICTS.has(f.verdict) && !f.unaudited).map((f) => ({ source: f.source, claim: f.claim })),
     },
-  }, // for scripts/findings_diff.py — SKILL.md adds snapshotSha256 + date and saves it next to the report; `support` and `history` let a later diff tell "resolved" from "not rechecked"
+    coverage, // every other kind (1.6.37): what this run checked; see the comment where it is built
+  }, // for scripts/findings_diff.py — SKILL.md adds snapshotSha256 + date and saves it next to the report; `support`, `history` and `coverage` let a later diff tell "resolved" from "not rechecked"
   report: report.report,
 }

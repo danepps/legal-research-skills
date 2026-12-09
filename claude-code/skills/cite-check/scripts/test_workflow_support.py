@@ -118,6 +118,15 @@ with tempfile.TemporaryDirectory() as td:
     check(sum(v["projected"] for v in sp["byPhase"].values()) == sp["projected"], "spend: per-phase projections sum to the run total")
     check("input-equivalent tokens" in sp["unit"] and "peak context" in sp["unit"], "spend: the unit is named and the notification figure explained")
 
+    print("partial pass: the workflow keeps the whole supportUnits array to the chosen notes (1.6.37)")
+    sel = json.loads(run_script("prepare_units.py", ex, "--footnotes", "3"))
+    r = run("baseline", {"footnotes": sel["footnotes"], "unitIds": sel["unit_ids"]})
+    n3 = sorted(u["id"] for u in in_scope if u["n"] == 3)
+    check(sel["unit_ids"] == [] and not any(a.startswith(("segment", "verify:")) for a in r["agents"]), "note 3 holds no quotation: none is checked")
+    check(len(n3) >= 1 and sorted(f["id"] for f in r["findings"]) == n3 and r["support"]["unitsInScope"] == len(n3),
+          "only note 3's support units are read (%s of %d in scope)" % (sorted(f["id"] for f in r["findings"]), len(in_scope)))
+    check({k.split(":")[0] for k in r["ledger"]} == {"3"}, "the ledger lists note 3 alone (%s)" % sorted(r["ledger"]))
+
     print("adverse, audited")
     r = run("adverse")
     s = r["support"]
