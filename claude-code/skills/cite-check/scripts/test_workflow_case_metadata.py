@@ -553,7 +553,7 @@ with tempfile.TemporaryDirectory() as td:
                        "secondary": {sec["key"]: {"metadataFindings": entries}}})
         expected = evidenced + ["[%s] %s" % (sec["key"], text) for text in evidenced]
         exported = [item for item in r["items"] if item["kind"] == "metadata"]
-        check(exported == [{"kind": "metadata", "label": text[:200]} for text in expected],
+        check([{"kind": i["kind"], "label": i["label"]} for i in exported] == [{"kind": "metadata", "label": text} for text in expected],
               "%s: both paths export only evidenced strings (%s)" % (label, exported))
         check(all(lines == evidenced + unevidenced for lines in r["quoteMetadata"]) and bool(r["quoteMetadata"])
               and r["secondaryMetadata"] == [evidenced + unevidenced],

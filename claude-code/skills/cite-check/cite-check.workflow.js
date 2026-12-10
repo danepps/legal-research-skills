@@ -1282,20 +1282,28 @@ for (const r of existRaw.filter(Boolean)) {
 }
 const secBad = secondaryExistence.filter((s) => s.exists === false && s.basis !== 'unconfirmed')
 const secUnconfirmed = secondaryExistence.filter((s) => s.exists === false && s.basis === 'unconfirmed')
-const secMetaAll = secondaryExistence.flatMap((s) => normalizeMetadataFindings(s.metadataFindings).map((m) => `[${s.key}] ${m}`))
+// Metadata ROWS (T15, 1.6.40): each metadata line keeps the agent result it came from, so the
+// findings export can give it a footnote, a find-string and a source. The report's strings are
+// derived from the same rows (byte-identical to before), so the pane and the report list the
+// same lines.
+const secMetaRows = secondaryExistence.flatMap((s) => normalizeMetadataFindings(s.metadataFindings).map((m) => ({ line: `[${s.key}] ${m}`, sec: s })))
+const secMetaAll = secMetaRows.map((r) => r.line)
 // Evidence gate (2026-10-19): a metadata CORRECTION is only an "Error (fix)" when the agent tagged
 // the source record it actually opened ("[source: …]"). Untagged lines were derived from search
 // snippets / third-party listings and go to the report as "confirm", never as a fix — the
 // Bressman & Gluck author-order artifact came from an opencasebook.org URL slug.
 // The tag must carry a record ("[source: ]" alone does not count).
 const EVIDENCED = /\[source:\s*[^\]\s][^\]]*\]/i
-const secMeta = secMetaAll.filter((m) => EVIDENCED.test(m))
+const secMetaEvidencedRows = secMetaRows.filter((r) => EVIDENCED.test(r.line))
+const secMeta = secMetaEvidencedRows.map((r) => r.line)
 // Tentative discrepancies the prompt told the agent to park in `note` as "confirm: …" would
 // otherwise vanish for sources that exist (only exists=false notes reach the report).
-const secConfirmNotes = secondaryExistence
+const secConfirmRows = secondaryExistence
   .filter((s) => s.exists !== false && s.note && /\bconfirm\b/i.test(s.note))
-  .map((s) => `[${s.key}] ${s.note}`)
-const secMetaSoft = [...secMetaAll.filter((m) => !EVIDENCED.test(m)), ...secConfirmNotes]
+  .map((s) => ({ line: `[${s.key}] ${s.note}`, sec: s }))
+const secConfirmNotes = secConfirmRows.map((r) => r.line)
+const secMetaSoftRows = [...secMetaRows.filter((r) => !EVIDENCED.test(r.line)), ...secConfirmRows]
+const secMetaSoft = secMetaSoftRows.map((r) => r.line)
 log(`Secondary-source existence: ${secondaryExistence.length}/${SECONDARY_CITES.length} checked, ${secBad.length} not found, ${secUnconfirmed.length} unconfirmed, ${secMeta.length} metadata findings.`)
 const existBad = existence.filter((e) => e.exists === false)
 const existFixed = existence.filter((e) => e.corrected)
@@ -2858,11 +2866,78 @@ const fmtSupport = (f) => `- n.${f.footnote} [${f.verdict}${f.severity === 'high
   `\n    basis: ${f.basis || 'unstated'}`
 const supportSec = (pred) => supportFindings.filter((f) => !f.artifact && !f.unaudited && pred(f)).map(fmtSupport).join('\n') || '(none)'
 
-const metaFindingsFlat = [...new Set(verifyResults.flatMap((v) => normalizeMetadataFindings(v.metadataFindings)))]
+// Rows (T15, 1.6.40): each line once, with the first verify result that gave it (the order the
+// Set of strings kept before), so the export can say where it is; the strings are unchanged.
+const metaVerifyRows = []
+{
+  const seen = new Set()
+  for (const v of verifyResults) for (const m of normalizeMetadataFindings(v.metadataFindings)) {
+    if (seen.has(m)) continue
+    seen.add(m)
+    metaVerifyRows.push({ line: m, verify: v })
+  }
+}
+const metaFindingsFlat = metaVerifyRows.map((r) => r.line)
 // Same evidence gate as the existence pass: a verify agent's metadata correction is a fix only
 // when it names the record it read; untagged lines are "confirm" items.
-const metaFindingsEvidenced = metaFindingsFlat.filter((m) => EVIDENCED.test(m))
-const metaFindingsSoft = metaFindingsFlat.filter((m) => !EVIDENCED.test(m))
+const metaVerifyEvidencedRows = metaVerifyRows.filter((r) => EVIDENCED.test(r.line))
+const metaVerifySoftRows = metaVerifyRows.filter((r) => !EVIDENCED.test(r.line))
+const metaFindingsEvidenced = metaVerifyEvidencedRows.map((r) => r.line)
+const metaFindingsSoft = metaVerifySoftRows.map((r) => r.line)
+// Where a metadata row is and what it rests on, for the findings export (T15, 1.6.40). A field
+// that cannot be worked out is left out, never guessed.
+// metaFind: the cite as it stands in the note, without a leading signal, at most 120 characters
+// (cut at a space), so Cmd+F finds it in the draft and the app finds it in the report.
+const metaFind = (text) => {
+  let s = String(text || '').replace(SIGNAL_LEAD, '').trim()
+  if (s.length > 120) {
+    const cut = s.lastIndexOf(' ', 120)
+    s = (cut > 0 ? s.slice(0, cut) : s.slice(0, 120)).trimEnd()
+  }
+  return s
+}
+const SOURCE_TAG = /\[source:\s*([^\]\s][^\]]*)\]/i
+const metaLabel = (line) => {
+  if (line.length <= 1000) return line
+  const cut = line.lastIndexOf(' ', 1000)
+  return (cut > 0 ? line.slice(0, cut) : line.slice(0, 1000)) + '…'
+}
+// An existence-agent row: the SECONDARY_CITES entry with the same key; its first selected note;
+// the ledger instance of that key in that note, else the entry's own cite.
+const secMetaWhere = (s) => {
+  const e = SECONDARY_CITES.find((c) => c.key === s.key)
+  if (!e) return {}
+  const fn = (e.notes || []).map(Number).find((n) => Number.isFinite(n) && inSelection(n))
+  const x = fn == null ? null : LEDGER.find((y) => Number(y.n) === fn && y.key === s.key)
+  const find = metaFind(x ? x.c : e.cite)
+  return { ...(fn != null ? { footnote: fn } : {}), ...(find ? { find } : {}) }
+}
+// A verify-agent row: of the resolutions behind the result's verdicts, the one with the lowest
+// selected footnote; its ledger instance (same key, the same note, else the nearest earlier one,
+// as the ledger join above), else its own footnote and no find-string.
+const verifyMetaWhere = (v) => {
+  const rs = (v.verdicts || []).map((q) => resById.get(q.id))
+    .filter((r) => r && r.footnote != null && Number.isFinite(Number(r.footnote)) && inSelection(r.footnote))
+  if (!rs.length) return {}
+  const r = rs.reduce((a, b) => (Number(b.footnote) < Number(a.footnote) ? b : a))
+  const note = Number(r.footnote)
+  if (r.ledgerKey) {
+    const byKey = LEDGER_ALL.filter((x) => substantive(x) && x.key === r.ledgerKey)
+    const x = byKey.find((y) => y.n === note) || byKey.filter((y) => y.n <= note).sort((a, b) => b.n - a.n)[0]
+    if (x) {
+      const find = metaFind(x.c)
+      return { footnote: x.n, ...(find ? { find } : {}) }
+    }
+  }
+  return { footnote: note }
+}
+const metaRowItem = (kind, row) => {
+  const where = row.sec ? secMetaWhere(row.sec) : verifyMetaWhere(row.verify)
+  const tag = row.line.match(SOURCE_TAG)
+  const described = String((row.sec ? row.sec.identified : row.verify.sourceIdentified) || '').trim()
+  const source = tag ? tag[1].trim() : described
+  return { kind, label: metaLabel(row.line), ...where, ...(source ? { source } : {}) }
+}
 const urlFindings = verifyResults.map((v) => v.urlFinding).filter(Boolean)
 const supraReport = SUPRA_PROBLEMS.map((s) => `- n.${s.footnote}: "${s.claims}, supra note ${s.supra_note}" — target note ${s.supra_note} does not name ${s.claims} (holds: "${(s.target_excerpt || '').slice(0, 90)}…")`).join('\n')
 
@@ -3123,8 +3198,12 @@ const findingItems = [
     const q = resById.get(f.id)
     return { kind: 'quote', footnote: f.footnote, verdict: f.verdict, severity: f.severity, quote: (q && q.quote) || '', source: f.sourceIdentified || f.source, label: `${f.verdict}: "${((q && q.quote) || '').slice(0, 100)}" — ${(f.sourceIdentified || f.source || '').slice(0, 60)}` }
   }),
-  ...metaFindingsEvidenced.map((m) => ({ kind: 'metadata', label: m.slice(0, 200) })),
-  ...secMeta.map((m) => ({ kind: 'metadata', label: m.slice(0, 200) })),
+  // T15 (1.6.40): metadata findings carry footnote, find-string, source and their whole text;
+  // the items to confirm (the report's two UNEVIDENCED lists) follow as `metadata-confirm`.
+  ...metaVerifyEvidencedRows.map((r) => metaRowItem('metadata', r)),
+  ...secMetaEvidencedRows.map((r) => metaRowItem('metadata', r)),
+  ...metaVerifySoftRows.map((r) => metaRowItem('metadata-confirm', r)),
+  ...secMetaSoftRows.map((r) => metaRowItem('metadata-confirm', r)),
   ...SUPRA_PROBLEMS.map((s) => ({ kind: 'supra', footnote: s.footnote, claims: s.claims, supraNote: s.supra_note, label: `"${s.claims}, supra note ${s.supra_note}" — target does not name ${s.claims}` })),
   ...existBad.map((e) => ({ kind: 'existence', cite: e.citation, label: `unconfirmed: ${e.citation}` })),
   // one item per differing field, so fixing the year alone resolves the year item (findings_diff keys on field + cite + draft value)
