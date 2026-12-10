@@ -2,6 +2,54 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.40 (2026-12-10)
+
+`cite-check`: a metadata finding in the findings export names its footnote, find-string and
+source and carries its whole text, and the items to confirm are exported. No Codex skill
+changed; the companion Codex version stays **1.7.11**. The Codex cite-check package has no
+workflow script and was not examined for this symptom.
+
+Why: a live run on 2026-12-10 showed one metadata error in the report's section E, with its
+note, the draft's cite and a `[source: …]` record, and six items under 'Confirm'. The app's
+findings pane showed one row reading 'Footnote not recorded', 'Find-string not recorded' and
+'no source recorded', its text stopping mid-word, and none of the six items to confirm. The app
+shows what the export gives it: the workflow exported a metadata finding as a kind and the first
+200 characters of its line (which cut off the source tag), and never exported the items to
+confirm, which went to the report prompt alone.
+
+- Metadata findings (`cite-check.workflow.js`, `findingItems`): each line the report prompt lists
+  under its four metadata headings is now built from a row that keeps the agent result it came
+  from, and the report's strings are derived from those rows unchanged. An item of kind
+  `metadata` carries its whole line as `label` (cut at a space before 1,000 characters with an
+  ellipsis only if longer), `footnote`, `find` and `source`. For an existence-agent finding the
+  footnote is the source's first selected note and `find` is its cite as it stands in that note,
+  without a leading signal and cut at a space before 120 characters (else the source's own
+  cite). For a verify-agent finding the footnote and `find` come from the ledger instance of the
+  quotation's source in its lowest selected note, or the nearest earlier note; failing that, the
+  footnote is the quotation's own note and there is no `find`. `source` is the line's
+  `[source: …]` record, else the agent's own description of what it read. A field that cannot be
+  worked out is left out.
+- Items to confirm: one item of kind `metadata-confirm`, with the same fields, for each line the
+  report prompt lists under its two 'UNEVIDENCED' headings (verify-agent lines, then
+  existence-agent lines and 'confirm:' notes), after the `metadata` items. The pane lists what
+  section E's 'Confirm' lists. The report prompt, the report, `counts` and `coverage` are
+  unchanged.
+- Re-run diff (`scripts/findings_diff.py`): items to confirm are left out of 'Since the last
+  report' (decided by Dan, 2026-12-10): they are the agents' own words, written afresh on every
+  run, so a comparison would call each of them resolved and new every time. `load` skips them.
+  A metadata finding keeps its identity (the key is still built from the first 160 normalised
+  characters of the label, which the old 200-character label shared), so a findings file written
+  before this version compares as before; and a finding counts as moved to another footnote only
+  when both files give it a footnote, so the first re-run does not report every open metadata
+  finding as moved.
+- Tests: `scripts/test_workflow_metadata_items.py` (new) runs a four-note draft through the
+  workflow under a new harness scenario, `metadata` (`scripts/workflow_harness.mjs`, which also
+  prints `allItems`): the long evidenced existence finding with its note, find-string, source and
+  whole text; the two items to confirm; the verify-agent finding; a partial pass of note 3; the
+  report prompt's four lists unchanged; identity and no move across the upgrade; and items to
+  confirm left out of the diff. One check in `test_workflow_case_metadata.py` now compares the
+  exported metadata items' kind and label only, since the items carry more fields.
+
 ## 1.6.39 (2026-12-10)
 
 `legal-research`: the memo quotation check (`check_memo_quotes.py --fetch`) no longer lets one

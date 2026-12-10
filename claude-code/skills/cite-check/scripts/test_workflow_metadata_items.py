@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Offline test of cite-check.workflow.js's metadata findings export (T15, 1.6.40).
+
+A live run on 2026-12-10 showed a metadata finding in the app's findings pane with no footnote,
+no find-string and no source, its text cut at 200 characters (which cut off its [source: …]
+tag), and none of the report's items to confirm. This drives the workflow through
+scripts/workflow_harness.mjs (scenario `metadata`) and checks that:
+
+  * an evidenced metadata finding carries its footnote, a find-string that stands in that note,
+    its source and its whole text, from the existence agents and from the verify agents;
+  * the items to confirm (the report prompt's two UNEVIDENCED lists) are exported as
+    `metadata-confirm`, one per line the report lists;
+  * a partial pass exports only the chosen notes' items;
+  * the report prompt's four metadata lists are unchanged;
+  * findings_diff keeps an old (label cut at 200, no footnote) finding's identity, does not call
+    a first footnote a move, and leaves items to confirm out of 'Since the last report'.
+
+Needs node (the workflow is JavaScript). Skips, with exit 0, when node is absent.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WORKFLOW = os.path.join(os.path.dirname(HERE), "cite-check.workflow.js")
+HARNESS = os.path.join(HERE, "workflow_harness.mjs")
+sys.path.insert(0, HERE)
+import findings_diff  # noqa: E402
+
+DRAFT = """Courts have long held that "the power to tax involves the power to destroy" when applied to federal instrumentalities.[^1] Scholars have disagreed.[^2] Others went further.[^3] A third view exists.[^4]
+
+[^1]: McCulloch v. Maryland, 17 U.S. (4 Wheat.) 316, 431 (1819).
+[^2]: See, e.g., Jane Doe, The Taxing Power Reconsidered, 110 Harv. L. Rev. 815, 820 (1997).
+[^3]: John Roe, Federalism and Finance 45 (2d ed. 2010).
+[^4]: Richard Poe, Designing Term Limits, 95 S. Cal. L. Rev. 1 (2021).
+"""
+
+# Written in workflow_harness.mjs too (its verify stub returns it for scenario "metadata").
+META_VERIFY_TEXT = ("The draft gives 1819; the reporter page dates the decision March 6, 1819, so the year stands "
+                    "but the parallel cite reads 4 Wheat. 316 [source: https://reporter.example/mcculloch]")
+EVIDENCED = re.compile(r"\[source:\s*[^\]\s][^\]]*\]", re.I)
+HEADINGS = {
+    "verify-evidenced": "CITATION-METADATA FINDINGS — EVIDENCED",
+    "verify-soft": "CITATION-METADATA FINDINGS — UNEVIDENCED",
+    "secondary-evidenced": "METADATA DISCREPANCIES — EVIDENCED",
+    "secondary-soft": "METADATA DISCREPANCIES — UNEVIDENCED",
+}
+
+fails = 0
+
+
+def check(cond, msg):
+    global fails
+    print(("  [ok] " if cond else "  [FAIL] ") + msg)
+    if not cond:
+        fails += 1
+
+
+node = shutil.which("node")
+if not node:
+    print("node not found: workflow harness test skipped")
+    sys.exit(0)
+
+
+def run_script(name, *argv):
+    return subprocess.run([sys.executable, os.path.join(HERE, name), *argv], check=True,
+                          capture_output=True, text=True).stdout
+
+
+def listed(prompt, heading):
+    """The '- ' lines directly after the line holding `heading` ([] for '(none)')."""
+    lines = prompt.split("\n")
+    at = [i for i, ln in enumerate(lines) if heading in ln]
+    if len(at) != 1:
+        raise SystemExit("heading %r found %d times in the report prompt" % (heading, len(at)))
+    out = []
+    for ln in lines[at[0] + 1:]:
+        if not ln.startswith("- "):
+            break
+        out.append(ln[2:])
+    return out
+
+
+with tempfile.TemporaryDirectory() as td:
+    md = os.path.join(td, "draft.md")
+    ex = os.path.join(td, "extract.json")
+    with open(md, "w", encoding="utf-8") as f:
+        f.write(DRAFT)
+    run_script("extract_cites.py", md, ex)
+    units = json.loads(run_script("prepare_units.py", ex, os.path.join(td, "units.json")))
+    ledger = json.loads(run_script("citation_ledger.py", ex, "--compact"))
+    data = json.load(open(ex, encoding="utf-8"))
+    NOTE = {int(n): v["text"] for n, v in data["footnotes"].items()}
+    args = {
+        "skillsDir": os.path.dirname(os.path.dirname(HERE)), "extractPath": ex, "draftName": "d",
+        "footnoteCount": data["footnote_count"], "unitCount": units["unit_count"], "unitNotes": units["unit_notes"],
+        "caseCites": data["unique_case_cites"], "supraProblems": data["supra_problem_candidates"],
+        "formChecks": data["form_checks"], "ledger": ledger["instances"], "secondaryCites": ledger["secondary"],
+        "unitIds": None, "deep": False, "history": False, "zotero": False, "support": False,
+    }
+
+    def run(tag, **extra):
+        path = os.path.join(td, "args-%s.json" % tag)
+        json.dump(dict(args, **extra), open(path, "w"))
+        prompt_out = os.path.join(td, "report-prompt-%s.txt" % tag)
+        env = dict(os.environ, REPORT_PROMPT_OUT=prompt_out)
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, "metadata"], capture_output=True, text=True, env=env)
+        if p.returncode != 0:
+            print(p.stderr[-2000:])
+            raise SystemExit("harness failed for %s" % tag)
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        r["reportPrompt"] = open(prompt_out, encoding="utf-8").read()
+        return r
+
+    keys = [s["key"] for s in ledger["secondary"]]
+    print("fixture secondary keys: %s" % keys)
+    harv = [k for k in keys if "harv" in k]
+    fed = [k for k in keys if "federalism" in k]
+    cal = [k for k in keys if "cal l rev" in k]
+    check(len(harv) == 1 and len(fed) == 1 and len(cal) == 1,
+          "fixture: one secondary key each for harv, federalism and cal l rev (%s)" % keys)
+    if fails:
+        raise SystemExit(1)
+    harv, fed, cal = harv[0], fed[0], cal[0]
+
+    print("whole draft")
+    r = run("whole")
+    items = r["allItems"]
+    meta = [i for i in items if i["kind"] == "metadata"]
+    confirm = [i for i in items if i["kind"] == "metadata-confirm"]
+    sec = {s["key"]: s for s in r["secondaryExistence"]}
+    long_text = (sec.get(harv, {}).get("metadataFindings") or [""])[0]
+    check(len(long_text) >= 260 and long_text.endswith("[source: https://journal.example/doe]"),
+          "fixture: the stub's long finding came back whole (%d characters)" % len(long_text))
+
+    # 1. The evidenced existence finding.
+    h = [i for i in meta if i["label"].startswith("[%s] " % harv)]
+    check(len(h) == 1, "1: exactly one metadata item for the harv source (%d)" % len(h))
+    h = h[0] if h else {}
+    check(h.get("footnote") == 2, "1: its footnote is 2 (%r)" % h.get("footnote"))
+    check(h.get("find") == "Jane Doe, The Taxing Power Reconsidered, 110 Harv. L. Rev. 815, 820 (1997)."
+          and h.get("find", "\0") in NOTE[2], "1: its find-string is the cite without its signal, in note 2 (%r)" % h.get("find"))
+    check(h.get("source") == "https://journal.example/doe", "1: its source is the [source: …] tag (%r)" % h.get("source"))
+    check(h.get("label") == "[%s] %s" % (harv, long_text), "1: its label is the whole line, tag included (%d characters)" % len(h.get("label", "")))
+
+    # 2. The items to confirm.
+    check(len(confirm) == 2, "2: exactly two metadata-confirm items (%d)" % len(confirm))
+    f = [i for i in confirm if i["label"].startswith("[%s] confirm: the edition" % fed)]
+    c = [i for i in confirm if i["label"].startswith("[%s] Year may be 2022" % cal)]
+    f = f[0] if len(f) == 1 else {}
+    c = c[0] if len(c) == 1 else {}
+    check(f.get("footnote") == 3 and bool(f.get("find")) and f.get("find", "\0") in NOTE[3]
+          and f.get("source") == "Search results: a library catalogue record",
+          "2: the federalism confirm item has note 3, a find-string in note 3 and the agent's description as source (%s)" % f)
+    check(c.get("footnote") == 4 and bool(c.get("find")) and c.get("find", "\0") in NOTE[4]
+          and c.get("source") == "https://lawreview.example/poe",
+          "2: the cal l rev confirm item has note 4, a find-string in note 4 and the agent's description as source (%s)" % c)
+
+    # 3. The pane and the report agree.
+    prompt = r["reportPrompt"]
+    lists = {k: listed(prompt, v) for k, v in HEADINGS.items()}
+    check(len(lists["verify-soft"]) + len(lists["secondary-soft"]) == len(confirm),
+          "3: the report's two UNEVIDENCED lists hold as many lines as there are metadata-confirm items (%d + %d vs %d)"
+          % (len(lists["verify-soft"]), len(lists["secondary-soft"]), len(confirm)))
+    check(len(lists["verify-evidenced"]) + len(lists["secondary-evidenced"]) == len(meta),
+          "3: the report's two EVIDENCED lists hold as many lines as there are metadata items (%d + %d vs %d)"
+          % (len(lists["verify-evidenced"]), len(lists["secondary-evidenced"]), len(meta)))
+
+    # 4. The verify-agent finding.
+    v = [i for i in meta if i["label"].startswith("The draft gives 1819")]
+    check(len(v) == 1, "4: exactly one metadata item from the verify agent (%d)" % len(v))
+    v = v[0] if v else {}
+    check(v.get("footnote") == 1 and bool(v.get("find")) and v.get("find", "\0") in NOTE[1]
+          and v.get("source") == "https://reporter.example/mcculloch",
+          "4: it has note 1, a find-string in note 1 and the tag as source (%s)" % v)
+
+    # 6. The report prompt is unchanged: the lines are today's strings.
+    sec_all = [(s["key"], m) for s in r["secondaryExistence"] for m in s.get("metadataFindings") or []]
+    sec_lines = ["[%s] %s" % km for km in sec_all]
+    sec_confirm = ["[%s] %s" % (s["key"], s["note"]) for s in r["secondaryExistence"]
+                   if s.get("exists") is not False and s.get("note") and re.search(r"\bconfirm\b", s["note"], re.I)]
+    expected = {
+        "verify-evidenced": [META_VERIFY_TEXT],
+        "verify-soft": [],
+        "secondary-evidenced": [x for x in sec_lines if EVIDENCED.search(x)],
+        "secondary-soft": [x for x in sec_lines if not EVIDENCED.search(x)] + sec_confirm,
+    }
+    for k in HEADINGS:
+        check(lists[k] == expected[k], "6: the report prompt's %s list is today's strings (%s)" % (k, lists[k]))
+    check(listed(prompt, HEADINGS["verify-soft"]) == [] and "%s" % HEADINGS["verify-soft"] in prompt
+          and prompt.split(HEADINGS["verify-soft"], 1)[1].split("\n", 2)[1] == "(none)",
+          "6: an empty list is the one line (none)")
+
+    # 7. Identity across the upgrade.
+    if h:
+        cur_item = dict(h)
+        check(cur_item.get("footnote") == 2, "7: the current item carries footnote 2")
+        prev_item = {"kind": "metadata", "label": cur_item["label"][:200]}
+        check(findings_diff.key_of(prev_item) == findings_diff.key_of(cur_item),
+              "7: key_of gives the old 200-character item and the new whole-line item the same key")
+        pp, cp = os.path.join(td, "prev7.json"), os.path.join(td, "cur7.json")
+        json.dump({"items": [prev_item]}, open(pp, "w"))
+        json.dump({"items": [cur_item], "coverage": {"partial": False, "metadata": {"all": True}}}, open(cp, "w"))
+        pm, prev = findings_diff.load(pp)
+        cm, cur = findings_diff.load(cp)
+        d = findings_diff.diff(prev, cur, pm, cm)
+        check(len(d["still_open"]) == 1 and not d["new"] and not d["resolved"] and not d["not_rechecked"],
+              "7: one still open, none new, resolved or not rechecked (%s)" % {k: len(x) for k, x in d.items()})
+        check(d["renumbered"] == [], "7: a first footnote is not a move (renumbered: %s)" % d["renumbered"])
+    else:
+        check(False, "7: no test-1 item to compare")
+
+    # 8. Items to confirm are not compared.
+    pp, cp = os.path.join(td, "prev8.json"), os.path.join(td, "cur8.json")
+    json.dump({"items": [{"kind": "metadata-confirm", "footnote": 3, "label": "[k] confirm: the edition (2d or 3d)"}]}, open(pp, "w"))
+    json.dump({"items": [{"kind": "metadata-confirm", "footnote": 3, "label": "[k] confirm: whether the 3d ed. is the one cited"}],
+               "coverage": {"partial": False, "metadata": {"all": True}}}, open(cp, "w"))
+    pm, prev = findings_diff.load(pp)
+    cm, cur = findings_diff.load(cp)
+    d = findings_diff.diff(prev, cur, pm, cm)
+    check(not d["new"] and not d["still_open"] and not d["resolved"] and not d["not_rechecked"],
+          "8: metadata-confirm items are neither new, still open, resolved nor not rechecked (%s)" % {k: len(x) for k, x in d.items()})
+
+    # 5. A partial pass keeps to its notes.
+    print("partial pass, footnote 3")
+    sel = json.loads(run_script("prepare_units.py", ex, "--footnotes", "3"))
+    check(sel["footnotes"] == [3] and sel["unit_ids"] == [], "5: prepare_units.py --footnotes 3 gives [3] and no units (%s)" % sel)
+    p = run("partial", footnotes=sel["footnotes"], unitIds=sel["unit_ids"])
+    pi = [i for i in p["allItems"] if i["kind"] in ("metadata", "metadata-confirm")]
+    check(len(pi) == 1 and all(i.get("footnote") == 3 for i in pi) and pi[0]["label"].startswith("[%s] " % fed),
+          "5: exactly one metadata item, the federalism item, with footnote 3 (%s)" % pi)
+
+print("%d failure(s)" % fails if fails else "all passed")
+sys.exit(1 if fails else 0)

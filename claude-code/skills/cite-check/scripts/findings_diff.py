@@ -38,6 +38,11 @@ own name or year that was compared). supra, form and metadata carry `all` alone,
 partial pass their absent findings are not rechecked. A current file without `coverage` (every
 file written before 1.6.38) is unknown coverage: its absent findings of these kinds are listed
 as not rechecked, never resolved. The previous file needs no coverage.
+
+Items to confirm (kind `metadata-confirm`, 1.6.40) are skipped when a file is loaded, so they are
+never new, still open, resolved or not rechecked: their text is the agents' own wording, which
+differs from run to run. A finding counts as moved to another footnote only when both files give
+it a footnote.
 """
 import hashlib
 import json
@@ -80,6 +85,8 @@ def load(path):
     items = obj.get("items") if isinstance(obj, dict) else obj
     out = {}
     for it in items or []:
+        if isinstance(it, dict) and it.get("kind") == "metadata-confirm":
+            continue  # items to confirm are not compared (1.6.40; see the module docstring)
         k = key_of(it)
         it = dict(it, key=k)
         out.setdefault(k, it)
@@ -160,7 +167,11 @@ def diff(prev, cur, prev_meta=None, cur_meta=None):
     absent = [prev[k] for k in prev if k not in cur]
     resolved = [i for i in absent if rechecked(i)]
     not_rechecked = [i for i in absent if not rechecked(i)]
-    moved = [(prev[k], cur[k]) for k in cur if k in prev and prev[k].get("footnote") != cur[k].get("footnote")]
+    # a finding moved only when both files give it a footnote (1.6.40): a metadata finding written
+    # before 1.6.40 has none, and its first footnote is not a move
+    moved = [(prev[k], cur[k]) for k in cur if k in prev
+             and prev[k].get("footnote") not in (None, "") and cur[k].get("footnote") not in (None, "")
+             and prev[k].get("footnote") != cur[k].get("footnote")]
     return {"new": new, "still_open": still, "resolved": resolved, "not_rechecked": not_rechecked, "renumbered": moved}
 
 

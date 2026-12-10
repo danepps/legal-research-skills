@@ -22,6 +22,10 @@
 //   zotero            as "baseline" with args.zoteroHits / zoteroLookupPath set: the matched
 //                     secondary source never reaches an existence agent, the verify and support
 //                     prompts carry its text path, and no agent prompt tells anyone to search Zotero
+//   metadata          (T15) existence agents return an evidenced metadata finding longer than 200
+//                     characters (key with "harv"), a "confirm:" note (key with "federalism") and an
+//                     untagged finding (key with "cal l rev"); the verify agent returns one evidenced
+//                     metadata finding (META_VERIFY_TEXT, also written in test_workflow_metadata_items.py)
 import fs from 'node:fs'
 const [,, wfPath, argsPath, scenario = 'baseline'] = process.argv
 const src = fs.readFileSync(wfPath, 'utf8').replace(/^export const meta/m, 'const meta')
@@ -44,6 +48,16 @@ const log = (m) => logs.push(m)
 const parallel = async (fns) => Promise.all(fns.map((f) => f()))
 const ids = (prompt, re) => [...prompt.matchAll(new RegExp(re.source, 'g'))].map((m) => Number(m[1]))
 const labels = []
+// scenario "metadata" (T15): the stub texts. The test reads LONG back from the printed
+// secondaryExistence; META_VERIFY_TEXT is written in both files.
+const META_LONG = 'The draft gives the first page as 815, but the table of contents the journal itself publishes for volume 110 lists The Taxing Power Reconsidered as beginning at page 851 of the March 1997 issue, so the first page appears transposed and the pincite 820 would fall before the article begins; check the printed first page [source: https://journal.example/doe]'
+const META_VERIFY_TEXT = 'The draft gives 1819; the reporter page dates the decision March 6, 1819, so the year stands but the parallel cite reads 4 Wheat. 316 [source: https://reporter.example/mcculloch]'
+const metadataSecondary = (key) => {
+  if (key.includes('harv')) return { identified: 'https://journal.example/doe (table of contents)', metadataFindings: [{ text: META_LONG, differs: true }] }
+  if (key.includes('federalism')) return { identified: 'Search results: a library catalogue record', note: 'confirm: the edition; a catalogue lists a 3d ed. (2014).' }
+  if (key.includes('cal l rev')) return { identified: 'https://lawreview.example/poe', metadataFindings: [{ text: 'Year may be 2022: a search snippet lists vol. 95, issue 2, as May 2022.', differs: true }] }
+  return {}
+}
 const evidence = (extra = {}) => ({ posture: 'holding', locator: 'p. 436', sourceText: 'the power to tax involves the power to destroy', reason: 'stub', basis: 'authoritative-reproduction', claimBasis: 'anchor.sentence', ...extra })
 const adverseFor = (id) => (id === 0 ? 'not_supported' : id === 1 ? 'contradicted' : 'supported')
 const supportVerdict = (id) => {
@@ -74,7 +88,7 @@ async function agent(prompt, opts) {
     if (scenario === 'segment-id-stuck') return { resolutions: units.map((id) => ({ id, footnote: 5, quote: 'q', source: 'Id.', kind: 'unknown', pincite: '' })) }
     return { resolutions: units.map((id) => ({ id, footnote: 1, quote: 'q', source: 'McCulloch v. Maryland, 17 U.S. (4 Wheat.) 316, 431 (1819)', kind: 'case', pincite: '431' })) }
   }
-  if (L.startsWith('exist-secondary')) return { sources: [...prompt.matchAll(/- key (.+?) \| /g)].map((m) => ({ key: m[1], exists: true, basis: 'web' })) }
+  if (L.startsWith('exist-secondary')) return { sources: [...prompt.matchAll(/- key (.+?) \| /g)].map((m) => ({ key: m[1], exists: true, basis: 'web', ...(scenario === 'metadata' ? metadataSecondary(m[1]) : {}) })) }
   // The fixture's real captions and dates (2026-11-23): the workflow now compares the draft's case
   // name and year with what the lookup returns, so a placeholder "X v. Y" would be a finding.
   if (L.startsWith('exist')) {
@@ -92,6 +106,7 @@ async function agent(prompt, opts) {
     const qids = ids(prompt, /\[id (\d+)\]/)
     const sids = ids(prompt, /\[support id (\d+)\]/)
     return { sourceKey: key, sourceIdentified: 'CourtListener', fetchBasis: 'authoritative-reproduction',
+      ...(scenario === 'metadata' ? { metadataFindings: [{ text: META_VERIFY_TEXT, differs: true }] } : {}),
       verdicts: qids.map((id) => ({ id, verdict: scenario === 'sweep' ? 'unverifiable' : 'verbatim', severity: 'low', basis: 'authoritative-reproduction' })),
       supportVerdicts: sids.map((id) => ({ ...supportVerdict(id), sourceKey: scenario === 'bad-results' ? 'wrong-source' : key })) }
   }
@@ -129,6 +144,7 @@ const result = {
   ledger: Object.fromEntries(out.ledger.map((x) => [`${x.n}:${x.i}`, x.d])),
   findings: out.support.map((f) => ({ id: f.id, verdict: f.verdict, first: f.firstVerdict, artifact: !!f.artifact, unaudited: !!f.unaudited, rejected: !!f.rejected, reverified: !!f.reverified, claim: f.claim, claimBasis: f.claimBasis, claimNote: f.claimNote || '' })),
   items: out.findings.items.filter((i) => i.kind.startsWith('support')).map((i) => [i.kind, i.verdict, i.footnote]),
+  allItems: out.findings.items,
   exported: out.findings.support,
   spend: out.spend,
   counts: { verbatim: out.counts.verbatim, unverifiable: out.counts.unverifiable, quotesNotChecked: out.counts.quotesNotChecked },
