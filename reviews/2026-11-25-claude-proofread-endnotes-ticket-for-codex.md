@@ -51,7 +51,7 @@ In a draft whose notes are endnotes, the endnotes are where the citations live. 
 
 ## Constraints
 
-Work only inside this worktree. Do not read or change the main checkout at `/Users/dan/ClaudeCode/legal-research-skills`, the sibling worktree `lrs-redline`, the private skills, or the Dubitante app. No git command that writes; Claude commits. No installs; standard-library Python only. Synthetic test documents only, never a real draft. Do not delete or overwrite any tracked or pre-existing file, other than editing the files this change needs; the test suite's own cleanup of temporary fixtures, and cleanup of temporary files your new tests create, is fine inside this worktree's scratch and temp locations. Do not weaken an existing test. Where the ticket leaves a design fork open, take the conservative option, record it under departures, and keep going.
+Work only inside this worktree. Do not read or change the main checkout of this repository, the sibling worktree `lrs-redline`, the private skills, or the Dubitante app. No git command that writes; Claude commits. No installs; standard-library Python only. Synthetic test documents only, never a real draft. Do not delete or overwrite any tracked or pre-existing file, other than editing the files this change needs; the test suite's own cleanup of temporary fixtures, and cleanup of temporary files your new tests create, is fine inside this worktree's scratch and temp locations. Do not weaken an existing test. Where the ticket leaves a design fork open, take the conservative option, record it under departures, and keep going.
 
 ## Report back
 
