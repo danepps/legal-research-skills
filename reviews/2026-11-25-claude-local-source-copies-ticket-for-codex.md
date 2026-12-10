@@ -18,7 +18,7 @@ Many users already have the PDFs: articles downloaded from HeinOnline or Westlaw
 ## Decisions already made (Dan, 2026-11-25)
 
 - This goes in the public plugin, both the Claude Code skill and the Codex skill.
-- It is not to be ported to the private skills. Do not touch `~/ClaudeCode/research-skills-private`. Claude records the divergence in `PUBLIC-VERSIONS.md` after review.
+- It is not to be ported to the private skills. Do not touch the private skills. Claude records the divergence in `PUBLIC-VERSIONS.md` after review.
 
 ## Scope defaults (Claude's, not yet confirmed by Dan; build to these and flag disagreement)
 

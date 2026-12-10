@@ -58,7 +58,7 @@ Report, without building it, what other text of a `.docx` the extractors still n
 
 ## Constraints
 
-Work only inside this worktree. Do not read or change the main checkout at `/Users/dan/ClaudeCode/legal-research-skills`, the private skills, or the Dubitante app. No git command that writes; Claude commits. No installs; standard-library Python only. Synthetic test documents only, never a real draft. Do not delete or overwrite any tracked or pre-existing file; the test suite's own cleanup of temporary fixtures it creates, and cleanup of temporary files your new tests create, is fine inside this worktree's scratch and temp locations. Do not weaken an existing test.
+Work only inside this worktree. Do not read or change the main checkout of this repository, the private skills, or the Dubitante app. No git command that writes; Claude commits. No installs; standard-library Python only. Synthetic test documents only, never a real draft. Do not delete or overwrite any tracked or pre-existing file; the test suite's own cleanup of temporary fixtures it creates, and cleanup of temporary files your new tests create, is fine inside this worktree's scratch and temp locations. Do not weaken an existing test.
 
 ## Report back
 

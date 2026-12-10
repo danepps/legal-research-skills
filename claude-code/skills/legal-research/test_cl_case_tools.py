@@ -110,5 +110,70 @@ check("citing: treatment_probe and name_search_treatment_probe come before recen
       keys.index("treatment_probe") < keys.index("recent_citing") and keys.index("name_search_treatment_probe") < keys.index("recent_citing"))
 check("citing: the treatment row is inside the first 3,500 bytes", "declined to follow Mathews" in text[:3500])
 
+# docket entries: the v4 API returns `count` as a URL (the query with count=on), not a number
+# (seen live 2026-12-10). history compared it to integers: the empty-docket fallback never ran and
+# a docket with entries raised TypeError.
+COUNT_URL = "https://www.courtlistener.com/api/rest/v4/docket-entries/?count=on&docket=7"
+entry = lambda n: {"entry_number": n, "date_filed": "2021-01-%02d" % n, "description": "ORDER", "recap_documents": []}
+
+
+def stub_request(pages, total=None, fail_count=False):
+    calls = []
+
+    def fake(url, data=None, timeout=45, retries=3):
+        calls.append(url)
+        if "count=on" in url:
+            if fail_count:
+                raise ValueError("count refused")
+            return {"count": total}
+        return pages[sum(1 for c in calls if "count=on" not in c) - 1]
+    return fake, calls
+
+
+real_request = clt.request
+try:
+    clt.request, calls = stub_request([{"count": COUNT_URL, "next": None, "results": [entry(1), entry(2)]}], total=2)
+    got = clt.fetch_entries(7, "2021-01-01", 40)
+    check("entries: a URL count is followed to the number", got[0] == 2 and len(got[1]) == 2 and got[2] is False)
+    check("entries: one page call and one count call", len(calls) == 2 and calls[1] == COUNT_URL)
+    clt.request, calls = stub_request([{"count": COUNT_URL, "next": None, "results": []}], total=0)
+    check("entries: an empty docket gives total 0 and no rows", clt.fetch_entries(7, "2021-01-01", 40) == (0, [], False))
+    clt.request, calls = stub_request([{"count": COUNT_URL, "next": None, "results": [entry(k) for k in range(1, 31)]}], total=30)
+    got = clt.fetch_entries(7, "2021-01-01", 10)
+    check("entries: a page longer than the cap is cut and marked as having more", got[0] == 30 and len(got[1]) == 10 and got[2] is True)
+    clt.request, calls = stub_request([{"count": COUNT_URL, "next": "https://www.courtlistener.com/next", "results": [entry(k) for k in range(1, 11)]}], fail_count=True)
+    got = clt.fetch_entries(7, "2021-01-01", 10)
+    check("entries: no total and pages left unread -> total None, more True", got[0] is None and got[2] is True)
+    clt.request, calls = stub_request([{"count": COUNT_URL, "next": None, "results": [entry(1)]}], fail_count=True)
+    check("entries: no total but everything read -> total is the rows read", clt.fetch_entries(7, "2021-01-01", 40)[0] == 1)
+    clt.request, calls = stub_request([{"count": 3, "next": None, "results": [entry(1), entry(2), entry(3)]}])
+    check("entries: an integer count is still accepted, with no extra call", clt.fetch_entries(7, "2021-01-01", 40)[0] == 3 and len(calls) == 1)
+    check("entry_total: junk is None", clt.entry_total(True) is None and clt.entry_total("http://x/?count=on") is None and clt.entry_total(None) is None)
+    # end to end: history on a district case whose docket has entries (the case that raised TypeError)
+    def route(url, data=None, timeout=45, retries=3):
+        if "/clusters/" in url:
+            return {"id": 1, "case_name": "Doe v. Roe", "date_filed": "2021-01-01", "docket_id": 7, "citations": []}
+        if "/dockets/" in url:
+            return {"id": 7, "court_id": "nysd", "docket_number": "1:20-cv-01234"}
+        if "count=on" in url:
+            return {"count": 2}
+        if "/docket-entries/" in url:
+            return {"count": COUNT_URL, "next": None, "results": [entry(1), dict(entry(2), description="NOTICE OF APPEAL")]}
+        return {"count": 0, "results": []}
+    clt.request = route
+    saved_rc = clt.resolve_cluster
+    clt.resolve_cluster = lambda case, name=None, year=None: {"cluster_id": 1, "case_name": "Doe v. Roe", "date_filed": "2021-01-01", "how": "stub"}
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+            rc = clt.cmd_history(argparse.Namespace(case="1", name=None, year=None, max_entries=150, max_other=12, limit=10, json=True))
+    finally:
+        clt.resolve_cluster = saved_rc
+    out = buf.getvalue()
+    check("history: a docket with entries runs to the end", rc == 0)
+    check("history: the count is the number and both entries were read", '"entries_after_decision": 2' in out and '"entries_read": 2' in out and '"truncated": false' in out)
+finally:
+    clt.request = real_request
+
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)

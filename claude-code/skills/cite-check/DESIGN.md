@@ -101,8 +101,7 @@ read the way the 2026-07-12 practice run was, with every finding checked against
 
 ## Addendum 2026-10-27 — cost, measured
 
-The first live run of the support pass (2026-10-26, footnotes 1–30 of a 293-note draft; the
-report is in `Sample/`) reported 1,989,264 subagent tokens across 34 agents: about 58k per agent,
+The first live run of the support pass (2026-10-26, footnotes 1–30 of a 293-note draft) reported 1,989,264 subagent tokens across 34 agents: about 58k per agent,
 against the 9k per verify source and 10k per support source the budget ladder had assumed since
 July. Every gate therefore passed, nothing degraded, and the run finished at twice its 1,000,000
 soft cap with "0 dropped for budget." The report's own "couldn't check" section showed where the
