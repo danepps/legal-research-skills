@@ -29,7 +29,14 @@
 import fs from 'node:fs'
 const [,, wfPath, argsPath, scenario = 'baseline'] = process.argv
 const src = fs.readFileSync(wfPath, 'utf8').replace(/^export const meta/m, 'const meta')
-const fn = new Function('args', 'budget', 'agent', 'parallel', 'phase', 'log', 'pipeline', `return (async () => { ${src} })()`)
+const fn = new Function('args', 'budget', 'agent', 'parallel', 'phase', 'log', 'pipeline', 'workflow', `return (async () => { ${src} })()`)
+// (T14) workflow({ scriptPath }): runs a child script (a data module from workflow_data.py) the
+// way the main script is run, with no hooks, and returns its value. HARNESS_NO_WORKFLOW=1 passes
+// no hook, as a Claude Code without workflow() would.
+const workflow = process.env.HARNESS_NO_WORKFLOW === '1' ? undefined : async ({ scriptPath }) => {
+  const body = fs.readFileSync(scriptPath, 'utf8').replace(/^export const meta/m, 'const meta')
+  return new Function(`return (async () => { ${body} })()`)()
+}
 const args = JSON.parse(fs.readFileSync(argsPath, 'utf8'))
 let spent = 0
 let currentPhase = ''
@@ -133,7 +140,7 @@ async function agent(prompt, opts) {
   if (opts.phase === 'Report') { if (process.env.REPORT_PROMPT_OUT) fs.writeFileSync(process.env.REPORT_PROMPT_OUT, prompt); return { report: '# report' } }
   throw new Error('unstubbed agent ' + L)
 }
-const out = await fn(args, budget, agent, parallel, phase, log, null)
+const out = await fn(args, budget, agent, parallel, phase, log, null, workflow)
 const result = {
   scenario,
   phases,

@@ -272,3 +272,15 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   coverage: a partial pass leaves them "not rechecked". A finding whose draft text was edited
   (a corrected quotation or cite) has no key in common with what a partial pass checked, so only
   a complete whole-draft run (`all`) resolves it.
+
+**Why the whole-draft lists travel in a data module (1.6.41).** Narrowing in the workflow means
+the lead passes the same whole-draft `ledger`, `secondaryCites` and `supportUnits` on every pass,
+and writing a tool call is model output: two partial passes on 2026-12-10 spent about twelve and
+a half minutes and about six minutes writing calls of 305,064 and 135,093 characters before the
+workflow began, with nothing on the run page. A workflow script cannot read files, so
+`scripts/workflow_data.py` writes the three lists into a workflow script file as one ASCII JSON
+literal, the lead passes only its path and the lists' lengths (`dataPath`, `dataCounts`), and the
+workflow loads it with `workflow({ scriptPath })` before its argument checks, refusing a module
+that holds anything else or whose lengths differ. The lists arrive as the scripts wrote them, with
+no copy to slip, whatever the draft's size; the partial-pass narrowing above is unchanged. Inline
+lists are still accepted, and a Claude Code without `workflow()` is told to launch with them.

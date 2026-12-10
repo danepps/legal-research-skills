@@ -2,6 +2,66 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.41 (2026-12-10)
+
+`cite-check`: the whole-draft lists reach the workflow in a data module that a script writes, so
+the lead session no longer retypes them into the Workflow call. No Codex skill changed; the
+companion Codex version stays **1.7.11**. A search of `codex/` for `secondaryCites`,
+`supportUnits` and `cite-check.workflow` finds nothing: the Codex cite-check package has no
+workflow script and no step that writes these lists into a call.
+
+Why: in two partial cite-checks run on 2026-12-10 in the Dubitante beta 0.1.4, the lead session
+ran the step-3 scripts and then wrote every list into the Workflow call, and nothing reached the
+run's events until the call was complete. Run 1 (notes 3, 7, 8, 9) wrote a 305,064-character call
+(`supportUnits` 165,837, `ledger` 85,958, `secondaryCites` 39,521, `formChecks` 5,472) about
+twelve and a half minutes after its last event; run 2 (notes 8 and 10) wrote 135,093 characters
+(`supportUnits` empty) about six minutes after it. The workflow itself then took about a minute
+and a half. Because the workflow narrows each list itself (1.6.38), these lists are whole-draft
+on every pass, so a two-note pass copied as much as a whole-draft one. A workflow script cannot
+read files; it can run another script with `workflow({ scriptPath })`.
+
+- New script, `scripts/workflow_data.py OUT --ledger LEDGER_ARGS.json [--support
+  SUPPORT_ARGS.json]`: writes `OUT` (refusing an existing file, never overwriting) as the line
+  `export const meta = {...}`, then `return ` and one JSON object holding `ledger` and
+  `secondaryCites` (from `citation_ledger.py --compact`'s `instances` and `secondary`) and, with
+  `--support`, `supportUnits` (from `prepare_support_units.py --compact`'s `units`), written with
+  ASCII escapes so no character in a cite (U+2028 included) can end a line or the string. It
+  prints `{"dataPath": ..., "dataCounts": {...}}`.
+- `cite-check.workflow.js`: two new arguments, `dataPath` (an absolute path, on the `scratchDir`
+  rule) and `dataCounts` (an object). Given `dataPath`, the workflow loads the module before its
+  argument checks and refuses, before any agent starts and with 'No agent was started': a bad
+  `dataPath` or `dataCounts`; lists given inline as well; a module that is not an object, holds a
+  key other than the three lists, or holds a list whose length differs from `dataCounts` (or
+  `dataCounts` naming a list the module lacks); a module that fails to load; and a Claude Code
+  with no `workflow()` hook, which is told to launch again with the lists inline. The loaded
+  lists then go through the existing checks unchanged. Without `dataPath`, inline lists are
+  accepted exactly as before.
+- `SKILL.md`: step 3 runs `workflow_data.py` after the ledger and support commands (`--support`
+  only with support on); step 4's template passes `dataPath` and `dataCounts` in place of
+  `ledger`, `secondaryCites` and `supportUnits`; the partial-pass passages say the lists are
+  still whole-draft and unfiltered, now in the module, never retyped; the arguments paragraph
+  gives the inline fallback for the 'no workflow() hook' refusal. `DESIGN.md`: one paragraph
+  after the 1.6.38 addendum.
+- Tests: `scripts/test_workflow_data.py` (new), on the fixture of `test_workflow_support.py`
+  with support on: the module round-trips (ASCII file; equal lists after evaluation, including a
+  cite with curly quotation marks, U+2028, a backslash and `</script>`; right counts; a second
+  run on the same file is refused and leaves it unchanged); the harness result for scenario
+  `baseline` is identical with inline lists and with `dataPath`, for the whole draft and for a
+  partial pass of note 2; and five refusals. `scripts/workflow_harness.mjs` gains a `workflow`
+  hook that runs a child script as it runs the main one (none when `HARNESS_NO_WORKFLOW=1`).
+  `test_workflow_args.py` and the other programs pass unchanged.
+- Checked on the Mac before the build (2026-12-10, Claude Code 2.1.341, a headless session
+  started with the app's flags: `-p`, the app's tool list, permission mode `acceptEdits`, model
+  `sonnet`): a Workflow launched by `scriptPath` loaded a 283,195-byte module built from run 1's
+  files through `workflow({ scriptPath: args.dataPath })` and returned an object with `ledger`
+  280, `secondaryCites` 155, `supportUnits` 211 and the right first instance, with no permission
+  question; the child took 29 ms, and 43 ms from a folder whose name has a space and an em dash,
+  and the whole headless session 9 and 13 seconds.
+  The session wrote only `task_started`, `task_updated` and `task_notification` events for the
+  parent workflow, nothing separate for the child. Not checked: the app's own run boundary
+  (sandbox) around the CLI, and what the app's event reader shows; nor a real cite-check run
+  with this version.
+
 ## 1.6.40 (2026-12-10)
 
 `cite-check`: a metadata finding in the findings export names its footnote, find-string and
