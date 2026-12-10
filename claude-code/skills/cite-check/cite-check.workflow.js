@@ -54,6 +54,41 @@ const isCount = (v) => (typeof v === 'number' || (typeof v === 'string' && /^\d+
 // non-empty string is truthy), and support is the costliest pass (2026-11-23, as proofread 1.6.11).
 const flagOn = (v) => v === true || v === 'true'
 const flagOff = (v) => v === false || v === 'false'
+// Data module (T14, 1.6.41). The lead session used to copy ledger, secondaryCites and
+// supportUnits from the step-3 files into the Workflow call, and writing a call is model output:
+// on 2026-12-10 a partial pass over four notes spent about twelve and a half minutes writing a
+// 305,064-character call before this script began. scripts/workflow_data.py now writes those
+// lists into a workflow script file as one JSON literal and prints its path and the lists'
+// lengths; the lead passes them as dataPath and dataCounts, and the lists are loaded here with
+// workflow({ scriptPath }), byte for byte as the scripts wrote them. Without dataPath, inline
+// lists are accepted exactly as before; a Claude Code with no workflow() hook is told to launch
+// again with them inline. Every refusal here comes before any agent starts.
+const DATA_KEYS = ['ledger', 'secondaryCites', 'supportUnits']
+const isAbsPath = (p) => typeof p === 'string' && /^\/+[^/]/.test(p.trim()) && !/["`$\\\n\r]/.test(p) // the scratchDir rule
+if (isObj(A) && A.dataPath != null) {
+  const refuse = (problem) => { throw new Error(`cite-check workflow: unusable arguments (${problem}). No agent was started. Launch the workflow again with args as a JSON object built from the step-3 output.`) }
+  if (!isAbsPath(A.dataPath)) refuse('dataPath must be the absolute path workflow_data.py printed, with no double quote, backtick, dollar sign, backslash or line break')
+  if (!isObj(A.dataCounts)) refuse('dataCounts must be the object workflow_data.py printed beside dataPath')
+  const both = DATA_KEYS.filter((k) => A[k] != null)
+  if (both.length) refuse(`${both.join(', ')} given inline as well as in dataPath; give the lists in dataPath or inline, not both`)
+  if (typeof workflow !== 'function') throw new Error('cite-check workflow: this Claude Code cannot load dataPath (no workflow() hook). No agent was started. Launch the workflow again with ledger, secondaryCites and supportUnits inline, as step 4 says.')
+  let data
+  try { data = await workflow({ scriptPath: A.dataPath }) } catch (e) {
+    throw new Error(`cite-check workflow: could not load dataPath (${(e && e.message) || e}). No agent was started. Check that dataPath is the file workflow_data.py wrote and launch again, or launch the workflow again with ledger, secondaryCites and supportUnits inline, as step 4 says.`)
+  }
+  if (!isObj(data)) refuse(`the module at dataPath returned ${Array.isArray(data) ? 'a list' : data === null ? 'null' : typeof data}, not an object holding ledger, secondaryCites and supportUnits`)
+  const extra = Object.keys(data).filter((k) => !DATA_KEYS.includes(k))
+  if (extra.length) refuse(`the module at dataPath holds ${extra.map((k) => `key ${k}`).join(', ')}; it may hold only ledger, secondaryCites and supportUnits`)
+  const notList = DATA_KEYS.filter((k) => k in data && !Array.isArray(data[k]))
+  if (notList.length) refuse(`the module at dataPath holds ${notList.join(', ')} that is not a list`)
+  const countProblems = []
+  for (const k of DATA_KEYS) {
+    if (k in data && !(isCount(A.dataCounts[k]) && Number(A.dataCounts[k]) === data[k].length)) countProblems.push(`${k} has ${data[k].length} in the module but dataCounts gives ${JSON.stringify(A.dataCounts[k])}`)
+  }
+  for (const k of Object.keys(A.dataCounts)) if (!(k in data)) countProblems.push(`dataCounts gives ${k}, which the module does not hold`)
+  if (countProblems.length) refuse(`dataPath and dataCounts do not match: ${countProblems.join('; ')}. Copy dataPath and dataCounts as workflow_data.py printed them`)
+  A = { ...A, ...data }
+}
 const argProblems = []
 if (!isObj(A)) argProblems.push('args is missing or is not an object')
 else {
@@ -80,6 +115,8 @@ else {
   else if (Array.isArray(A.unitNotes) && A.unitNotes.some((p) => !Array.isArray(p) || p.length !== 2)) argProblems.push('unitNotes must be a list of [id, footnote] pairs')
   for (const k of ['formChecks', 'zoteroHits', 'sourceHits', 'sourceLookupSummary', 'costModel']) if (A[k] != null && !isObj(A[k])) argProblems.push(`${k} must be an object`)
   if (A.scratchDir != null && (typeof A.scratchDir !== 'string' || !/^\/+[^/]/.test(A.scratchDir.trim()) || /["`$\\\n\r]/.test(A.scratchDir))) argProblems.push('scratchDir must be the absolute path of a folder, with no double quote, backtick, dollar sign, backslash or line break')
+  if (A.dataPath != null && !isAbsPath(A.dataPath)) argProblems.push('dataPath must be the absolute path workflow_data.py printed')
+  if (A.dataCounts != null && (!isObj(A.dataCounts) || A.dataPath == null)) argProblems.push('dataCounts must be the object workflow_data.py printed, given with dataPath')
 }
 if (argProblems.length) throw new Error(`cite-check workflow: unusable arguments (${argProblems.join('; ')}). No agent was started. Launch the workflow again with args as a JSON object built from the step-3 output.`)
 const EXTRACT_PATH = A.extractPath || ''

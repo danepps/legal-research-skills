@@ -338,6 +338,20 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_support_units.py
 python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_support_units.py "<scratch>/extract.json" --compact > "<scratch>/support_args.json"
 ```
 
+Then write the lists into the data module the workflow loads (1.6.41; `--support` only with
+`support:true`):
+
+```
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/workflow_data.py "<scratch>/cite-check-data.workflow.js" \
+    --ledger "<scratch>/ledger_args.json" --support "<scratch>/support_args.json"
+```
+
+It prints one line, `{"dataPath": "<absolute path>", "dataCounts": {"ledger": N, "secondaryCites": M,
+"supportUnits": K}}` (`supportUnits` only with `--support`): pass both, exactly as printed, as
+`dataPath` and `dataCounts` (step 4). The ledger, the secondary sources and the support units go
+to the workflow in that file; never retype them into the call. It refuses an existing file
+rather than overwrite it; on a second run in the same scratch folder, give a new name.
+
 **Local copies pre-lookup (before Zotero; also runs with `zotero:false`).**
 Use the resolved step-1b source plan, including an explicit web-only choice. It
 freezes the folder decision so a newly saved default cannot change this run.
@@ -434,8 +448,9 @@ The first prints `unit_count`, `in_scope_pincited`, `whole_work`, `by_kind`, `un
 default scope will NOT read — say the number at deliver time. `units_without_anchor` should be
 0; a non-zero count means footnote markers the body parser could not place (the extractor
 warns). The `--compact` file holds the `units` array the workflow takes as `supportUnits`.
-For a partial pass, pass the whole `supportUnits` array as for any run: with `footnotes` given
-(step 4) the workflow keeps only the units in the chosen notes itself (1.6.38). (`--footnotes
+For a partial pass, the whole `supportUnits` array goes into the data module as for any run
+(`workflow_data.py --support`, never retyped): with `footnotes` given (step 4) the workflow keeps
+only the units in the chosen notes itself (1.6.38). (`--footnotes
 45-80` on this script still prints those notes' support unit ids, for a look before launching.)
 
 `citation_ledger.py` prints instance_count / by_kind / unique_secondary_cites / unresolved_xrefs.
@@ -467,7 +482,8 @@ It prints `unit_ids` and `footnotes`: pass them, exactly as printed, as `unitIds
 `footnotes` given, an empty `unitIds` checks no quotation. The workflow refuses `unitIds` without
 `footnotes` before any agent starts; if it does, pass the `footnotes` list printed beside
 `unit_ids` and launch again. For the whole draft, leave both out. Pass every other array (`caseCites`, `supraProblems`, `formChecks`,
-`ledger`, `secondaryCites`, `supportUnits`) for the WHOLE draft, unfiltered: the workflow keeps
+`ledger`, `secondaryCites`, `supportUnits`) for the WHOLE draft, unfiltered (the last three in the
+data module `workflow_data.py` wrote, never retyped; step 4): the workflow keeps
 each to the chosen notes itself (1.6.38), from the note each item carries, so that existence,
 case name and year, supra, form, secondary sources, section J, and subsequent history and
 treatment cover those notes only. Earlier notes stay in the ledger as context, so an `Id.`, supra
@@ -526,14 +542,13 @@ Workflow({
     caseCites:     <extract.unique_case_cites>,        // array
     supraProblems: <extract.supra_problem_candidates>, // array
     formChecks:    <extract.form_checks>,              // typeface + short forms (whole block)
-    ledger:        <ledger_args.instances>,            // every citation instance (compact form)
-    secondaryCites:<ledger_args.secondary>,            // unique unquoted secondary sources
+    dataPath:      "<dataPath from workflow_data.py>", // the module holding ledger, secondaryCites (and supportUnits)
+    dataCounts:    <dataCounts from workflow_data.py>, // e.g. { "ledger": 280, "secondaryCites": 155 }
     unitIds:       <null | [unit_ids from --footnotes]>, // partial pass only, always with footnotes; [] is a valid answer
     footnotes:     <null | [footnotes from --footnotes]>, // partial pass only: every pass keeps to these notes
     deep:          false,
     history:       true,                               // false only if the user asks to skip subsequent history / treatment
     support:       false,                              // OPT-IN: true only when the user asks for proposition support
-    supportUnits:  <support_args.units>,               // with support:true — prepare_support_units.py --compact
     supportScope:  "pincited",                         // "all" also reads bare whole-work cites (explicit request only)
     zotero:        true,                               // false if no usable Zotero server this run
     zoteroServer:  "<from pre-flight 2.3>",            // e.g. "zotero-group" (5A) or "zotero" (personal)
@@ -555,7 +570,15 @@ step-3 values into it without rewording or trimming them. The workflow checks it
 before it starts any agent (2026-11-23): `extractPath`, `footnoteCount`, `unitCount`,
 `caseCites`, `ledger` and `secondaryCites` are required for every run (pass `[]` or `0` when the
 draft has none, never leave the key out, because each missing one would silently turn a pass
-off), `supportUnits` is required when `support` is true, and `unitIds` (a list, `[]` allowed)
+off), and `supportUnits` when `support` is true. Since 1.6.41 the three lists reach the workflow
+through `dataPath` and `dataCounts`, which replace them in the call: the workflow loads the
+module, refuses it unless it holds only those lists with the lengths `dataCounts` gives
+(`workflow_data.py` writes it so), and then checks the lists as if they had been passed. Do not
+pass `ledger`, `secondaryCites` or `supportUnits` in the call as well: lists given both ways are
+refused. If the workflow refuses with `this Claude Code cannot load dataPath (no
+workflow() hook)`, launch it once more with `ledger: <ledger_args.instances>`, `secondaryCites:
+<ledger_args.secondary>` and, with support on, `supportUnits: <support_args.units>` inline in
+place of `dataPath` and `dataCounts`, as before this version. `unitIds` (a list, `[]` allowed)
 and `footnotes` go together: each is refused without the other (for the whole draft, pass
 neither). If the arguments arrive as a
 string that does not parse, a required one is missing, or a list or object has the wrong shape,
