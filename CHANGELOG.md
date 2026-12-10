@@ -2,7 +2,7 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
-## 1.6.37 (2026-12-09)
+## 1.6.38 (2026-12-10)
 
 `cite-check`: a partial pass checks only the footnotes chosen, and a re-run calls a finding
 resolved only when it checked that thing again. No Codex skill changed; the companion Codex
@@ -50,6 +50,25 @@ re-run would have "resolved" every finding outside its notes.
   cases; `test_local_lookup.py` and `test_workflow_support.py` pass `footnotes` with their
   `unitIds`; `workflow_quote_harness.mjs` loads `--pick` units, stubs history, and returns the
   findings export.
+
+## 1.6.37 (2026-12-10)
+
+`legal-research`: `cl_case_tools.py history` works again on district, circuit and bankruptcy
+cases. No Codex skill changed; the companion Codex version stays **1.7.11**.
+
+Why: CourtListener's v4 API returns `count` on the docket-entries endpoint as a URL (the same
+query with `count=on`), not a number. `history` compared it to integers, so a docket with entries
+after the decision raised a `TypeError`, and the fallback that looks for the RECAP docket when
+the linked one is empty never ran. Confirmed by a live call on 2026-12-10.
+
+- `cl_case_tools.py`: the count URL is followed to get the number (one more call per docket). If
+  that call fails, the total is the rows read when every page was read, and otherwise unknown;
+  truncation is then judged from whether pages were left unread. The empty-docket fallback now
+  keys on no entries returned.
+- `test_cl_case_tools.py` covers the URL count, an empty docket, a capped read, a failed count
+  call, and `history` end to end on a docket with entries.
+- Repository only, not the plugin: the `Sample/` folder is removed, and personal paths and
+  library names are taken out of six files under `reviews/`.
 
 ## 1.6.36 (2026-12-06)
 

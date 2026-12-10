@@ -233,7 +233,7 @@ for the completed Codex patch. No code changed after the passing test run.
 
 The hook repeated the same failure after those reads. Read-only inspection of
 `~/.codex/hooks.json` and its configured
-`/Users/dan/ClaudeCode/research-skills-private/codex/hooks/quote_guard.py`
+quote-guard hook script (outside this repository)
 identified the cause: `snapshot()` scans the whole workspace; `handle()` treats
 all files changed since its baseline, plus pending files, as deliverables without
 distinguishing concurrent authors; and `local_source()` refuses a changed file

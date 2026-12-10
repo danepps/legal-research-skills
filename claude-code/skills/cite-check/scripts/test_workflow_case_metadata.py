@@ -196,7 +196,7 @@ with tempfile.TemporaryDirectory() as td:
 
     print("findings_diff.py with the new kind")
     prev = {"items": r["items"]}
-    # 1.6.37: the current file carries the run's coverage export, as SKILL.md saves it; without
+    # 1.6.38: the current file carries the run's coverage export, as SKILL.md saves it; without
     # it, nothing but support and history items can be called resolved
     fixed = {"items": [i for i in r["items"] if not (i["kind"] == "case-metadata" and i["field"] == "name")],
              "coverage": r["findings"]["coverage"]}

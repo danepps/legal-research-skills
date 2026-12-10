@@ -435,7 +435,7 @@ default scope will NOT read — say the number at deliver time. `units_without_a
 0; a non-zero count means footnote markers the body parser could not place (the extractor
 warns). The `--compact` file holds the `units` array the workflow takes as `supportUnits`.
 For a partial pass, pass the whole `supportUnits` array as for any run: with `footnotes` given
-(step 4) the workflow keeps only the units in the chosen notes itself (1.6.37). (`--footnotes
+(step 4) the workflow keeps only the units in the chosen notes itself (1.6.38). (`--footnotes
 45-80` on this script still prints those notes' support unit ids, for a look before launching.)
 
 `citation_ledger.py` prints instance_count / by_kind / unique_secondary_cites / unresolved_xrefs.
@@ -468,7 +468,7 @@ It prints `unit_ids` and `footnotes`: pass them, exactly as printed, as `unitIds
 `footnotes` before any agent starts; if it does, pass the `footnotes` list printed beside
 `unit_ids` and launch again. For the whole draft, leave both out. Pass every other array (`caseCites`, `supraProblems`, `formChecks`,
 `ledger`, `secondaryCites`, `supportUnits`) for the WHOLE draft, unfiltered: the workflow keeps
-each to the chosen notes itself (1.6.37), from the note each item carries, so that existence,
+each to the chosen notes itself (1.6.38), from the note each item carries, so that existence,
 case name and year, supra, form, secondary sources, section J, and subsequent history and
 treatment cover those notes only. Earlier notes stay in the ledger as context, so an `Id.`, supra
 or short form in a chosen note still resolves to its antecedent; the antecedent is read, not
@@ -679,7 +679,7 @@ support, findings, spend, … }`.
   prints a "Since the last report" block (new / still open / resolved, keyed by content so a
   renumbered draft does not reset the count). A finding from the previous run that this run does
   not report is "resolved" only if this run checked that thing again: the `findings` object's
-  `coverage` (1.6.37), `support.read` and `history.cases` say what it checked. Everything else is
+  `coverage` (1.6.38), `support.read` and `history.cases` say what it checked. Everything else is
   listed as "not rechecked", never resolved: on a partial pass, every finding outside the chosen
   notes; support findings when this run's support pass did not run or did not read that unit.
   Save the whole `findings` object, `coverage` included: a current file without it resolves

@@ -24,7 +24,7 @@ export const meta = {
 //   footnotes:[n, ...]|null — a PARTIAL pass: the footnote numbers the user chose
 //   (prepare_units.py --footnotes prints them as `footnotes`), given with unitIds:[...] (its
 //   `unit_ids`; [] when those notes hold no quotation). Every pass then keeps to those notes
-//   (1.6.37); null or absent = the whole draft, with unitIds null or absent. A unitIds list
+//   (1.6.38); null or absent = the whole draft, with unitIds null or absent. A unitIds list
 //   WITHOUT footnotes is refused: it used to narrow the quotations alone, and [] meant the whole
 //   draft. (Replaces footnotesOnly:[lo,hi], which nothing read.)
 //   history:boolean (default true) — the subsequent-history / treatment pass
@@ -66,7 +66,7 @@ else {
   else if (A.supportUnits != null && !Array.isArray(A.supportUnits)) argProblems.push('supportUnits must be a list')
   if (A.supraProblems != null && (!Array.isArray(A.supraProblems) || A.supraProblems.some((x) => !isObj(x)))) argProblems.push('supraProblems must be a list of objects')
   if (A.unitIds != null && (!Array.isArray(A.unitIds) || A.unitIds.some((i) => !isCount(i)))) argProblems.push('unitIds must be null or a list of unit ids')
-  // A partial pass (1.6.37): the footnote numbers, with the unit ids printed beside them. An
+  // A partial pass (1.6.38): the footnote numbers, with the unit ids printed beside them. An
   // empty unitIds list then checks no quotation; it never stands for the whole draft.
   // A unitIds list without footnotes is refused: that call used to narrow the quotations alone
   // and check every other citation in the draft, and an empty list meant the whole draft.
@@ -87,7 +87,7 @@ const DRAFT_NAME = A.draftName || 'draft'
 const UNIT_COUNT = Number(A.unitCount) || 0
 const FOOTNOTE_COUNT = Number(A.footnoteCount) || 0
 const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-// Partial pass (1.6.37). A review of 1.6.36 found that only the quotations were narrowed: every
+// Partial pass (1.6.38). A review of 1.6.36 found that only the quotations were narrowed: every
 // other pass ran on, and reported, the whole draft, and an empty unitIds list (the chosen notes
 // hold no quotation) became the whole draft. The chosen footnotes now come as their own argument,
 // and every list below is narrowed HERE, from the note each item carries, rather than by the lead
@@ -1488,7 +1488,7 @@ for (const x of LEDGER) {
   const nameCompared = !!(parts.name && caption && !popular) && cmNameMatches(parts.name, caption) != null
   const nameOff = !!(parts.name && caption && !popular && cmNameMatches(parts.name, caption) === false)
   const yearOff = !!(parts.year && year && parts.year !== year)
-  // What was compared, flagged or not, for the findings export's coverage (1.6.37): the cite and
+  // What was compared, flagged or not, for the findings export's coverage (1.6.38): the cite and
   // the draft's own name / year, as findings_diff.key_of keys a case-metadata item.
   if (nameCompared || (parts.year && year)) cmCompared.push({ cite: x.case, ...(nameCompared ? { name: parts.name } : {}), ...(parts.year && year ? { year: parts.year } : {}) })
   if (!nameOff && !yearOff) continue
@@ -2771,7 +2771,7 @@ const counts = {
     notChecked: historyUnchecked.length,
   },
 }
-// A partial pass names its notes beside the counts, which describe those notes only (1.6.37).
+// A partial pass names its notes beside the counts, which describe those notes only (1.6.38).
 if (PARTIAL_NOTES) counts.footnotesChecked = PARTIAL_NOTES
 
 // ---- every limit says what it was (2026-11-23) ---------------------------------------------
@@ -2869,7 +2869,7 @@ const supraReport = SUPRA_PROBLEMS.map((s) => `- n.${s.footnote}: "${s.claims}, 
 // A partial pass (SKILL.md passes the chosen footnotes and their unitIds) must
 // say so in the title and TL;DR: the 2026-10-26 sample run of footnotes 1–30 came back headed
 // "293 footnotes swept", which reads as a whole-draft check.
-// The selection is the chosen notes (1.6.37), whether or not they hold a quotation, and every
+// The selection is the chosen notes (1.6.38), whether or not they hold a quotation, and every
 // pass kept to them.
 const partialNotes = PARTIAL_NOTES || []
 const partialRange = (ns) => (ns.length > 1 && ns.length === ns[ns.length - 1] - ns[0] + 1 ? `${ns[0]}–${ns[ns.length - 1]}` : ns.join(', ')) // one note reads "2", not "2–2"
@@ -3144,7 +3144,7 @@ const findingItems = [
   ...treatmentFlags.map((h) => ({ kind: 'treatment', cite: h.cite, label: h.treatment.slice(0, 200) })),
 ]
 
-// Coverage for scripts/findings_diff.py (1.6.37). Before this, the diff called every earlier
+// Coverage for scripts/findings_diff.py (1.6.38). Before this, the diff called every earlier
 // finding this run did not report "resolved", whether or not this run looked at it; a partial
 // re-run then "resolved" every finding outside its notes. For each kind other than support and
 // history (which export their own coverage below), `checked` lists what reached a verdict this
@@ -3236,7 +3236,7 @@ return {
       complete: supportRan && !supportSkippedUnits.length && !supportNoVerdict.length && !supportRejected.length,
       read: supportFindings.filter((f) => READ_VERDICTS.has(f.verdict) && !f.unaudited).map((f) => ({ source: f.source, claim: f.claim })),
     },
-    coverage, // every other kind (1.6.37): what this run checked; see the comment where it is built
+    coverage, // every other kind (1.6.38): what this run checked; see the comment where it is built
   }, // for scripts/findings_diff.py — SKILL.md adds snapshotSha256 + date and saves it next to the report; `support`, `history` and `coverage` let a later diff tell "resolved" from "not rechecked"
   report: report.report,
 }

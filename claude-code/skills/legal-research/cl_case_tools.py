@@ -482,7 +482,27 @@ def merge_entries(head, tail):
     return out
 
 
+def entry_total(count):
+    """The number of matching rows, or None when it cannot be had. The v4 API returns `count` on
+    this endpoint as a URL (the same query with count=on), not a number; following it costs one
+    call. Seen live 2026-12-10. An integer is accepted too, in case that changes back."""
+    if isinstance(count, bool):
+        return None
+    if isinstance(count, int):
+        return count
+    if isinstance(count, str) and count.startswith("https://"):
+        try:
+            got = request(count)
+        except (urllib.error.URLError, urllib.error.HTTPError, ValueError):
+            return None
+        n = got.get("count") if isinstance(got, dict) else None
+        return n if isinstance(n, int) and not isinstance(n, bool) else None
+    return None
+
+
 def fetch_entries(docket_id, after, max_entries, newest_first=False):
+    """(total, entries, more): total is None when the API would not give it; more is True when
+    pages were left unread, which is what truncation is judged from when total is None."""
     out, url = [], (f"{BASE}/api/rest/v4/docket-entries/?" + urllib.parse.urlencode({
         "docket": docket_id, "date_filed__gte": after, "order_by": "-date_filed" if newest_first else "date_filed",
         "page_size": 100, "fields": "entry_number,date_filed,description,recap_documents"}))
@@ -502,7 +522,11 @@ def fetch_entries(docket_id, after, max_entries, newest_first=False):
                                "url": (BASE + d["absolute_url"]) if d.get("absolute_url") else None} for d in docs[:3]],
             })
         url = got.get("next")
-    return count, out[:max_entries]
+    more = bool(url) or len(out) > max_entries
+    total = entry_total(count)
+    if total is None and not more:
+        total = len(out)  # every page was read, so the rows in hand are the total
+    return total, out[:max_entries], more
 
 
 DOCKET_CORE_RE = re.compile(r"(?:(\d{1,2}):)?(\d{2})-([a-z]{2,3})-(\d{3,6})", re.IGNORECASE)
@@ -574,29 +598,30 @@ def cmd_history(args):
                            "docket_date_terminated": dk.get("date_terminated"), "appeal_from": dk.get("appeal_from_str") or ""})
             if level in ("district", "circuit", "bankruptcy") and date_filed:
                 docket_id, how = dk["id"], "cluster-link"
-                count, entries = fetch_entries(docket_id, date_filed, args.max_entries)
-                if count == 0:
+                count, entries, more = fetch_entries(docket_id, date_filed, args.max_entries)
+                if not entries:
                     # The cluster's docket record is often the scraper's empty twin of the RECAP
                     # docket; find the record that carries entries by court + docket number.
                     alt = find_recap_docket(dk.get("court_id"), dk.get("docket_number"))
                     if alt and alt["docket_id"] and alt["docket_id"] != dk["id"]:
-                        c2, e2 = fetch_entries(alt["docket_id"], date_filed, args.max_entries)
-                        if c2:
-                            docket_id, how, count, entries = alt["docket_id"], "recap-search", c2, e2
+                        c2, e2, m2 = fetch_entries(alt["docket_id"], date_filed, args.max_entries)
+                        if e2:
+                            docket_id, how, count, entries, more = alt["docket_id"], "recap-search", c2, e2, m2
                             origin["docket_date_terminated"] = origin.get("docket_date_terminated") or alt.get("date_terminated")
-                if count and count > len(entries):
+                truncated = more or bool(count and count > len(entries))
+                if truncated:
                     # A long post-decision docket (an interlocutory ruling in a case that ran on
                     # for years): the dispositive entries — mandate, cert. — sit at the END, so
                     # read the newest entries too rather than stopping at the cap.
-                    _, tail = fetch_entries(docket_id, date_filed, max(20, args.max_entries // 2), newest_first=True)
+                    _, tail, _ = fetch_entries(docket_id, date_filed, max(20, args.max_entries // 2), newest_first=True)
                     entries = merge_entries(entries, tail)
                     docket["read_both_ends"] = True
                 flagged = [e for e in entries if e["flags"]]
                 docket.update({"checked": True, "docket_id": docket_id, "docket_resolved_by": how, "entries_after_decision": count,
                                "entries_read": len(entries), "flagged_entries": flagged,
                                "other_entries": [e for e in entries if not e["flags"]][: args.max_other],
-                               "truncated": bool(count and count > len(entries))})
-                if count == 0:
+                               "truncated": truncated})
+                if not entries:
                     docket["note"] = ("no RECAP entries after the decision date: either nothing was filed, or the "
                                       "archive is thin for this docket — not evidence of no appeal")
             else:

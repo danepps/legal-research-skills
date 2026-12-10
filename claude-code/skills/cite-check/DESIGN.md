@@ -101,8 +101,7 @@ read the way the 2026-07-12 practice run was, with every finding checked against
 
 ## Addendum 2026-10-27 — cost, measured
 
-The first live run of the support pass (2026-10-26, footnotes 1–30 of a 293-note draft; the
-report is in `Sample/`) reported 1,989,264 subagent tokens across 34 agents: about 58k per agent,
+The first live run of the support pass (2026-10-26, footnotes 1–30 of a 293-note draft) reported 1,989,264 subagent tokens across 34 agents: about 58k per agent,
 against the 9k per verify source and 10k per support source the budget ladder had assumed since
 July. Every gate therefore passed, nothing degraded, and the run finished at twice its 1,000,000
 soft cap with "0 dropped for budget." The report's own "couldn't check" section showed where the
@@ -241,7 +240,7 @@ holds the regression cases. None came from a live run, so each is "the script al
   2026-10); they go to E, I and J.
 - **SKILL.md** quoted the history batch at 110k against the script's 350k.
 
-## Addendum 2026-12-09 — a partial pass checks only its notes; a re-run resolves only what it checked (1.6.37)
+## Addendum 2026-12-09 — a partial pass checks only its notes; a re-run resolves only what it checked (1.6.38)
 
 Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.py` and
 `scripts/test_findings_diff.py` hold the cases.
@@ -267,8 +266,8 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   `key_of` keys a finding of that kind without the verdict, and `all` when the pass covered the
   whole draft and everything it was given reached a verdict. An absent finding is resolved only
   with that coverage. Coverage is read from the CURRENT file only: a previous file written before
-  1.6.37 needs none, so the first re-run after an upgrade diffs as usual. A current file without
-  it (one written before 1.6.37, or by another tool) is unknown coverage, and its absent findings
+  1.6.38 needs none, so the first re-run after an upgrade diffs as usual. A current file without
+  it (one written before 1.6.38, or by another tool) is unknown coverage, and its absent findings
   are "not rechecked", never resolved. Supra, form and metadata findings have no per-item
   coverage: a partial pass leaves them "not rechecked". A finding whose draft text was edited
   (a corrected quotation or cite) has no key in common with what a partial pass checked, so only

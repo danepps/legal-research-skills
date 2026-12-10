@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline test of a PARTIAL cite-check pass and of the re-run diff after one (1.6.37).
+"""Offline test of a PARTIAL cite-check pass and of the re-run diff after one (1.6.38).
 
 A review of 1.6.36 found three things: an empty unitIds list (the chosen notes hold no
 quotation) became the whole draft; only the quotations were narrowed, so existence, case name
@@ -18,7 +18,7 @@ stubbed agents, and checks that:
     "not rechecked", the quotation fixed in note 2 is "resolved", note 2's form finding stays open;
   * a draft edited so that the note renumbers (a note inserted in front): the fixed finding
     still resolves;
-  * a current findings file without the coverage export (written before 1.6.37): nothing resolves;
+  * a current findings file without the coverage export (written before 1.6.38): nothing resolves;
   * the whole-draft call is unchanged, apart from the coverage export, whether `footnotes` is
     left out or null; a unitIds list without footnotes is refused before any agent starts.
 
@@ -220,11 +220,11 @@ with tempfile.TemporaryDirectory() as td:
           "every finding outside note 2 is not rechecked, none resolved (%s)" % kinds(d["not_rechecked"]))
     check("partial pass (footnotes 2)" in md and "### Not rechecked" in md, "the rendered block says so")
 
-    print("a current findings file without coverage (written before 1.6.37)")
+    print("a current findings file without coverage (written before 1.6.38)")
     old = {k: v for k, v in part["findingsExport"].items() if k != "coverage"}
     d, md = diff(fi, old)
     check(d["resolved"] == [] and len(d["not_rechecked"]) == 6, "nothing is resolved (%d not rechecked)" % len(d["not_rechecked"]))
-    check("written before 1.6.37" in md, "and the block says why")
+    check("written before 1.6.38" in md, "and the block says why")
 
     print("a note inserted in front renumbers the draft")
     ex2, args2 = prep(td, "edited", [INSERTED] + NOTES)

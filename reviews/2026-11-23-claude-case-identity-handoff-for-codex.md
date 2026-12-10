@@ -15,7 +15,7 @@ A live Claude Code cite-check run on an invented six-footnote draft, with seeded
 
 On the Claude side the cause is structural. The existence pass is given bare reporter strings and asked only whether each resolves. Nothing compares the resolved case name and date with what the draft printed. That has been true in every committed version of the skill. It is being fixed in Claude Code plugin 1.6.11 with a deterministic comparison in the workflow script.
 
-The evidence is outside this repository, on Dan's Mac Studio: `~/ClaudeCode/legal-research-app/Experiments/E0/RECORD.md`, the fixture generator `make_citecheck_fixture.py` beside it, and the run folder `runs/cite-check-20261123T194020Z/` (not committed).
+The evidence is outside this repository (not committed): an experiment record, the fixture generator `make_citecheck_fixture.py` beside it, and the run folder `runs/cite-check-20261123T194020Z/`.
 
 ## 2. The Codex skill
 

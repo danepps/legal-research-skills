@@ -27,7 +27,7 @@ with an explicit true for the corresponding check; older exports without coverag
 not rechecked. `key` is computed
 by the workflow (and recomputed here if absent) so the two sides agree. Stdlib only.
 
-Every other kind (1.6.37) follows `coverage`, which the current run exports beside `support`
+Every other kind (1.6.38) follows `coverage`, which the current run exports beside `support`
 and `history`: {"partial": bool, "footnotes": [n, ...]|null, "<kind>": {"all": bool,
 "checked": [...]}, ...}. An absent finding is resolved only if the current run checked that
 thing again: `all` true (the pass covered the whole draft and everything it was given reached a
@@ -36,7 +36,7 @@ entries are, by kind: quote {quote, source} (normalised, as in the key, without 
 existence and secondary, the cite or source key; case-metadata {cite, name?, year?} (the draft's
 own name or year that was compared). supra, form and metadata carry `all` alone, so on a
 partial pass their absent findings are not rechecked. A current file without `coverage` (every
-file written before 1.6.37) is unknown coverage: its absent findings of these kinds are listed
+file written before 1.6.38) is unknown coverage: its absent findings of these kinds are listed
 as not rechecked, never resolved. The previous file needs no coverage.
 """
 import hashlib
@@ -94,12 +94,12 @@ def _q(s, width):
 
 
 def covered(coverage, item):
-    """Was this earlier finding checked again by the current run? (1.6.37)
+    """Was this earlier finding checked again by the current run? (1.6.38)
 
     `coverage` is the current findings file's `coverage` export: per kind, `all` (the pass covered
     the whole draft and everything it was given reached a verdict) and, where a finding of the
     kind has a per-item identity, `checked` (what reached a verdict, keyed like key_of without
-    the verdict). No coverage export (a file written before 1.6.37), a kind it does not name, or
+    the verdict). No coverage export (a file written before 1.6.38), a kind it does not name, or
     an item not in `checked` means not rechecked: such a finding is never called resolved."""
     if not coverage:
         return False
@@ -128,7 +128,7 @@ def covered(coverage, item):
 
 
 def diff(prev, cur, prev_meta=None, cur_meta=None):
-    """Use per-unit support, per-citation history/treatment and (1.6.37) per-kind `coverage`
+    """Use per-unit support, per-citation history/treatment and (1.6.38) per-kind `coverage`
     to decide whether an absent finding was rechecked. Missing coverage is unknown, including
     in older exports, so the finding is not rechecked; support retains its legacy scope fallback."""
     cs = (cur_meta or {}).get("support") or {}
@@ -184,7 +184,7 @@ def render(prev_meta, cur_meta, d):
         cov = cur_meta.get("coverage") if isinstance(cur_meta.get("coverage"), dict) else None
         if cov is None:
             out.append("The current findings file does not record what this run checked (it was written before "
-                       "1.6.37), so no finding other than a support, history or treatment item can be called resolved.")
+                       "1.6.38), so no finding other than a support, history or treatment item can be called resolved.")
         elif cov.get("partial") and cov.get("footnotes"):
             out.append("This run was a partial pass (footnotes " + ", ".join(str(n) for n in cov["footnotes"]) +
                        "): a finding it did not check again is listed as not rechecked, not as resolved.")

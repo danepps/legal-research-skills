@@ -43,7 +43,7 @@ tmp = tempfile.mkdtemp()
 prev = os.path.join(tmp, "prev.json")
 cur = os.path.join(tmp, "cur.json")
 json.dump({"snapshotSha256": "a" * 64, "date": "2026-10-01", "items": [q1, q2, f1, e1]}, open(prev, "w"))
-# 1.6.37: an absent finding resolves only with the current run's coverage; a whole-draft run
+# 1.6.38: an absent finding resolves only with the current run's coverage; a whole-draft run
 # that completed every pass exports all:true for each kind.
 WHOLE = {k: {"all": True} for k in ("quote", "form", "existence", "case-metadata", "secondary", "supra", "metadata")}
 json.dump({"snapshotSha256": "b" * 64, "date": "2026-10-19", "items": [q1_renum, f1, h1], "coverage": dict(WHOLE, partial=False, footnotes=None)}, open(cur, "w"))
@@ -115,7 +115,7 @@ check("coverage identity normalizes citation punctuation", len(fd.diff(P3, {}, {
 coverage = {"history": {"cases": [{"cite": h1["cite"], "historyChecked": "true", "treatmentChecked": "true"}]}}
 check("coverage requires boolean true", len(fd.diff(P3, {}, {}, coverage)["not_rechecked"]) == 2)
 
-print("coverage: resolved only what the current run checked (1.6.37)")
+print("coverage: resolved only what the current run checked (1.6.38)")
 sec1 = {"kind": "secondary", "source": "doe a title 10 harv l rev 100", "label": "not found"}
 sup1 = {"kind": "supra", "footnote": 8, "claims": "Smith", "supraNote": 3, "label": "s"}
 meta1 = {"kind": "metadata", "label": "[k] volume should be 11 [source: x]"}
@@ -123,10 +123,10 @@ odd1 = {"kind": "some-new-kind", "label": "x"}
 OLD = [q1, q2, f1, e1, cmn, cmy, sec1, sup1, meta1, odd1]
 POLD = {fd.key_of(i): dict(i, key=fd.key_of(i)) for i in OLD}
 d_old = fd.diff(POLD, {}, {}, {"support": {"ran": False}, "history": {"cases": []}})
-check("a current file without coverage (written before 1.6.37) resolves nothing",
+check("a current file without coverage (written before 1.6.38) resolves nothing",
       not d_old["resolved"] and len(d_old["not_rechecked"]) == len(OLD))
 d_whole = fd.diff(POLD, {}, {}, {"coverage": WHOLE})
-check("a complete whole-draft run (all:true) resolves every named kind, as before 1.6.37",
+check("a complete whole-draft run (all:true) resolves every named kind, as before 1.6.38",
       sorted(i["kind"] for i in d_whole["not_rechecked"]) == ["some-new-kind"] and len(d_whole["resolved"]) == len(OLD) - 1)
 PART = {"partial": True, "footnotes": [12],
         "quote": {"all": False, "checked": [{"quote": fd.norm(q1["quote"])[:160], "source": fd.norm(q1["source"])[:80]}]},
@@ -153,7 +153,7 @@ check("a year item resolves when its cite and draft year were compared",
 md_p = fd.render({}, {"coverage": PART}, d_part)
 check("render says the run was partial and names its footnotes", "partial pass (footnotes 12)" in md_p and "### Not rechecked" in md_p)
 md_o = fd.render({}, {}, d_old)
-check("render says an old current file records no coverage", "written before 1.6.37" in md_o)
+check("render says an old current file records no coverage", "written before 1.6.38" in md_o)
 check("support and history keep their own rules beside coverage",
       fd.diff({fd.key_of(sp): sp}, {}, {}, {"coverage": WHOLE, "support": {"ran": True, "read": []}})["not_rechecked"] == [sp])
 

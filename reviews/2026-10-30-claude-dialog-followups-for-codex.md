@@ -7,7 +7,7 @@ Subject: what changed in the Claude Code cite-check dialog and Zotero detection 
 
 ## 1. How this came up
 
-Dan asked for a dry run of the Claude step-1b dialog (built in `8e5159b`). It was run in a session with three Zotero libraries registered (personal, Federal Criminal Common Law, 5A General Law) and no `Zotero library:` line recorded. The dialog rendered as one interaction with Depth, Support and Zotero, and the Zotero question used exactly the four-option maximum. The free-text matcher was then tried on four typed answers. Three behaved as intended. The fourth, `5A`, matched nothing. Two gaps also came out of the review: the Claude dialog had no Coverage question (the Codex picker already has one), and Zotero detection read only one of Claude Code's three config scopes.
+Dan asked for a dry run of the Claude step-1b dialog (built in `8e5159b`). It was run in a session with three Zotero libraries registered (a personal library and two group libraries) and no `Zotero library:` line recorded. The dialog rendered as one interaction with Depth, Support and Zotero, and the Zotero question used exactly the four-option maximum. The free-text matcher was then tried on four typed answers. Three behaved as intended. The fourth, `5A`, matched nothing. Two gaps also came out of the review: the Claude dialog had no Coverage question (the Codex picker already has one), and Zotero detection read only one of Claude Code's three config scopes.
 
 ## 2. What changed (Claude side only)
 

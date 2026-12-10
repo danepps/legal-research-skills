@@ -151,7 +151,7 @@ r = run({"extractPath": "/x/e.json", "caseCites": "x", "ledger": 3})
 check(refused(r, "caseCites") and "ledger" in r["message"] and "unitCount" in r["message"] and "secondaryCites" in r["message"],
       "every problem is named at once")
 
-print("footnotes (a partial pass, 1.6.37)")
+print("footnotes (a partial pass, 1.6.38)")
 check(run(dict(GOOD, footnotes=[2, "3"], unitIds=[]))["ok"], "footnote numbers with an empty unitIds list run")
 check(refused(run(dict(GOOD, footnotes="2-5", unitIds=[])), "footnotes must be null or a non-empty list"), "footnotes as a range string")
 check(refused(run(dict(GOOD, footnotes=[], unitIds=[])), "footnotes must be null or a non-empty list"), "an empty footnotes list")
