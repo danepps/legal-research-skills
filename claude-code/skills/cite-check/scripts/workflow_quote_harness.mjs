@@ -15,6 +15,7 @@
 //                 the budget fits only some of the second derivations)
 //   exist-flaky   the case-existence agent dies once, then answers
 //   exist-dead    the case-existence agent dies twice
+// A partial pass (args.footnotes, 1.6.38) runs any scenario; its segment agents load --pick ids.
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
 const [,, wfPath, argsPath, scenario = 'baseline'] = process.argv
@@ -41,7 +42,8 @@ async function agent(prompt, opts) {
     if (args.testResolutions) return { resolutions: args.testResolutions }
     if (scenario === 'local-only') return { resolutions: [{ id: args.testId ?? 0, footnote: (args.testId ?? 0) + 1, quote: args.testQuote, source: args.secondaryCites[0].cite, ledgerKey: args.secondaryCites[0].key, kind: 'article', pincite: '42' }] }
     const m = prompt.match(/--ids (\d+) (\d+)/)
-    const units = Array.from({ length: +m[2] - +m[1] }, (_, i) => +m[1] + i)
+    // a partial pass (1.6.38) loads its units with --pick <ids>
+    const units = m ? Array.from({ length: +m[2] - +m[1] }, (_, i) => +m[1] + i) : (prompt.match(/--pick ([\d ]+)/) || [, ''])[1].trim().split(/\s+/).filter(Boolean).map(Number)
     return { resolutions: units.map((id) => ({ id, footnote: id + 1, quote: `quote ${id}`, source: `Case${id} v. Other, ${100 + id} U.S. ${200 + id}, ${205 + id} (19${50 + id})`, kind: 'case', pincite: String(205 + id) })) }
   }
   if (L.startsWith('exist-secondary')) return { sources: [...prompt.matchAll(/- key (.+?) \| /g)].map((m) => ({ key: m[1], exists: true, basis: 'web' })) }
@@ -52,6 +54,8 @@ async function agent(prompt, opts) {
     const cmd = prompt.split('\n').find((l) => l.includes('check_cite.py')) || ''
     return { results: [...cmd.matchAll(/"(\d+ [A-Za-z. ]+ \d+)"/g)].map((m) => ({ citation: m[1], exists: true, basis: 'courtlistener-api' })) }
   }
+  // history (1.6.38 partial-pass test): every case it is given is checked, nothing found
+  if (L.startsWith('history')) return { cases: [...prompt.matchAll(/- cite: ([^|]+?) \|/g)].map((m) => ({ cite: m[1].trim(), status: 'checked', historyBasis: 'none-found', treatmentReadInFull: true, treatmentFlag: false, treatment: '', historyFindingIsMetadata: false, confidence: 'moderate' })) }
   if (L.startsWith('zotero-sweep')) {
     const line = prompt.split('\n').find((line) => line.trim().startsWith('python3 ') && line.includes('zotero_sweep.py'))
     const command = line && line.match(/^\s*python3 "([^"]+)" "([^"]+)" "([^"]+)" --ids ([0-9 ]+)$/)
@@ -106,6 +110,18 @@ console.log(JSON.stringify({
   },
   artifactsCaught: out.artifactsCaught,
   items: out.findings.items.filter((i) => i.kind === 'quote').map((i) => [i.footnote, i.verdict]),
+  // partial-pass checks (1.6.38): the whole findings export (coverage included), what each
+  // existence agent was asked to check, the form findings and the report prompt's scope lines
+  findingsExport: out.findings,
+  quoteSources: out.quoteResults.map((f) => [f.footnote, f.source, f.verdict]),
+  existCites: prompts.filter((p) => /^exist:/.test(p.label)).flatMap((p) => [...((p.prompt.split('\n').find((l) => l.includes('check_cite.py')) || '').matchAll(/"(\d+ [A-Za-z. ]+ \d+)"/g))].map((m) => m[1])),
+  formFindings: out.formFindings,
+  formConventions: out.formConventions,
+  footnotesChecked: out.counts.footnotesChecked || null,
+  reportTitle: (reportPrompt.match(/- Title \+ TL;DR: (".*?")/) || [])[1] || '',
+  reportPartial: (reportPrompt.match(/PARTIAL PASS\.[^\n]*/) || [])[0] || '',
+  reportScope: section('=== SCOPE OF THIS PARTIAL PASS', '=== RUN LIMITS'),
+  reportLedgerHeader: (reportPrompt.match(/\d+ citation instances inventoried across [^\n]*/) || [])[0] || '',
   ledger: Object.fromEntries(out.ledger.map((x) => [x.n, x.d])),
   spend: { projected: out.spend.projected, cap: out.spend.softCap },
   reportHigh: section('=== HIGH-SEVERITY FINDINGS', '=== MEDIUM/LOW'),

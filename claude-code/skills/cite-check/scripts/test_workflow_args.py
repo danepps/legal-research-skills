@@ -151,6 +151,18 @@ r = run({"extractPath": "/x/e.json", "caseCites": "x", "ledger": 3})
 check(refused(r, "caseCites") and "ledger" in r["message"] and "unitCount" in r["message"] and "secondaryCites" in r["message"],
       "every problem is named at once")
 
+print("footnotes (a partial pass, 1.6.38)")
+check(run(dict(GOOD, footnotes=[2, "3"], unitIds=[]))["ok"], "footnote numbers with an empty unitIds list run")
+check(refused(run(dict(GOOD, footnotes="2-5", unitIds=[])), "footnotes must be null or a non-empty list"), "footnotes as a range string")
+check(refused(run(dict(GOOD, footnotes=[], unitIds=[])), "footnotes must be null or a non-empty list"), "an empty footnotes list")
+check(refused(run(dict(GOOD, footnotes=[0], unitIds=[])), "footnotes must be null or a non-empty list"), "footnote 0")
+check(refused(run(dict(GOOD, footnotes=[2])), "unitIds must be the list prepare_units.py --footnotes printed"), "footnotes with unitIds null")
+for ids in ([1], []):
+    r = run(dict(GOOD, unitIds=ids))
+    check(refused(r, "unitIds was given without footnotes") and "prepare_units.py --footnotes printed" in r["message"]
+          and "footnotes list as footnotes" in r["message"], "unitIds %s without footnotes is refused, naming the footnotes list to pass" % ids)
+check(run(dict(GOOD, unitIds=None, footnotes=None))["ok"], "unitIds and footnotes both null is the whole draft")
+
 print("scratchDir (the folder for the agents' temporary files)")
 check(run(dict(GOOD, scratchDir="/runs/r 1/work/.tmp"))["ok"], "an absolute path, spaces included, is accepted")
 for bad, why in (("runs/r1", "a relative path"), ("/", "the root alone"), ("/a/$HOME/b", "a dollar sign"), ('/a/"b', "a double quote"),

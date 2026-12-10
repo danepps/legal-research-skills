@@ -196,7 +196,14 @@ with tempfile.TemporaryDirectory() as td:
 
     print("findings_diff.py with the new kind")
     prev = {"items": r["items"]}
-    fixed = {"items": [i for i in r["items"] if not (i["kind"] == "case-metadata" and i["field"] == "name")]}
+    # 1.6.38: the current file carries the run's coverage export, as SKILL.md saves it; without
+    # it, nothing but support and history items can be called resolved
+    fixed = {"items": [i for i in r["items"] if not (i["kind"] == "case-metadata" and i["field"] == "name")],
+             "coverage": r["findings"]["coverage"]}
+    cmc = r["findings"]["coverage"]["case-metadata"]
+    check(cmc["all"] is True and {"cite": "356 U.S. 396", "name": "Sherman v. United States", "year": "1958"} in cmc["checked"]
+          and any(c["cite"] == "287 U.S. 435" and c.get("year") == "1934" for c in cmc["checked"]),
+          "coverage: the case-metadata comparison covered the whole draft and lists the draft's own name and year per cite (%s)" % cmc)
     ki = [findings_diff.key_of(i) for i in cm]
     check(len(set(ki)) == 2, "the name item and the year item have different keys")
     pa, pb = os.path.join(td, "prev.json"), os.path.join(td, "cur.json")

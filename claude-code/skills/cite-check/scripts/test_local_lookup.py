@@ -188,7 +188,7 @@ class LocalTests(unittest.TestCase):
                 "ledger": ledger["instances"], "secondaryCites": ledger["secondary"],
                 "deep": False, "history": False, "zotero": False, "support": False,
                 "sourceHits": hit_map, "sourceLookupPath": str(report_path), "sourceLookupSummary": report["stats"],
-                "testQuote": QUOTE, "python": sys.executable, "testId": 1, "unitIds": [1]}
+                "testQuote": QUOTE, "python": sys.executable, "testId": 1, "unitIds": [1], "footnotes": [2]}
         args_path = self.root / "args.json"; args_path.write_text(json.dumps(args))
         proc = subprocess.run([shutil.which("node"), str(HERE / "workflow_quote_harness.mjs"),
                                str(HERE.parent / "cite-check.workflow.js"), str(args_path), "local-only"],

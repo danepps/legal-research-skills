@@ -26,6 +26,18 @@ treatmentChecked, limitations} per citation. Absent history/treatment findings r
 with an explicit true for the corresponding check; older exports without coverage leave them
 not rechecked. `key` is computed
 by the workflow (and recomputed here if absent) so the two sides agree. Stdlib only.
+
+Every other kind (1.6.38) follows `coverage`, which the current run exports beside `support`
+and `history`: {"partial": bool, "footnotes": [n, ...]|null, "<kind>": {"all": bool,
+"checked": [...]}, ...}. An absent finding is resolved only if the current run checked that
+thing again: `all` true (the pass covered the whole draft and everything it was given reached a
+verdict) or a `checked` entry with the same identity, independent of the footnote number. The
+entries are, by kind: quote {quote, source} (normalised, as in the key, without the verdict);
+existence and secondary, the cite or source key; case-metadata {cite, name?, year?} (the draft's
+own name or year that was compared). supra, form and metadata carry `all` alone, so on a
+partial pass their absent findings are not rechecked. A current file without `coverage` (every
+file written before 1.6.38) is unknown coverage: its absent findings of these kinds are listed
+as not rechecked, never resolved. The previous file needs no coverage.
 """
 import hashlib
 import json
@@ -77,10 +89,48 @@ def load(path):
 SUPPORT_KINDS = ("support", "support-confirm")
 
 
+def _q(s, width):
+    return norm(s)[:width].strip()
+
+
+def covered(coverage, item):
+    """Was this earlier finding checked again by the current run? (1.6.38)
+
+    `coverage` is the current findings file's `coverage` export: per kind, `all` (the pass covered
+    the whole draft and everything it was given reached a verdict) and, where a finding of the
+    kind has a per-item identity, `checked` (what reached a verdict, keyed like key_of without
+    the verdict). No coverage export (a file written before 1.6.38), a kind it does not name, or
+    an item not in `checked` means not rechecked: such a finding is never called resolved."""
+    if not coverage:
+        return False
+    kind = item.get("kind") or ""
+    cov = coverage.get(kind)
+    if not isinstance(cov, dict):
+        return False
+    if cov.get("all") is True:
+        return True
+    checked = cov.get("checked")
+    if not isinstance(checked, list):
+        return False
+    if kind == "quote":
+        quote, source = _q(item.get("quote"), 160), _q(item.get("source"), 80)
+        return bool(quote) and any(isinstance(c, dict) and _q(c.get("quote"), 160) == quote
+                                   and _q(c.get("source"), 80) == source for c in checked)
+    if kind in ("existence", "secondary"):
+        cite = norm(item.get("cite") or item.get("source"))
+        return bool(cite) and any(isinstance(c, str) and norm(c) == cite for c in checked)
+    if kind == "case-metadata":
+        field, cite, draft = item.get("field") or "", norm(item.get("cite")), norm(item.get("draft"))
+        return bool(cite) and field in ("name", "year") and any(
+            isinstance(c, dict) and norm(c.get("cite")) == cite and c.get(field) is not None
+            and norm(str(c.get(field))) == draft for c in checked)
+    return False
+
+
 def diff(prev, cur, prev_meta=None, cur_meta=None):
-    """Use per-unit support and per-citation history/treatment coverage to decide
-    whether an absent finding was rechecked. Missing history/treatment coverage is
-    unknown, including in older exports; support retains its legacy scope fallback."""
+    """Use per-unit support, per-citation history/treatment and (1.6.38) per-kind `coverage`
+    to decide whether an absent finding was rechecked. Missing coverage is unknown, including
+    in older exports, so the finding is not rechecked; support retains its legacy scope fallback."""
     cs = (cur_meta or {}).get("support") or {}
     ps = (prev_meta or {}).get("support") or {}
     read = cs.get("read") if isinstance(cs.get("read"), list) else None
@@ -89,6 +139,9 @@ def diff(prev, cur, prev_meta=None, cur_meta=None):
     # list (older findings files), fall back to "pass ran, same scope, and complete".
     fallback = bool(cs.get("ran")) and (not ps or cs.get("scope") == ps.get("scope")) and cs.get("complete", True) is not False
 
+    coverage = (cur_meta or {}).get("coverage")
+    coverage = coverage if isinstance(coverage, dict) else None
+
     def rechecked(item):
         if item.get("kind") in ("history", "treatment"):
             cases = ((cur_meta or {}).get("history") or {}).get("cases") or []
@@ -96,7 +149,7 @@ def diff(prev, cur, prev_meta=None, cur_meta=None):
             cite = norm(item.get("cite") or item.get("source"))
             return bool(cite) and any(norm(c.get("cite")) == cite and c.get(field) is True for c in cases)
         if item.get("kind") not in SUPPORT_KINDS:
-            return True
+            return covered(coverage, item)
         if read is None:
             return fallback
         src, claim = norm(item.get("source"))[:80], norm(item.get("claim"))[:160]
@@ -128,8 +181,15 @@ def render(prev_meta, cur_meta, d):
     if d.get("not_rechecked"):
         out.append(f"{len(d['not_rechecked'])} finding(s) from the last report were NOT rechecked "
                    "(the current run did not establish coverage for those checks); they are neither resolved nor still open.")
+        cov = cur_meta.get("coverage") if isinstance(cur_meta.get("coverage"), dict) else None
+        if cov is None:
+            out.append("The current findings file does not record what this run checked (it was written before "
+                       "1.6.38), so no finding other than a support, history or treatment item can be called resolved.")
+        elif cov.get("partial") and cov.get("footnotes"):
+            out.append("This run was a partial pass (footnotes " + ", ".join(str(n) for n in cov["footnotes"]) +
+                       "): a finding it did not check again is listed as not rechecked, not as resolved.")
         out.append("")
-    sections = [("New since last report", d["new"]), ("Still open", d["still_open"]), ("Resolved (no longer reported)", d["resolved"])]
+    sections = [("New since last report", d["new"]), ("Still open", d["still_open"]), ("Resolved (checked again, no longer reported)", d["resolved"])]
     if d.get("not_rechecked"):
         sections.append(("Not rechecked (coverage not established)", d["not_rechecked"]))
     for title, items in sections:
