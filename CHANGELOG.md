@@ -2,6 +2,65 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.39 (2026-12-10)
+
+`legal-research`: the memo quotation check (`check_memo_quotes.py --fetch`) no longer lets one
+source's page stand for another's. No Codex skill changed; the companion Codex version stays
+**1.7.11**. A search of `codex/` for `check_memo_quotes`, `FETCHABLE` and `static.case.law`
+finds no copy of this script there.
+
+Why: a reading of the script found that every case a quotation's footnotes cited was offered
+every link in those footnotes, and took the first page that downloaded, with nothing comparing
+the page to the cite. The page was then cached under that cite for the rest of the memo, and a
+cite first looked up through a note with no link was cached as having no copy even when a later
+note gave its link. A second source of a footnote is looked up only when the quotation is not in
+the first, so this happened when the quotation belonged to the second source and the link to the
+first, when the link followed a later cite than the first, and when the footnote's first
+fetchable link was not a case at all (a statute page after a semicolon). A correct quotation was
+then reported NOT FOUND, there and in every later footnote citing the same source, against the
+right cite and another source's address; less often, words from one case footnoted to another
+alone were reported verbatim. A link that ended a footnote was also fetched with the footnote's
+full stop or semicolon. The Dubitante app runs the check with `--fetch` and no run copies, so
+every research memo it makes took this path.
+
+- Links belong to the cite they follow (`parse_memo`). Each note gains `urlsFor`, a key's own
+  links. The note is read in parts, split at semicolons outside parentheses and square brackets;
+  a part's links go to the cites in that part before any `(quoting` or `(citing`. A case named
+  only inside `(quoting ...)` owns no link; an `Id.` that opens a note gives that part's link to
+  the source the `Id.` stands for. Two cites in different reporters in one part are taken as
+  parallel cites and share the link; two in the same reporter are two cases, and the link goes to
+  neither. A link's closing `.`, `,`, `;` or `:` is dropped before it is fetched. A `supra note N`
+  note copies `urlsFor` with the keys it copies.
+- A cite is offered its own links from the whole memo (`check()`), on its first lookup, so a link
+  in a later footnote is no longer missed because the cite was first asked for through a note
+  without one. The pooled list of every link in a quotation's footnotes is gone.
+- Order (`Sources.get()`): for a U.S. Reports case the Caselaw Access Project page built from the
+  cite is tried first and taken if it downloads, then the case's own links on a known host, then
+  CourtListener's API text. A memo that links Justia for a U.S. Reports case is therefore checked
+  against a different copy from before; that page keeps the reporter's page labels. Among a cite's
+  own links, a page that prints the cite in its first 3000 characters is preferred; if none does,
+  the first that downloaded is used. No page is discarded for what it prints, since a slip opinion
+  or a page with only a parallel cite is still the right page. The summary's `sources` list gives
+  `named` for each source: `true` or `false` for a fetched page, `null` otherwise. The addendum is
+  unchanged.
+- Left exposed. Two different cases in one part with no semicolon between them, in different
+  reporters (`A, 500 U.S. 10, aff'g 900 F.2d 1, link`), both own the link; the second is asked
+  for only if the quotation is not in the first. The built Caselaw Access Project address names
+  the first case that begins on that page; where two decisions begin on one page it may be the
+  other, as before, but it is now tried before the memo's own link. A link in a later part that
+  names its source only by short name or `Id.` (`A, 500 F.3d 10; see also id. at 15, link`), and
+  a link in a `supra note N` note itself, are offered to no cite; the pooled list used to try
+  them, so this is coverage lost, not a wrong page. A link the memo's author put after the wrong
+  cite is still believed.
+- `SKILL.md` gives the new order of public copies.
+- Tests: `test_check_memo_quotes_fetch.py` (new) runs sixteen memos through the check with the
+  web and CourtListener stubbed: a footnote's second source, a later footnote with its own link,
+  a link after the later cite, a mis-attributed quotation, a statute link, a semicolon inside a
+  parenthetical, a case inside `(quoting ...)`, an `Id.` note's link, two cases in one reporter,
+  parallel cites, the built U.S. Reports address first and then the memo's link without its full
+  stop, the preference for a page that prints its cite, a page that does not, an `Id.` first part
+  beside a later cite, and a host outside the known list.
+
 ## 1.6.38 (2026-12-10)
 
 `cite-check`: a partial pass checks only the footnotes chosen, and a re-run calls a finding

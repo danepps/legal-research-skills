@@ -13,9 +13,11 @@ verifier (verify_quotes.py) over it.
 --sources DIR  a folder searched recursively for local copies of the cases: .pdf or .txt files
                whose NAME carries the reporter cite ("Carter v. United States, 530 U.S. 255
                (2000).pdf"). Repeatable. A local copy is preferred to anything fetched.
---fetch        for a case with no local copy, try the public web: a URL in the memo's own
-               footnote (Caselaw Access Project, Justia, LII, supremecourt.gov), then the Caselaw
-               Access Project page built from a U.S. Reports cite, then CourtListener's API text.
+--fetch        for a case with no local copy, try the public web: the Caselaw Access Project page
+               built from a U.S. Reports cite, then a link the memo's footnote gives after that
+               cite (Caselaw Access Project, Justia, LII, supremecourt.gov, govinfo.gov), then
+               CourtListener's API text. Among a cite's own links, a page that prints the cite
+               near its top is preferred; one that does not is still used if no other is found.
 --append       write the results into the memo as an addendum, placed before the final
                "Production details" block. Refused (exit 2) if the memo already has one.
 --workdir DIR  where extracted source text is kept (default: a new temporary folder).
@@ -69,6 +71,13 @@ FETCHABLE = ("static.case.law", "supreme.justia.com", "law.cornell.edu", "suprem
 
 def key_of(vol, rep, page):
     return "%s %s %s" % (vol, re.sub(r"[^a-z0-9]", "", rep.lower()), page)
+
+
+def names_key(key, text):
+    """Whether a fetched page prints the cite it was fetched for, near its top. Used only to prefer
+    one of a cite's pages to another: a slip opinion or a page that prints only a parallel cite is
+    the right page without it, so no page is discarded for failing this."""
+    return any(key_of(*m.groups()) == key for m in CITE.finditer(text[:3000]))
 
 
 # How a key's reporter is written out again. Only "us" and "sct" used to be mapped, so every
@@ -164,9 +173,11 @@ def page_ranges(text):
 
 
 def parse_memo(text, by_url=None):
-    """Footnotes (id -> {text, keys, pins, urls}) and the quotations with their candidate notes.
-    by_url maps a URL to the key of a source the run kept, so a footnote that gives the URL of a
-    memorandum or an order with no reporter cite still finds its text."""
+    """Footnotes (id -> {text, keys, pins, urls, urlsFor}) and the quotations with their candidate
+    notes. urlsFor maps a key to the links that follow its own cite in the note (the note is read
+    in parts between semicolons outside parentheses and brackets), so that one source's page is
+    never fetched for another. by_url maps a URL to the key of a source the run kept, so a footnote
+    that gives the URL of a memorandum or an order with no reporter cite still finds its text."""
     by_url = by_url or {}
     end = END_OF_BODY.search(text)
     body = text[: end.start()] if end else text
@@ -222,6 +233,47 @@ def parse_memo(text, by_url=None):
         return []
 
     is_id = lambda s: re.match(r"\W*(?:see\W+)?id\b", s, re.I)
+
+    def parts_of(s):
+        """The note's parts: split at each semicolon outside every parenthesis and square bracket,
+        so "(holding one thing; rejecting another)" and "[hereinafter A; B]" do not split."""
+        out, depth, start = [], 0, 0
+        for i, ch in enumerate(s):
+            if ch in "([":
+                depth += 1
+            elif ch in ")]":
+                depth = max(0, depth - 1)
+            elif ch == ";" and depth == 0:
+                out.append(s[start:i])
+                start = i + 1
+        out.append(s[start:])
+        return out
+
+    def urls_for(s, previous):
+        """Which of the note's links belong to which key. A link belongs to the keys its part cites
+        before any "(quoting" or "(citing": not to a case named only inside one, not to a case in
+        another part, and not to either of two cases in one reporter in one part (the text does not
+        say which the link follows). Keys in different reporters in one part are taken as parallel
+        cites of one case and share it."""
+        owned = {}
+        for pi, part in enumerate(parts_of(s)):
+            seg = re.split(r"\((?:quoting|citing)\b", part, maxsplit=1, flags=re.I)[0]
+            own = keys_in(seg, None)
+            if not own and pi == 0:
+                if is_id(part):
+                    own = [previous] if previous else []
+                else:
+                    own = [k for k in (by_url.get(norm_url(u)) for u in URL.findall(part)) if k] or by_name(seg)
+                own = list(dict.fromkeys(own))
+            links = list(dict.fromkeys(re.sub(r"[.,;:]+$", "", u) for u in URL.findall(part)))
+            if not own or not links or len({k.split(" ")[1] for k in own}) < len(own):
+                continue
+            for k in own:
+                for u in links:
+                    if u not in owned.setdefault(k, []):
+                        owned[k].append(u)
+        return owned
+
     previous = None
     for fid in order:
         n = notes[fid]
@@ -240,6 +292,7 @@ def parse_memo(text, by_url=None):
         n["keys"] = list(dict.fromkeys(keys + keys_in(inner, None)))
         n["pins"] = page_ranges(lead)
         n["urls"] = URL.findall(n["text"])
+        n["urlsFor"] = urls_for(n["text"], previous)
         learn_names(n["text"])
         if keys:
             previous = keys[0]
@@ -254,6 +307,7 @@ def parse_memo(text, by_url=None):
         if m and not n["keys"] and notes.get(m.group(1), {}).get("keys"):
             n["keys"] = list(notes[m.group(1)]["keys"])
             n["urls"] = n["urls"] or list(notes[m.group(1)].get("urls") or [])
+            n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (notes[m.group(1)].get("urlsFor") or {}).items()}
 
     quotes = []
 
@@ -395,7 +449,7 @@ class Sources:
             return self.cache[key]
         is_doc = key.split(" ")[1] == "doc"
         first = 1 if is_doc else int(key.split(" ")[2])
-        src = {"key": key, "path": None, "firstPage": first, "origin": None, "pages": None, "why": "no local copy" + ("" if self.fetch else "; --fetch not given")}
+        src = {"key": key, "path": None, "firstPage": first, "origin": None, "pages": None, "named": None, "why": "no local copy" + ("" if self.fetch else "; --fetch not given")}
         kept = self.run_files.get(key)
         if kept:
             out = self._out(key, "run")
@@ -423,17 +477,29 @@ class Sources:
             else:
                 src["why"] = err
         if not src["path"] and self.fetch and not is_doc:
-            tries = [u for u in urls if any(h in u for h in FETCHABLE)]
-            if key.split(" ")[1] == "us":
-                tries.append("https://static.case.law/us/%s/html/%04d-01.html" % (key.split(" ")[0], first))
+            # The address built from a U.S. Reports cite comes first and is taken if it downloads:
+            # it is that cite's page by construction, with the reporter's page labels. Then the
+            # links the memo gives after this cite (urls holds only this key's own), where a page
+            # that prints the cite near its top is preferred to one that does not; the first page
+            # that downloads is kept aside and used if none of them prints it.
+            built = "https://static.case.law/us/%s/html/%04d-01.html" % (key.split(" ")[0], first) if key.split(" ")[1] == "us" else None
+            tries = ([built] if built else []) + [u for u in urls if any(h in u for h in FETCHABLE)]
+            aside = None
             for i, u in enumerate(dict.fromkeys(tries)):
                 out = self._out(key, "web%d" % i)
                 try:
-                    if self._fetch_url(u, out):
-                        src.update(path=str(out), origin="fetched: " + u, pages="star pagination in the fetched text, where present")
-                        break
+                    if not self._fetch_url(u, out):
+                        continue
+                    named = names_key(key, out.read_text(encoding="utf-8", errors="replace"))
                 except (subprocess.SubprocessError, OSError, ValueError):
-                    pass
+                    continue
+                if u == built or named:
+                    src.update(path=str(out), origin="fetched: " + u, pages="star pagination in the fetched text, where present", named=named)
+                    break
+                if aside is None:
+                    aside = (str(out), u)
+            if not src["path"] and aside:
+                src.update(path=aside[0], origin="fetched: " + aside[1], pages="star pagination in the fetched text, where present", named=False)
             if not src["path"]:
                 out = self._out(key, "cl")
                 try:
@@ -529,15 +595,22 @@ def check(memo_text, sources, workdir, by_url=None):
         t = text_of(path)
         runs = [words[i:i + 4] for i in sorted({0, max(0, len(words) // 2 - 2), max(0, len(words) - 4)})]
         return any(re.search(r"[^A-Za-z0-9]+".join(map(re.escape, r)), t, re.I) for r in runs)
+    # Each key's own links, from every note in the memo: a link is offered only to the cite it
+    # follows, and on the key's first lookup, so a later note's link is not missed because the
+    # key was first asked for (and cached) through a note that gave none.
+    owned = {}
+    for n in notes.values():
+        for k, links in (n.get("urlsFor") or {}).items():
+            have = owned.setdefault(k, [])
+            have += [u for u in links if u not in have]
     rows = []
     for q in quotes:
-        cand, pins, urls, cited = [], [], [], []
+        cand, pins, cited = [], [], []
         for fid in q["notes"]:
             n = notes.get(fid)
             if n:
                 cand += n["keys"]
                 pins += n["pins"]
-                urls += n["urls"]
                 cited.append("n.%s" % fid)
         cand = list(dict.fromkeys(cand + q["inlineKeys"]))
         pins = pins + list(q["inlinePins"])
@@ -546,7 +619,7 @@ def check(memo_text, sources, workdir, by_url=None):
                "status": "no_source", "page": None, "checkedAgainst": None, "pin": "not judged"}
         missing = []
         for k in cand:
-            src = sources.get(k, urls)
+            src = sources.get(k, owned.get(k, ()))
             if not src["path"]:
                 missing.append("%s (%s)" % (show_key(k), src["why"]))
                 continue
@@ -709,7 +782,7 @@ def main(argv=None) -> int:
         "pinTooWide": [brief(r) for r in rows if r.get("pinWide")],
         "runSources": {"listed": len(entries), "usable": len(set(run_files.values())), "note": run_note},
         "noSource": sorted({m for r in rows if r["status"] == "no_source" for m in (r["missingSources"] or ["(no citation attached to the quotation)"])}),
-        "sources": [{"cite": show_key(k), "origin": s["origin"], "pages": s["pages"]} for k, s in sources.cache.items() if s["path"]],
+        "sources": [{"cite": show_key(k), "origin": s["origin"], "pages": s["pages"], "named": s.get("named")} for k, s in sources.cache.items() if s["path"]],
         "rows": [brief(r) for r in rows],
     }, ensure_ascii=False, indent=1))
     return 0

@@ -371,9 +371,9 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   check in the same sitting.
   No model reads anything: the script takes each quotation and the citation it hangs on out of
   the memo, finds a copy of the source (a local PDF or text file whose name carries the reporter
-  cite, else a public copy: a URL in the memo's footnote, the Caselaw Access Project page for a
-  U.S. Reports cite, CourtListener's API text), runs the cite-check skill's deterministic
-  verifier, and writes an addendum table into the memo ahead of the Production details. Omit
+  cite, else a public copy: the Caselaw Access Project page for a U.S. Reports cite, then a link
+  the memo's footnote gives after that cite, then CourtListener's API text), runs the cite-check
+  skill's deterministic verifier, and writes an addendum table into the memo ahead of the Production details. Omit
   `--sources` when the project has no local copies and `--fetch` to stay offline. Then act on its
   JSON summary, with Edit, never by retyping the memo:
   - `pinDiffers`: the quotation is in the source on a different page from the memo's pin. Correct
