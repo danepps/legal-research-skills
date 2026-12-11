@@ -39,7 +39,11 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   reports the key, every current item of it is listed under 'Still open', so a second problem on
   a source that already had one shows there with its own text; if not, the earlier ones are all
   'Resolved' only when each was rechecked, else all 'Not rechecked'. The lists, the counts and
-  `--json` hold every item. A file holding the same finding twice (same key, label and footnote)
+  `--json` hold every item. This holds for every kind of finding, not only metadata, so counts
+  change for any kind whose findings can share a key: a quotation finding with one key in two
+  footnotes (the same words, source and verdict) is now two items where 1.6.41 counted one, and
+  likewise two form findings with one find-string and problem at different locations. A file
+  holding the same finding twice (same key, label, footnote and location)
   counts it once, so items the app carries forward (it strips `key` from the not-rechecked items
   and feeds them back in) are not double-counted on re-load. `load` still returns a dict by key,
   now of lists; `diff` also accepts the old dict of single items.
@@ -57,11 +61,14 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   findings: it lists every source the existence pass reached a verdict on, including a source
   now not found, whose metadata was not compared.
 - `cite-check.workflow.js`: `coverage.metadata` gains `checked`, the source keys the existence
-  pass found by a web lookup or a local copy this run (`exists` true, `basis` 'web' or 'local'),
-  whose citation it compared with the source's own record. A source not found, unconfirmed, or
-  matched only to a Zotero record (whose differences go out as items to confirm, never as fixes)
-  is not in it. `metadata.all` is unchanged (the quotation pass and the secondary pass complete on
-  a whole-draft run); it still counts a source found not to exist as covered, which is why the
+  pass found by a web lookup this run (`exists` true, `basis` 'web'), whose citation it compared
+  with the source's own record (author, title, journal, volume, first page, year). A source not
+  found or unconfirmed is not in it; nor is a source matched to a local copy, since
+  `local_lookup.py` compares only the year and volume the copy's first page shows, so an earlier
+  finding of a wrong author, title or first page could not have been compared; nor one matched
+  only to a Zotero record, whose differences go out as items to confirm, never as fixes.
+  `metadata.all` is unchanged (the quotation pass and the secondary pass complete on a
+  whole-draft run); it still counts a source found not to exist as covered, which is why the
   list now decides for existence-pass findings even on a whole-draft run.
 - `cite-check.workflow.js`, `metaRowItem`: each exported `metadata` and `metadata-confirm` item
   gains `sourceKey` (the existence row's source key, or the ledger key of the resolution
@@ -81,7 +88,9 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   again.
 - Limit (Dan's choice, as recommended): the findings from one pass about one source share a key,
   so if a source has two such errors and the author fixes one, the comparison lists the one the
-  current run still reports under 'still open' and does not list the fixed one as resolved.
+  current run still reports under 'still open' and does not list the fixed one as resolved. The
+  same holds for any kind whose findings share a key (two form findings with one find-string and
+  problem at different locations: fixing one leaves the key reported, so it is not resolved).
 - Upgrade: existence-pass findings in older files keep their identity, through the bracketed
   prefix. A metadata finding that one side gives without naming its source (no `sourceKey` and
   no bracketed prefix: a verify-pass finding written before 1.6.43, or one whose ledger match
@@ -111,8 +120,9 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   source's key in the list, an older export without the list, the list on a whole-draft run, a
   verify finding on `all`). `test_workflow_metadata_items.py` checks `pass` and `sourceKey` on
   the exported items and that no other field is added, and, through a new harness scenario,
-  that `coverage.metadata.checked` holds the source found on the web and not the one not found
-  or the Zotero match, and that the diff on that coverage resolves the one and not the other.
+  that `coverage.metadata.checked` holds the source found on the web and not the one not found,
+  the local-copy match or the Zotero match, and that the diff on that coverage resolves the one
+  and not the other.
   `test_workflow_case_metadata.py`: its 'findings diff keys stay compatible' check now asserts,
   through `diff`, that an old report's label-only item and the newly exported item are one
   still-open finding with nothing new or not rechecked, and asserts key equality only for

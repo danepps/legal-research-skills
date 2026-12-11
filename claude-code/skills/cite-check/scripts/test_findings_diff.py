@@ -334,6 +334,13 @@ _, _, dd6 = run_files(carried, [EX], PART_EX)
 check("dup: carried items are matched by key like any other (%s)" % {k: len(v) for k, v in dd6.items()},
       len(dd6["still_open"]) == 1 and not dd6["new"] and not dd6["not_rechecked"])
 
+QD = {"kind": "quote", "quote": "the same words quoted twice", "source": "Alpha v. Beta", "verdict": "mismatch", "label": "mismatch: the same words", "footnote": 3}
+_, _, dq = run_files([QD, dict(QD, footnote=9)], [QD, dict(QD, footnote=9)], WHOLE)
+check("dup: a quotation finding with one key in two footnotes is two items (%s)" % {k: len(v) for k, v in dq.items()}, len(dq["still_open"]) == 2)
+FD1 = {"kind": "form", "find": "Id. at 5", "problem": "Id. after a string cite", "label": "Id. follows a note citing two sources"}
+_, _, dfm = run_files([dict(FD1, location="p. 3"), dict(FD1, location="p. 9")], [], WHOLE)
+check("dup: two form findings with one key at two locations are two items (%s)" % {k: len(v) for k, v in dfm.items()}, len(dfm["resolved"]) == 2)
+
 print("a finding whose sourceKey is missing from one run (1.6.43, after review)")
 VNS = {k: v for k, v in VF.items() if k not in ("sourceKey",)}
 VNF = {k: v for k, v in VF.items() if k not in ("sourceKey", "find")}

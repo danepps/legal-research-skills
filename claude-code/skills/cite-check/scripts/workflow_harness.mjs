@@ -96,11 +96,12 @@ async function agent(prompt, opts) {
     return { resolutions: units.map((id) => ({ id, footnote: 1, quote: 'q', source: 'McCulloch v. Maryland, 17 U.S. (4 Wheat.) 316, 431 (1819)', kind: 'case', pincite: '431' })) }
   }
   // scenario "metadata-coverage" (1.6.43): one source found on the web, one not found, one found
-  // only as a Zotero record; only the first had its citation compared with its own record.
-  if (L.startsWith('exist-secondary') && scenario === 'metadata-coverage') return { sources: [...prompt.matchAll(/- key (.+?) \| /g)].map((m) => (
+  // as a local copy (scenario "metadata-coverage-zotero": as a Zotero record); only the first had
+  // its whole citation compared with its own record.
+  if (L.startsWith('exist-secondary') && scenario.startsWith('metadata-coverage')) return { sources: [...prompt.matchAll(/- key (.+?) \| /g)].map((m) => (
     m[1].includes('harv') ? { key: m[1], exists: true, basis: 'web' }
       : m[1].includes('federalism') ? { key: m[1], exists: false, basis: 'web', note: 'no catalogue record for this title' }
-        : { key: m[1], exists: true, basis: 'zotero' })) }
+        : { key: m[1], exists: true, basis: scenario === 'metadata-coverage-zotero' ? 'zotero' : 'local' })) }
   if (L.startsWith('exist-secondary')) return { sources: [...prompt.matchAll(/- key (.+?) \| /g)].map((m) => ({ key: m[1], exists: true, basis: 'web', ...(scenario === 'metadata' ? metadataSecondary(m[1]) : {}) })) }
   // The fixture's real captions and dates (2026-11-23): the workflow now compares the draft's case
   // name and year with what the lookup returns, so a placeholder "X v. Y" would be a finding.

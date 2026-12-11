@@ -250,15 +250,17 @@ with tempfile.TemporaryDirectory() as td:
           "5: exactly one metadata item, the federalism item, with footnote 3 (%s)" % pi)
 
     # 10 (1.6.43). coverage.metadata.checked lists only the sources whose citation the existence
-    # pass compared with the source's own record: found on the web or in a local copy; not a
-    # source not found, and not one matched only to a Zotero record. secondary.checked still
-    # lists the source not found (its existence was checked).
+    # pass compared with the source's own record on the web; not a source not found, not one
+    # matched to a local copy (which compares only year and volume), and not one matched only to
+    # a Zotero record. secondary.checked still lists the source not found (its existence was checked).
     print("which sources had their metadata compared")
+    rcz = run("coverage-zotero", scenario="metadata-coverage-zotero")
+    check(rcz["coverage"]["metadata"].get("checked") == [harv], "10: a Zotero match is not on metadata.checked (%s)" % rcz["coverage"]["metadata"].get("checked"))
     rc = run("coverage", scenario="metadata-coverage")
     mcov, scov = rc["coverage"]["metadata"], rc["coverage"]["secondary"]
     check(mcov.get("checked") == [harv], "10: metadata.checked is the source found on the web alone (%s)" % mcov.get("checked"))
-    check(fed in scov["checked"] and fed not in mcov["checked"] and cal not in mcov["checked"],
-          "10: the source not found is in secondary.checked but not in metadata.checked, nor is the Zotero match (%s)" % scov["checked"])
+    check(fed in scov["checked"] and cal in scov["checked"] and fed not in mcov["checked"] and cal not in mcov["checked"],
+          "10: the source not found and the local-copy match are in secondary.checked but not in metadata.checked (%s)" % scov["checked"])
     # metadata.all stays as it was (a source not found does not make it false), so it alone would
     # resolve the finding on that source; on a whole-draft run the list decides for existence-pass
     # findings, which the diff below shows.

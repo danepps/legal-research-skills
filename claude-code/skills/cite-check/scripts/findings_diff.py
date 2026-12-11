@@ -37,7 +37,7 @@ entries are, by kind: quote {quote, source} (normalised, as in the key, without 
 existence and secondary, the cite or source key; case-metadata {cite, name?, year?} (the draft's
 own name or year that was compared). supra and form carry `all` alone, so on a partial pass
 their absent findings are not rechecked. metadata (1.6.43) carries `all` and `checked`, the source
-keys whose citation the existence pass compared with the source's own record this run: an
+keys whose citation the existence pass compared with the source's own record on the web this run: an
 existence-pass metadata finding (its `pass` is 'existence', or it has no `pass` and its label
 opens with its source key in brackets) is rechecked only when that list holds its source key, on a
 whole-draft run as on a partial one; a file without the list (written before it) falls back to
@@ -54,7 +54,8 @@ item's is a different one, so a pincite outside an article and a wrong year on t
 are two findings. Several findings can share a key (two problems with one source's year and
 author): every one is kept and listed, each with its own text, and they take the key's outcome
 together (still open if the current run reports the key, resolved only if each was rechecked).
-A file that holds the same finding twice (the same key, label and footnote) counts it once.
+A file that holds the same finding twice (the same key, label, footnote and location) counts it
+once.
 
 A metadata finding that one side gives without naming its source (no sourceKey and no bracketed
 prefix: a verify-pass finding written before 1.6.43, or one whose ledger match failed in one of
@@ -165,8 +166,9 @@ def key_of(item):
 
 def _add(groups, k, it):
     """Put an item in its key's list, unless the list already holds the same finding (the same
-    label and footnote): a file that carries an item forward twice counts it once."""
-    same = lambda a: norm(a.get("label")) == norm(it.get("label")) and str(a.get("footnote") or "") == str(it.get("footnote") or "")
+    label, footnote and location): a file that carries an item forward twice counts it once."""
+    where = lambda a: (str(a.get("footnote") or ""), str(a.get("location") or ""))
+    same = lambda a: norm(a.get("label")) == norm(it.get("label")) and where(a) == where(it)
     group = groups.setdefault(k, [])
     if not any(same(a) for a in group):
         group.append(it)
@@ -223,8 +225,9 @@ def covered(coverage, item):
     if kind == "metadata":
         # An existence-pass finding (1.6.43) is about a secondary source. The workflow lists in
         # coverage.metadata.checked the sources whose citation the existence pass actually compared
-        # with the source's own record this run (found, by a web lookup or a local copy; not a
-        # source not found, unconfirmed or matched only to a Zotero record): the finding was
+        # with the source's own record on the web this run (not a source not found or
+        # unconfirmed, nor one matched to a local copy, which compares only year and volume, or
+        # only to a Zotero record): the finding was
         # checked again only if its source is there, on a whole-draft run as on a partial one.
         # Without that list (a file written before it), `all` decides, as before. A verify-pass
         # finding has no per-source list and keeps the `all` rule.

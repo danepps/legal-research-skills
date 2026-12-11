@@ -3278,9 +3278,11 @@ const findingItems = [
 // (an edited quotation or a corrected cite has no key in common with the old finding). supra and
 // form have no per-item identity and carry `all` alone. metadata (1.6.43) carries `all` and
 // `checked`: the source keys whose citation the existence pass compared with the source's own
-// record this run (found by a web lookup or a local copy). A source not found, unconfirmed, or
-// matched only to a Zotero record (whose differences go out as items to confirm) is not in it, so
-// an earlier existence-pass metadata finding on it is not rechecked, even on a whole-draft run.
+// record on the web this run (author, title, journal, volume, first page, year). A source not
+// found or unconfirmed is not in it, and nor is one matched to a local copy (local_lookup.py
+// compares only the year and volume the copy's first page shows) or only to a Zotero record
+// (whose differences go out as items to confirm), so an earlier existence-pass metadata finding
+// on it is not rechecked, even on a whole-draft run.
 // A verify-pass metadata finding has no per-source list and follows `all`.
 const quoteCovered = findings.filter((f) => VERIFIED_V.has(f.verdict) || FINDING_V.has(f.verdict))
 const covQuoteAll = !PARTIAL_NOTES && !unresolvedIds.length && !unverifiedUnits.length && !findings.some((f) => !VERIFIED_V.has(f.verdict) && !FINDING_V.has(f.verdict))
@@ -3304,7 +3306,7 @@ const coverage = {
   form: { all: !PARTIAL_NOTES && !(FORM_FMT_OK && FORM_CANDIDATES.length && !formAgentRan) },
   metadata: {
     all: covQuoteAll && covSecondaryAll,
-    checked: [...new Set(secondaryExistence.filter((s) => s.exists === true && (s.basis === 'web' || s.basis === 'local')).map((s) => s.key))],
+    checked: [...new Set(secondaryExistence.filter((s) => s.exists === true && s.basis === 'web').map((s) => s.key))],
   },
 }
 
