@@ -29,7 +29,10 @@ change the memo's body; fix a differing pin by hand after looking at the page.
 What a result means. "verbatim" / "normalized" / "altered" are the verifier's tiers (exact;
 typographic differences only; exact once the memo's marked ellipses and [brackets] are honored).
 "found_elsewhere" means the words are in a different source the memo cites, which usually signals
-a quotation inside a quotation or a wrong footnote. "not_found" is a prompt to look at the page,
+a quotation inside a quotation or a wrong footnote. "found_uncited" means the words are in one of
+the memo's sources and the script could attach no citation to the quotation (a table cell, or a
+sentence whose footnote it could not resolve), so nothing says which source they should be in.
+"not_found" is a prompt to look at the page,
 not proof of a misquotation: a quotation that runs across a page break under a footnote, or bad
 OCR, can defeat the match. Pages come from the source's own page breaks: star pagination where the
 text has it, otherwise counted from the first page of a local PDF, which is right only if the PDF
@@ -86,6 +89,26 @@ def names_key(key, text):
 REPORTER_NAMES = {"us": "U.S.", "sct": "S. Ct.", "led": "L. Ed.", "led2d": "L. Ed. 2d", "f": "F.", "f2d": "F.2d", "f3d": "F.3d", "f4th": "F.4th",
                   "fsupp": "F. Supp.", "fsupp2d": "F. Supp. 2d", "fsupp3d": "F. Supp. 3d", "opolc": "Op. O.L.C.", "opattygen": "Op. Att'y Gen."}
 DOC_NAMES = {}  # key of a source that has no reporter cite ("0 doc 3") -> how the run named it
+DOC_CITES = {}  # (volume, publication, page) of such a source, from the run's citation -> its key
+
+# A source cited by volume, publication and first page: "12 Example L. Rev. 100". A reporter cite
+# matches too; it is told apart by its publication (REPORTER_NAMES below) and left to CITE.
+JOURNAL = re.compile(r"\b(\d{1,3})\s+((?:(?:[A-Z][\w.&'’]*|on|of|the|and|for|&)\s+){1,7}?)(\d{1,5})\b")
+
+
+def triple_of(m):
+    return (m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower()), m.group(3))
+
+
+def own_cites(citation, pattern):
+    """The matches of pattern that a citation gives for its own source: those before its first
+    parenthesis, else the first anywhere in it (a cite after a parenthetical name), else none. The
+    words after the first parenthesis are another source's ("(quoting ...)", "denying reh'g of")."""
+    head = citation.split("(", 1)[0]
+    found = list(pattern.finditer(head))
+    if not found:
+        found = list(pattern.finditer(citation))[:1]
+    return found
 
 
 def show_key(k):
@@ -102,18 +125,30 @@ def norm_url(u):
 def load_run_sources(entries):
     """Sources the run's own readers kept (the workflow result's sourceTexts, or a --manifest file):
     [{citation, url, file}]. Returns (files by key, keys by URL). A source with a reporter cite is
-    keyed by it; one without (a memorandum, a report, an order) gets a key of its own and is
-    reached through its URL in the memo's footnote."""
+    keyed by its own cite: the cites before the citation's first parenthesis, one per reporter (so
+    parallel cites of the case all reach the file and a second case in the same reporter does
+    not), else the first cite in it. A case named in another's citation ("(quoting ...)", "denying
+    reh'g of ...") is not given this file. One without a reporter cite (a memorandum, a report, an
+    order, an article) gets a key of its own and is reached through its URL in the memo's footnote,
+    or through the volume, publication and page its citation gives (DOC_CITES)."""
     files, by_url = {}, {}
     for i, e in enumerate(entries or []):
         f = os.path.expanduser(str((e or {}).get("file") or ""))
         if not f or not os.path.isfile(f) or os.path.getsize(f) < 200:
             continue
-        keys = [key_of(*m.groups()) for m in CITE.finditer(str(e.get("citation") or ""))]
+        citation = str(e.get("citation") or "")
+        keys, reporters = [], set()
+        for m in own_cites(citation, CITE):
+            k = key_of(*m.groups())
+            if k.split(" ")[1] not in reporters:
+                reporters.add(k.split(" ")[1])
+                keys.append(k)
         if not keys:
             k = "0 doc %d" % (i + 1)
             DOC_NAMES[k] = re.sub(r"\s+", " ", str(e.get("citation") or e.get("url") or "source %d" % (i + 1)))[:70]
             keys = [k]
+            for m in own_cites(citation, JOURNAL):
+                DOC_CITES.setdefault(triple_of(m), k)
         for k in keys:
             files.setdefault(k, f)
         if e.get("url"):
@@ -215,6 +250,11 @@ def parse_memo(text, by_url=None):
     # a later note that gives only the name ("Simas Opinion at 7") finds the source. Each name
     # belongs to the part of its note, between semicolons, that it sits in.
     names = {}
+    # A source's volume, publication and first page ("12 Example L. Rev. 100"), so that a later
+    # note that cites it in short form ("Cole & Hart, 12 Example L. Rev. 100, at 105") finds it.
+    # Seeded from the run's own copies; a part of a note that reaches a source with no reporter
+    # cite (through its URL) teaches the first such cite in that part.
+    cites = dict((t, [k]) for t, k in DOC_CITES.items())
 
     def learn_names(s):
         for part in s.split(";"):
@@ -224,6 +264,19 @@ def parse_memo(text, by_url=None):
             found = re.findall(r"\[hereinafter\s+([^\]]{4,80})\]", part) + [t for t in re.findall(r"(?<!\*)\*([^*]{12,160})\*(?!\*)", part) if not re.search(r"\bv\.", t)]
             for name in found:
                 names.setdefault(" ".join(name.split()).strip(" ,.").lower(), ks)
+            # Only a source with no reporter cite is learned this way, and only from the part's
+            # first such cite, so an article named inside a case's parenthetical is not given
+            # the case's key.
+            doc_ks = [k for k in ks if k.split(" ")[1] == "doc"]
+            journal = [t for t in (triple_of(m) for m in JOURNAL.finditer(part)) if t[1] not in REPORTER_NAMES]
+            if doc_ks and journal:
+                cites.setdefault(journal[0], doc_ks)
+
+    def by_cite(s):
+        out = []
+        for m in JOURNAL.finditer(s):
+            out += [k for k in cites.get(triple_of(m), ()) if k not in out]
+        return out
 
     def by_name(s):
         flat = " ".join(re.sub(r"\*", "", s).split()).lower()
@@ -289,10 +342,24 @@ def parse_memo(text, by_url=None):
             keys = [k for k in (by_url.get(norm_url(u)) for u in URL.findall(n["text"])) if k] or by_name(lead)
         if is_id(lead) and previous and previous not in keys:
             keys = [previous] + keys
+        # A source cited by volume, publication and page, in full or short form, wherever in the lead.
+        keys = keys + [k for k in by_cite(lead) if k not in keys]
+        # "Name, supra note 7." points at note 7's source wherever the pointer stands in the lead,
+        # when the note has no source of its own. An earlier note has its keys already.
+        lender = None
+        if not keys and not is_id(lead):
+            for m in re.finditer(r"\bsupra\W+note\W+(\w+)", lead, re.I):
+                got = [k for k in (notes.get(m.group(1), {}).get("keys") or []) if k not in keys]
+                if got:
+                    keys += got
+                    lender = lender or notes[m.group(1)]
         n["keys"] = list(dict.fromkeys(keys + keys_in(inner, None)))
         n["pins"] = page_ranges(lead)
         n["urls"] = URL.findall(n["text"])
         n["urlsFor"] = urls_for(n["text"], previous)
+        if lender:
+            n["urls"] = n["urls"] or list(lender.get("urls") or [])
+            n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (lender.get("urlsFor") or {}).items()}
         learn_names(n["text"])
         if keys:
             previous = keys[0]
@@ -300,10 +367,13 @@ def parse_memo(text, by_url=None):
             # A note that cites something with no key (a memorandum by short name) ends the run:
             # an Id. after it means that source, not the last one that had a reporter cite.
             previous = None
-    # "Supra note 12, at 4" (the form a renumbered Id. note takes) points at note 12's source.
+    # "Supra note 12, at 4" (the form a renumbered Id. note takes) points at note 12's source. The
+    # loop above has resolved a supra to an earlier note; this one takes an infra, and a pointer to
+    # a note that had no keys when the loop reached it.
     for fid in order:
         n = notes[fid]
-        m = re.match(r"\W*(?:see\W+)?(?:supra|infra)\W+note\W+(\w+)", n["text"], re.I)
+        lead = re.split(r"\((?:quoting|citing)\b", n["text"], maxsplit=1, flags=re.I)[0]
+        m = re.search(r"\b(?:supra|infra)\W+note\W+(\w+)", lead, re.I)
         if m and not n["keys"] and notes.get(m.group(1), {}).get("keys"):
             n["keys"] = list(notes[m.group(1)]["keys"])
             n["urls"] = n["urls"] or list(notes[m.group(1)].get("urls") or [])
@@ -676,7 +746,9 @@ def check(memo_text, sources, workdir, by_url=None):
             row["pinWide"] = "%d-%d" % min(pins, key=lambda r: r[1] - r[0])
         rows.append(row)
     # A quotation not found in its own source, or with no citation attached (a table cell), is
-    # looked for in the memo's other sources once all of them are in hand.
+    # looked for in the memo's other sources once all of them are in hand. Found there, the first
+    # is found_elsewhere (cited to one source, in another); the second is found_uncited, since it
+    # had no source of its own for the place found to differ from.
     for row in rows:
         cand = row.pop("_cand")
         if row["status"] in ("not_found", "no_source") and not (row["status"] == "no_source" and cand):
@@ -684,7 +756,7 @@ def check(memo_text, sources, workdir, by_url=None):
                 if src["path"] and k not in cand and could_hold(src["path"], row["quote"]):
                     r = verify(src, row["quote"], workdir)
                     if r.get("status") in ("verbatim", "normalized", "altered"):
-                        row.update(status="found_elsewhere", page=r.get("page"), tier=r["status"],
+                        row.update(status="found_elsewhere" if cand else "found_uncited", page=r.get("page"), tier=r["status"],
                                    checkedAgainst="%s — %s" % (show_key(k), src["origin"]))
                         break
     return rows
@@ -695,7 +767,7 @@ def addendum(rows, today):
         return str(s if s not in (None, "", []) else "—").replace("|", "\\|").replace("\n", " ")
 
     names = {"verbatim": "Verbatim", "normalized": "Verbatim (typography only)", "altered": "Matches with the memo's marked changes",
-             "found_elsewhere": "Found in a different source", "not_found": "NOT FOUND", "no_source": "Not checked (no source)", "error": "Not checked (error)"}
+             "found_elsewhere": "Found in a different source", "found_uncited": "Found in a source (no citation attached)", "not_found": "NOT FOUND", "no_source": "Not checked (no source)", "error": "Not checked (error)"}
     checked = [r for r in rows if r["status"] not in ("no_source", "error")]
     out = [ADDENDUM_TITLE + " (%s)" % today, "",
            "Done by script (`check_memo_quotes.py`) after the memo was saved; no model read the sources. Each quotation was "
@@ -777,6 +849,7 @@ def main(argv=None) -> int:
         "pinDiffers": [brief(r) for r in rows if r["pin"] == "differs"],
         "notFound": [brief(r) for r in rows if r["status"] == "not_found"],
         "foundElsewhere": [brief(r) for r in rows if r["status"] == "found_elsewhere"],
+        "foundUncited": [brief(r) for r in rows if r["status"] == "found_uncited"],
         "attributionDiffers": [brief(r) for r in rows if str(r.get("attribution", "")).startswith("differs")],
         "attributionCheck": [brief(r) for r in rows if str(r.get("attribution", "")).startswith("check")],
         "pinTooWide": [brief(r) for r in rows if r.get("pinWide")],

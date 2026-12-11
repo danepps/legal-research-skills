@@ -98,8 +98,9 @@ with tempfile.TemporaryDirectory() as d:
     r = row("nothing can be known")
     check(r.get("status") == "no_source" and any("300 U.S. 5" in m for m in out["noSource"]), "a citation with no copy available is listed, not guessed at")
     r = row("The remedy is for Congress")
-    check(r.get("status") == "found_elsewhere" and "90 U.S. 40" in (r.get("checkedAgainst") or "") and r.get("page") == 42,
-          "a table cell with no citation is searched for in the memo's sources and reported with where it was found")
+    check(r.get("status") == "found_uncited" and "90 U.S. 40" in (r.get("checkedAgainst") or "") and r.get("page") == 42
+          and [x["opening"][:10] for x in out.get("foundUncited", [])] == ["The remedy"] and out.get("foundElsewhere") == [],
+          "a table cell with no citation is searched for in the memo's sources and reported, as found with no citation attached, with where it was found")
     check(sorted(p["opening"][:12] for p in out["pinDiffers"]) == ["We hold that", "applies only"], "pinDiffers lists exactly the two quotations on the wrongly pinned page")
 
     print("addendum")
@@ -243,6 +244,155 @@ with tempfile.TemporaryDirectory() as d:
     check(r.get("status") == "normalized" and "breaks the passage" in r.get("note", ""), "a passage the text copy splits around a footnote at a page break still matches (%s)" % r.get("status"))
     check(by_note["n.8"].get("status") == "not_found", "words left out of a running sentence are still not found (%s)" % by_note["n.8"].get("status"))
     check(out["counts"].get("found_elsewhere", 0) == 0 and out["counts"].get("not_found", 0) == 1, "nothing else is reported not found or found elsewhere (%s)" % out["counts"])
+
+# 2026-12-11 (T18): a run copy is keyed by its own citation, not by every case its citation names;
+# a source cited by volume, publication and page (an article) is found from a short-form note and
+# from the run's own citation; a supra pointer after a name is resolved; and a quotation with no
+# citation attached is found_uncited, not found_elsewhere. Every text here is invented.
+PAD = " Padding to pass the size floor." * 8
+ALPHA5 = "Alpha opinion: the first invented holding binds the lower courts in every circuit." + PAD
+BETA5 = "Beta opinion: an older invented principle limits the reach of the remedy at law." + PAD
+ARTICLE = ("Synthetic Title of the Article. We say that the first invented proposition holds in every case, "
+           "that the second invented proposition follows from the first, that the third invented proposition "
+           "closes the argument, and that the fourth invented proposition is stated in full here." + PAD)
+
+print("T18: which cites key a run copy")
+sys.path.insert(0, str(HERE))
+import check_memo_quotes as cmq  # noqa: E402
+
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    for name in ("a.txt", "b.txt", "c.txt", "e.txt", "f.txt"):
+        (d / name).write_text(ALPHA5, encoding="utf-8")
+    files, by_url = cmq.load_run_sources([
+        {"citation": "Alpha v. Beta, 501 U.S. 11, 15 (1991) (quoting Gamma v. Delta, 401 U.S. 21, 25 (1971))", "url": "https://example.org/a", "file": str(d / "a.txt")},
+        {"citation": "Epsilon v. Zeta, 170 F.4th 470 (5th Cir. 2026) (order denying rehearing en banc), denying reh'g of 160 F.4th 380 (5th Cir. 2026)", "url": "", "file": str(d / "b.txt")},
+        {"citation": "Eta v. Theta, 502 U.S. 12, 112 S. Ct. 300 (1992)", "url": "https://example.org/c", "file": str(d / "c.txt")},
+        {"citation": "Iota v. Kappa, 380 F.3d 50, aff'd, 503 U.S. 70, 390 F.3d 60 (2004)", "url": "", "file": str(d / "e.txt")},
+        {"citation": "Nu v. Xi, 504 U.S. 80 (1992) (quoting Lambda v. Mu, 300 F.3d 9 (2002))", "url": "", "file": str(d / "f.txt")}])
+    check(files.get("380 f3d 50") == str(d / "e.txt") and files.get("503 us 70") == str(d / "e.txt") and "390 f3d 60" not in files,
+          "(d) before the parenthesis, only the first cite in each reporter keys the file")
+    check("504 us 80" in files and "300 f3d 9" not in files, "(e) a case in another reporter inside '(quoting ...)' does not get the file")
+    check("501 us 11" in files and "401 us 21" not in files, "(a) a case named in '(quoting ...)' does not get the quoting case's file (%s)" % sorted(files))
+    check("170 f4th 470" in files and "160 f4th 380" not in files, "(b) the case a 'denying reh'g of' names, in the same reporter, does not get it")
+    check(files.get("502 us 12") == str(d / "c.txt") and files.get("112 sct 300") == str(d / "c.txt"), "(c) a parallel cite in another reporter before the year still reaches the file")
+    check(by_url.get("https://example.org/a") == "501 us 11" and len(files) == 7, "by_url takes the first key, and nothing else is keyed (%s)" % sorted(files))
+
+
+def run_case(d, memo_text, manifest=None, sources_dir=None, *extra):
+    memo = d / "memo.md"
+    memo.write_text(memo_text, encoding="utf-8")
+    args = [sys.executable, str(SCRIPT), str(memo), "--workdir", str(d / "work")]
+    if manifest is not None:
+        (d / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        args += ["--manifest", str(d / "manifest.json")]
+    if sources_dir is not None:
+        args += ["--sources", str(sources_dir)]
+    p = subprocess.run(args + list(extra), capture_output=True, text=True)
+    try:
+        return json.loads(p.stdout), memo
+    except ValueError:
+        return {"raw": p.stdout + p.stderr, "rows": []}, memo
+
+
+print("T18: the quoted case is not checked against the quoting case's copy")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "alpha.txt").write_text(ALPHA5, encoding="utf-8")
+    out, _ = run_case(d, "# T\n\nThe rule \"governs only the remedy and nothing more.\"[^1]\n\n[^1]: *Gamma v. Delta*, 401 U.S. 21, 25 (1971).\n",
+                      [{"citation": "Alpha v. Beta, 501 U.S. 11, 15 (1991) (quoting Gamma v. Delta, 401 U.S. 21, 25 (1971))", "url": "", "file": str(d / "alpha.txt")}])
+    r = (out.get("rows") or [{}])[0]
+    check(r.get("status") == "no_source" and any(m.startswith("401 U.S. 21") for m in out.get("noSource", [])),
+          "a quotation footnoted to the quoted case alone has no source, not 'not found' in the quoting case's file (%s, %s)" % (r.get("status"), out.get("noSource")))
+
+ARTICLE_MEMO = """# T
+
+The article says that "the first invented proposition holds in every case."[^1] It adds that "the second invented proposition follows from the first."[^2] It concludes that "the third invented proposition closes the argument."[^3]
+
+[^1]: Avery Cole & Robin Hart, *Synthetic Title of the Article*, 12 Example L. Rev. 100, 104 (1990), https://example.org/cole-hart.
+[^2]: Cole & Hart, 12 Example L. Rev. 100, at 105.
+[^3]: *Id.* at 106.
+"""
+
+print("T18: an article cited in short form")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "article.txt").write_text(ARTICLE, encoding="utf-8")
+    out, _ = run_case(d, ARTICLE_MEMO, [{"citation": "Synthetic Title of the Article", "url": "https://example.org/cole-hart", "file": str(d / "article.txt")}])
+    by_note = {r["citedTo"]: r for r in out.get("rows", [])}
+    ok5 = lambda r: r.get("status") in ("verbatim", "normalized", "altered")
+    check(ok5(by_note.get("n.1", {})), "the full cite with its URL is checked against the run's copy (%s)" % by_note.get("n.1", {}).get("status"))
+    r = by_note.get("n.2", {})
+    check(ok5(r) and r.get("sources") == ["Synthetic Title of the Article"] and "article.txt" in (r.get("checkedAgainst") or ""),
+          "a short-form note (volume, journal, page) is checked against the article (%s, %s)" % (r.get("status"), r.get("sources")))
+    r = by_note.get("n.3", {})
+    check(ok5(r) and r.get("sources") == ["Synthetic Title of the Article"], "and an Id. after it follows it (%s, %s)" % (r.get("status"), r.get("sources")))
+    check(out.get("counts", {}).get("found_elsewhere", 0) == 0 and out.get("counts", {}).get("found_uncited", 0) == 0, "nothing is found elsewhere or uncited (%s)" % out.get("counts"))
+
+print("T18: an article cited in full with no URL, through the run's citation")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "article.txt").write_text(ARTICLE, encoding="utf-8")
+    out, _ = run_case(d, "# T\n\nThe article states that \"the fourth invented proposition is stated in full here.\"[^1]\n\n"
+                         "[^1]: Avery Cole & Robin Hart, *Synthetic Title of the Article*, 12 Example L. Rev. 100, 103 (1990).\n",
+                      [{"citation": "Avery Cole & Robin Hart, Synthetic Title of the Article, 12 Example L. Rev. 100 (1990)", "url": "https://example.org/cole-hart", "file": str(d / "article.txt")}])
+    r = (out.get("rows") or [{}])[0]
+    check(r.get("status") in ("verbatim", "normalized", "altered") and "article.txt" in (r.get("checkedAgainst") or ""),
+          "the note's volume, journal and page find the run's copy (%s, %s)" % (r.get("status"), r.get("checkedAgainst")))
+
+SUPRA_MEMO = """# T
+
+The court held that "the first invented holding binds the lower courts."[^1] Later it repeated that "the first invented holding binds the lower courts in every circuit."[^5] And again: "binds the lower courts in every circuit."[^9] Before that: "invented holding binds the lower courts."[^4] The older case says "an older invented principle limits the reach of the remedy."[^6] The court also said "an older invented principle limits the reach of the remedy at law."[^7]
+
+| Case | Wording |
+|---|---|
+| *Beta* | "limits the reach of the remedy at law" |
+
+[^1]: *Alpha v. Beta*, 501 U.S. 11, 12 (1991).
+[^4]: *Alpha*, *infra* note 7.
+[^5]: *Alpha*, *supra* note 1.
+[^9]: *Id.*
+[^6]: *Beta v. Gamma*, 90 U.S. 40, 41 (1875); *see also* *Alpha*, *supra* note 1.
+[^7]: *Alpha v. Beta*, 501 U.S. 11, 13.
+
+---
+
+Production details: test.
+"""
+
+print("T18: a supra pointer after a name; the two statuses")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "cases").mkdir()
+    (d / "cases" / "Alpha v. Beta, 501 U.S. 11 (1991).txt").write_text(ALPHA5, encoding="utf-8")
+    (d / "cases" / "Beta v. Gamma, 90 U.S. 40 (1875).txt").write_text(BETA5, encoding="utf-8")
+    out, memo = run_case(d, SUPRA_MEMO, None, d / "cases", "--append")
+    by_note = {r["citedTo"]: r for r in out.get("rows", [])}
+    r = by_note.get("n.5", {})
+    check(r.get("status") in ("verbatim", "normalized", "altered") and r.get("sources") == ["501 U.S. 11"],
+          "'*Alpha*, *supra* note 1.' is checked against note 1's source (%s, %s)" % (r.get("status"), r.get("sources")))
+    r = by_note.get("n.9", {})
+    check(r.get("status") in ("verbatim", "normalized", "altered") and r.get("sources") == ["501 U.S. 11"],
+          "and an Id. after that note follows it (%s, %s)" % (r.get("status"), r.get("sources")))
+    r = by_note.get("n.4", {})
+    check(r.get("status") in ("verbatim", "normalized", "altered") and r.get("sources") == ["501 U.S. 11"],
+          "'*Alpha*, *infra* note 7.' is checked against note 7's source (%s, %s)" % (r.get("status"), r.get("sources")))
+    r = by_note.get("n.6", {})
+    check(r.get("status") in ("verbatim", "normalized", "altered") and (r.get("sources") or [None])[0] == "90 U.S. 40",
+          "a note with its own source keeps it first despite a later supra (%s, %s)" % (r.get("status"), r.get("sources")))
+    r = by_note.get("n.7", {})
+    check(r.get("status") == "found_elsewhere" and "90 U.S. 40" in (r.get("checkedAgainst") or ""),
+          "a footnoted quotation cited to Alpha whose words are only in Beta is found_elsewhere (%s)" % r.get("status"))
+    r = by_note.get("(no footnote)", {})
+    check(r.get("status") == "found_uncited" and "90 U.S. 40" in (r.get("checkedAgainst") or ""),
+          "a table cell with no footnote whose words are in a source is found_uncited (%s)" % r.get("status"))
+    counts = out.get("counts", {})
+    check(len(out.get("foundElsewhere", [])) == counts.get("found_elsewhere") == 1 and len(out.get("foundUncited", [])) == counts.get("found_uncited") == 1,
+          "the two lists' lengths equal the two counts (%s)" % counts)
+    text = memo.read_text(encoding="utf-8")
+    check("| Found in a source (no citation attached) |" in text and "| Found in a different source |" in text,
+          "the addendum labels the two differently")
+    check("Of 7 quotations, 7 were checked" in text, "a found_uncited row counts as checked in the addendum's sentence")
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

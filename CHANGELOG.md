@@ -2,6 +2,61 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.42 (2026-12-11)
+
+`legal-research`: the memo quotation check (`check_memo_quotes.py`) keys a run copy by its own
+citation, finds the source of a short-form article note and of a `supra` pointer that follows a
+name, and reports a quotation it could attach no citation to under a new status,
+`found_uncited`, in place of `found_elsewhere`. No Codex skill changed; the companion Codex
+version stays **1.7.11**. A search of `codex/` for `check_memo_quotes`, `found_elsewhere` and
+`foundElsewhere` finds nothing.
+
+Why: in one research memo run of 2026-12-10 on plugin 1.6.41 (figures as the reviewer who
+wrote the ticket read them from the run's files), the summary's counts were
+verbatim 19, normalized 4, not_found 7, found_elsewhere 23 and no_source 16 (69 quotations). All
+23 `found_elsewhere` rows had no candidate source at all: 13 had no footnote (8 table cells, 5 in
+running text) and 10 hung on short-form notes the script could not read (four notes citing two
+law-review articles by volume, journal and page, an `Id.` after one of them, and one
+'*Name*, *supra* note 7.' note). None was a quotation cited to one source and found in another,
+yet the app's footer called all 23 'found in a different source'. In the same run, two of the
+13 run copies had citations naming a second case ('(quoting ...)', 'denying reh'g of ...'), and
+each second case was keyed to the first case's file, so its quotations were looked for there and
+no copy of it was fetched.
+
+- Run copies (`load_run_sources`): an entry is keyed by the reporter cites before its
+  citation's first parenthesis, the first cite in each reporter only (so parallel cites still
+  reach the file and a second case in the same reporter does not), else by the first cite in the
+  whole citation. A case named after the parenthesis is fetched like any case the run did not
+  keep. A cite in another reporter before the parenthesis (`A, 380 F.3d 50, aff'd, 503 U.S. 70`)
+  is still taken as a parallel cite and keys the file.
+- A source cited by volume, publication and first page (`12 Example L. Rev. 100`, pattern
+  `JOURNAL`): a run copy with no reporter cite is reached by the cites its citation gives before
+  the first parenthesis (`DOC_CITES`); and a note part that reaches such a copy through its URL
+  teaches the part's first such cite. Every note then gains the source of each such cite in its
+  lead, so a short-form note resolves and an `Id.` after it follows it. A cite of this form
+  inside a case's part is not learned, so an article named in a case's parenthetical does not
+  take the case's key. A publication whose abbreviation has a lower-case word other than on, of,
+  the, and, for is not matched, and the note stays unresolved as before.
+- `supra note N` anywhere in a note's lead, when the note has no source of its own and does not
+  open with `Id.`, takes note N's sources (and its links, as before), so an `Id.` after it follows
+  it. The second loop now searches the lead for `supra` or `infra` in place of matching only the
+  note's opening, and still only for a note with no source of its own.
+- Statuses: in the last pass, a quotation with no candidate source that is found in one of the
+  memo's sources is `found_uncited`, labelled 'Found in a source (no citation attached)' in the
+  addendum and listed under the summary's new `foundUncited`; `found_elsewhere` and
+  `foundElsewhere` now mean only a quotation with a candidate source found in another. `counts`
+  carries `found_uncited` like any status, and the addendum counts it as checked.
+- `SKILL.md`: the `foundElsewhere` item and a new `foundUncited` item.
+- The Dubitante app must follow the new status before its plugin pin moves to this version: its
+  quotation summary check accepts the summary as it is, but counts `found_uncited` rows as 'could
+  not be checked' in the memo's footer until it knows the status.
+- Tests: `test_check_memo_quotes.py` gains run-copy keys (a quoting parenthetical, a 'denying
+  reh'g of' cite, parallel cites, two cites in one reporter, a quoted case in another reporter),
+  a quoted case not checked against the quoting case's copy, a short-form article note and the
+  `Id.` after it, a full article cite with no URL, a `supra` and an `infra` after a name and the
+  `Id.` after the `supra`, a note with its own source and a later `supra`, and the two statuses
+  in the summary and the addendum. Its table-cell check now expects `found_uncited`.
+
 ## 1.6.41 (2026-12-10)
 
 `cite-check`: the whole-draft lists reach the workflow in a data module that a script writes, so

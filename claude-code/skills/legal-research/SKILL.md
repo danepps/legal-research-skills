@@ -384,9 +384,13 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
     passage in the source). OCR debris in the copy and a footnote falling inside the quoted
     sentence both defeat the match; a changed word is a real finding. Fix the quotation, or tag
     it as unconfirmed, and add a line under the addendum saying which it was.
-  - `foundElsewhere`: the words are in a different source the memo cites. For a table cell with no
-    footnote that is the expected result; for a footnoted quotation it means a quotation inside a
-    quotation or a wrong footnote, and the sentence needs a look.
+  - `foundElsewhere`: a footnoted quotation whose words are not in the source its footnote cites
+    but are in a different source the memo cites. It means a quotation inside a quotation or a
+    wrong footnote, and the sentence needs a look.
+  - `foundUncited`: the words are in one of the memo's sources, and the script could attach no
+    citation to the quotation. For a table cell with no footnote that is the expected case; for a
+    footnoted sentence it means the script could not read the footnote's citation, so check the
+    words against the source the footnote names.
   - `attributionDiffers`: where a source's text has the headings of its separate opinions, the
     script places each quotation in the opinion it sits in. This lists a quotation from the
     opinion of the court whose footnote carries a dissent or concurrence parenthetical, and one
