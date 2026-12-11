@@ -152,54 +152,92 @@ const citeKey = (s) => {
 }
 // T22 (2026-12-11): text an agent wrote (free text, citation fields, the classifier's reason)
 // is printed as text, so the only risk is a reader turning part of it into a link. What a
-// CommonMark or GitHub (GFM) reader links is taken out: an address with a scheme ('https://',
-// and any 'name://'), 'www.', an email address, 'mailto:' and the other named schemes, a
-// protocol-relative '//host', HTML, and Markdown link syntax whose destination is one of those
-// (the words stay). Nothing else is deleted (Codex review 2, 2026-12-11): a bare host name with
-// a path ('archive.example/folio') or without one is not linked by those readers, nor by the
-// app's ('MarkdownAutolinks.swift' links bare http:// and https:// only), and removing it
-// deleted legal text ('N.D.Cal/D.Mass', 'trial.pdf/appeal.pdf'). Link syntax around anything
-// else is made inert by one inserted space ('] (' and '] ['), so its words and its destination
-// stay as text. (A definition, '[label]: dest', can only begin a line: see LINE_START_FIELDS.)
-// Each pattern below is also in HAS_ADDRESS_RX. A pass repeats until nothing matches, because
-// what a pass leaves can join into a new address ('https www.a.example ://x' loses its middle
-// and closes up). What still matches after the limit is dropped whole.
-// Every scan is bounded so that no input costs more than linear time: a link's words 256
-// characters, its destination 2,048, an email's local part 64, a scheme 32.
-const MD_LINK_RX = /!?\[([^\]\n]{0,256})\]\(([^)\n]{0,2048})\)/g          // [text](dest), ![alt](src)
-const HTML_TAG_RX = /<\/?[A-Za-z][^<>]*>|<[A-Za-z][^<>]*\b(?:href|src)\b[^<>]*$/g
-const EMAIL_RX = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g
-const ENTITY_RX = /(?<!\\)&(?=#?[A-Za-z0-9]{1,32};)/g                      // the reader would decode &#58; and the like
-// Addresses: scheme:// (a longer scheme run is still caught by '://' on its own), protocol-
-// relative //host, www., and the named schemes without //.
-const ADDRESS_RX = /\b[a-z][a-z0-9+.-]{0,31}:\/\/\S*|:\/\/\S+|(?<![\w/:])\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\S*|\bwww\.\S+|\b(?:mailto|xmpp|javascript|vbscript|data|file|zotero|tel|sms):\S+/gi
-const LINKED_DEST_RX = new RegExp([ADDRESS_RX, EMAIL_RX].map((r) => r.source).join('|'), 'i')
+// CommonMark or GitHub (GFM) reader, or the app's ('MarkdownAutolinks.swift', bare http:// and
+// https:// only), would link is dealt with, and no other character is deleted (Codex reviews 2
+// and 3, 2026-12-11):
+//   - an address (any 'name://', a bare '://', a protocol-relative '//host', 'www.', 'mailto:'
+//     and the other named schemes, an email address) is replaced by ADDRESS_GONE. The address
+//     ends at white space or at a character no address holds (outside ASCII, a dash, quotation
+//     mark or other punctuation; in ASCII, < > " ` { } | \ ^), and sentence punctuation or a
+//     closing bracket the address did not open is given back after the placeholder, so
+//     'https://harbor.example/brief—especially the dissent' keeps 'especially the dissent';
+//   - Markdown link syntax whose destination is an address becomes its words; any other link
+//     syntax is made inert with one inserted space ('] (' and '] ['), keeping its words and
+//     destination. (A definition, '[label]: dest', can only begin a line: see LINE_START_FIELDS.)
+//   - an HTML tag is taken out only when it is one: a known HTML element name directly after
+//     '<', attributes that each have a value, and the closing '>'. Every other '<' and '>' is
+//     ordinary text ('x<y/2 and z>10') and is escaped when the pass ends, so it stays.
+// A bare host name ('archive.example/folio', 'N.D.Cal/D.Mass') is not linked by those readers
+// and is left alone. Each pattern below is also in HAS_ADDRESS_RX. A pass repeats until nothing
+// matches, because what a pass leaves can join into a new address ('https www.a.example ://x'
+// loses its middle and closes up). What still matches after the limit is dropped whole.
+// Every pattern looks a bounded distance ahead, so no input costs more than linear time: an
+// address, a link's destination or an attribute value 2,048 characters, a link's words 256, a
+// scheme 32, an email's local part 64, a host label 63, a tag 32 attributes.
+const ADDRESS_GONE = '(address removed)'
+const SCAN = 2048
+const MD_LINK_RX = new RegExp(`!?\\[([^\\]\\n]{0,256})\\]\\(([^)\\n]{0,${SCAN}})\\)`, 'gu')   // [text](dest), ![alt](src)
+const HTML_NAMES = 'a|abbr|address|area|article|aside|audio|b|base|bdi|bdo|blockquote|body|br|button|canvas|caption|cite|code|col|colgroup|' +
+  'data|datalist|dd|del|details|dfn|dialog|div|dl|dt|em|embed|fieldset|figcaption|figure|font|footer|form|frame|frameset|h[1-6]|head|' +
+  'header|hr|html|i|iframe|img|input|ins|kbd|label|legend|li|link|main|map|mark|math|meta|meter|nav|noscript|object|ol|optgroup|option|' +
+  'output|p|param|picture|pre|progress|q|rp|rt|ruby|s|samp|script|section|select|small|source|span|strike|strong|style|sub|summary|sup|' +
+  'svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|u|ul|var|video|wbr'
+const HTML_ATTR = ` {1,8}[A-Za-z_:][A-Za-z0-9_.:-]{0,63} {0,8}= {0,8}(?:[^\\s"'=<>\`]{1,${SCAN}}|'[^'<>]{0,${SCAN}}'|"[^"<>]{0,${SCAN}}")`
+const HTML_TAG_RX = new RegExp(`<(?:(?:${HTML_NAMES})(?:${HTML_ATTR}){0,32} {0,8}\\/?|\\/(?:${HTML_NAMES}) {0,8})>`, 'giu')
+const EMAIL_RX = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,127}/gu
+const ENTITY_RX = /(?<!\\)&(?=#?[A-Za-z0-9]{1,32};)/gu                     // the reader would decode &#58; and the like
+// What an address may hold: RFC 3986's characters, and letters, digits and marks outside ASCII.
+const ADDR_CHARS = "[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%\\p{L}\\p{N}\\p{M}]"
+const ADDRESS_RX = new RegExp([
+  `\\b[a-z][a-z0-9]{0,31}:\\/\\/${ADDR_CHARS}{0,${SCAN}}`,
+  `:\\/\\/${ADDR_CHARS}{0,${SCAN}}`,
+  `(?<![\\w/:])\\/\\/[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){1,127}${ADDR_CHARS}{0,${SCAN}}`,
+  `\\bwww\\.${ADDR_CHARS}{1,${SCAN}}`,
+  `\\b(?:mailto|xmpp|javascript|vbscript|data|file|zotero|tel|sms):${ADDR_CHARS}{1,${SCAN}}`,
+].join('|'), 'giu')
+const LINKED_DEST_RX = new RegExp([ADDRESS_RX, EMAIL_RX].map((r) => r.source).join('|'), 'iu')
 // A backslash before ASCII punctuation, which the reader drops ('https:\/\/x' is shown as an
 // address). Not before '&': '\&' is how ENTITY_RX's matches are made inert.
-const ESCAPE_RX = /\\([!-%'-/:-@[-`{-~])/g
+const ESCAPE_RX = /\\([!-%'-/:-@[-`{-~])/gu
 const HAS_ADDRESS_RX = new RegExp([ADDRESS_RX, HTML_TAG_RX, EMAIL_RX, ENTITY_RX, ESCAPE_RX].map((r) => r.source)
-  .concat(['\\]\\(', '\\]\\[']).join('|'), 'i')
-const stripOnce = (t) => t
+  .concat(['\\]\\(', '\\]\\[']).join('|'), 'iu')
+// The placeholder takes the address only: trailing sentence punctuation, and a closing bracket
+// the address did not open, go back after it. In a citation field the address goes with no
+// placeholder (a web source's citation often ends in its address; the link is on the Source line).
+const addressGone = (m, gone) => {
+  let end = m.length
+  for (;;) {
+    const c = m[end - 1]
+    if (end > 1 && /[.,:;!?'"*_~]/.test(c)) { end--; continue }
+    if (end > 1 && (c === ')' || c === ']')) {
+      const body = m.slice(0, end)
+      if (body.split(c).length > body.split(c === ')' ? '(' : '[').length) { end--; continue }
+    }
+    return gone + m.slice(end)
+  }
+}
+const stripOnce = (t, gone) => t
   .replace(ESCAPE_RX, '$1')
   .replace(ENTITY_RX, '\\&')
   // a link to an address keeps its words; any other link is made inert just below
   .replace(MD_LINK_RX, (m, words, dest) => (LINKED_DEST_RX.test(dest) ? words : m))
   .replace(/\]\(/g, '] (').replace(/\]\[/g, '] [')
   .replace(HTML_TAG_RX, '')
-  .replace(EMAIL_RX, '')
-  // keep the sentence punctuation that followed the address
-  .replace(ADDRESS_RX, (m) => (m.match(/[.,;!?'"’”)\]}>]+$/) || [''])[0])
-  .replace(/<\s*>|\(\s*\)|\[\s*\]/g, '')
-  .replace(/\s+([.,;)\]])/g, '$1')
+  .replace(ADDRESS_RX, (m) => addressGone(m, gone))
+  .replace(EMAIL_RX, gone)
+  // the angle brackets of an autolink ('<https://...>') go with its address
+  .replace(/<\s*((?:\(address removed\))?)\s*>/g, '$1')
   .replace(/\s{2,}/g, ' ')
   .trim()
-const stripAddresses = (s) => {
+const stripAddresses = (s, gone = ADDRESS_GONE) => {
   let t = String(s || '')
-  for (let i = 0; i < 8 && HAS_ADDRESS_RX.test(t); i++) t = stripOnce(t)
-  return HAS_ADDRESS_RX.test(t) ? '' : t
+  for (let i = 0; i < 8 && HAS_ADDRESS_RX.test(t); i++) t = stripOnce(t, gone)
+  if (HAS_ADDRESS_RX.test(t)) return ''
+  // '<' and '>' left are ordinary text: escaped, so no reader takes them for HTML.
+  return t.replace(/[<>]/g, (ch) => `\\${ch}`)
 }
 // Text from an agent that goes into one line of the entry: one line, no address.
-const oneLine = (s) => stripAddresses(String(s || '').replace(/\s+/g, ' ').trim())
+const oneLine = (s, gone = ADDRESS_GONE) => stripAddresses(String(s || '').replace(/\s+/g, ' ').trim(), gone)
 
 const ACCESS = `ACCESS DISCIPLINE: at most 3 fetch attempts per source, through WebSearch, WebFetch and the
 capped fetcher only. Never browser automation, library proxies, SSO or login flows. A paywalled or
@@ -641,11 +679,25 @@ function isSearchPage(host, path, query) {
   const last = p.replace(/\/+$/, '').split('/').pop()
   return !!query && /^(?:search|searchresults?|results?|lucenesearch)(?:\.[a-z]+)?$/.test(last)
 }
+// An HTML character reference in an address ('&amp;', '&#38;', '&#x26;') is decoded once, before
+// anything is checked, so what is checked is the address the agent meant (Codex review 3). One
+// left after that (another named reference, or '&amp;amp;') makes the address doubtful: refused.
+const CHAR_REFS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' }
+const decodeRefs = (s) => s.replace(/&(?:#(\d{1,7})|#[xX]([0-9A-Fa-f]{1,6})|(amp|lt|gt|quot|apos|nbsp));/g, (m, d, h, n) => {
+  if (n) return CHAR_REFS[n]
+  const cp = d ? Number(d) : parseInt(h, 16)
+  return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m
+})
+// The characters percent-encoded in what is printed, so the destination cannot close the link or
+// open another ('( ) [ ]'), and as the app writes a ChatGPT packet's address ('{ } | ^').
+const DEST_ESCAPES = { '(': '%28', ')': '%29', '[': '%5B', ']': '%5D', '{': '%7B', '}': '%7D', '|': '%7C', '^': '%5E' }
 function webAddress(raw) {
-  const s = typeof raw === 'string' ? raw.trim() : ''
   const no = (why, reason = 'not_web_address') => ({ ok: false, reason, why })
-  if (!s) return no('empty', 'empty')
-  if (s.length > MAX_ADDRESS) return no(`longer than ${MAX_ADDRESS} characters`)
+  const given = typeof raw === 'string' ? raw.trim() : ''
+  if (!given) return no('empty', 'empty')
+  if (given.length > MAX_ADDRESS) return no(`longer than ${MAX_ADDRESS} characters`)
+  const s = decodeRefs(given)
+  if (/&#?[A-Za-z0-9]{1,32};/.test(s)) return no('an HTML character reference left after decoding once')
   if (/[\s\p{C}]/u.test(s)) return no('white space or a control character')
   if (/[<>"\\`]/.test(s)) return no('a character that would break a Markdown link')
   const m = s.match(/^(https?):\/\/([^/?#]*)(.*)$/i)
@@ -659,13 +711,27 @@ function webAddress(raw) {
   if (!HOST_RX.test(host)) return no('no valid host name')
   // A port is 1 to 65535 (Codex review, finding 14); five digits alone would allow 70000.
   if (hp[2] !== undefined && !(Number(hp[2]) >= 1 && Number(hp[2]) <= 65535)) return no('a port outside 1 to 65535')
-  const path = m[3].split(/[?#]/)[0]
-  const query = (m[3].match(/\?([^#]*)/) || ['', ''])[1]
+  // The rest is checked on the address as a browser would resolve it (Codex review 3): the
+  // platform's URL parser removes dot segments ('/other/../api' is '/api'), encoded ones too,
+  // lower-cases the scheme and host, drops a default port and percent-encodes what needs it.
+  // That normalised form is what is printed. Without a URL parser, a dot segment is refused.
+  let url, path, query
+  if (typeof URL === 'function') {
+    let u
+    try { u = new URL(s) } catch (e) { return no('not an address a browser can open') }
+    if (u.username || u.password) return no('a user name or password in the address')
+    url = u.href; path = u.pathname; query = u.search.replace(/^\?/, '')
+  } else {
+    path = m[3].split(/[?#]/)[0]
+    query = (m[3].match(/\?([^#]*)/) || ['', ''])[1]
+    if (/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path)) return no('a dot segment in the path')
+    url = `${m[1].toLowerCase()}://${m[2].toLowerCase()}${m[3].replace(/[^\x00-\x7f]/gu, (ch) => encodeURIComponent(ch))}`
+  }
   if (/(?:^|\.)courtlistener\.com$/.test(host) && /^\/+api(?:\/|$)/i.test(path)) return no('the CourtListener API, not a page')
   if (isSearchPage(host, path, query)) return no('a page of search results', 'search_page')
-  // Outside the host, a character that is not ASCII is written as its UTF-8 percent escapes.
-  const rest = m[3].replace(/[^\x00-\x7f]/gu, (ch) => encodeURIComponent(ch))
-  return { ok: true, url: `${m[1]}://${m[2]}${rest}`, host: host.replace(/^www\./, '') }
+  const at = url.indexOf('/', url.indexOf('//') + 2)
+  if (at > 0) url = url.slice(0, at) + url.slice(at).replace(/[()[\]{}|^]/g, (ch) => DEST_ESCAPES[ch])
+  return { ok: true, url, host: host.replace(/^www\./, '') }
 }
 // A DOI becomes https://doi.org/<DOI>, the one built address allowed, and only from a DOI the
 // checking agent returned.
@@ -678,8 +744,10 @@ function doiAddress(raw) {
 // Markdown escaping. The destination has ( ) [ ] percent-encoded, so it cannot close the link or
 // open another; webAddress has already refused < > " \ ` and white space. The text is the host,
 // which HOST_RX limits to letters, digits, dots and hyphens; it is escaped anyway.
-const DEST_ESCAPES = { '(': '%28', ')': '%29', '[': '%5B', ']': '%5D', '{': '%7B', '}': '%7D', '|': '%7C', '^': '%5E' }
-const mdDest = (u) => u.replace(/[()[\]{}|^]/g, (ch) => DEST_ESCAPES[ch])
+// webAddress has already percent-encoded ( ) [ ] { } | ^ (done again here, to be sure). A '&' is
+// written '\&', so a reader does not decode '&amp;' or the like inside the destination: what it
+// recovers is exactly the address validated, cites[].link.url (Codex review 3).
+const mdDest = (u) => u.replace(/[()[\]{}|^]/g, (ch) => DEST_ESCAPES[ch]).replace(/&/g, '\\&')
 const mdText = (t) => String(t).replace(/[\\`*_[\]<>()!#|~]/g, (ch) => `\\${ch}`)
 const mdLink = (host, url) => `[${mdText(host)}](${mdDest(url)})`
 const addressKey = (u) => {
@@ -699,77 +767,18 @@ const NO_LINK = {
 }
 // The search candidate's address belongs to the citation the search returned. The checking agent
 // may have corrected that citation (its step 1 says to), so the address is used only when the
-// searched work is shown to be the verified work in full (Codex reviews 1 and 2). Anything not
-// positively equal gives no link:
-//   - a case: the searched citation's own cite (the part before any subsequent history, such as
-//     aff'd or cert. denied) has the same volume, reporter and first page as the verified
-//     reporter citation, or, when neither has them, the same docket number and court; and the
-//     case name before that cite is the verified case name;
-//   - an article or note: the same volume, journal and first page when both have them (when only
-//     one has them, no); a book has none;
-//   - an article, note or book: the verified title, subtitle included, is the searched citation's
-//     whole title (after a comma, and followed by a comma, a parenthesis or the end); every
-//     author's surname appears before it; the editions are the same (none on both counts);
-//   - an 'other' source: the same citation text;
-//   - where both show a year, the same year.
-// Names and titles are compared after normalising accents, case, '&' for 'and', and punctuation
-// other than commas and parentheses (so '*' and '_' of italics are ignored).
-const idTokens = (s) => ` ${String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-  .replace(/&/g, ' and ').replace(/([,()])/g, ' $1 ').replace(/[^a-z0-9,()]+/g, ' ').replace(/\s+/g, ' ').trim()} `
-const nameOf = (s) => idTokens(s).replace(/[,()]/g, ' ').replace(/\s+/g, ' ').trim()
-const yearsIn = (s) => [...String(s || '').matchAll(/\b(1[5-9]\d\d|20\d\d)\b/g)].map((m) => m[1])
-const sameWhenBoth = (a, b) => !a.length || !b.length || a.some((y) => b.includes(y))
-const EDITION_RX = /\b(\d{1,2})(?:st|nd|rd|th|d)\s*ed\b/i
-const NAME_SUFFIX_RX = /^(?:jr|sr|ii|iii|iv|et al|eds?|editors?)$/
-const surnames = (authors) => String(authors || '').split(/\s*(?:,|;|&|\band\b)\s*/i)
-  .map(nameOf).filter((p) => p && !NAME_SUFFIX_RX.test(p)).map((p) => p.split(' ').pop())
-const SUBSEQUENT_RX = /[,;]\s*(?:aff[’']?d|affirmed|rev[’']?d|reversed|vacated|cert\.|reh[’']?g|modified|overruled|abrogated|superseded|remanded|dismissed|appeal|on remand|withdrawn|amended|enforced|petition|mandamus|stay)(?![a-z])/i
-const ownPart = (s) => { const t = String(s || ''); const m = t.match(SUBSEQUENT_RX); return m ? t.slice(0, m.index) : t }
-const firstTriple = (s) => [...String(s || '').matchAll(CITE_TRIPLE)][0]
-const tripleKey = (m) => `${m[1]} ${m[2].toLowerCase().replace(/[^a-z0-9]/g, '')} ${m[3]}`
-const lastParen = (s) => (String(s || '').match(/\(([^()]*)\)\s*$/) || ['', ''])[1]
-const DOCKET_RX = /\bNos?\.\s*([A-Za-z0-9][A-Za-z0-9:.\-–]*[A-Za-z0-9])/
-const docketKey = (s) => (String(s || '').match(DOCKET_RX) || ['', ''])[1].toLowerCase().replace(/[^a-z0-9]/g, '')
-const courtKey = (s) => nameOf(String(s || '').replace(/\b(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.?\s*\d{1,2},?/gi, ' ')
-  .replace(/\b(?:1[5-9]\d\d|20\d\d)\b/g, ' '))
+// citation verified and the citation searched are the same string after trivial normalising
+// (Codex review 3, 2026-12-11): letter case, white space, Markdown emphasis marks (* and _),
+// typographic quotation marks and dashes, and one final period. Nothing is dropped: not a
+// parenthetical, a date, a subsection, a volume, an edition or an author. Any other difference
+// gives no link (other_citation). Comparing reduced forms let a proposed rule, another order of
+// the same court, a sole author's book and a different subsection take a search address.
+const citationString = (s) => String(s || '').normalize('NFC').replace(/[*_]/g, '')
+  .replace(/[\u2018\u2019\u201A\u201B\u2032]/g, "'").replace(/[\u201C\u201D\u201E\u201F\u2033]/g, '"')
+  .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim().replace(/\.$/, '').toLowerCase()
 function candidateMatches(cand, v) {
-  // Subsequent history is a case's; a book or article title may well say 'Appeal' after a comma.
-  const cited = v.kind === 'case' ? ownPart(cand.citation) : String(cand.citation || '')
-  const citedYears = yearsIn(lastParen(cited))
-  if (v.kind === 'case') {
-    const a = firstTriple(cited), b = firstTriple(v.reporterCite)
-    let at
-    if (a && b) {
-      if (tripleKey(a) !== tripleKey(b)) return false
-      at = a.index
-    } else if (a || b) return false
-    else {
-      const dc = docketKey(cited), cc = courtKey(lastParen(cited))
-      if (!dc || dc !== docketKey(v.reporterCite) || !cc || cc !== courtKey(v.courtYear)) return false
-      at = cited.search(DOCKET_RX)
-    }
-    const name = nameOf(v.caseName)
-    return !!name && nameOf(cited.slice(0, at)) === name && sameWhenBoth(citedYears, yearsIn(v.courtYear))
-  }
-  if (v.kind === 'other') {
-    const core = (s) => nameOf(String(s || '').replace(/\([^()]*\)\s*$/, ''))
-    return !!core(v.citationText) && core(cited) === core(v.citationText) && sameWhenBoth(citedYears, yearsIn(lastParen(v.citationText)))
-  }
-  const a = firstTriple(cited)
-  const b = v.kind === 'book' ? null : firstTriple(`${v.volume || ''} ${v.journal || ''} ${v.firstPage || ''}`)
-  if (a && b ? tripleKey(a) !== tripleKey(b) : (a || b)) return false
-  const people = surnames(v.authors)
-  const title = idTokens(v.title).trim()
-  if (!people.length || !title) return false
-  const hay = idTokens(cited)
-  const at = hay.indexOf(` , ${title} `)
-  if (at < 0) return false
-  const after = hay.slice(at + title.length + 4)
-  if (after && !/^[,(]/.test(after)) return false
-  const before = hay.slice(0, at + 1)
-  if (!people.every((p) => before.includes(` ${p} `))) return false
-  if ((lastParen(cited).match(EDITION_RX) || [])[1] !== (String(v.edition || '').match(EDITION_RX) || [])[1]) return false
-  return sameWhenBoth(citedYears, yearsIn(v.year))
+  const searched = citationString(cand.citation)
+  return !!searched && searched === citationString(renderCitation(v, ''))
 }
 // Code chooses the link, in this order, taking the first address webAddress accepts:
 //   1. textUrl, or url when textUrl is empty and the cite counts as opened: kind text;
@@ -929,7 +938,7 @@ function judge(x) {
   for (const f of CITATION_FIELDS) {
     if (typeof v[f] === 'string') {
       const before = v[f].replace(/\s+/g, ' ')
-      v[f] = oneLine(before)
+      v[f] = oneLine(before, '')
       if (v[f] !== before.trim()) v[f] = v[f].replace(/[\s,;:]+$/, '')
     }
   }
@@ -1137,7 +1146,8 @@ const entryLines = []
 // and how the authority type was chosen is a note at the end, beside the checking counts.
 if (cites.length) {
   for (const [i, c] of cites.entries()) {
-    const paren = c.support.type === 'quotation' ? ` (“${c.support.text}”)` : (c.support.text ? ` (${c.support.text.replace(/[.\s]+$/, '')})` : '')
+    // In a quotation, '<' and '>' are escaped so no reader takes them for HTML; the words are as quoted.
+    const paren = c.support.type === 'quotation' ? ` (“${c.support.text.replace(/[<>]/g, (ch) => `\\${ch}`)}”)` : (c.support.text ? ` (${c.support.text.replace(/[.\s]+$/, '')})` : '')
     // The citation line stays plain, so it pastes cleanly into a draft; the link is on the
     // Source line under it, always present, saying what it is or why there is none (T22).
     entryLines.push(`${c.rank}. ${c.citation}${paren}.`)

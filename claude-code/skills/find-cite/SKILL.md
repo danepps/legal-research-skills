@@ -135,25 +135,32 @@ chosen, and the counts. It comes early in the result, so the completion notice c
 no link, so it pastes cleanly into a draft. Code, not a model, picks the link: the address of the
 text the run read, else the record page that confirmed the citation, else `https://doi.org/` and
 the DOI from the record, else the address the search returned. That last is used only when the
-searched work is shown to be the verified work in full: for a case, the same volume, reporter and
-first page in the searched citation's own cite (not in its subsequent history), or the same docket
-number and court, and the same case name; for an article or note, the same journal cite when both
-have one; for an article, note or book, the whole title (subtitle included) and every author's
-surname before it, and the same edition; for anything else, the same citation text; and the same
-year where both show one. Anything not shown to be equal gives no link. It is a link only if it is an http
+citation verified and the citation searched are the same string after trivial normalising (letter
+case, white space, Markdown emphasis marks, typographic quotation marks and dashes, one final
+period); nothing is dropped, so another parenthetical, date, subsection, volume, edition or author
+gives no link (`other_citation`), even when it is the same work written another way. The address
+is checked as a browser would resolve it: HTML character references (`&amp;`) are decoded once,
+the platform's URL parser removes dot segments (`/x/../api` is `/api`), and that normalised
+address is the one checked and printed. It is a link only if it is an http
 or https address whose host name is plain ASCII, with no user name, password, white space or
 control character, a port (if any) from 1 to 65535, and is not a local file, CourtListener's API or a page of search results;
-other characters outside ASCII are percent-encoded, as the app does for a ChatGPT packet. The link's
+other characters outside ASCII are percent-encoded, as the app does for a ChatGPT packet, and `&`
+is written `\&` so a Markdown reader takes the destination as exactly that address. The link's
 text is the host, and the words after it say which of the four it is and whether the run opened
 the text. A cite with no usable address says `no link.` and why. When the link is the text read
 and a different record page is also held, a `Record:` line follows. Everything an agent wrote
 that the entry prints (citation fields, parenthetical, fit, basis, treatment, gap, the
-classifier's reason) is put on one line, and what a Markdown reader would make a link is taken
-out until none is left: addresses with a scheme, `www.` addresses, email addresses, HTML, and
-Markdown links to an address (their words stay). Other link syntax is made inert with one space,
-and nothing else is deleted: a bare host name such as `archive.example/folio` is left as text,
-since neither GitHub-style readers nor the app link it, and legal text like 'N.D.Cal/D.Mass' is
-kept. A pincite is printed only if it is a page reference; a pincite read from a quotation
+classifier's reason) is put on one line, and what a Markdown reader would make a link is dealt
+with until none is left: an address with a scheme, a `www.` address or an email address is
+replaced by `(address removed)` (in a citation field it goes without one), and only the address
+goes: it ends at white space or at a character no address holds, such as a dash, so the words
+after it stay. A real HTML tag (a known element name, attributes with values, a closing `>`) is
+taken out; any other `<` or `>`, as in 'x<y/2 and z>10', is escaped and kept. A Markdown link to
+an address keeps its words; other link syntax is made inert with one space. Nothing else is
+deleted: a bare host name such as `archive.example/folio` is left as text, since neither
+GitHub-style readers nor the app link it, and legal text like 'N.D.Cal/D.Mass' is kept. Each
+pattern reads a bounded distance (an address or attribute value 2,048 characters, a tag 32
+attributes), so the work is linear in the text's length. A pincite is printed only if it is a page reference; a pincite read from a quotation
 receipt is a single page, since the run holds no last page for the work. So the only links in
 `entry` are on the Source and Record lines. The `Checked:` line
 says how many cites carry a link, and `counts` has `linked` and `unlinked`.

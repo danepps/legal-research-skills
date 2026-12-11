@@ -376,6 +376,16 @@ r = run({"args": args(authorityType="both"), "search": {"cases": [], "scholarshi
 check(len(r["labels"]) <= 12 and r["calls"].get("widen:cases") == 1 and r["calls"].get("widen:scholarship") == 1,
       "both lanes widened and every verifier dying still fits the cap (%d starts)" % len(r["labels"]))
 
+# What a CommonMark or GFM reader would make a link (an unescaped '<' before a letter included).
+LINKABLE = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://|://|(?<![\w/:])//[a-z0-9-]+\.[a-z0-9]|\bwww\.|[a-z0-9._%+-]@[a-z0-9-]+\.[a-z]|"
+                      r"\]\(|\]\[|(?<!\\)<[a-z/!?]|\b(?:mailto|xmpp|javascript):")
+GONE = "(address removed)"
+
+
+def linkable_outside_links(out):
+    return [ln for ln in out["entry"].split("\n") if not ln.startswith(("   - Source: ", "   - Record: ")) and LINKABLE.search(ln)]
+
+
 # ---------------------------------------------------------------------------------------
 print("links: code chooses the address, checks it, and says what it is (T22 Part A)")
 TXT = "https://static.case.law/us/485/html/0058-01.html"
@@ -510,7 +520,8 @@ src = lines_of(out, SRC)[0]
 check(src.count("](") == 1 and re.fullmatch(r"   - Source: \[example\.org\]\([^()\[\]\s]+\) \(the text this run read\)", src) is not None,
       "a crafted address stays one link and cannot open another (%s)" % src)
 out = one_case(vcase(*A, url="", textUrl="HTTPS://WWW.Example.ORG/A"), url="")
-check(lines_of(out, SRC)[0] == SRC + "[example.org](HTTPS://WWW.Example.ORG/A) (the text this run read)", "the link text is the host, lower-cased, without www.")
+check(lines_of(out, SRC)[0] == SRC + "[example.org](https://www.example.org/A) (the text this run read)",
+      "the link text is the host, lower-cased, without www.; the address is printed normalised (scheme and host lower-cased)")
 
 # 7. addresses in an agent's free text and in citation fields do not reach the entry
 v = vcase(*A, fit="Canonical cite; see https://evil.example/x for more.", treatment="No negative treatment (www.evil.example/y).",
@@ -519,7 +530,7 @@ v = vcase(*A, fit="Canonical cite; see https://evil.example/x for more.", treatm
 out = one_case(v)
 e = out["entry"]
 check("evil.example" not in e and "](" not in e.replace(lines_of(out, SRC)[0], ""), "no address or Markdown link from fit, treatment, paraphrase, basis or caseName")
-check("Fit: Canonical cite; see for more." in e and "Treatment: No negative treatment." in e and "(holding that the rule applies)." in e,
+check("Fit: Canonical cite; see (address removed) for more." in e and "Treatment: No negative treatment ((address removed))." in e and "(holding that the rule applies)." in e,
       "the words around a removed address stay (%s)" % [ln for ln in e.split("\n") if "Fit:" in ln or "Treatment:" in ln])
 check(out["cites"][0]["citation"] == "*Alpha v. Beta*, 485 U.S. 58, 62 (1988)", "an address in caseName is taken out of the citation")
 QW = "the rule is stated at https://evil.example/q in full"
@@ -592,8 +603,8 @@ def fed(payload):
 
 for pl in PAYLOADS:
     outs = fed(pl)
-    bad = [(o["entry"]) for o in outs if len(o["cites"]) != 1 or "evil" in o["entry"].lower() or "@" in o["entry"]
-           or not all(ALLOWED.match(ln) for ln in o["entry"].split("\n")) or "](" in "".join(ln for ln in o["entry"].split("\n") if not ln.startswith((SRC, "   - Record: ")))]
+    bad = [(o["entry"]) for o in outs if len(o["cites"]) != 1 or linkable_outside_links(o) or "evil.example/p" in "\n".join(lines_of(o, SRC))
+           or not all(ALLOWED.match(ln) for ln in o["entry"].split("\n"))]
     check(not bad, "every printed field, payload %r: no address, link or new line reaches the entry%s" % (pl[:40], ("\n" + bad[0]) if bad else ""))
 
 # A1: the pincite is a page reference or nothing
@@ -609,19 +620,19 @@ out = one_case(vcase(*A, pin="62 https://evil.example/pin", quote=QA, rc=receipt
 check(out["cites"][0]["pincite"] == "60", "a dropped pincite is replaced by the quotation receipt's page when it has one")
 
 # A2: what a pass leaves cannot join into an address
-for txt, want in (("Canonical; see www www.a.example .evil.example/x now", "Canonical; see now"),
-                  ("Canonical; see https www.a.example ://evil.example/x now", "Canonical; see https now"),
-                  ("see https https://a.example ://evil.example/x", "see https")):
+for txt, want in (("Canonical; see www www.a.example .evil.example/x now", "Canonical; see www (address removed) .evil.example/x now"),
+                  ("Canonical; see https www.a.example ://evil.example/x now", "Canonical; see https (address removed) (address removed) now"),
+                  ("see https https://a.example ://evil.example/x", "see https (address removed) (address removed)")):
     out = one_case(vcase(*A, fit=txt))
-    check("evil.example" not in out["entry"] and "   - Fit: " + want in out["entry"].split("\n"), "reassembly in free text: %r -> %r" % (txt, want))
+    check(not linkable_outside_links(out) and "   - Fit: " + want in out["entry"].split("\n"), "reassembly in free text: %r -> %r" % (txt, want))
     out = one_case(vcase("Alpha v. Beta " + txt, "485 U.S. 58", "1988"))
-    check("evil.example" not in out["entry"] and not re.search(r"https?:|www\.", out["cites"][0]["citation"]), "reassembly in caseName: %r" % txt)
+    check(not linkable_outside_links(out) and not re.search(r"https?:|www\.", out["cites"][0]["citation"]), "reassembly in caseName: %r" % txt)
 
 # A3: tags, reference links and definitions, protocol-relative addresses, email, line breaks
 for txt, want in (('see <a href="https://evil.example/h">here</a> now', "Fit: see here now"), ("see <a href=//evil.example/h>here</a> now", "Fit: see here now"),
-                  ("see <img src=https://evil.example/i.png> now", "Fit: see now"), ("see [the page][1] now\n[1]: https://evil.example/r", "Fit: see [the page] [1] now [1]:"),
-                  ("see [the page][1] now [1]: //evil.example/r", "Fit: see [the page] [1] now [1]:"), ("see //evil.example/r now", "Fit: see now"),
-                  ("write to clerk@evil.example today", "Fit: write to today"), ("see [the page][] now", "Fit: see [the page] now")):
+                  ("see <img src=https://evil.example/i.png> now", "Fit: see now"), ("see [the page][1] now\n[1]: https://evil.example/r", "Fit: see [the page] [1] now [1]: (address removed)"),
+                  ("see [the page][1] now [1]: //evil.example/r", "Fit: see [the page] [1] now [1]: (address removed)"), ("see //evil.example/r now", "Fit: see (address removed) now"),
+                  ("write to clerk@evil.example today", "Fit: write to (address removed) today"), ("see [the page][] now", "Fit: see [the page] [] now")):
     out = one_case(vcase(*A, fit=txt))
     check("evil" not in out["entry"] and ("   - " + want) in out["entry"].split("\n"), "%r -> %r" % (txt[:44], want))
 out = one_case(vcase("Alpha v. Beta\n\n# Heading", "485 U.S. 58", "1988\n- item"))
@@ -699,15 +710,28 @@ for cit, au, ti, yr, ed, why in (
         ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger: A Coastal History", "2001", "", "the verified title adds a subtitle"),
         ("Lena Arbor, Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2001", "", "the searched title lacks the leading article"),
         ("Mira Vale, River Rights, with a foreword by Lena Arbor (2001)", "Lena Arbor", "River Rights", "2001", "", "the surname only after the title"),
-        ("Lena Harbor, River Rights (2001)", "Lena Arbor", "River Rights", "2001", "", "the surname only inside a longer name")):
-    out = one_book(cit, au, ti, yr, ed)
-    check(lines_of(out, SRC) == [OTHER_CIT], "8: not shown to be the work searched (%s): no link" % why)
-for cit, au, ti, yr, ed, why in (
-        ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2001", "", "the same"),
-        ("Lena Arbor, The Salt Ledger: A Coastal History", "Lena Arbor", "The Salt Ledger: A Coastal History", "2001", "", "no year searched; subtitle on both"),
-        ("Léna Árbor and Tomas Reed, *THE SALT LEDGER* (3d ed. 2001)", "Lena Arbor & Tomas Reed", "The Salt Ledger", "2001", "3d ed.", "case, accents, italics, and/&, edition"),
+        ("Lena Harbor, River Rights (2001)", "Lena Arbor", "River Rights", "2001", "", "the surname only inside a longer name"),
+        # Codex review 3: the same work written another way is refused too (accepted: no link is
+        # better than a link the code cannot show is this work's)
+        ("Lena Arbor, The Salt Ledger: A Coastal History", "Lena Arbor", "The Salt Ledger: A Coastal History", "2001", "", "no year searched"),
+        ("Léna Árbor and Tomas Reed, *THE SALT LEDGER* (3d ed. 2001)", "Lena Arbor & Tomas Reed", "The Salt Ledger", "2001", "3d ed.", "accents, and/&"),
         ("Arbor, Lena, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2001", "", "surname first"),
         ("Lena Arbor, Ledgers and Debts (2001)", "Lena Arbor", "Ledgers & Debts", "2001", "", "'&' for 'and' in the title"),
+        # Codex review 3's books: a co-author dropped, another given name, a volume, an edition
+        ("Lena Arbor & Mira Reed, Harbor Rules (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a joint work verified as a sole author's"),
+        ("Mira Arbor, Harbor Rules (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "same surname, another given name"),
+        ("Lena Arbor, Harbor Rules, Volume I (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a volume on the searched side only"),
+        ("Lena Arbor, Harbor Rules (1st ed.) (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "an edition on the searched side only"),
+        ("Lena Arbor, Harbor Rules (1st ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "an edition on the searched side only, Bluebook form")):
+    out = one_book(cit, au, ti, yr, ed)
+    check(lines_of(out, SRC) == [OTHER_CIT] and out["cites"][0]["link"]["reason"] == "other_citation",
+          "8: not the citation searched, letter for letter (%s): no link" % why)
+# Only trivial differences: letter case, white space, emphasis marks, typographic quotation
+# marks and dashes, one final period.
+for cit, au, ti, yr, ed, why in (
+        ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2001", "", "the same"),
+        ("lena arbor,  *THE SALT LEDGER* (2001).", "Lena Arbor", "The Salt Ledger", "2001", "", "case, spaces, italics, final period"),
+        ("Lena Arbor, Rules—‘Old’ and “New” (2001)", "Lena Arbor", "Rules-'Old' and \"New\"", "2001", "", "typographic dash and quotation marks"),
         ("Lena Arbor, Appeal and Error (2001)", "Lena Arbor", "Appeal and Error", "2001", "", "a title that begins with a history word")):
     out = one_book(cit, au, ti, yr, ed)
     check(out["cites"][0]["link"]["kind"] == "search" and out["cites"][0]["url"] == SALT, "8: the work searched (%s): the search address" % why)
@@ -728,8 +752,8 @@ NOTE_JLS = "Note, Budget Rules, 50 J. Legal Stud. 7 (1995)"
 c = cand(NOTE_JLS, kind="note", url="https://repo.example.edu/cand")
 v = varticle("", "Budget Rules", "50", "J. Legal Stud.", "7", "1995", kind="note", opened=False, url="")
 out = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [c]}, "verify": {NOTE_JLS: v}})["out"]
-check(out["cites"][0]["link"]["kind"] == "none" and out["cites"][0]["link"]["reason"] == "other_citation",
-      "8: a note with no author and no recognised journal citation cannot be compared: no link")
+check(out["cites"][0]["link"]["kind"] == "search",
+      "8: a note with no author whose citation is the one searched, letter for letter, takes the search address")
 
 # A case: its own cite (not one in subsequent history), or its docket number and court, and its name.
 DKT = "Alder v. Birch, No. 22-66 (9th Cir. 2023)"
@@ -740,29 +764,49 @@ for cit, name, rep, yr, kind, why in (
         (DKT, "Alder v. Birch", "No. 22-99", "9th Cir. 2023", "none", "another docket, same court"),
         (DKT, "Alder v. Birch", "No. 22-66", "2d Cir. 2023", "none", "same docket, another court"),
         ("Birch v. Hazel, No. 22-66 (9th Cir. 2023)", "Birch v. Hazel", "No. 22-99", "2d Cir. 2023", "none", "another docket and court"),
-        ("Alder v. Birch, No. 22-66 (2023)", "Alder v. Birch", "No. 22-66", "2023", "none", "no court on either side"),
+        ("Alder v. Birch, No. 22-66 (2023)", "Alder v. Birch", "No. 22-66", "2023", "search", "no court on either side, the same string"),
+        # Codex review 3: another order of the same court in the same docket and year
+        ("Birch v. Hazel, No. 22-66 (D. Me. Jan. 4, 2023)", "Birch v. Hazel", "No. 22-66", "D. Me. Nov. 7, 2023", "none", "a January order verified as a November one"),
+        ("Birch v. Hazel, No. 22-66 (D. Me. Jan. 4, 2023)", "Birch v. Hazel", "No. 22-66", "D. Me. Jan. 4, 2023", "search", "the same order"),
         (DKT, "Alder v. Birch", "485 U.S. 58", "1988", "none", "a reporter on one side only"),
         ("Alder v. Birch, 485 U.S. 58 (1988)", "Alder v. Birch", "No. 22-66", "1988", "none", "a reporter on the searched side only"),
         ("Birch v. Hazel, No. 3:20-cv-1 (D. Or. 2021), aff'd, 411 F.3d 40 (9th Cir. 2022)", "Birch v. Hazel", "411 F.3d 40", "9th Cir. 2022", "none",
          "the verified cite only in the searched citation's subsequent history"),
-        ("Birch v. Hazel, No. 3:20-cv-1 (D. Or. 2021), aff’d, 411 F.3d 40 (9th Cir. 2022)", "Birch v. Hazel", "No. 3:20-cv-1", "D. Or. 2021", "search",
-         "the searched decision itself, with its history after it"),
+        ("Birch v. Hazel, No. 3:20-cv-1 (D. Or. 2021), aff’d, 411 F.3d 40 (9th Cir. 2022)", "Birch v. Hazel", "No. 3:20-cv-1", "D. Or. 2021", "none",
+         "the searched decision, its history not verified"),
         ("Alpha v. Beta, 485 U.S. 58 (1988)", "Birch v. Vale", "485 U.S. 58", "1988", "none", "same cite, another caption"),
-        ("*Alpha v. Beta*, 485 U.S. 58, 62 (1988), cert. denied, 490 U.S. 1 (1989)", "Alpha v. Beta", "485 U.S. 58", "1988", "search",
-         "same cite and caption, italics, pincite and history"),
+        ("*Alpha v. Beta*, 485 U.S. 58, 62 (1988), cert. denied, 490 U.S. 1 (1989)", "Alpha v. Beta", "485 U.S. 58", "1988", "none",
+         "same cite and caption, a pincite and history searched only"),
+        ("alpha v. beta, 485 U.S. 58 (1988).", "Alpha v. Beta", "485 U.S. 58", "1988", "search", "case, italics and a final period only"),
         ("485 U.S. 58 (1988)", "Alpha v. Beta", "485 U.S. 58", "1988", "none", "no caption searched")):
     c = cand(cit, url="https://example.org/dkt")
     out = run({"args": args(authorityType="cases"), "search": {"cases": [c]},
                "verify": {cit: vcase(name, rep, yr, opened=False, url="")}})["out"]
     check(out["cites"][0]["link"]["kind"] == kind, "8: a case (%s) -> %s" % (why, kind))
 REP = "Example Agency, Synthetic Report"
-for text, kind in (("Example Agency, Synthetic Report (2020)", "search"), ("Example Agency, Another Report (2020)", "none"),
+for text, kind in (("Example Agency, Synthetic Report", "search"), ("Example Agency, Synthetic Report (2020)", "none"),
+                   ("Example Agency, Another Report (2020)", "none"),
                    ("Example Agency, Synthetic Report Appendix (2020)", "none"), ("Example Agency, Synthetic (2020)", "none")):
     ov = {"exists": True, "kind": "other", "citationText": text, "opened": True, "pincite": "4", "pinciteSeen": True,
           "supports": "squarely", "paraphrase": "reporting the rule", "fit": "agency report", "basis": "opened", "opinionPart": "n/a"}
     out = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(REP, kind="other", url="https://agency.example/r")]},
                "verify": {REP: ov}})["out"]
     check(out["cites"][0]["link"]["kind"] == kind, "8: an 'other' source is compared by its citation text (%s -> %s)" % (text, kind))
+# Codex review 3: a proposed rule verified as the final one, another subsection
+for searched, verified in (("Harbor Commission, Mooring Rule (Proposed 2023)", "Harbor Commission, Mooring Rule (Final 2023)"),
+                           ("Harbor Code § 9(a)", "Harbor Code § 9(b)"), ("Harbor Code § 9(a) (2020)", "Harbor Code § 9 (2020)")):
+    ov = {"exists": True, "kind": "other", "citationText": verified, "opened": True, "pincite": "4", "pinciteSeen": True,
+          "supports": "squarely", "paraphrase": "reporting the rule", "fit": "rule", "basis": "opened", "opinionPart": "n/a"}
+    out = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(searched, kind="other", url="https://agency.example/proposal")]},
+               "verify": {searched: ov}})["out"]
+    check(out["cites"][0]["link"]["kind"] == "none" and out["cites"][0]["link"]["reason"] == "other_citation" and "proposal" not in out["entry"],
+          "Codex review 3: %r searched, %r verified: no link" % (searched, verified))
+# What the checking agent itself reports for the work still wins over the comparison.
+ov = dict(ov, textUrl="https://agency.example/final", citationText="Harbor Commission, Mooring Rule (Final 2023)")
+out = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand("Harbor Commission, Mooring Rule (Proposed 2023)", kind="other",
+           url="https://agency.example/proposal")]}, "verify": {"Harbor Commission, Mooring Rule (Proposed 2023)": ov}})["out"]
+check(out["cites"][0]["link"]["kind"] == "text" and out["cites"][0]["url"] == "https://agency.example/final",
+      "the checking agent's own address for the work is used whatever the comparison")
 
 # The receipt's page is used as a single page; page_end is not used, since the run holds no last
 # page for the work to check it against. Nothing else from the receipt is printed.
@@ -829,16 +873,106 @@ for port in ("1", "443", "65535"):
 
 # Linear time, tested without a clock: each pattern that could rescan a long run looks a bounded
 # distance ahead, so what lies beyond the bound is left as plain text.
-check(fit_of(one_case(vcase(*A, fit="x" * 100 + "@evil.example"))) == "x" * 36,
+check(fit_of(one_case(vcase(*A, fit="x" * 100 + "@evil.example"))) == "x" * 36 + GONE,
       "an email's local part is bounded at 64 characters: the 36 before them stay as text")
-check(fit_of(one_case(vcase(*A, fit="a" * 40 + "https://evil.example/x"))) == "a" * 40 + "https",
+check(fit_of(one_case(vcase(*A, fit="a" * 40 + "https://evil.example/x"))) == "a" * 40 + "https" + GONE,
       "a scheme is bounded at 32 characters: a longer run keeps its letters and loses '://' and what follows")
-check(fit_of(one_case(vcase(*A, fit="[" + "w" * 300 + "](https://evil.example/x)"))) == "[" + "w" * 300 + "]",
+check(fit_of(one_case(vcase(*A, fit="[" + "w" * 300 + "](https://evil.example/x)"))) == "[" + "w" * 300 + "] (" + GONE + ")",
       "link words are bounded at 256 characters: longer words keep their brackets, and the link is still broken")
-check(fit_of(one_case(vcase(*A, fit="[w](https://evil.example/" + "a" * 2100 + ")"))) == "[w]",
+check(fit_of(one_case(vcase(*A, fit="[w](https://evil.example/" + "a" * 2100 + ")"))) == "[w] (" + GONE + "a" * 65 + ")",
       "a link's destination is bounded at 2,048 characters: a longer one is not read as a link, and its address is still taken out")
 check(fit_of(one_case(vcase(*A, fit="[w](https://evil.example/" + "a" * 2000 + ")"))) == "w",
       "within the bound, a link to an address keeps only its words")
+check(fit_of(one_case(vcase(*A, fit="see https://evil.example/" + "a" * 2100 + " now"))) == "see " + GONE + "a" * 65 + " now",
+      "an address is read for 2,048 characters after its scheme: the rest is plain text, which no reader links")
+check(fit_of(one_case(vcase(*A, fit="see https://evil.example/" + "a" * 2000 + " now"))) == "see " + GONE + " now",
+      "within the bound, the whole address is replaced")
+check(fit_of(one_case(vcase(*A, fit="<a" + " x=1" * 32 + ">t"))) == "t", "an HTML tag is read for up to 32 attributes")
+check(fit_of(one_case(vcase(*A, fit="<a" + " x=1" * 33 + ">t"))) == "\\<a" + " x=1" * 33 + "\\>t",
+      "past 32 attributes it is not read as a tag: its angle brackets are escaped and every character stays")
+check(fit_of(one_case(vcase(*A, fit="<a title='" + "v" * 2048 + "'>t"))) == "t", "an attribute value of 2,048 characters is read")
+check(fit_of(one_case(vcase(*A, fit="<a title='" + "v" * 2049 + "'>t"))) == "\\<a title='" + "v" * 2049 + "'\\>t",
+      "an attribute value is read for 2,048 characters: a longer one is not a tag, and stays as escaped text")
+
+# ---------------------------------------------------------------------------------------
+print("Codex review of 3fe1ad4: free text keeps its words, addresses checked as a browser resolves them, character references")
+PANDOC = shutil.which("pandoc")
+
+
+def pandoc_ast(md):
+    p = subprocess.run([PANDOC, "-f", "gfm", "-t", "json"], input=md, capture_output=True, text=True)
+    return json.loads(p.stdout)
+
+
+def pandoc_text(md):
+    return subprocess.run([PANDOC, "-f", "gfm", "-t", "plain", "--wrap=none"], input=md, capture_output=True, text=True).stdout.strip()
+
+
+# 2: an address is replaced by the placeholder, and only the address; the words after it stay
+for txt, want in (("See https://harbor.example/brief—especially the dissent.", "See (address removed)—especially the dissent."),
+                  ("See https://harbor.example/brief–cf. the dissent.", "See (address removed)–cf. the dissent."),
+                  ("See https://harbor.example/brief, then the dissent.", "See (address removed), then the dissent."),
+                  ("(see https://harbor.example/a_(b)) and the dissent", "(see (address removed)) and the dissent"),
+                  ("at https://harbor.example/brief“the dissent”", "at (address removed)‘the dissent’"),
+                  ("write clerk@harbor.example—or the dissent", "write (address removed)—or the dissent"),
+                  ("see <https://harbor.example/brief> and the dissent", "see (address removed) and the dissent")):
+    out = one_case(vcase(*A, fit=txt))
+    check(fit_of(out) == want and not linkable_outside_links(out), "2: %r -> %r (%r)" % (txt, want, fit_of(out)))
+# 2: '<' and '>' that do not make an HTML tag are text: escaped, every character kept
+for txt in ("Applies where x<y/2 and z>10.", "a<b and c>d", "if 3 < 4 and 5 > 2", "<<rule>>", "the <Erie doctrine> applies", "x<a"):
+    out = one_case(vcase(*A, fit=txt))
+    got = fit_of(out)
+    check(got is not None and re.sub(r"\\([<>])", r"\1", got) == txt and not re.search(r"(?<!\\)[<>]", got),
+          "2: %r keeps every character, angle brackets escaped (%r)" % (txt, got))
+    if PANDOC:
+        check(pandoc_text(got) == txt, "2: a Markdown reader shows %r as written (%r)" % (txt, pandoc_text(got)))
+for txt, want in (('see <a href="https://evil.example/h">the dissent</a> now', "see the dissent now"), ("x <b>bold</b> <br/> y", "x bold y"),
+                  ("<span class='c' id=n>kept</span>", "kept")):
+    check(fit_of(one_case(vcase(*A, fit=txt))) == want, "2: a real HTML tag is taken out: %r -> %r" % (txt, want))
+QLT = "the rule applies where x<y and z>w"
+out = one_case(vcase(*A, quote=QLT, rc=receipt(QLT)))
+check(out["cites"][0]["support"] == {"type": "quotation", "text": QLT} and "(“the rule applies where x\\<y and z\\>w”)" in out["entry"],
+      "2: a quotation's angle brackets are escaped in the entry; the quotation itself is unchanged")
+
+# 3: the address is checked, and printed, as the platform's URL parser resolves it
+for raw, why in (("https://courtlistener.com/other/../api/rest/v3/", "the CourtListener API, not a page"),
+                 ("https://www.courtlistener.com/x/%2e%2e/api/rest/v4/search/", "the CourtListener API, not a page"),
+                 ("https://www.courtlistener.com/opinion/./../api/", "the CourtListener API, not a page"),
+                 ("https://www.google.com/books/../search?q=alpha", "a page of search results")):
+    out = one_case(vcase(*A, url="", textUrl=raw), url="")
+    lk = out["cites"][0]["link"]
+    check(lk["kind"] == "none" and lk["refused"] == [{"field": "textUrl", "why": why}] and "courtlistener.com/" not in out["entry"].replace("courtlistener.com/api", ""),
+          "3: %r is refused: %s (%s)" % (raw, why, lk))
+for raw, want in (("https://Archive.Example/a/./b/../c?x=1#f", "https://archive.example/a/c?x=1#f"),
+                  ("https://archive.example:443/a/%2E%2E/b", "https://archive.example/b"),
+                  ("https://www.courtlistener.com/api-docs/../opinion/1/x/", "https://www.courtlistener.com/opinion/1/x/")):
+    out = one_case(vcase(*A, url="", textUrl=raw), url="")
+    check(out["cites"][0]["link"]["kind"] == "text" and out["cites"][0]["url"] == want, "3: %r is printed normalised: %s (%s)" % (raw, want, out["cites"][0]["url"]))
+
+# 4: character references are decoded once before the checks; the reader recovers the address
+for raw, want in (("https://archive.example/doc?c=1&amp;tab=2", "https://archive.example/doc?c=1&tab=2"),
+                  ("https://archive.example/doc?c=1&#38;tab=2&#x26;d=3", "https://archive.example/doc?c=1&tab=2&d=3"),
+                  ("https://archive.example/doc?c=1&tab=2", "https://archive.example/doc?c=1&tab=2"),
+                  ("https://archive.example/a&#47;b?q=(1)", "https://archive.example/a/b?q=%281%29")):
+    out = one_case(vcase(*A, url="", textUrl=raw), url="")
+    c0 = out["cites"][0]
+    src = lines_of(out, SRC)[0]
+    check(c0["link"]["kind"] == "text" and c0["link"]["url"] == want and "&amp;" not in src, "4: %r -> %s (%s)" % (raw, want, c0["link"]["url"]))
+    check(src.count("\\&") == want.count("&") and src.count("&") == want.count("&"),
+          "4: each '&' in the destination is written '\\&', so no reader can decode a reference there (%s)" % src)
+    if PANDOC:
+        ast = pandoc_ast(src[len(SRC):])
+        dest = ast["blocks"][0]["c"][0]["c"][2][0]
+        check(dest == c0["link"]["url"], "4: Pandoc's parsed destination equals cites[].link.url (%r)" % dest)
+for raw, why in (("https://archive.example/doc?a=&lt;b&gt;", "a character that would break a Markdown link"),
+                 ("https://archive.example/doc&#32;x", "white space or a control character"),
+                 ("https://archive.example/doc?c=1&amp;amp;tab=2", "an HTML character reference left after decoding once"),
+                 ("https://archive.example/doc?c=&copy;", "an HTML character reference left after decoding once"),
+                 ("https://user&#64;archive.example/doc", "a user name or password in the address")):
+    out = one_case(vcase(*A, url="", textUrl=raw), url="")
+    check(out["cites"][0]["link"]["refused"] == [{"field": "textUrl", "why": why}], "4: %r is refused: %s (%s)" % (raw, why, out["cites"][0]["link"]["refused"]))
+if not PANDOC:
+    print("  (pandoc is not installed: the Markdown reader checks were skipped)")
 
 # ---------------------------------------------------------------------------------------
 print("invariants over every run above")
@@ -846,18 +980,20 @@ check(all(x["out"]["counts"]["linked"] + x["out"]["counts"]["unlinked"] == x["ou
       "linked + unlinked == delivered in every run")
 check(all(len(lines_of(x["out"], SRC)) == len(x["out"]["cites"]) for x in all_runs), "every cite has exactly one Source line")
 NUMBERED = re.compile(r"^\d+\. ")
-check(all(not re.search(r"https?:|www\.|\]\(|<", ln) for x in all_runs for ln in x["out"]["entry"].split("\n") if NUMBERED.match(ln)),
-      "no citation line carries an address, a link or an angle bracket")
+check(all(not LINKABLE.search(ln) for x in all_runs for ln in x["out"]["entry"].split("\n") if NUMBERED.match(ln)),
+      "no citation line carries an address, a link or an unescaped angle bracket")
+check(all(GONE not in c["citation"] for x in all_runs for c in x["out"]["cites"]),
+      "an address in a citation field goes without a placeholder (the link is on the Source line)")
 
 
 def links_ok(out):
     # Every address in the entry is on a Source or Record line, and is the cite's chosen address.
     srcs, recs = lines_of(out, SRC), lines_of(out, "   - Record: ")
     rest = [ln for ln in out["entry"].split("\n") if not ln.startswith((SRC, "   - Record: "))]
-    if any(re.search(r"https?:|www\.|\]\(", ln) for ln in rest):
+    if any(LINKABLE.search(ln) for ln in rest):
         return False
-    undo = {"%28": "(", "%29": ")", "%5B": "[", "%5D": "]", "%7B": "{", "%7D": "}", "%7C": "|", "%5E": "^"}
-    dest = lambda s: re.sub(r"%28|%29|%5B|%5D|%7B|%7D|%7C|%5E", lambda m: undo[m.group(0)], re.search(r"\]\(([^)]*)\)", s).group(1))  # noqa: E731
+    # the destination as a reader takes it: backslash escapes undone (the '&' is written '\&')
+    dest = lambda s: re.sub(r"\\(.)", r"\1", re.search(r"\]\(([^)]*)\)", s).group(1))  # noqa: E731
     want_src = [c["link"]["url"] for c in out["cites"] if c["link"]["kind"] != "none"]
     want_rec = [c["link"]["recordUrl"] for c in out["cites"] if c["link"]["recordUrl"]]
     got_src = [dest(s) for s in srcs if "](" in s]
@@ -865,6 +1001,30 @@ def links_ok(out):
 
 
 check(all(links_ok(x["out"]) for x in all_runs), "every address in every entry is a chosen link on a Source or Record line")
+if PANDOC:
+    # One Pandoc pass over every entry: the links a GFM reader finds are exactly the chosen
+    # addresses, in order, and it finds no HTML.
+    sep = "\n\n* * *\n\n"
+    ast = pandoc_ast(sep.join(x["out"]["entry"] for x in all_runs))
+    got, raw_html = [], []
+
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get("t") == "Link":
+                got.append(node["c"][2][0])
+            if node.get("t") in ("RawInline", "RawBlock"):
+                raw_html.append(node["c"])
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+    walk(ast["blocks"])
+    want = [u for x in all_runs for c in x["out"]["cites"]
+            for u in ([c["link"]["url"]] if c["link"]["kind"] != "none" else []) + ([c["link"]["recordUrl"]] if c["link"]["recordUrl"] else [])]
+    check(got == want, "Pandoc finds exactly the chosen links in every entry, %d of them (%s)"
+          % (len(want), next(((g, w) for g, w in zip(got + [None] * len(want), want + [None] * len(got)) if g != w), "")))
+    check(not raw_html, "Pandoc finds no HTML in any entry (%s)" % raw_html[:2])
 bad = [x["out"]["exitState"] for x in all_runs if bool(x["out"]["degradation"]) != (x["out"]["exitState"] == "complete_with_limits")]
 check(not bad and all(x["out"]["exitState"] in ("complete", "complete_with_limits") for x in all_runs), "exitState matches degradation in %d runs" % len(all_runs))
 check(all(entry_matches_cites(x["out"])[0] for x in all_runs), "every entry holds exactly its cites, in order")
