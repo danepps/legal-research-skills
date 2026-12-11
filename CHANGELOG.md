@@ -127,27 +127,30 @@ after the citation; no Markdown link; 28 cited authorities in its result.
 - **Title (T20 Part B).** The Draft is told that the memo's first line is a level-one heading
   naming its subject, never "Memorandum", with any To/Date/Re block under it, and no link in either.
 - `check_memo_quotes.py` reads a memo with each inline link reduced to its words, and each
-  reference definition to nothing: a link's title (straight or curly quotation marks) or address
-  is never a quotation, citation, pin or short title, a label may run onto a second line; a
-  destination may hold parentheses three deep, and a link with a title is a link whatever its
-  destination; a reference definition's destination or title may stand on the next line; a full
-  or collapsed reference link to a defined label is reduced to its words, inside a quotation too;
-  a private-use character already in the memo is dropped before links are read, so only the marks
-  the reader issues count; and a link on an article's title or a reporter cite no longer hides the
-  citation or the pin after it. A link's address adds a source only to a note part with no
-  reporter or journal cite of its own (before any quoting or citing parenthetical), never in a
-  body paragraph and never from a link inside a quotation; in a part with a cite of its own, a
-  link whose address names one of the run copies the part's own cite keys selects that copy (a
-  notice and its correction sharing a Federal Register cite), as a bare address after the
-  citation does, and any other link address adds nothing; in a part read as a filed paper, a
-  link's address adds only a run copy kept without a reporter cite, never an opinion; an
-  upper-case scheme is an address. A note part is tested as a filed
-  document's citation (1.6.42) without any address after it, so a bare or angle-bracket address
-  after a brief's citation no longer keeps it from matching the run's copy. Its summary's keys and
-  counts are unchanged. A test runs every memo fixture as written and in seven linked forms and requires the
-  same summary, row for row (the form that moves a bare address onto a link is compared with the
-  memo as written when the part has no cite of its own or the address names a run copy that
-  shares a cite with the part, and with the memo whose address is gone otherwise).
+  reference definition to nothing, as the memo renderer scopes them: a link's title (straight or
+  curly quotation marks) or address is never a quotation, citation, pin or short title; a label
+  may run onto a second line; a destination may hold parentheses three deep, and a link with a
+  title is a link whatever its destination; a reference definition's destination or title may
+  stand on the next line; a full, collapsed or shortcut reference to a defined label is reduced to
+  its words, inside a quotation too; a definition inside a fenced code block or a code span
+  defines nothing, and a link inside one is left as written (a code span may run onto the next
+  line but not across a blank line); a private-use character already in the memo is dropped
+  before links are read, so only the marks the reader issues count; and a link on an article's
+  title or a reporter cite no longer hides the citation or the pin after it. A bare address and a
+  link's address are read alike wherever they stand. An address names a source only in a note
+  part, never in a body paragraph or from inside a quotation: in a part with no reporter or
+  journal cite of its own (before any quoting or citing parenthetical) that is not a filed paper,
+  it gives the part its source; in a part whose journal cite no run copy gives, and with no
+  reporter cite or short form, it names the copy whose whole title the part's words hold; where
+  several run copies give the part's journal cite, it only chooses among those the part's words
+  admit, and one that names a copy outside them gives no source; after a part's own reporter
+  cite, or in a part read as a filed paper, it adds nothing. An upper-case scheme is an address.
+  A note part is tested as a filed document's citation (1.6.42) without any address after it, so
+  a bare or angle-bracket address after a brief's citation no longer keeps it from matching the
+  run's copy. Its summary's keys and counts are unchanged. A test runs every memo fixture of its
+  main table as written and in seven linked forms and requires the same summary, row for row
+  (moving a bare address onto a link changes nothing, so that form is compared with the memo as
+  written); the `run_linked` fixtures added in this release run once as written.
 - `md2docx.py` writes a link to an http or https address on a host with a dot as a Word
   hyperlink; any other link as its words. A link in a code span (of any number of backticks, as
   CommonMark reads them) or a fenced block is printed as written; a link whose words run onto the
@@ -158,7 +161,7 @@ after the citation; no Markdown link; 28 cited authorities in its result.
   link by hand (no script re-runs the check, so the block would no longer describe the memo), and
   the title rule.
 - Tests: `test_workflow_pipeline.py` 339 checks, `test_md2docx.py` 30, `test_check_memo_quotes.py`
-  875.
+  1121.
 
 What it does not establish: that an address is the right page for the source it is attached to,
 or that it still answers. It establishes that each kept address was reported by an agent of the
@@ -179,10 +182,13 @@ link hosts.
 
 ## 1.6.43 (2026-12-11)
 
-`cite-check`: a citation-metadata finding keeps its identity in 'Since the last report' when the
-checking agent words it differently, an item to confirm on the same source from the same pass
-counts as the earlier finding, and an earlier metadata finding is called resolved only when the
-current run compared that source's citation again. No Codex skill changed; the companion Codex version stays **1.7.11**. The Codex
+`cite-check`: a citation-metadata finding keeps its identity in 'Since the last report' when it
+is about the same source from the same pass, however the checking agent words it; a current
+finding or item to confirm stands for one earlier finding only when it carries the same label or
+names the same kind of complaint (an explicit `field` the workflow assigns), never by words in
+common; and an earlier metadata finding is called resolved only when the current run compared
+that source's citation again (existence pass) or that footnote's quotation and pin (verify pass).
+No Codex skill changed; the companion Codex version stays **1.7.11**. The Codex
 cite-check package has its own `codex/cite-check/scripts/findings_diff.py`, a different program
 whose `key_of` builds an unnamed kind's key from kind, source, quote, find-string, verdict and
 problem rather than from a label; whether a Codex cite-check's metadata findings change identity
@@ -202,45 +208,50 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   else the source key its label opens with in brackets (`[<key>] ...`, not a `[source: ...]` tag),
   else its `find`; the pass is its `pass`, else the existence pass when the label has the
   bracketed prefix (every existence-pass label has had it) and the verify pass otherwise. An
-  existence-pass item's key is `metadata|<source>`, the key an older bracketed-prefix finding
-  already had, so files already written are covered; a verify-pass item's is
+  existence-pass item's key is `metadata|<source>`; a verify-pass item's is
   `metadata|verify|<source>`, so a verify-pass finding (a pincite outside an article, a caption
   read from the opinion) and an existence-pass finding about the same source are two findings,
   and one can never stand for, hide or resolve the other. An item with no source keeps the label
-  rule. An explicit `key` still wins, except a metadata key equal to the key the code before
-  1.6.43 gave the item from its label (`legacy_key`; 1.6.41 saved keys in the file) on an item
-  that names its source: it is keyed again as now, so that finding and the identical current one
-  are one finding, still open.
+  rule. An explicit `key` still wins, except a metadata key that the code before 1.6.43 made from
+  the label, on an item that names its source: it is keyed again as now, so that finding and the
+  identical current one are one finding, still open. 1.6.41 saved such keys in the file, so an
+  older bracketed-prefix finding did not already carry the new key; two label keys are
+  recognised, `legacy_key` (the label cut at 200 characters, as exported before 1.6.40,
+  normalised, cut at 160) and `label_key_141` (the key 1.6.41 wrote: the item's kind and its whole
+  label, normalised, cut at 160), so a long label matches too.
 - `findings_diff.py`, `load`: every item is kept, as a list per key, in file order. Several
   findings can share a key (an existence-pass year error and author error on one article): each
   is listed with its own text, and they take the key's outcome together: if the current run
   reports the key, every current item of it is listed under 'Still open', so a second problem on
   a source that already had one shows there with its own text; if not, the earlier ones are all
   'Resolved' only when each was rechecked, else all 'Not rechecked'. When the current run reports
-  the key but fewer of its findings than the earlier file held (a partial re-run reads note 10 and
-  reports again a finding that the earlier file had in notes 10 and 20), each current item of the
-  key stands for one earlier item at its footnote and location (the one with the same label, else
-  the one whose label shares the most words with it, the source key, `[source: ...]` tag and
-  common words aside, else the first there in file order); an item to confirm on the key is
-  paired the same way (below); a current item with no earlier item at its place stands for an
-  unpaired one with its label (a finding reported again under a new footnote number: 'Pincite
-  205' at old note 10 reported at note 12, beside 'Pincite 310' at note 20, stands for the note-10
-  item, so the note-20 one is the one carried or resolved, and the renumbering reported is 10 to
-  12), and with no place or label match, for one of the rest in file order after those taken
-  below. Every other earlier item, at another place or a second one
-  at the same place, is 'Resolved' when it was checked again
-  (compared again and not reported, on a whole-draft run as on a partial one) and goes to 'Not
-  rechecked' when it was not, which on a partial pass includes any item whose footnote the run did
-  not read (a quotation's coverage names the words and source, not the footnote), whether or not
-  the current run reports the key at all, unless another finding both runs report shows that the
-  item's note is now one the run read (a renumbered draft; an item with no footnote is judged by
-  its kind's coverage alone); the two
-  together are at most as many as the earlier file has over the current one, so a finding
-  reported again under a new footnote number is neither carried nor resolved as a second one. The
-  earlier item paired with a current one is shown by it, under 'Still open', and listed nowhere
-  else; so of two problems on one source in note 8 (a year error and an author error), when the
-  author fixes one and the run reports the other, the fixed one is resolved if the source was
-  compared again. The lists, the counts and
+  the key, each current metadata item of it (and each item to confirm on it, below) stands for one
+  earlier item only by an identity the files state, never by words in common or file order: first
+  the earlier item at its footnote and location with the same label (or, for a label the export
+  before 1.6.40 cut at 200 characters, the same first 200); else, at that place, the earlier item
+  with the same `field` (the element the complaint is about: year, author, pin, ...), when it is
+  the only earlier and the only current item there with that field; else an earlier item with the
+  same label at another place (a finding reported again under a new footnote number: 'Pincite 205'
+  at old note 10 reported at note 12, beside 'Pincite 310' at note 20, stands for the note-10
+  item, and the renumbering reported is 10 to 12). An earlier item left unpaired while a current
+  item of the key is also unpaired (a finding reworded with no field to say what it is about) is
+  'Not rechecked': the current item may be that complaint, so it is neither resolved nor shown by
+  it; only a current item whose field differs from the earlier item's leaves it to be judged. Any
+  other earlier item is 'Resolved' when it was checked again (compared again and not reported, on
+  a whole-draft run as on a partial one) and goes to 'Not rechecked' when it was not, which on a
+  partial pass includes any item whose footnote the run did not read (a quotation's coverage names
+  the words and source, not the footnote), whether or not the current run reports the key at all,
+  unless the findings both runs report show the draft was renumbered: two or more distinct earlier
+  notes, each paired with one current item (not through a key or label held more than once on
+  either side), all moved by the same number. One shared finding never establishes a move, and
+  findings moved by different numbers establish none; an item with no footnote is judged by its
+  kind's coverage alone. A key of any other kind is the complaint itself (the same words, source
+  and verdict; the same find-string and problem), so its items pair at their place and then in
+  file order, and a key held more than once on either side is no evidence of a move. The earlier
+  item paired with a current one is shown by it, under 'Still open', and listed nowhere else; so
+  of two problems on one source in note 8 (a year error and an author error), when the author
+  fixes one and the run reports the other with the same label or field, the fixed one is resolved
+  if the source was compared again. The lists, the counts and
   `--json` hold every item. This holds for every kind of finding, not only metadata, so counts
   change for any kind whose findings can share a key: a quotation finding with one key in two
   footnotes (the same words, source and verdict) is now two items where 1.6.41 counted one, and
@@ -252,19 +263,25 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
 - `findings_diff.py`: `load(path, confirm)` puts the current file's items to confirm, by key, in
   `confirm`; `diff(..., cur_confirm)` pairs each item to confirm on the key of an earlier
   `metadata` finding (so from the same pass, on the same source) with one earlier finding of that
-  key, as a current finding is paired: that finding is 'Still open', shown by the item to
-  confirm, and each other earlier finding of the key is resolved or not rechecked on its own. So,
-  with earlier year and author findings on one article, an author confirmation alone leaves the
-  year finding to the coverage, and the year finding raised again beside an author confirmation
-  resolves neither. An item to confirm with no earlier
+  key by the same rule as a current finding (the same label, then the same `field`), never by
+  words: that finding is 'Still open', shown by the item to confirm, and each other earlier
+  finding of the key is resolved or not rechecked on its own. So, with earlier year and author
+  findings on one article, an author confirmation (field 'author') stands for the author finding
+  and leaves the year finding to the coverage; a translator confirmation leaves a lone year
+  finding to the coverage; an item to confirm with no field stands for nothing, and an earlier
+  finding at its place is not rechecked. An item to confirm with no earlier
   finding of its key is still not compared, and a current finding whose source was only an item
   to confirm last time is new.
 - `findings_diff.py`, `covered`: an absent existence-pass metadata finding is resolved only when
   the current file's `coverage.metadata.checked` holds its source key, on a whole-draft run as on
   a partial one. A current file without that list (written before it) gives not rechecked on a
   partial pass and follows `metadata.all` on a whole-draft one, as before. A verify-pass finding
-  (a pin, a parenthetical) is resolved only when `coverage.metadata.verified` holds its source
-  key; a current file without that list follows `metadata.all`. `coverage.secondary.checked` is no longer read for metadata
+  (a pin, a parenthetical) is resolved only when `coverage.metadata.verified` holds an entry for
+  its source at its footnote (the footnote it is now at, when the draft was renumbered) and, when
+  the finding gives a pin, at that pin; a finding with no source key or no footnote cannot be
+  placed and is not covered. A current file without `metadata.verified`, or with the earlier list
+  of bare source keys, resolves no verify-pass finding: there is no fallback to `metadata.all`.
+  `coverage.secondary.checked` is no longer read for metadata
   findings: it lists every source the existence pass reached a verdict on, including a source
   now not found, whose metadata was not compared.
 - `cite-check.workflow.js`: `coverage.metadata` gains `checked`, the source keys the existence
@@ -277,14 +294,21 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   `metadata.all` is unchanged (the quotation pass and the secondary pass complete on a
   whole-draft run); it still counts a source found not to exist as covered, which is why the
   list now decides for existence-pass findings even on a whole-draft run. `coverage.metadata`
-  also gains `verified`, the ledger keys of the sources whose quotation reached a verdict in the
-  verify pass this run: an article cited without a quotation gets no verify agent, so a run that
-  only re-checked its existence (which still exports `metadata.all` true) no longer resolves an
-  earlier out-of-range-pin finding on it.
+  also gains `verified`: one entry {source, footnote, pin} for each quotation the verify pass
+  reached a verdict on this run (the source its ledger key, the footnote the quotation's, the pin
+  its pincite, left out when it had none). Left out: a quotation matched only by the local or
+  Zotero text sweep (it may be a different work, and its pincite is not judged), one whose
+  attribution was unresolved, and one whose pincite the pass did not judge. An article cited
+  without a quotation gets no verify agent, so a run that only re-checked its existence (which
+  still exports `metadata.all` true) no longer resolves an earlier out-of-range-pin finding on
+  it, and a quotation verified at one note says nothing about a pin at another.
 - `cite-check.workflow.js`, `metaRowItem`: each exported `metadata` and `metadata-confirm` item
   gains `sourceKey` (the existence row's source key, or the ledger key of the resolution
-  `verifyMetaWhere` chooses, left out when there is none) and `pass` ('existence' or 'verify').
-  No other field and nothing in the report changes.
+  `verifyMetaWhere` chooses, left out when there is none), `pass` ('existence' or 'verify'),
+  `field` (one of pin, year, author, title, volume, first-page, journal, edition, translator,
+  publisher, court, parenthetical, given only when exactly one of them fits the line) and, for a
+  verify-pass item, `pin` (the pincite of the quotation it is about, when it has one). Nothing in
+  the report changes.
 - When a partial re-run can say 'resolved': `sourceKey` (and the bracketed prefix) is the
   ledger's source key, built from the cite's own text (`citation_ledger.source_key`): for a cite
   with a volume, publication and first page, those three; for any other (a book, a report), its
@@ -300,35 +324,33 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
 - Limit (Dan's choice, as recommended): the findings from one pass about one source share a key.
   When the current run reports the key, an earlier item of it at another footnote or location is
   resolved if the run checked it again and not rechecked if not (above); before the fix after the
-  third review it was dropped from every list, even when the run had not read its place. What
-  remains: which earlier item a current one stands for is chosen by footnote and location (there
-  by label, then by words in common, then by file order), then by label, then by file order. So
-  when the agent words a finding differently from run to run
-  and two earlier items of the key share a place, the pair is the one whose label shares the most
-  words with it, else the first there in file order, which may be the one fixed (the other is then listed as resolved or not rechecked in its stead,
-  with its own text). And when a finding is both renumbered and reworded, so that neither its
-  place nor its label matches, the earlier items left are taken in file order: the first ones,
-  as many as the count difference, are resolved or carried and a later one is the pair, so the
-  carried or resolved item can be the renumbered finding under its old footnote number while
-  the other problem is shown as the pair, and the renumbering reported is from that other
-  item's footnote. A place match comes before a label match: a current item at note 12 stands
-  for the earlier item at note 12 even when another earlier item, at note 10, has its label.
-  `renumbered` lists every moved pair; before, only the first current item of each key.
-- Limits after the review of the merge:
-  - Pairing by words in common is a rule of thumb: when two earlier findings at one place share
-    no word with the reworded current item (or item to confirm), file order decides, and the
-    pair may be the wrong one.
-  - On a partial pass, that an earlier note is now one the run read is learned only from another
-    finding both runs report. In a renumbered draft with no such finding, a fixed quotation whose
-    old note number is outside the chosen notes is listed as not rechecked, never resolved.
-  - A current file written before `coverage.metadata.verified` existed still resolves a
-    verify-pass finding on `metadata.all`.
-  - `legacy_key` cuts the label at 200 characters before normalising, as 1.6.40 exported it,
-    while 1.6.41 keyed the whole label; a 1.6.41 explicit key made from a longer label whose first
-    200 characters normalise to fewer than 160 is not recognised, and that finding can still come
-    out both new and resolved.
-- Upgrade: existence-pass findings in older files keep their identity, through the bracketed
-  prefix. A metadata finding that one side gives without naming its source (no `sourceKey` and
+  third review it was dropped from every list, even when the run had not read its place. Which
+  earlier item a current one stands for is settled only by the same label or the same `field`
+  (above); where neither settles it, nothing is paired, and the earlier item is not rechecked. A
+  same-label match at the item's own place comes before one elsewhere: a current item at note 12
+  stands for the earlier item at note 12 with its label even when another earlier item, at note
+  10, has it too. `renumbered` lists every moved pair; before, only the first current item of each
+  key.
+- Limits, by design (second review of the merge: a lost check rather than a wrong 'resolved'):
+  - A finding the agent rewords with no `field` is paired only by its exact label. Otherwise the
+    current one is listed under 'Still open' and the earlier one under 'Not rechecked', even when
+    the source was compared again (before, it was resolved or paired by words in common).
+  - An item to confirm with no `field` stands for no earlier finding, and an earlier finding at
+    its place is not rechecked.
+  - The workflow gives no `field` to a line naming two elements ('Year ... vol.'; a first page,
+    volume and pin), so such a finding pairs only by exact label.
+  - A verify-pass finding written before 1.6.43 without its source (no `sourceKey`, no bracketed
+    prefix) is never resolved: it is still open when its legacy key matches, otherwise not
+    rechecked.
+  - A verify-pass finding is never resolved by a current file without the per-occurrence
+    `metadata.verified` list (an older export, or one with bare source keys).
+  - On a partial pass, a renumbering is learned only from two or more findings both runs report,
+    moved alike. With one, or with none, a fixed finding whose old note number is outside the
+    chosen notes is not rechecked, never resolved. `renumbered` (a display list) still shows every
+    paired item at a different footnote, including a single one that did not establish a
+    renumbering.
+- Upgrade: existence-pass findings in older files keep their identity through the bracketed
+  prefix or, for 1.6.41 explicit keys, through the key recognition above. A metadata finding that one side gives without naming its source (no `sourceKey` and
   no bracketed prefix: a verify-pass finding written before 1.6.43, or one whose ledger match
   failed in one of the two runs, so that `sourceKey` is present in one file and absent in the
   other) and whose key matches nothing on the other side is compared again with each current
@@ -337,11 +359,14 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   is one finding, still open; each current item is claimed by one earlier finding at most; an
   item that matches nothing is treated as any unmatched earlier finding. The fallback is never
   used between two items that both name their source, and never across kinds. If the agent
-  worded the finding differently, it does not match, which is no worse than before 1.6.43.
+  worded the finding differently, it does not match; a verify-pass finding with no source is then
+  not rechecked, never resolved (it cannot be placed in `metadata.verified`).
 - `DESIGN.md` and the workflow's coverage comment no longer say metadata findings have no
-  per-item coverage, and say that a verify-pass finding is rechecked only through
-  `metadata.verified`; `SKILL.md`'s 'not rechecked' list adds a verify-pass finding whose source
-  this run's verify pass did not read.
+  per-item coverage, and say that a verify-pass finding is rechecked only through a
+  `metadata.verified` entry at its own footnote and pin; `SKILL.md`'s 'not rechecked' list adds a
+  verify-pass finding whose quotation and pin this run's verify pass did not check, and its re-run
+  sentence says a reworded finding that cannot be tied to the earlier one leaves that one not
+  rechecked and that renumbering needs two or more findings moved alike.
 - Tests: `test_findings_diff.py` gains the rewording, `sourceKey`, `find`, `[source: ...]` and
   explicit-key rules, the bracketed prefix over `find`, the re-run that showed the fault, the
   finding back as an item to confirm (through `load`, `diff` and the command line), an item to
@@ -382,7 +407,8 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   verify-pass finding resolved only through `metadata.verified`, a 1.6.41 explicit key, and both
   moves listed. The test of one fixed
   and one reported again on a source compared again now expects the fixed one resolved. `test_workflow_metadata_items.py` checks `pass` and `sourceKey` on
-  the exported items and that no other field is added, and, through a new harness scenario,
+  the exported items and that no other field is added (beyond `field` and `pin`, since the second
+  review), and, through a new harness scenario,
   that `coverage.metadata.checked` holds the source found on the web and not the one not found,
   the local-copy match or the Zotero match, and that the diff on that coverage resolves the one
   and not the other; and it checks `metadata.verified` (note 1's source, not the unquoted
@@ -392,13 +418,28 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   through `diff`, that an old report's label-only item and the newly exported item are one
   still-open finding with nothing new or not rechecked, and asserts key equality only for
   existence-pass items, where it still holds.
+  After the second Codex review of the merge, the tests above that paired by words in common,
+  resolved a verify finding on `all` or on a bare source key, moved a note on one shared finding,
+  or resolved an unprefixed legacy verify finding now expect the refusal (not rechecked), and
+  `test_findings_diff.py` (182 checks) gains: the Harbor Press pairing (a year and an author
+  finding with an author confirmation, with and without fields; a translator confirmation), a
+  reworded finding with and without a field, field pairing at one place (one candidate, two
+  candidates, different fields), a long-label 1.6.41 key, a quotation at note 20 not resolved
+  through one repeated finding, two findings moved alike (resolves) and by different numbers (no
+  move), one key and one label at two notes (no evidence), a verify-pass finding judged at the
+  note it was renumbered to, and `verified` entries at another footnote, at another pin, as bare
+  strings and absent. `test_workflow_metadata_items.py` checks the `field` and `pin` exports and
+  the per-occurrence `verified`; `test_local_lookup.py` an empty `verified` on a sweep-only run;
+  `test_workflow_partial.py` a renumbered draft with one shared finding (not rechecked) and with
+  two (resolved).
 
 ## 1.6.42 (2026-12-11)
 
 `legal-research`: the memo quotation check (`check_memo_quotes.py`) keys a run copy by its own
-citation, finds the source of a short-form article note and of a `supra` pointer that follows a
-name, and reports a quotation it could attach no citation to under a new status,
-`found_uncited`, in place of `found_elsewhere`. No Codex skill changed; the companion Codex
+citation (never by a cite in a parenthetical or in its subsequent history), finds the source of a
+short-form article note and of a `supra` pointer that follows a name, attaches no source where
+the note's words do not settle which source it means, and reports a quotation it could attach no
+citation to under a new status, `found_uncited`, in place of `found_elsewhere`. No Codex skill changed; the companion Codex
 version stays **1.7.11**. A search of `codex/` for `check_memo_quotes`, `found_elsewhere` and
 `foundElsewhere` finds nothing.
 
@@ -424,7 +465,12 @@ no copy of it was fetched.
   inside a parenthetical, or after one with other words between, never keys the file, so a
   document whose only case cite is in a parenthetical ('Report ... (applying Eta v. Theta, 400
   U.S. 9)') gets a document key. A case named after the parenthesis is fetched like any case the
-  run did not keep.
+  run did not keep. A subsequent-history phrase (aff'd, rev'd, aff'g, rev'g, cert.
+  denied/granted/dismissed, vacated, modified, cited in, overruled, abrogated, remanded, reh'g
+  denied/granted, superseded, withdrawn, appeal dismissed, dismissed) ends the stretch that keys
+  the copy, with or without a parenthetical before it: 'Pine v. Oak, 300 F. Supp. 3d 10, aff'd,
+  920 F.3d 5' is keyed by the district court's cite alone, so a note citing only 920 F.3d 5 does
+  not reach the lower court's copy.
 - Filed documents (`is_filed`): the test reads the text before a citation's first parenthesis,
   cut into parts at its commas (not the comma inside a number such as 13,769). A citation is a
   filed document, not the case it was filed in, by its structure whatever the paper is called:
@@ -446,55 +492,79 @@ no copy of it was fetched.
   Appendix, J.A., Oral Arg., Application, Appl., Amicus, Amici or Exhibit, and gives a pin there,
   or is known by its number ('Pretrial Order No. 5'), or a case name begins after a later comma
   ('Brief for Respondent, Gamma v. Delta, 603 U.S. 593'; 'Protective Order, Tau v. Upsilon, No.
-  23 Civ. 1234'; 'Brief for Appellant, State v. Pi, 100 N.J. 5', though N.J. holds 'J.'). These
-  stay what they are: a party name that runs on past a comma from a first part with no pin ('Motion
-  Picture Ass'n of Am., Inc. v. Rho', 'Response Oncology, Inc. v. Rho', 'Order of St. Rho, Inc.
-  v. Sigma', 'Letter Carriers, Branch 496 v. Austin': cases); a case whose name holds one of the
-  words and gives no pin ('Brief v. Jones', 'Order of Railroad Telegraphers v. ...', 'Petition
-  of Kinsman Transit Co.'); 'Opinion of the Justices, 300 Mass. 500', a reported advisory opinion
-  (it gets a document key only because the script does not know the Mass. reporter, and seeds
-  `300 Mass. 500`, so a note citing it finds the copy); an article with a periodical cite and no
-  reporter cite or pin in its first part, whatever its author is called, so long as that part
-  does not open with one of the words ('Avery Brief, Alpha v. Beta Revisited, 12 Example L. Rev.
-  100'); a document published at a cite after its number
-  ('Exec. Order No. 13,769, 82 Fed. Reg. 8977': a number after 'No.' is not a pin); a part that
-  begins `Id.` or holds `supra`; and a sentence before a case, a first part that opens like one
-  (The, As, In, When, ...) and ends, pin aside, in a lower-case word ('The Court's Opinion is
-  plain on this, *Alpha v. Beta*, ...', 'As the Reply concedes at 5, ...', 'The Order issued in
-  2020, ...'), unless it ends 'in opposition' or 'in support' ('The United States' Memorandum in
-  opposition at 5, ...' is a document). A filed document seeds no volume-publication-page cite at all (every cite in its
+  23 Civ. 1234'; 'Brief for Appellant, State v. Pi, 100 N.J. 5', though N.J. holds 'J.';
+  'Respondent's Brief, State v. Pi, 100 N.J. 5'). These stay cases: a party name that runs on
+  past a comma from a first part with no pin by a corporate suffix ('Motion Picture Ass'n of Am.,
+  Inc. v. Rho', 'Response Oncology, Inc. v. Rho', 'Order of St. Rho, Inc. v. Sigma'), or by
+  Branch, Local or Lodge unless the first part is a paper's title (one of the words alone, or
+  followed by for, of, in, to, on, by or another of the words): 'Letter Carriers, Branch 496 v.
+  Austin' is a case, 'Brief for Respondent, Branch v. Rho, 538 U.S. 254' and 'Brief for
+  Respondent, Local 28 v. Rho' are papers; a case whose name holds one of the words and gives no
+  pin ('Brief v. Jones', 'Order of Railroad Telegraphers v. ...', 'Petition of Kinsman Transit
+  Co.'); 'Opinion of the Justices, 300 Mass. 500', a reported advisory opinion (it gets a document
+  key only because the script does not know the Mass. reporter, and seeds `300 Mass. 500`, so a
+  note citing it finds the copy); a document published at a cite after its number ('Exec. Order
+  No. 13,769, 82 Fed. Reg. 8977': a number after 'No.' is not a pin); a part that begins `Id.` or
+  holds `supra`; and a sentence before a case, a first part that opens like one (The, As, In,
+  When, ...) and ends, pin aside, in a lower-case word, when it holds none of the words or a
+  signal stands before the case ('As the Court explained, *Alpha v. Beta*, ...'; 'The Order
+  issued in 2020, see *Alpha v. Beta*, ...'). Read as papers, and so never checked against the
+  case, because they cannot be told from a paper's title (second review of the merge): a
+  sentence holding one of the words directly before a case ('The Court's Opinion is plain on
+  this, *Alpha v. Beta*, ...', 'As the Reply concedes at 5, ...', 'The Government's Memorandum
+  of law at 5, ...'), unless it ends 'in opposition' or 'in support', which is a title anyway
+  ('The United States' Memorandum in opposition at 5, ...'); and a first part holding one of the
+  words before a case name whatever the cite, so an article by an author named Brief whose title
+  opens with a case name ('Avery Brief, Alpha v. Beta Revisited, 12 Example L. Rev. 100') is
+  read as a paper too and loses its check. A filed document seeds no volume-publication-page cite at all (every cite in its
   citation is the case's: 'Brief for Appellant at 12, People v. Pi, 100 N.Y.2d 5' no longer
   makes `100 N.Y.2d 5` the brief's).
 - A memo's note part that is itself a filed-document citation (by the same test) is not a cite
   to the case: it takes no reporter key and no volume-publication-page source, and takes the
-  run's copy of that document (`filed_keys`) only when the run kept one with the same title
-  words, digits kept and pin aside ('exhibit 5 to declaration of rho', 'dkt 45': Exhibit 5 does
-  not take Exhibit 4), the same case cites (or, with none, the same case name and docket
-  number), and a first parenthetical that agrees: when both give one, one's words must hold the
-  other's, months compared by their first three letters. This holds even when the run kept only
-  one such copy, so the run's only copy of the March order is not taken for the June order, nor
-  a letter or memorandum of one date for the same title of another, nor a brief in docket No.
-  23-939 for one in No. 18-500 when the number is only in the parenthetical. A note with no
+  run's copy of that document (`filed_keys`) only when every part of its identity agrees: the
+  same title words, digits kept and pin aside ('exhibit 5 to declaration of rho': Exhibit 5 does
+  not take Exhibit 4), with a parenthetical inside the title read as part of it ('Declaration of
+  Vale (Exhibit A), Fern v. Pines, ...' is 'declaration of vale exhibit a', so Exhibit B does not
+  take it) and a docket entry read as one token in every spelling ('Doc 46', 'Doc. 46', 'Docket
+  Entry 46', 'Dkt. 46' and 'ECF No. 46' are all 'dkt46', with or without a pin, so Doc 46 never
+  takes the run's Doc. 45 and 'Doc 45' with no period does); the same case cites (or, with none,
+  the same case name and docket number); the same caption when both give one ('Brief for
+  Respondent, Rho v. Sigma, 603 U.S. 593' does not take the run's brief in Gamma v. Delta, 603
+  U.S. 593); and a first parenthetical that agrees: when both give one, one's words must hold the
+  other's, months compared by their first three letters (a date in the title's own parenthetical,
+  'Letter (Jan. 5, 2001), Alpha v. Beta, ...', counts with it, so the letter of Mar. 3 does not
+  take it). This holds even when the run kept only one such copy,
+  so the run's only copy of the March order is not taken for the June order, nor the May
+  declaration for the July one, nor a letter or memorandum of one date for the same title of
+  another, nor a brief in docket No. 23-939 for one in No. 18-500 when the number is only in the
+  parenthetical. A note with no
   parenthetical, or one giving only the year, still takes a sole copy. Between two agreeing
   copies, the one with the same first parenthetical; if still more than one, neither. So a
   quotation from a brief cited to the brief is checked against the brief, the `Id.` after it
   follows the brief, and with no copy of the brief the quotation is never checked against the
   opinion: it is reported as having no source, or as `found_uncited` when its paragraph names
-  the case and the case's copy holds the words. An unpinned docket-entry number is part of the
-  paper's identity ('Dkt. 46' does not take the run's Dkt. 45; 'Dkt. 45 at 3' does). A
-  parenthetical inside the title before its first comma, after a filing word and no case name or
-  digit ('Declaration of Vale (Exhibit A), Fern v. Pines, ...'), is read past, not taken as the
-  end of the citation. In a part read as a filed paper, a link on the case caption adds no
-  opinion.
+  the case and the case's copy holds the words. A parenthetical inside the title before its first
+  comma, after a filing word and no case name or digit, is not taken as the end of the citation:
+  its words join the title's, or, when it gives a date, the paper's date. In a part read as a filed paper, neither a link on the
+  caption nor an address after it adds any source (a reported opinion kept under a document key,
+  such as 'Opinion of the Justices, 300 Mass. 500', included).
 - A source cited by volume, publication and first page (`12 Example L. Rev. 100`,
   `2019 Sup. Ct. Rev. 1`: pattern `JOURNAL`, volume up to four digits; a docket number written
   `No. 23 Civ. 1234` is not one): a run copy with no reporter cite is reached by the cites its
   citation gives before its first parenthesis or right after its first parenthetical, never
   inside or later (`DOC_CITES`); and a note part that reaches such a copy through its URL teaches
-  the part's first such cite, by the same rule. A cite that two run copies give (two documents
-  citing one Federal Register page) reaches both, and the quotation is checked against each,
-  unless the note already reached one of them through its URL, when it takes that one alone.
-  Every note then gains the sources of each such cite in its lead, outside a part that cites a
+  the part's first such cite, by the same rule. A cite that two run copies give (a notice and its
+  correction at one Federal Register page) reaches only the copies whose whole title (the run
+  citation's words before its first non-reporter cite) the note part's words hold, the fullest
+  such titles only: 'Correction to Harbor Tidal Notice, 88 Fed. Reg. 7711' reaches the correction
+  and not the notice. When the words name none of them, an address in the part (bare, or a
+  link's) may choose one; an address that names a copy outside those the words admit gives no
+  source ('[Correction to Harbor Tidal Notice](the notice's address)'), and with more than one
+  copy left the cite reaches none (second review of the merge; before, it reached both, or the one
+  a URL anywhere in the note named). A name learned from an earlier note never overrides this: a
+  later note naming the correction does not take the notice whose name 'Harbor Tidal Notice' it
+  contains, and a hereinafter name is learned from the copy the part reaches whether its address
+  trails the citation or sits on its title. Every note then gains the sources of each such cite in its lead, outside a part that cites a
   filed document, so a short-form note resolves and an `Id.` after it follows it. An article
   named in a case's or a document's parenthetical does not take that source's key.
 - `supra note N` anywhere in a note's lead, when the note has no source of its own, or the
@@ -513,15 +583,28 @@ no copy of it was fetched.
   one part with one source. The second loop searches the lead for `supra` or `infra` with the
   same rule, still only for a note with no source of its own.
 - `--sources`: a file whose name, read as a citation, is a filed paper is not indexed by the
-  reporter cite in its name, and the parts of one source file are the files with its prefix and
-  the same name apart from digits.
+  reporter cite in its name. The parts of one source file are read together only when its name
+  is a numbered piece of a text, its prefix (up to the last hyphen) followed by 'text', an
+  optional number and .txt or .md ('Alder-text.txt', 'Alder-text2.txt'); any other file sharing
+  the prefix ('Alder-dkt45.txt' beside 'Alder-dkt46.txt') is a separate paper, never joined to
+  it, so the words of one docket paper never pass as another's.
 - An italic title or hereinafter name is learned as a source's name only outside the part's
   parentheticals, so '(quoting *River Doctrine Handbook*)' does not name the case.
-- A short form whose name names another full cite in the same volume and not the one its page
-  selects gets no source ('Rill, 411 F.3d at 72' with Fern v. Pines at 70 and Rill v. Vane at
-  40). A supra in one part of a note resolves on its own when another part has its own source
-  ('Fern, supra note 1; Lark v. Moss, 421 F.3d 70'). An `Id.` after a note that took its source
-  by supra or infra follows that note.
+- Short forms, by refusal (second review of the merge): a named short form ('Fern, 411 F.3d at
+  72') takes the full cite the memo gives in that volume whose caption holds every capitalised
+  word of the name (signals and sentence openers aside), only when exactly one does, its first
+  page is at or before the pin, and no other first page the memo cites in that volume falls
+  between; otherwise it gets no source ('Rill, 411 F.3d at 72' with Fern v. Pines at 70 and Rill
+  v. Vane at 40; 'Fern, 411 F.3d at 43'; 'Unknown, 411 F.3d at 44'). A case's name is learned
+  only from the caption directly before its full cite, never from prose before it ('Unlike Rill,
+  Fern v. Pines, 411 F.3d 70' teaches 'Fern v. Pines', not 'Rill'). A short form with no name
+  still takes the last full cite in its volume at or before its pin. A supra in one part of a
+  note resolves on its own when another part has its own source ('Fern, supra note 1; Lark v.
+  Moss, 421 F.3d 70'). An `Id.`, and a supra pointer, inherit the earlier note's own source, never
+  a case cited only in that note's parenthetical ('Brief for Appellant at 4, Moss v. Lark, ...
+  (quoting Fern v. Pines, ...)', then 'Id. at 72' or 'Moss, supra note 1': no source, not Fern).
+  An `Id.` after a note that took its source by supra or infra follows that note, through chains
+  of pointers ('Infra note 3' to 'Infra note 4' to Fern).
 - Each `load_run_sources` call starts from empty name, cite and filed-paper tables.
 - Cites written into the body paragraph (`check`): a quotation is checked against the reporter
   cites its paragraph names only when it has no footnote (a table cell, a sentence with none).
@@ -541,34 +624,40 @@ no copy of it was fetched.
     U.S. 11; see also Beta, 90 U.S. 40' and 'Alpha, 501 U.S. 11 (quoting Beta, 90 U.S. 40)' both
     confirm Beta's words as verbatim), since the note's text does not say which source the
     quotation is from.
-  - A filed-document note with the right reporter cite and the wrong case name ('Brief for
-    Respondent at 5, Rho v. Sigma, 603 U.S. 593' for a brief in Gamma v. Delta, 603 U.S. 593)
-    takes the run's copy: case cites are compared, case names only when there is no cite.
+  - Refusals that lose a check (second review of the merge: where the note's words do not settle
+    which source it means, no source rather than a guess). Each is reported as having no source,
+    or as `found_uncited` when the words are in another of the memo's sources:
+    - two run copies giving one volume-publication-page cite, cited by that cite alone with no
+      title and no address;
+    - a link on, or an address after, an order or other filed paper (it adds no source), and an
+      address after a part's own reporter cite;
+    - a named short form whose name matches no single caption the memo gives in full in that
+      volume (a name the memo writes only in prose, 'Unlike Rill, ...', included), or whose pin
+      falls outside that case;
+    - a filed paper whose caption is written differently in the note and in the run's citation
+      ('Gamma v. Delta' and 'Gamma v. Delta, Inc.');
+    - 'Order of ..., Local N v. X' and the like: a filing word with 'of' before a party name that
+      Local, Branch or Lodge begins is read as a paper;
+    - a sentence holding a filing word directly before a case ('The Court's Opinion is plain on
+      this, Alpha v. Beta, ...', 'As the Reply concedes, Alpha v. Beta, ...'), and an article by
+      an author named Brief whose title opens with a case name: both are read as papers.
   - Two first parentheticals that give the same date in other forms ('(U.S. 2024)' and '(Mar. 3,
     2024)': neither holds the other's words) do not agree, so the note takes no copy and its
     quotation has no source.
   - The structure test reads any first part with a pin and a case after it as a paper: a prose
     note part such as 'The respondent's Brief at 12 argues this, *Alpha v. Beta*, 501 U.S. 11'
-    loses its case cite. An author whose surname is one of the document words, cited for a book
-    (no periodical cite) before a case name, is read as a paper too, and so is an article whose
-    first part opens with one of the words ('Reply, Alpha v. Beta, 30 Sample L.J. 200').
-  - The other way, a paper read as a case: a pinless title before a party name that runs on past
-    a comma ('Brief for Respondent, Branch v. Rho, 538 U.S. 254', 'Brief for Respondent, Local 28
-    v. Rho, ...') is the case Branch v. Rho; a title that opens like a sentence and ends in a
-    lower-case word other than 'in opposition' or 'in support' ('The Government's Memorandum of
-    law at 5, *Alpha v. Beta*, ...') is prose before the case; and a pinless brief whose title
-    does not open with one of the words, cited by a reporter whose abbreviation holds J., L., Q.
-    or Rev. ('Respondent's Brief, State v. Pi, 100 N.J. 5'), is read as an article and keeps the
-    case cite. A quotation cited to any of these is checked against the case's copy.
+    loses its case cite. An author whose surname is one of the document words, cited before a
+    case name, is read as a paper too, and so is an article whose first part opens with one of
+    the words ('Reply, Alpha v. Beta, 30 Sample L.J. 200'). These lose their check; none is
+    confirmed against the wrong source.
   - A name before `supra` that holds a word of the target's parenthetical ('Restatement (Second)
     of Torts, supra note 3'; '*Fisher II*, supra note 3') does not match the text before that
     parenthetical, so the pointer gives no source; before this it took a one-part note's source.
   - When a quotation's notes give a source that has no copy, the cite its paragraph names is not
-    used, and the quotation is reported as having no source; before this it was checked against
-    the paragraph's cite. The paragraph's pins still count for the pin comparison.
-  - A history phrase with no parenthetical before it ('A, 380 F.3d 50, aff'd, 503 U.S. 70
-    (2005)'; likewise 'cited in') keys both cites to the one file, since a cite in another
-    reporter before the parenthesis is taken as a parallel cite.
+    used as its source: the quotation is reported as having no source, or as `found_uncited`
+    when the paragraph's case's copy holds the words, never as verbatim; before this it was
+    checked against the paragraph's cite. The paragraph's pins still count for the pin
+    comparison.
   - The L. Ed. parallel cite of an early U.S. Reports case written with its nominative reporter
     ('5 U.S. (1 Cranch) 137, 2 L. Ed. 60') no longer keys the file; only the U.S. cite does.
   - A prose note that mentions 'supra note N' ('As discussed supra note 1, the Court in Beta
@@ -584,10 +673,10 @@ no copy of it was fetched.
     of more than five digits (`2020 WL 1234567`); such a note stays unresolved as before. A
     docket number written without 'No.' ('23 Civ. 1234') is still read as a volume, publication
     and page; it reaches only a run copy whose own citation gives it.
-  - A bare address after a citation that points to a run copy the part's own cite does not key
-    still adds that source; a link's address in the same place adds nothing (1.6.44).
-  - A short form whose name matches no full cite in its volume keeps the page choice: the last
-    full cite at or before its page.
+  - A note naming a document the run did not keep, at a volume-publication-page cite one kept
+    copy gives, still takes that copy: the title test narrows only among copies the run holds.
+  - A short form with no name keeps the page choice: the last full cite the memo gives in its
+    volume at or before its page.
 - Statuses: in the last pass, a quotation with no candidate source that is found in one of the
   memo's sources is `found_uncited`, labelled 'Found in a source (no citation attached)' in the
   addendum and listed under the summary's new `foundUncited`; `found_elsewhere` and
@@ -654,7 +743,22 @@ no copy of it was fetched.
   are not in the source cited (another source's words pinned on it). Against the fourth
   reading's commit of this change, the same 77 runs differ in 6 rows, all in the fifth reading's
   tests (four 'verbatim' to 'no_source', two 'verbatim' to 'found_uncited'), and the 71 runs (139
-  rows) of that commit's own test program differ in none.
+  rows) of that commit's own test program differ in none. (This comparison was not repeated after
+  the second review of the merge.)
+  After the second Codex review of the merge: the notice and its correction at one Federal
+  Register page (the correction named, named and linked to the notice, named after a note that
+  taught the notice's name, named with no cite, the triple alone with an address, a hereinafter
+  name with its address trailing and on the title), a brief's caption linked to a kept opinion or
+  guide, an unrelated bare address after a case's own cite, May and July declarations and
+  Exhibits A and B, letters of two dates told apart by the title's own parenthetical, Doc 46 /
+  Doc 45 / ECF No. 45 / Docket Entry 46, docket papers saved under one prefix (and a text's
+  numbered pieces still read together), the right reporter cite with the wrong caption, 'Brief
+  for Respondent, Branch v. Rho', 'Respondent's Brief' before an N.J. cite and before a U.S. cite,
+  a sentence naming a memorandum before a case, a named short form outside its case, a name
+  learned only from prose, an unknown name, an `Id.` and a supra after a brief quoting a case, a
+  chain of infra pointers, and an affirmance-only note; the tests above that expected the
+  article by an author named Brief, prose holding a filing word, two documents reached by a bare
+  shared cite, or an address in a part with its own cite to give a source now expect none.
 
 ## 1.6.41 (2026-12-10)
 
