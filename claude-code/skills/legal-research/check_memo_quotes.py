@@ -282,7 +282,7 @@ SHORT_SKIP = {"see", "also", "cf", "but", "accord", "compare", "contra", "genera
               "like", "under", "following", "and", "or", "here", "there", "thus", "so"}
 
 
-def _fold(citation):
+def _fold(citation, dates=None):
     """The citation with a parenthetical inside a paper's title (before its first comma, with no
     case name or cite before it) opened into the title's words: "Declaration of Vale (Exhibit A),
     Fern v. Pines, 411 F.3d 40 (D. Mass. May 4, 2004)" reads "Declaration of Vale Exhibit A, Fern
@@ -295,9 +295,12 @@ def _fold(citation):
         if not m or re.search(r"\sv\.?\s|\bIn\s+re\b|\bEx\s+parte\b|\bMatter\s+of\b|\d", m.group(1)) or not FILED_WORD.search(m.group(1)):
             break
         # a date there ("Memorandum Opinion (Jan. 5, 2001), 25 Op. O.L.C. 1") is not part of the
-        # title and is set aside as before; other words ("Exhibit A") are the title's
+        # title and is set aside (into `dates`, which filed_ident counts as part of the paper's
+        # date); other words ("Exhibit A") are the title's
         inner = m.group(2)
         dated = re.search(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s|\b(?:1[6-9]|20)\d\d\b", inner)
+        if dated and dates is not None:
+            dates.append(inner)
         s = m.group(1) + ("" if dated else " " + inner.replace(",", " ")) + s[m.end():]
     return s
 
@@ -386,10 +389,13 @@ def filed_ident(citation):
     the case name and docket number), the first parenthetical after the title (a court and date,
     or a docket number), and the case name (second review of the merge: 'Brief for Respondent, Rho
     v. Sigma, 603 U.S. 593' had taken the brief kept for Gamma v. Delta, 603 U.S. 593)."""
-    folded = _fold(citation)
+    dates = []
+    folded = _fold(citation, dates)
     paren = re.search(r"\(([^)]*)\)", folded)
-    # a month by its first three letters, so "June" and "Jun." agree
-    when = " ".join(w[:3] if re.match(MONTH, w) else w for w in re.findall(r"[a-z0-9]+", paren.group(1).lower())) if paren else ""
+    # a month by its first three letters, so "June" and "Jun." agree; a date in the title's own
+    # parenthetical ("Letter (Jan. 5, 2001), Alpha v. Beta, ...") counts with the court and date
+    when_text = " ".join(dates + ([paren.group(1)] if paren else []))
+    when = " ".join(w[:3] if re.match(MONTH, w) else w for w in re.findall(r"[a-z0-9]+", when_text.lower()))
     head = _filed_head(citation)
     first, rest, _ = _filed_parts(citation)
     refs = {"%s %s %s" % triple_of(m) for m in JOURNAL.finditer(head)} | {key_of(*m.groups()) for m in CITE.finditer(head)}

@@ -1269,6 +1269,13 @@ for note, want in (("Declaration of Vale (Exhibit A), *Fern v. Pines*, No. 04-12
     out, rows = run_manifest('X "the declaration alone holds these invented words"[^1]\n\n[^1]: %s.\n' % note, DV, DV_TX)
     r = rows.get("n.1", {})
     check(ok7(r) == want and (want or not r.get("sources")), "g: '%s' %s the May declaration, Exhibit A (%s)" % (note[26:40] + note[-14:], "takes" if want else "does not take", r.get("status")))
+# (g) a date in the title's own parenthetical is part of the paper's date
+LV = [{"citation": "Letter (Jan. 5, 2001), Alpha v. Beta, No. 01-1 (D. Mass. 2001)", "file": "let.txt"}]
+LV_TX = {"let.txt": "Letter. Here the letter alone holds these invented words." + FILLER}
+for note, want in (("Letter (Mar. 3, 2001), *Alpha v. Beta*, No. 01-1 (D. Mass. 2001)", False), ("Letter (Jan. 5, 2001), *Alpha v. Beta*, No. 01-1 (D. Mass. 2001)", True),
+                   ("Letter, *Alpha v. Beta*, No. 01-1 (D. Mass. 2001)", True)):
+    out, rows = run_manifest('X "the letter alone holds these invented words"[^1]\n\n[^1]: %s.\n' % note, LV, LV_TX)
+    check(ok7(rows.get("n.1", {})) == want, "g: '%s' %s the kept letter of Jan. 5 (%s)" % (note[:22], "takes" if want else "does not take", rows.get("n.1", {}).get("status")))
 # (g) a docket entry in every spelling is the paper's number; Doc 46 is not Doc. 45
 DK = [{"citation": "Doc. 45, Alder v. Birch, No. 22-66 (D. Mass. 2023)", "file": "d45.txt"}]
 DK_TX = {"d45.txt": "Docket entry. Here the docket paper alone holds these invented words." + FILLER}
