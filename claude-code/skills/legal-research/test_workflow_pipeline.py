@@ -227,8 +227,11 @@ draft, memo = r["draft"], r["memo"]
 check("is to the same effect (checked)." in memo and "is to the same effect." not in memo, "the returned edit is applied")
 untouched = [l for l in draft.split("\n") if "same effect" not in l]
 check(all(l in memo.split("\n") for l in untouched), "every line no edit names is the draft's own, unchanged")
-check(memo.index("## Conclusion") < memo.index("## Table of Authorities") < memo.index("## Limits of this research") and memo.endswith("Open-web sources only.\n"),
-      "the Table of Authorities and Limits sections follow the memo's last line, in that order")
+# 1.6.44 (T22): the Limits section now ends with the code-written 'Links to sources' block, so the
+# Finalize stub's Limits text is followed by that block alone (it was the memo's last line before).
+check(memo.index("## Conclusion") < memo.index("## Table of Authorities") < memo.index("## Limits of this research")
+      and memo.split("\n\n**Links to sources.**")[0].endswith("Open-web sources only.") and memo.count("**Links to sources.**") == 1,
+      "the Table of Authorities and Limits sections follow the memo's last line, in that order, and the links block ends Limits")
 check(r["finalHasEditRules"] and "Return the final memo" not in r["finalMemoSection"], "Finalize is told to return edits, not the memo")
 check(r["counts"]["editsApplied"] == 1 and r["counts"]["editsUnapplied"] == 0 and r["exitState"] == "complete", "counted; a clean run is still complete")
 
@@ -482,6 +485,7 @@ check("nobody read its text" in r["citeCheck"] and "basis rests on this run's re
 print("the research process stays out of the body")
 r = run("gapfill", extra=OPUS)
 check(r["draftHasBodyRule"] and r["finalHasBodyRule"] and r["reviseHasBodyRule"], "the Draft, the call-in and Finalize all carry the rule")
+check(r["draftHasTitleRule"], "T20: the Draft is told that the memo's first line is a level-one heading naming its subject")
 
 print("footnotes renumbered in order")
 r = run("baseline")
@@ -596,6 +600,299 @@ check(len(cited_reads(r)) == 40 and any("4 cited authorities beyond the 40-read 
 r = run("many-cites+budget-1m", "960000", extra={"readCited": "all"})
 check(len(cited_reads(r)) < 40 and r["exitState"] == "budget_exhausted" and any("not read after drafting (budget)" in d for d in r["degradation"]),
       "under a user budget the pass is trimmed to what fits (%d read; %s)" % (len(cited_reads(r)), [d for d in r["degradation"] if "after drafting" in d]))
+
+# ---- Links (1.6.44, T22) -------------------------------------------------------------------------
+# Every source the memo cites is linked from an address an agent of the run reported; code takes out
+# any address the run does not hold, counts the linked and unlinked authorities, and ends Limits
+# with a block that says so. Scenarios in workflow_harness.mjs ('links-*').
+# Every form of the block ends its account with this sentence (1.6.44 review).
+CAVEAT = ("The check ties each link to an address the run holds for the source its words name; it does not establish that the page at "
+          "that address is the right one for the source, or that the address still answers.")
+print("links: who is told the rule")
+r = run("gapfill", extra=OPUS)
+check(r["draftHasLinkRule"] and r["finalHasLinkRule"] and r["reviseHasLinkRule"] and r["finalHasToaLinkRule"],
+      "(1) the Draft, the call-in that weaves in a gap-fill find, and Finalize carry the LINKS rule; Finalize links the Table of Authorities")
+check(not r["readHasLinkRule"] and not r["gapHasLinkRule"] and r["readAsksPlainCite"],
+      "(1, changed) the reading and gap-fill agents are not: they return a plain citation and put the address in url")
+check(r["verifyAsksUrl"] and r["draftHasTitleRule"], "the cite-checker copies the lookup script's url into the verdict")
+r = run("refuted")
+check(r["refuteAsksUrl"], "and so does each refutation voter")
+r = run("baseline", extra={"mode": "scholarship"})
+check(r["zoteroAsksDoi"], "the Zotero sweep returns the record's URL and DOI")
+
+print("links: what the draft is shown")
+r = run("links-bundle")
+fl = r["draftFindings"]
+line = lambda cid: next((l for l in fl.split("\n\n") if ("] Case %s," % cid) in l), "")
+check("\n  URL: \n" in line("v1-5") and "/Users/someone" not in fl, "(2) a finding whose address is a local path has an empty URL line, and the path is nowhere in the Draft's findings")
+check("\n  URL: https://doi.org/10.5555/Invented.6\n" in line("v1-6"), "(2) a finding with no address and a DOI shows the doi.org address")
+check("\n  URL: https://example.org/read/v10\n" in line("v1-0"), "a finding with a web address shows it as before")
+
+print("links: the check")
+r = run("links")
+m = r["memo"]
+c = r["counts"]
+check("The rule is settled in [*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990)." in m, "(3) a link to the address its reader reported is kept as written")
+check("See also the commentary and [address removed: not from this run's sources]." in m and "invented.example.net/commentary)" not in m and "](https://example.gov" not in m,
+      "(3) an invented inline link keeps its words; an invented bare address becomes the removed-address words")
+block = m[m.index("**Links to sources.**"):]
+check(block.startswith("**Links to sources.** Of the 3 authorities this memo cites, 1 is linked in its text.")
+      and "- Case v1-1, 101 U.S. 11 (1990): not linked in the text; the run's address for it is [example.org](https://example.org/read/v11)." in block
+      and "- Avery Cole, *A Book of Invented Things* (1990): the run holds no address for it." in block
+      and "2 links were taken out of the memo because their addresses are not ones this run holds." in block
+      and "- `https://invented.example.net/commentary` (after: " in block and "- `https://example.gov/made-up` (after: " in block,
+      "(3) the block lists Beta with its link, the book with no address, and both removed addresses as code")
+check((c["sourcesCited"], c["sourcesLinked"], c["sourcesUnlinked"], c["linksRemoved"]) == (3, 1, 2, 2) and len(r["links"]["removed"]) == 2
+      and [u["reason"] for u in r["links"]["unlinked"]] == ["not-used", "no-address"] and r["links"]["unlinked"][0]["url"] == "https://example.org/read/v11",
+      "(3) counts cited 3, linked 1, unlinked 2, removed 2; links lists the two (%s)" % {k: c[k] for k in ("sourcesCited", "sourcesLinked", "sourcesUnlinked", "linksRemoved")})
+check(r["exitState"] == "complete_with_limits" and any(d.startswith("2 links in the memo had an address this run does not hold") for d in r["degradation"]),
+      "(3) a removed link ends the run complete_with_limits, with the line in degradation")
+check(m.index("## Limits of this research") < m.index("**Links to sources.**") and m.rstrip().split("\n")[-1].startswith("- `https://example.gov/made-up` (after: "),
+      "the block is the last thing in the memo, after Limits")
+check("\n  URL: https://example.org/read/v10" in r["citeCheck"] and "Invented Things* (1990)\n  URL" not in r["citeCheck"],
+      "Finalize's cite-check results carry the held address under each authority, and none under the book")
+check(all(isinstance(v, (int, float)) for v in c.values()), "every count is a number, as the app requires")
+
+r = run("links-keys")
+c = r["counts"]
+check(c["sourcesLinked"] == 4 and c["linksRemoved"] == 1 and r["links"]["removed"][0]["url"] == "https://example.org/read/v14x",
+      "(4) http/https, www, case and a final slash; two CourtListener slugs on one cluster id; a DOI in another case; a fragment: all the same page. A different path is not (%s)" % r["links"])
+check("[*Case v1-0*](http://Example.org/read/v10/)" in r["memo"] and "[*Case v1-3*](https://example.org/read/v13#p5)" in r["memo"], "a kept link is left exactly as written")
+
+r = run("links-cap")
+check(r["counts"]["sourcesLinked"] == 1 and "[*Case v1-4*](https://static.case.law/us/104/html/0014-01.html)" in r["memo"]
+      and [x["url"] for x in r["links"]["removed"]] == ["https://static.case.law/us/999/html/0001-01.html"] and "So is *Omega v. Psi*." in r["memo"],
+      "(5) a Caselaw Access Project address is kept when the memo cites that U.S. Reports page, and taken out when it does not")
+check("or is the Caselaw Access Project page of a U.S. Reports citation a checker of this run confirmed" in r["memo"], "and the block says where that link's address came from")
+check("**Links to sources.** Of the 1 authority this memo cites, 1 is linked in its text." in r["memo"] and "found none that the run does not hold" not in r["memo"],
+      "every authority linked but a link taken out: the long block, never the one that says no unheld address was found")
+
+r = run("links-code")
+check("`https://invented.example.net/code`" in r["memo"] and "[*Case v1-1*](https://example.org/read/v11) https://invented.example.net/fenced" in r["memo"] and r["counts"]["linksRemoved"] == 0,
+      "(6) an address in a code span or a fenced block is not touched")
+check(r["counts"]["sourcesLinked"] == 1 and r["links"]["unlinked"] == [{"citation": "Case v1-1, 101 U.S. 11 (1990)", "reason": "not-used", "url": "https://example.org/read/v11"}],
+      "(6) and a link there is not counted")
+
+r = run("links-verdict")
+check(r["counts"]["sourcesLinked"] == 1 and r["counts"]["linksRemoved"] == 0 and r["exitState"] == "complete",
+      "(7) an authority whose only held address is its verdict's lookup url counts as linked")
+r = run("links-drafturl")
+check(r["counts"]["sourcesLinked"] == 0 and r["counts"]["linksRemoved"] == 1 and r["links"]["unlinked"][0]["reason"] == "no-address",
+      "the Draft's own citedAuthorities url is not an address the run holds: the same link is taken out")
+
+r = run("links-all")
+check(r["memo"].rstrip().endswith("**Links to sources.** All 2 authorities this memo cites are linked in its text. Each link's address was reported by an agent of this run that searched for, looked up or opened the source; a script compared every address in the memo with those and found none that the run does not hold. " + CAVEAT)
+      and r["counts"]["sourcesUnlinked"] == 0 and r["links"] == {"unlinked": [], "removed": [], "untied": []},
+      "(8) every authority linked: the short block, nothing unlinked")
+d = run("links-toa-body")
+check(d["counts"]["sourcesLinked"] == 0 and "| [*Case v1-1*](https://example.org/read/v11) | held |" in d["memo"],
+      "a link in a Table of Authorities that stands in the memo's body is kept and not counted as linking the text")
+d = run("links-dropped")
+check(d["counts"]["sourcesCited"] == 2 and d["counts"]["sourcesLinked"] == 2 and "Omega" not in d["memo"],
+      "an authority the Draft listed that the finished memo does not name is not counted")
+plain = run("links-plain")
+check(r["exitState"] == plain["exitState"] == "complete" and r["degradation"] == plain["degradation"] == [],
+      "(8) and the exit state is what it is without links; unlinked sources alone do not change it")
+
+r = run("links+no-limits")
+check(r["finalize"]["ran"] is False and "**Links to sources.** Of the 3 authorities" in r["memo"] and r["counts"]["linksRemoved"] == 2,
+      "(9) with Finalize dead twice, the block is still written")
+
+r = run("links-structure")
+m = r["memo"]
+check("| *Case v1-1* | the rule |" in m and "\n| Authority | Point |\n|---|---|\n" in m, "a link in a table row loses its address and the table stays a table")
+check("[^1]: [*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990)." in m and "[^2]: *Case v1-1*, 101 U.S. 11 (1990) ([address removed: not from this run's sources])." in m
+      and "The rule is settled.[^1] It is to the same effect elsewhere.[^2]" in m, "footnote markers and definitions are untouched; a held link in a note stays")
+check("See *Case v1-0*, a figure, the notes, the record and [above](#discussion)." in m,
+      "nested links, an image, a file link and a Zotero link keep their words; a link inside the memo stays")
+check("| [*Case v1-0*](https://example.org/read/v10) | checked |" in m and "| *Case v1-1* | checked |" in m and "| [*Case v1-1*](https://example.org/read/v11) | held |" in m
+      and r["counts"]["sourcesLinked"] == 1 and r["links"]["unlinked"][0]["reason"] == "not-used",
+      "the Table of Authorities keeps held links and loses others, and a link there does not count as linking the text")
+check(r["counts"]["linksRemoved"] == 8 and "file:///Users/someone/notes.md" in [x["url"] for x in r["links"]["removed"]], "each address taken out is listed (%d)" % r["counts"]["linksRemoved"])
+body = m[:m.index("**Links to sources.**")]
+check(not any(h in body for h in ("invented.example.net", "file://", "zotero://")), "nothing unheld is left in the memo's text")
+
+r = run("links-structure+links-twice")
+first, second = (x.split("\n\n## Table of Authorities")[0] for x in (r["firstMemo"], r["memo"]))
+check(first == second and [x["url"] for x in r["links"]["removed"]] == ["https://invented.example.net/toa"],
+      "the check is idempotent: run again on its own output, it changes nothing in the text (only the stub's Table of Authorities link is taken out again)")
+
+r = run("links-reasons")
+block = r["memo"][r["memo"].index("**Links to sources.**"):]
+check([(u["citation"][:12], u["reason"]) for u in r["links"]["unlinked"]][2:] == [("Robin Hart, ", "zotero-only"), ("Local memo: ", "local-file")]
+      and "- Robin Hart, *An Invented Treatise on Remedies* (1991): known from the Zotero library's record only, which gives no address." in block
+      and "- Local memo: *Notes on Invented Remedies*: a local file." in block and "/Users/someone" not in r["memo"],
+      "a Zotero item with no address and a local file are listed with their reasons, and the path is not printed")
+
+# ---- Links: the 1.6.44 review ---------------------------------------------------------------------
+# Each case below is a 'links-spec' run: the draft memo, the authorities the Draft lists, the readers'
+# addresses, the checkers' urls and Finalize's answer are given in LINKS_SPEC. Every name and address
+# is invented. The standard, in order: no address reaches the memo unless the run holds it; the
+# block's numbers and sentences are true; removing a link changes nothing else.
+import os  # noqa: E402
+
+HEAD = "# Invented Doctrine\n\n## Discussion\n"
+EVIL = "https://evil.example"
+C = lambda i: "Case v1-%d, %d U.S. 1%d (1990)" % (i, 100 + i, i)
+
+
+def spec(text, cites, extra=None, **kw):
+    d = {"memo": HEAD + text, "cites": cites}
+    d.update(kw)
+    p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "links-spec", "0", json.dumps(extra or {})], capture_output=True, text=True,
+                       env=dict(os.environ, LINKS_SPEC=json.dumps(d)))
+    if p.returncode != 0:
+        print(p.stderr[-2000:])
+        raise SystemExit("harness failed for a links-spec run")
+    r = json.loads(p.stdout.strip().splitlines()[-1])
+    m = r["memo"]
+    r["body"] = m[len(HEAD):m.index("\n\n## Table of Authorities")] if "\n\n## Table of Authorities" in m else m
+    r["block"] = m[m.index("**Links to sources.**"):] if "**Links to sources.**" in m else ""
+    return r
+
+
+def nums(r):
+    c = r["counts"]
+    return (c["sourcesCited"], c["sourcesLinked"], c["sourcesUnlinked"], c["linksRemoved"])
+
+
+print("links (review): B1, a kept link is tied to the source its words name")
+r = spec("[*Case v1-0*](https://example.org/read/v11), 100 U.S. 10 (1990), holds it. *Case v1-1*, 101 U.S. 11 (1990), agrees.", [C(0), C(1)])
+check("[*Case v1-0*]" not in r["body"] and "*Case v1-0*, 100 U.S. 10 (1990), holds it." in r["body"] and nums(r) == (2, 0, 2, 1)
+      and r["links"]["removed"] == [{"url": "https://example.org/read/v11", "before": "*Case v1-0*", "reason": "other-source"}],
+      "(B1) a link whose words name one authority, on the address held for another, is taken out and listed (%s, %s)" % (nums(r), r["links"]["removed"]))
+check("1 link was taken out of the memo because its address is one this run holds for a different source than the one its words name:\n- `https://example.org/read/v11` (on: *Case v1-0*)" in r["block"],
+      "(B1) the block gives the reason in those words")
+r = spec("[*Case v1-0*](https://example.org/read/v11), 100 U.S. 10 (1990), holds it. [*Case v1-1*](https://example.org/read/v10), 101 U.S. 11 (1990), agrees.", [C(0), C(1)])
+check(nums(r) == (2, 0, 2, 2) and "](" not in r["body"], "(B1) two links with their addresses swapped are both taken out (%s)" % (nums(r),))
+r = spec("[the Court's own opinion](https://example.org/read/v10) says so. *Case v1-0*, 100 U.S. 10 (1990).", [C(0)])
+check(nums(r) == (1, 0, 1, 0) and r["links"]["untied"] == [{"url": "https://example.org/read/v10", "words": "the Court's own opinion"}]
+      and "1 link was kept that the check could not tie to a listed source" in r["block"] and "It is not counted as linking any authority:\n- `https://example.org/read/v10` (on: the Court's own opinion)" in r["block"],
+      "(B1) a held address on words that name no listed authority is kept, listed as untied and not counted (%s, %s)" % (nums(r), r["links"]))
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. [*Id.*](https://example.org/read/v10) at 12.", [C(0)])
+check(nums(r) == (1, 0, 1, 0) and len(r["links"]["untied"]) == 1, "(B1) a link on 'Id.' is not counted from the sentence before it (%s)" % (nums(r),))
+r = spec("[*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990), holds it.", [C(0)])
+check(CAVEAT in r["block"] and r["block"].startswith("**Links to sources.** The one authority this memo cites is linked in its text."), "(B1) the all-linked block says what the check does not establish")
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. See [x](%s/a)." % EVIL, [C(0)])
+check(CAVEAT in r["block"] and "Of the 1 authority this memo cites, 0 are linked in its text." in r["block"], "(B1) and so does the general block")
+
+print("links (review): B2, address forms")
+FORMS = [("escaped colon", "[x](https\\://evil.example/a)"), ("character reference", "[x](https&colon;//evil.example/a)"),
+         ("numeric reference", "[y](&#x68;ttps://evil.example/b)"), ("ftp autolink", "<ftp://evil.example/c>"),
+         ("mailto autolink", "<mailto:someone@evil.example>"), ("javascript autolink", "<javascript:alert(1)>"),
+         ("bare ftp", "ftp://evil.example/d"), ("protocol-relative inline", "[x](//evil.example/e)"),
+         ("schemeless inline", "[x](evil.example/f)"), ("html attribute", '<a href="//evil.example/g">x</a>'),
+         ("image attribute", "<img src='https://evil.example/h.png'>"), ("upper-case scheme", "[x](HTTPS://EVIL.EXAMPLE/i)"),
+         ("escaped backtick", "\\`[x](https://evil.example/j)\\`"), ("title", '[x](https://evil.example/k "t")'),
+         ("label on two lines", "[x\ny](https://evil.example/l)"), ("javascript inline", "[x](javascript:alert(1))")]
+for label, form in FORMS:
+    r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. See %s here." % form, [C(0)])
+    check("evil.example" not in r["body"] and "javascript:" not in r["body"].lower() and r["counts"]["linksRemoved"] >= 1,
+          "(B2) %s: taken out of the memo and counted (%s)" % (label, ascii(r["body"][-90:])))
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. See [x][r].\n\n[r]: https://evil.example/m \"title\"\n[s]: <//evil.example/n>", [C(0)])
+check("evil.example" not in r["body"] and r["counts"]["linksRemoved"] == 2, "(B2) reference definitions, plain and protocol-relative, are taken out (%s)" % ascii(r["body"][-120:]))
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n```py `x`\n[x](https://evil.example/o)\n```\n\nand ~~~\n[y](https://evil.example/p)", [C(0)])
+check("evil.example" not in r["body"], "(B2) a line that looks like a fence but is not (a backtick in its info string; an unclosed fence) is text (%s)" % ascii(r["body"][-160:]))
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. Code: `https://evil.example/q`.\n\n````\n[x](https://evil.example/r)\n````", [C(0)])
+check("`https://evil.example/q`" in r["body"] and "[x](https://evil.example/r)" in r["body"] and r["counts"]["linksRemoved"] == 0,
+      "(B2) a code span and a real fenced block are left as written")
+r = spec("[*Case v1-0*](https://example.org/read/v10 \"a title, 999 U.S. 1\"), 100 U.S. 10 (1990), holds it. See https://example.org/read/v10'.", [C(0)])
+check("[*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990)" in r["body"] and "a title" not in r["body"] and nums(r)[1] == 1,
+      "(B10) a kept link's title is dropped (%s)" % ascii(r["body"][:120]))
+
+print("links (review): B3, no address in code-written text")
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.", ["Case v1-0, 100 U.S. 10 (1990), https://evil.example/s"])
+check("evil.example" not in r["block"] and "evil.example" not in json.dumps(r["links"]), "(B3) an address in a listed citation reaches neither the block nor the result (%s)" % ascii(r["block"][-200:]))
+
+print("links (review): B4, counting")
+r = spec("[*Case v1-1*](https://example.org/read/v11), 101 U.S. 11 (1990), holds it. *Case v1-0*, 100 U.S. 10 (1990), quotes it.",
+         [C(0) + " (quoting Case v1-1, 101 U.S. 11 (1990))", C(1)])
+check(nums(r)[:2] == (2, 1), "(B4) a quoting parenthetical in a listed citation does not merge two authorities (%s)" % (nums(r),))
+r = spec("[*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990), holds it. *Case v1-1*, 101 U.S. at 14, agrees.", [C(0), C(1)])
+check(nums(r)[:2] == (2, 1), "(B4) an authority named only by a short form is counted (%s)" % (nums(r),))
+r = spec("[*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990), holds it. *Omega v. Psi*, 999 U.S. 1 (1999), agrees.", [C(0)])
+check(r["counts"]["citationsUnlisted"] == 1 and "All " not in r["block"] and "The one authority" not in r["block"]
+      and "1 citation in the text matches no authority listed for this run's cite-check, so it is not in that count and was not checked for a link." in r["block"],
+      "(B4) a citation that matches no listed authority is counted as unlisted, and the block never says 'All' (%s)" % ascii(r["block"][:300]))
+r = spec("[*A Shared Invented Title*](https://example.org/read/v10) (1st ed. 1990) says so; Robin Hart, *A Shared Invented Title* (2d ed. 2001), differs.",
+         ["Avery Cole, *A Shared Invented Title* (1st ed. 1990)", "Robin Hart, *A Shared Invented Title* (2d ed. 2001)"])
+check(nums(r)[:2] == (2, 0), "(B4) two works sharing a title: a link held for neither links neither (%s)" % (nums(r),))
+r = spec("[*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990). California Penal Code section 187 too.", [C(0), "Cal. Penal Code § 187(a)"])
+check(nums(r)[0] == 2, "(B4) a state statute worded differently in the text is counted (%s)" % (nums(r),))
+r = spec("[*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990), holds it.", [C(0), C(1)],
+         toa="## Table of Authorities\n| Authority | Validation |\n|---|---|\n| Case v1-0, 100 U.S. 10 (1990) | ok |\n| Case v1-1, 101 U.S. 11 (1990) | ok |")
+check(nums(r)[0] == 1, "(B4) an authority named only in the Table of Authorities is not counted (%s)" % (nums(r),))
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n**Table of Authorities**\n\n| [*Case v1-0*](https://example.org/read/v10) | ok |", [C(0)])
+check(nums(r)[:2] == (1, 0), "(B10) a bold 'Table of Authorities' line in the body is read as the table (%s)" % (nums(r),))
+
+print("links (review): B5, set-aside text and the marker guard")
+r = spec("See [*Case v1-0* and [x](https://evil.example/t)](https://example.org/read/v10), 100 U.S. 10 (1990).", [C(0)])
+check("evil.example" not in r["body"] and not any(0xE000 <= ord(ch) <= 0xE003 for ch in r["memo"])
+      and r["links"]["removed"] == [{"url": "https://evil.example/t", "before": "Doctrine Discussion See Case v1-0 and x", "reason": "unheld"}],
+      "(B5) an unheld link inside a held one is taken out, and no marker character is published (%s)" % ascii(r["body"][:120]))
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. Forged: \ue0020\ue003 and \ue000x\ue001.", [C(0)])
+check(not any(0xE000 <= ord(ch) <= 0xE003 for ch in r["memo"]), "(B5) marker characters in the draft itself are not published")
+r = spec("[*Case v1-0*](https://example.org/read/v1\ue0010), 100 U.S. 10 (1990), holds it.", [C(0)], readUrls={"v1-0": "https://example.org/read/v1\ue0010"})
+check(not any(0xE000 <= ord(ch) <= 0xE003 for ch in r["memo"]), "(B5) the final guard: a held address holding a marker character publishes none")
+
+print("links (review): B7, B8, B12")
+r = spec("[*Case v1-0*](https://www.courtlistener.com/opinion/777/x/../../evil/), 100 U.S. 10 (1990). [b](https://www.courtlistener.com/opinion/777/case/?q=1)", [C(0)],
+         readUrls={"v1-0": "https://www.courtlistener.com/opinion/777/case-v1-0/"})
+check(nums(r)[1] == 0 and r["counts"]["linksRemoved"] == 2, "(B7) a CourtListener address with dot segments or a query is not the held page (%s)" % (nums(r),))
+r = spec("[*Case v1-0*](https://www.courtlistener.com/opinion/777/case-v1-0/), 100 U.S. 10 (1990).", [C(0)],
+         readUrls={"v1-0": "https://www.courtlistener.com/opinion/777/another-slug/"})
+check(nums(r)[1] == 1, "(B7) the plain slug form on the same cluster is")
+r = spec("[*Case v1-0*](https://draft.example/own), 100 U.S. 10 (1990).", [{"citation": C(0), "url": "https://draft.example/own"}],
+         readUrls={"v1-0": ""}, verdictUrls={"Case v1-0": "https://draft.example/own"})
+check(nums(r)[1] == 0 and r["counts"]["linksRemoved"] == 1 and all("draft.example" not in p for p in r["verifyPrompts"]),
+      "(B8) a checker is not shown the Draft's url, and a verdict url equal to it is not held (%s)" % (nums(r),))
+r = spec("[*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990).", [{"citation": C(0), "url": "https://example.org/read/v10"}])
+check(nums(r)[1] == 1, "(B8) the same url reported by the reader is held")
+r = spec("[*Case v1-0*](https://static.case.law/us/100/html/0010-01.html), 100 U.S. 10 (1990). [b](http://static.case.law/us/100/html/0010-01.html) "
+         "[c](https://static.case.law/US/100/html/0010-01.html) [*Omega v. Psi*](https://static.case.law/us/999/html/0001-01.html), 999 U.S. 1 (1999).", [C(0)])
+check(nums(r)[1] == 1 and r["counts"]["linksRemoved"] == 3, "(B12) a CAP page is kept only for a confirmed U.S. Reports cite of a listed authority, https, lower-case path (%s)" % (nums(r),))
+r = spec("[*Case v1-0*](https://static.case.law/us/100/html/0010-01.html), 100 U.S. 10 (1990).", [C(0)], unverified=["Case v1-0"])
+check(nums(r)[1] == 0 and r["counts"]["linksRemoved"] == 1, "(B12) and not for a listed authority no checker confirmed (%s)" % (nums(r),))
+
+print("links (review): B10, B11, B15")
+r = spec("[https://example.org/read/v10](https://example.org/read/v10), 100 U.S. 10 (1990), *Case v1-0*.", [C(0)])
+check(r["body"].startswith("[example.org](https://example.org/read/v10)"), "(B10) a label that is itself an address becomes the host (%s)" % ascii(r["body"][:80]))
+r = spec("## [*Case v1-0*](https://example.org/read/v10)\n\n*Case v1-0*, 100 U.S. 10 (1990), holds it.", [C(0)])
+check("## *Case v1-0*\n" in r["body"] and nums(r)[1] == 0, "(B10) a link on a heading line is reduced to its words")
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds [he](/she) and [shall](a); see e.g.www.x and a/www.y.", [C(0)])
+check("[he](/she) and [shall](a); see e.g.www.x and a/www.y." in r["body"] and r["counts"]["linksRemoved"] == 0,
+      "(B11) a relative link is left as written, and 'www.' after a dot or slash is not an address")
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. See https://evil.example/o'brien here.", [C(0)])
+check("evil.example" not in r["body"] and "brien" not in r["body"], "(B11) an address is taken whole, apostrophe and all")
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.[^1](https://evil.example/u)\n\n[^1]: Note.", [C(0)])
+check("holds it.[^1]" in r["body"] and "evil.example" not in r["body"], "(B15) a footnote marker before a link destination stays a marker; the address goes")
+
+print("links (review): B13, edits and links")
+LINKED = "[*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990), holds it."
+r = spec(LINKED, [C(0)], edits=[{"find": "*Case v1-0*, 100 U.S. 10 (1990), holds it.", "replace": "*Case v1-0*, 100 U.S. 10 (1990), reportedly holds it.", "why": "w"}])
+check("[*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990), reportedly holds it." in r["body"] and not r["unapplied"],
+      "(B13) a find given as a link's words applies, and the link is kept")
+r = spec(LINKED, [C(0)], edits=[{"find": "*Case v1-0*, 100 U.S. 10 (1990), holds it.", "replace": "A case, 100 U.S. 10 (1990), holds it.", "why": "w"}])
+check(r["body"] == LINKED and len(r["unapplied"]) == 1, "(B13) an edit that drops a link's words is not applied")
+r = spec(LINKED, [C(0)], edits=[{"find": "Case v1-0*, 100", "replace": "X", "why": "w"}])
+check(r["body"] == LINKED and len(r["unapplied"]) == 1, "(B13) a find that begins inside a link is not applied")
+r = spec(LINKED, [C(0)], edits=[{"find": "[*Case v1-0*](https://example.org/read/v10)", "replace": "[*Case v1-0*](https://evil.example/v)", "why": "w"}])
+check("evil.example" not in r["body"] and r["counts"]["linksRemoved"] == 1, "(B13) an edit cannot change a link's address to one the run does not hold")
+r = spec(LINKED, [C(0)], edits=[{"find": "[*Case v1-0*](https://example.org/read/v10)", "replace": "*Case v1-0*", "why": "w"}])
+check(r["body"] == "*Case v1-0*, 100 U.S. 10 (1990), holds it." and nums(r)[1] == 0, "(B13) an edit that removes a link, quoted whole, removes it and the count follows")
+
+print("links (review): idempotency on a mixed memo")
+MIXED = ("[*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990), holds it. See [x](%s/a), <ftp://evil.example/b>, [he](/she), `https://evil.example/c`, "
+         "[*Case v1-0*](https://example.org/read/v11) and [y][r].\n\n[r]: https://evil.example/d\n\n| [*Case v1-1*](https://evil.example/e) | ok |" % EVIL)
+first = spec(MIXED, [C(0), C(1)])
+second = spec(first["body"], [C(0), C(1)])
+check(second["body"] == first["body"] and second["counts"]["linksRemoved"] == 0, "the check run on its own output changes nothing (%s)" % ascii(first["body"][:200]))
+
+print("links: memos without links")
+r = run("baseline")
+check(r["counts"]["sourcesCited"] == 2 and r["counts"]["sourcesLinked"] == 0 and r["exitState"] == "complete"
+      and "- Alpha v. Beta, 500 U.S. 1 (1991): the run holds no address for it." in r["memo"],
+      "(10) a run whose sources have no address: counted, listed, and the run is still complete")
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

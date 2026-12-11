@@ -47,6 +47,12 @@ OCR, can defeat the match. Pages come from the source's own page breaks: star pa
 text has it, otherwise counted from the first page of a local PDF, which is right only if the PDF
 starts on the report's first page. The summary says which for every source.
 
+Links (1.6.44). A memo's inline Markdown links are read with each link reduced to its words: the
+address and any link title are never taken for a quotation, a citation, a pin or a short title, so
+a memo gives the same results with links as without them. A link's address names the source of
+the part of the note it stands in only when that part has no reporter or journal cite of its own
+(an order or a memorandum cited by title); in a body paragraph or inside a quotation it names none.
+
 Stdlib only; needs pdftotext for PDFs. Uses fetch_page.py and cl_case_tools.py from this folder
 and ../cite-check/scripts/verify_quotes.py.
 """
@@ -75,10 +81,62 @@ SHORT = re.compile(r"\b(\d{1,3})\s+" + REPORTER + r"\s+at\s+(\d{1,5})")
 FOOTNOTE_DEF = re.compile(r"^\[\^([^\]]+)\]:\s*(.*)$")
 MARKER_RUN = re.compile(r"(?:\[\^[^\]]+\])+")
 MARKER = re.compile(r"\[\^([^\]]+)\]")
-URL = re.compile(r"https?://[^\s)>\]]+")
+# A bare address. It stops at a link mark (below), which never occurs in a memo's own text.
+URL = re.compile(r"https?://[^\s)>\]\U000F0000-\U000FFFFD]+", re.I)
+# An inline Markdown link, [label](destination) or [label](destination "title"), and an image,
+# ![alt](destination) (1.6.44, T22). A memo's citations are read with each link reduced to its
+# label: the destination and the title are never read as a quotation, a citation, a pin or a short
+# title, so a memo gives the same results with links as without them. delink() puts one mark
+# character where the link was, and the mark stands for the address where addresses are collected
+# (urls_in in parse_memo, which limits where a link's address may name a source). Only a
+# destination with a scheme, or a path or anchor, is a link; "[sic](1990)" is text. A label may hold one level of brackets
+# ("[hereinafter A]") but not another link, and may run onto a second line; a title may be in
+# straight or curly quotation marks or in parentheses. A reference definition ("[a]: address
+# "title"") is reduced to a mark alone, so its title is not read either.
+LINK = re.compile(r"!?\[(?!\^)((?:[^\[\]\n]|\n(?![ \t]*\n)|\[[^\[\]\n]*\](?!\())*)\]\(\s*(<[^<>\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)"
+                  r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)|“[^”\n]*”|‘[^’\n]*’))?\s*\)")
+LINK_DEF = re.compile(r"^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*(<[^<>\n]*>|\S+)(?:[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$", re.M)
+LINK_DEST = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.\-]*:|/|#|\.\.?/)")
+LINK_MARK0, LINK_MARKS = 0xF0000, 0xFFFD  # plane-15 private use: one character per link
+MARK_RE = re.compile("[\U000F0000-\U000FFFFD]")
 END_OF_BODY = re.compile(r"^## (Table of Authorities|Limits of this research|Addendum)", re.M)
 ADDENDUM_TITLE = "## Addendum: quotation check against the sources"
 FETCHABLE = ("static.case.law", "supreme.justia.com", "law.cornell.edu", "supremecourt.gov", "tile.loc.gov", "govinfo.gov")
+
+
+def delink(text):
+    """The text with each inline link reduced to a mark character and its label, and the links'
+    destinations in order (the mark for the i-th is chr(LINK_MARK0 + i)). plain() of the result is
+    the text a reader sees, with no link syntax and no address."""
+    dests = []
+
+    def sub(m):
+        dest = m.group(2).strip()
+        if dest.startswith("<") and dest.endswith(">"):
+            dest = dest[1:-1].strip()
+        if not LINK_DEST.match(dest) or len(dests) >= LINK_MARKS:
+            return m.group(0)
+        dests.append(dest)
+        return chr(LINK_MARK0 + len(dests) - 1) + m.group(1)
+
+    def sub_def(m):
+        dest = m.group(1).strip("<>").strip()
+        if len(dests) >= LINK_MARKS:
+            return m.group(0)
+        dests.append(dest)
+        return chr(LINK_MARK0 + len(dests) - 1)
+
+    return LINK.sub(sub, LINK_DEF.sub(sub_def, text)), dests
+
+
+def plain(s):
+    """A delinked string without its link marks."""
+    return MARK_RE.sub("", s)
+
+
+def link_free(s):
+    """A string (a citation from the run's own list) with any link reduced to its label."""
+    return plain(delink(str(s or ""))[0])
 
 
 def key_of(vol, rep, page):
@@ -303,7 +361,7 @@ def load_run_sources(entries):
         f = os.path.expanduser(str((e or {}).get("file") or ""))
         if not f or not os.path.isfile(f) or os.path.getsize(f) < 200:
             continue
-        citation = str(e.get("citation") or "")
+        citation = link_free(e.get("citation"))
         keys, reporters = [], set()
         for m in ([] if is_filed(citation) else own_cites(citation, CITE)):
             k = key_of(*m.groups())
@@ -312,7 +370,7 @@ def load_run_sources(entries):
                 keys.append(k)
         if not keys:
             k = "0 doc %d" % (i + 1)
-            DOC_NAMES[k] = re.sub(r"\s+", " ", str(e.get("citation") or e.get("url") or "source %d" % (i + 1)))[:70]
+            DOC_NAMES[k] = re.sub(r"\s+", " ", str(citation or e.get("url") or "source %d" % (i + 1)))[:70]
             keys = [k]
             if is_filed(citation):
                 # every cite in a filed document's citation is the case's, never the document's
@@ -387,8 +445,44 @@ def parse_memo(text, by_url=None):
     notes. urlsFor maps a key to the links that follow its own cite in the note (the note is read
     in parts between semicolons outside parentheses and brackets), so that one source's page is
     never fetched for another. by_url maps a URL to the key of a source the run kept, so a footnote
-    that gives the URL of a memorandum or an order with no reporter cite still finds its text."""
+    that gives the URL of a memorandum or an order with no reporter cite still finds its text.
+
+    Inline links are reduced to their labels first (delink): every pattern below reads the text a
+    reader sees (plain), and addresses are collected from the bare addresses and the links' marks
+    (urls_in), each in the part of its note where it stands. A note's "text" is its plain text."""
     by_url = by_url or {}
+    text, dests = delink(text)
+    P = plain
+
+    def urls_in(s, links=True, own_parts=False):
+        """The addresses in a delinked string, in order: each bare address, and (links) each http
+        or https link destination at its mark, except a link inside a quotation and (own_parts) a
+        link in a part of s that has a cite of its own (key_free). Bare addresses are read from the
+        whole string, as before links were read."""
+        out = []
+        quoted = [q.span() for q in re.finditer(r"“[^”]*”|\"[^\"]*\"", s)] if links else []
+        spans = part_spans(s) if links and own_parts else None
+        for m in re.finditer(r"[\U000F0000-\U000FFFFD]|https?://[^\s)>\]\U000F0000-\U000FFFFD]+", s, re.I):
+            if len(m.group(0)) == 1:
+                if not links or any(a < m.start() < b for a, b in quoted):
+                    continue
+                if spans is not None and not any(a <= m.start() < b and key_free(s[a:b]) for a, b in spans):
+                    continue
+                d = dests[ord(m.group(0)) - LINK_MARK0]
+                if re.match(r"https?://", d, re.I):
+                    out.append(d)
+            else:
+                out.append(m.group(0))
+        return out
+
+    def key_free(s):
+        """A part with no reporter or journal cite of its own (before any "(quoting" or "(citing"):
+        only there may a link's address give the part its source (1.6.44 review). A part that is
+        all parenthetical is read whole."""
+        head = re.split(r"\((?:quoting|citing)\b", s, maxsplit=1, flags=re.I)[0]
+        t = P(head if head.strip(" .;,") else s)
+        return not (CITE.search(t) or SHORT.search(t) or JOURNAL.search(t))
+
     end = END_OF_BODY.search(text)
     body = text[: end.start()] if end else text
     notes, order, body_lines, current = {}, [], [], None
@@ -396,36 +490,39 @@ def parse_memo(text, by_url=None):
         m = FOOTNOTE_DEF.match(line)
         if m:
             current = m.group(1)
-            notes[current] = {"text": m.group(2)}
+            notes[current] = {"raw": m.group(2)}
             order.append(current)
         elif current and line.startswith(("    ", "\t")) and line.strip():
-            notes[current]["text"] += " " + line.strip()
+            notes[current]["raw"] += " " + line.strip()
         else:
             current = None
             body_lines.append(line)
     full = {}
-    for m in CITE.finditer(text):
+    for m in CITE.finditer(P(text)):
         full.setdefault((m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower())), set()).add(int(m.group(3)))
 
-    def keys_in(s, fallback):
+    def keys_in(s, fallback, links=True):
         # A part that cites a filed document (a brief, a transcript) is not a cite to the case it
         # names: it takes the run's copy of that document, if the run kept one (DOC_FILED), and no
-        # reporter key, so its quotation is never checked against the opinion.
+        # reporter key, so its quotation is never checked against the opinion. Every pattern reads
+        # a part as a reader sees it (P); a link's address names a source only for a part with no
+        # cite of its own (key_free), and not at all when links is False.
+        t = P(s)
         parts = parts_of(s)
-        filed = [p for p in parts if is_filed(unsigned(p))]
+        filed = [p for p in parts if is_filed(paper(p))]
         rest = [p for p in parts if p not in filed]
-        keys = [key_of(*m.groups()) for p in rest for m in CITE.finditer(p)]
-        for m in (m for p in rest for m in SHORT.finditer(p)):
+        keys = [key_of(*m.groups()) for p in rest for m in CITE.finditer(P(p))]
+        for m in (m for p in rest for m in SHORT.finditer(P(p))):
             firsts = [p for p in full.get((m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower())), ()) if p <= int(m.group(3))]
             if firsts:
                 keys.append(key_of(m.group(1), m.group(2), max(firsts)))
         for p in filed:
-            keys += filed_keys(unsigned(p))
-        for u in URL.findall(s):
+            keys += filed_keys(paper(p))
+        for u in urls_in(s, links, own_parts=True):
             k = by_url.get(norm_url(u))
             if k:
                 keys.append(k)
-        if not keys and fallback and re.match(r"\W*(?:see\W+)?id\b", s, re.I):
+        if not keys and fallback and re.match(r"\W*(?:see\W+)?id\b", t, re.I):
             keys = [fallback]
         return list(dict.fromkeys(keys))
 
@@ -445,14 +542,15 @@ def parse_memo(text, by_url=None):
             ks = keys_in(part, None)
             if not ks:
                 continue
-            found = re.findall(r"\[hereinafter\s+([^\]]{4,80})\]", part) + [t for t in re.findall(r"(?<!\*)\*([^*]{12,160})\*(?!\*)", part) if not re.search(r"\bv\.", t)]
+            t_part = P(part)
+            found = re.findall(r"\[hereinafter\s+([^\]]{4,80})\]", t_part) + [t for t in re.findall(r"(?<!\*)\*([^*]{12,160})\*(?!\*)", t_part) if not re.search(r"\bv\.", t)]
             for name in found:
                 names.setdefault(" ".join(name.split()).strip(" ,.").lower(), ks)
             # Only a source with no reporter cite is learned this way, and only from the part's
             # first such cite before its first parenthesis, so an article named inside a case's or
             # a document's parenthetical is not given that source's key.
             doc_ks = [k for k in ks if k.split(" ")[1] == "doc"]
-            journal = [t for t in (triple_of(m) for m in own_cites(part, JOURNAL, fallback=False)) if t[1] not in REPORTER_NAMES]
+            journal = [t for t in (triple_of(m) for m in own_cites(t_part, JOURNAL, fallback=False)) if t[1] not in REPORTER_NAMES]
             if doc_ks and journal:
                 have = cites.setdefault(journal[0], [])
                 have += [k for k in doc_ks if k not in have]
@@ -463,9 +561,9 @@ def parse_memo(text, by_url=None):
         already (the note reached it through its URL)."""
         out = []
         for part in parts_of(s):
-            if is_filed(unsigned(part)):
+            if is_filed(paper(part)):
                 continue
-            for m in JOURNAL.finditer(part):
+            for m in JOURNAL.finditer(P(part)):
                 ks = cites.get(triple_of(m), ())
                 if any(k in have for k in ks):
                     continue
@@ -473,17 +571,17 @@ def parse_memo(text, by_url=None):
         return out
 
     def by_name(s):
-        flat = " ".join(re.sub(r"\*", "", s).split()).lower()
+        flat = " ".join(re.sub(r"\*", "", P(s)).split()).lower()
         for name in sorted(names, key=len, reverse=True):
             if name in flat:
                 return list(names[name])
         return []
 
-    is_id = lambda s: re.match(r"\W*(?:see\W+)?id\b", s, re.I)
+    is_id = lambda s: re.match(r"\W*(?:see\W+)?id\b", P(s), re.I)
 
-    def parts_of(s):
-        """The note's parts: split at each semicolon outside every parenthesis and square bracket,
-        so "(holding one thing; rejecting another)" and "[hereinafter A; B]" do not split."""
+    def part_spans(s):
+        """Where the note's parts are: split at each semicolon outside every parenthesis and square
+        bracket, so "(holding one thing; rejecting another)" and "[hereinafter A; B]" do not split."""
         out, depth, start = [], 0, 0
         for i, ch in enumerate(s):
             if ch in "([":
@@ -491,10 +589,14 @@ def parse_memo(text, by_url=None):
             elif ch in ")]":
                 depth = max(0, depth - 1)
             elif ch == ";" and depth == 0:
-                out.append(s[start:i])
+                out.append((start, i))
                 start = i + 1
-        out.append(s[start:])
+        out.append((start, len(s)))
         return out
+
+    def parts_of(s):
+        """The note's parts (part_spans)."""
+        return [s[a:b] for a, b in part_spans(s)]
 
     def urls_for(s, previous):
         """Which of the note's links belong to which key. A link belongs to the keys its part cites
@@ -510,9 +612,9 @@ def parse_memo(text, by_url=None):
                 if is_id(part):
                     own = [previous] if previous else []
                 else:
-                    own = [k for k in (by_url.get(norm_url(u)) for u in URL.findall(part)) if k] or by_name(seg)
+                    own = [k for k in (by_url.get(norm_url(u)) for u in urls_in(part, key_free(part))) if k] or by_name(seg)
                 own = list(dict.fromkeys(own))
-            links = list(dict.fromkeys(re.sub(r"[.,;:]+$", "", u) for u in URL.findall(part)))
+            links = list(dict.fromkeys(re.sub(r"[.,;:]+$", "", u) for u in urls_in(part)))
             if not own or not links or len({k.split(" ")[1] for k in own}) < len(own):
                 continue
             for k in own:
@@ -521,7 +623,12 @@ def parse_memo(text, by_url=None):
                         owned[k].append(u)
         return owned
 
-    unsigned = lambda s: re.sub(r"^\W*(?:(?:see|also|cf\.?|but|accord|compare|contra|e\.g\.,?)\s+)*", "", " ".join(re.sub(r"[*_]", "", s).split()), flags=re.I)
+    unsigned = lambda s: re.sub(r"^\W*(?:(?:see|also|cf\.?|but|accord|compare|contra|e\.g\.,?)\s+)*", "", " ".join(re.sub(r"[*_]", "", P(s)).split()), flags=re.I)
+    # A note part as a filed document's citation is read: unsigned, and without any address after
+    # it (a bare one, or one in angle brackets), which is not part of the document's title or case
+    # (1.6.44 merge: with the address, a document identified by the words after its title missed its
+    # kept copy).
+    paper = lambda s: unsigned(re.sub(r",?\s*<?https?://[^\s>]*>?", "", s, flags=re.I))
 
     def supra_keys(lead, m):
         """The sources a "Name, supra note N" pointer (match m in lead) stands for. With a name
@@ -535,7 +642,7 @@ def parse_memo(text, by_url=None):
         words pass as the cited one's."""
         target = notes.get(m.group(1)) or {}
         tk = target.get("keys") or []
-        parts = [p for p in parts_of(target.get("text") or "") if p.strip(" .")]
+        parts = [p for p in parts_of(target.get("raw") or "") if P(p).strip(" .")]
         single = len(tk) <= 1 and len(parts) <= 1
         # The name is what stands between the last semicolon or earlier pointer and this one.
         before = unsigned(re.split(r";|\b(?:supra|infra)\W+note\W+\w+", lead[: m.start()], flags=re.I)[-1])
@@ -548,7 +655,7 @@ def parse_memo(text, by_url=None):
                 return list(tk)
             ks = keys_in(re.split(r"\((?:quoting|citing)\b", p, maxsplit=1, flags=re.I)[0], None)
             return [k for k in dict.fromkeys(ks + by_cite(p.split("(", 1)[0], ks)) if k in tk]
-        flat = lambda p: " ".join(re.sub(r"[*_]", "", p.split("(", 1)[0]).split())
+        flat = lambda p: " ".join(re.sub(r"[*_]", "", P(p).split("(", 1)[0]).split())
         cand = [p for p in parts if all(re.search(r"\b%s\b" % re.escape(w), flat(p), re.I) for w in words)]
         return own(cand[0]) if len(cand) == 1 else []
 
@@ -559,12 +666,12 @@ def parse_memo(text, by_url=None):
         # only inside one is a second place to look, and its page is not this quotation's pin. On
         # the second live memo "Id. at 192 (quoting Reno, 23 Op. O.L.C. at 5)" was read as a cite
         # to Reno, and so was the Id. after it: 18 quotations paired with the wrong source.
-        lead = re.split(r"\((?:quoting|citing)\b", n["text"], maxsplit=1, flags=re.I)[0]
-        inner = n["text"][len(lead):]
+        lead = re.split(r"\((?:quoting|citing)\b", n["raw"], maxsplit=1, flags=re.I)[0]
+        inner = n["raw"][len(lead):]
         keys = keys_in(lead, previous)
         if not keys and not is_id(lead):
             # A URL is the note's own source wherever in the note it stands.
-            keys = [k for k in (by_url.get(norm_url(u)) for u in URL.findall(n["text"])) if k] or by_name(lead)
+            keys = [k for k in (by_url.get(norm_url(u)) for u in urls_in(n["raw"], own_parts=True)) if k] or by_name(lead)
         if is_id(lead) and previous and previous not in keys:
             keys = [previous] + keys
         # A source cited by volume, publication and page, in full or short form, wherever in the lead.
@@ -581,13 +688,13 @@ def parse_memo(text, by_url=None):
                     keys += got
                     lender = lender or notes[m.group(1)]
         n["keys"] = list(dict.fromkeys(keys + keys_in(inner, None)))
-        n["pins"] = page_ranges(lead)
-        n["urls"] = URL.findall(n["text"])
-        n["urlsFor"] = urls_for(n["text"], previous)
+        n["pins"] = page_ranges(P(lead))
+        n["urls"] = urls_in(n["raw"])
+        n["urlsFor"] = urls_for(n["raw"], previous)
         if lender:
             n["urls"] = n["urls"] or list(lender.get("urls") or [])
             n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (lender.get("urlsFor") or {}).items() if k in keys}
-        learn_names(n["text"])
+        learn_names(n["raw"])
         if keys:
             previous = keys[0]
         elif not is_id(lead):
@@ -599,7 +706,7 @@ def parse_memo(text, by_url=None):
     # a note that had no keys when the loop reached it.
     for fid in order:
         n = notes[fid]
-        lead = re.split(r"\((?:quoting|citing)\b", n["text"], maxsplit=1, flags=re.I)[0]
+        lead = re.split(r"\((?:quoting|citing)\b", n["raw"], maxsplit=1, flags=re.I)[0]
         m = re.search(r"\b(?:supra|infra)\W+note\W+(\w+)", lead, re.I)
         got = supra_keys(lead, m) if m and not n["keys"] else []
         if got:
@@ -607,6 +714,8 @@ def parse_memo(text, by_url=None):
             n["urls"] = n["urls"] or list(notes[m.group(1)].get("urls") or [])
             n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (notes[m.group(1)].get("urlsFor") or {}).items() if k in got}
 
+    for n in notes.values():
+        n["text"] = P(n["raw"])
     quotes = []
 
     def add(q, note_ids, inline_keys, where, inline_pins=()):
@@ -619,15 +728,16 @@ def parse_memo(text, by_url=None):
 
     def inline_quotes(par, where, own_note=None):
         nonlocal context
-        context = par
-        for m in re.finditer(r"“([^”]+)”|\"([^\"]+)\"", par):
+        seen = P(par)
+        context = seen
+        for m in re.finditer(r"“([^”]+)”|\"([^\"]+)\"", seen):
             q = m.group(1) or m.group(2)
-            after = MARKER_RUN.search(par, m.end())
-            runs_before = list(MARKER_RUN.finditer(par[: m.start()]))
+            after = MARKER_RUN.search(seen, m.end())
+            runs_before = list(MARKER_RUN.finditer(seen[: m.start()]))
             ids = MARKER.findall(after.group(0)) if after else (MARKER.findall(runs_before[-1].group(0)) if runs_before else [])
             if own_note:
                 ids = [own_note]
-            add(q, ids, keys_in(par, None), where, page_ranges(par))
+            add(q, ids, keys_in(par, None, links=False), where, page_ranges(seen))
 
     paragraphs = re.split(r"\n\s*\n", "\n".join(body_lines))
     last_markers = []
@@ -636,7 +746,7 @@ def parse_memo(text, by_url=None):
         if not lines:
             continue
         if all(l.lstrip().startswith(">") for l in lines):
-            q = " ".join(re.sub(r"^\s*>\s?", "", l) for l in lines)
+            q = P(" ".join(re.sub(r"^\s*>\s?", "", l) for l in lines))
             context = q
             add(q, MARKER.findall(q) or last_markers, [], "blockquote")
         elif all(l.lstrip().startswith("|") for l in lines):
@@ -644,11 +754,11 @@ def parse_memo(text, by_url=None):
                 inline_quotes(row, "table")
         else:
             inline_quotes(par, "text")
-        runs = list(MARKER_RUN.finditer(par))
+        runs = list(MARKER_RUN.finditer(P(par)))
         if runs:
             last_markers = MARKER.findall(runs[-1].group(0))
     for fid in order:
-        inline_quotes(notes[fid]["text"], "note %s" % fid, own_note=fid)
+        inline_quotes(notes[fid]["raw"], "note %s" % fid, own_note=fid)
     return notes, quotes
 
 

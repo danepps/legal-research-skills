@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Checks for md2docx.py's links (1.6.44, T22), offline, with made-up addresses only.
+
+  * an inline link to an http or https address becomes a Word hyperlink: a w:hyperlink in the body
+    whose relationship in word/_rels/document.xml.rels is external and targets that address, with
+    the link's words (and their italics) inside it;
+  * a link to any other address (file:, zotero:, javascript:, a path, an address with a user name)
+    is written as its words alone, with no relationship;
+  * an address with an ampersand or parentheses stays well-formed XML; underscores in an address
+    do not turn into italics;
+  * a document with no link gives the same document.xml and relationships part as the converter
+    gave before links existed (hashes taken from plugin 1.6.43's md2docx.py).
+"""
+from __future__ import annotations
+
+import hashlib
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import md2docx  # noqa: E402
+
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+PR = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+fails = 0
+
+
+def check(cond, msg):
+    global fails
+    print(("  [ok] " if cond else "  [FAIL] ") + msg)
+    if not cond:
+        fails += 1
+
+
+def convert(md, title=""):
+    with tempfile.TemporaryDirectory() as d:
+        src, out = Path(d) / "in.md", Path(d) / "out.docx"
+        src.write_text(md, encoding="utf-8")
+        p = subprocess.run([sys.executable, str(HERE / "md2docx.py"), str(src), str(out), title], capture_output=True, text=True)
+        if p.returncode != 0:
+            return None, None, p.stderr
+        with zipfile.ZipFile(out) as z:
+            return z.read("word/document.xml").decode("utf-8"), z.read("word/_rels/document.xml.rels").decode("utf-8"), ""
+
+
+def links_of(doc, rels):
+    """[(words, target, mode)] for each hyperlink, joined through the relationships part."""
+    targets = {r.get("Id"): (r.get("Target"), r.get("TargetMode")) for r in ET.fromstring(rels).iter(PR + "Relationship")}
+    out = []
+    for h in ET.fromstring(doc).iter(W + "hyperlink"):
+        words = "".join(t.text or "" for t in h.iter(W + "t"))
+        out.append((words,) + targets.get(h.get(R + "id"), (None, None)))
+    return out
+
+
+def text_of(doc):
+    return "".join(t.text or "" for t in ET.fromstring(doc).iter(W + "t"))
+
+
+print("a link becomes a hyperlink")
+doc, rels, err = convert("See [*Alpha v. Beta*](https://example.org/alpha), 500 U.S. 1 (1991).\n")
+check(doc is not None, "the converter runs (%s)" % err[-200:])
+got = links_of(doc, rels)
+check(got == [("Alpha v. Beta", "https://example.org/alpha", "External")], "one hyperlink, its words, an external relationship to the address (%s)" % got)
+h = ET.fromstring(doc).find(".//" + W + "hyperlink")
+check(h is not None and h.find(".//" + W + "i") is not None and h.find(".//" + W + "u") is not None and h.find(".//" + W + "color") is not None,
+      "the words keep their italics and are shown as a link (underlined, coloured)")
+check(text_of(doc) == "See Alpha v. Beta, 500 U.S. 1 (1991).", "the paragraph reads as the Markdown reads, without the link syntax (%s)" % text_of(doc))
+check("https://example.org/alpha" not in text_of(doc), "the address is not printed in the text")
+
+print("addresses that are not links")
+for addr in ("file:///Users/x/a.pdf", "zotero://select/items/ABC", "javascript:alert(1)", "/Users/x/a.pdf", "https://user:pw@example.org/a", "ftp://example.org/a", "https://"):
+    doc, rels, err = convert("See [the words](%s) here.\n" % addr)
+    check(doc is not None and links_of(doc, rels) == [] and text_of(doc) == "See the words here." and "rIdLink" not in rels,
+          "%s: the words alone, no hyperlink and no relationship" % addr)
+doc, rels, err = convert("A [footnote marker][^1] and [sic](1990) and a [bracket] (paren).\n")
+check(doc is not None and links_of(doc, rels) == [] and "[sic](1990)" in text_of(doc) and "[bracket] (paren)" in text_of(doc),
+      "brackets that are not a link are left as they are (%s)" % text_of(doc))
+
+print("awkward addresses")
+doc, rels, err = convert("See [Title](https://example.org/a_(b)_c?x=1&y=2) and [Two](https://example.org/snake_case_path).\n")
+got = links_of(doc, rels) if doc else []
+check(got == [("Title", "https://example.org/a_(b)_c?x=1&y=2", "External"), ("Two", "https://example.org/snake_case_path", "External")],
+      "parentheses and an ampersand survive as well-formed XML; underscores in an address are not italics (%s)" % got)
+check(doc is not None and ET.fromstring(doc).find(".//" + W + "i") is None, "no italic run was made from an address")
+doc, rels, err = convert("# Heading with [a link](https://example.org/h)\n\n- item with [another](https://example.org/i \"a title\")\n")
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://example.org/h", "https://example.org/i"] and "a title" not in text_of(doc),
+      "links in a heading and a list item, and a link title is not printed")
+
+print("the 1.6.44 review: code, emphasis, hosts")
+doc, rels, err = convert("In code: `[R](https://code.example/r)` and after.\n\n```\n[T](https://fenced.example/t)\n```\n\n~~~\n- [U](https://fenced.example/u)\n~~~\n\nThen [V](https://example.org/v).\n")
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://example.org/v"] and "[R](https://code.example/r)" in text_of(doc)
+      and "[T](https://fenced.example/t)" in text_of(doc) and "[U](https://fenced.example/u)" in text_of(doc),
+      "(B9) a link in a code span or a fenced block is printed as written, never a hyperlink (%s)" % links_of(doc, rels))
+doc, rels, err = convert("See **[bold words](https://example.org/b)** and *[italic words](https://example.org/i)* and **x [mixed](https://example.org/m) y**.\n")
+runs_ = ET.fromstring(doc).findall(".//" + W + "hyperlink") if doc else []
+check(doc is not None and "*" not in text_of(doc) and len(runs_) == 3
+      and runs_[0].find(".//" + W + "b") is not None and runs_[1].find(".//" + W + "i") is not None and runs_[2].find(".//" + W + "b") is not None,
+      "(B9) bold or italic around a link prints no asterisks and carries into the link's words (%s)" % text_of(doc))
+for addr in ("https://localhost/x", "https://nodot/y", "https://intranet:8080/z"):
+    doc, rels, err = convert("See [words](%s) here.\n" % addr)
+    check(doc is not None and links_of(doc, rels) == [] and text_of(doc) == "See words here.", "(B9) %s: a host with no dot is not linked" % addr)
+doc, rels, err = convert("See [words](https://example.org/w “a curly title”) here.\n")
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://example.org/w"] and "curly" not in text_of(doc), "(B9) a title in curly quotation marks is a title")
+
+print("a document with no link is unchanged")
+MD = "# Venue for Claims\n\nThe rule is **settled** in *Alpha v. Beta*, 500 U.S. 1 (1991).[^1]\n\n- a `code` item\n1. numbered\n\n> quoted\n\n---\n\n[^1]: *Id.* at 2; see snake_case_word and a [bracket] (paren) and [sic](1990).\n"
+check(hashlib.sha256(md2docx.build(MD, "Title").encode()).hexdigest() == "4d37ce801fb37e26b0bc8a25819052cbbd3e9374675482026d3f18fae80b2365",
+      "document.xml is byte for byte what plugin 1.6.43's converter wrote")
+check(md2docx.document_rels() == md2docx.DOC_RELS and hashlib.sha256(md2docx.DOC_RELS.encode()).hexdigest() == "3c88d29deb60d83e15c90dc5517753df9d7f5784873aa28ffd5f8102940cb0e1",
+      "and so is the relationships part")
+check('xmlns:r=' not in md2docx.build(MD, "Title"), "the relationships namespace is declared only when there is a link")
+md2docx.build("[x](https://example.org/x)", "")
+md2docx.build(MD, "Title")
+check(md2docx.document_rels() == md2docx.DOC_RELS, "a link in an earlier document does not carry over to the next")
+
+print("\n%d FAILED" % fails if fails else "\nall passed")
+sys.exit(1 if fails else 0)
