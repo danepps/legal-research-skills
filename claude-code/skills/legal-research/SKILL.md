@@ -405,6 +405,8 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   - `noSource`: say in the delivery message which cases could not be checked.
   - `runSources`: how many source texts the run listed and how many were still on disk. If few
     were usable, say so; the check then covered less than it should have.
+  A link on a name, title or cite is read as its words, so a memo with links gets the same
+  results as one without; the link's address still counts as the footnote's address.
   Paraphrases and their pins are not checked by this. Give the counts in the delivery message.
 - **Apply any unapplied edits before delivering.** If the summary's `unappliedEdits` is not
   empty (`counts.editsUnapplied` > 0), the checking passes called for changes whose target text
@@ -412,17 +414,38 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   the saved file, make each change by hand with Edit, then remove the 'Changes not made
   automatically' note from the end of the Limits section. One of them may be the caveat on an
   authority that failed verification, so do not deliver with any outstanding.
+- **Say how many sources are linked (1.6.44).** Read `counts.sourcesLinked`, `counts.sourcesCited`
+  and `counts.linksRemoved`, and give the first two in the delivery message ('L of N cited
+  authorities linked'). If `links.removed` is not empty, say so first: each entry is an address
+  the memo carried that no agent of the run reported, which code took out (an inline link kept
+  its words; a bare address became '[address removed: not from this run's sources]'). For each
+  one, either find the source's real page yourself (one bounded lookup) and link it with Edit, or
+  leave it removed. If `links.unlinked` has an entry whose `reason` is `not-used`, the run holds
+  an address for that source and the text did not use it: add the link with Edit on the source's
+  first full citation, using the entry's `url`. The 'Links to sources' block at the end of Limits
+  is written by code; after such an edit, change its numbers and list to match, by hand.
 - **Say how Finalize ran** in `Production details`: the Finalize model, and whether the
   session-model call-in ran, was not needed, or failed (`finalize.callIn`). If it reads `failed`
   or `skipped (budget)` while `finalize.callInAuthorities` is not empty, the cheaper model made
   the changes for those authorities: re-read the memo's treatment of each one yourself before
   delivering, and say so.
-- **Hyperlinks (required, per the author, 2026-08-29):** every news story, blog post, or other web
-  source in the memo must carry its working URL as a clickable link — never an outlet-name-only
-  attribution like "(Politico)" or "(Roll Call, July 14, 2026)". The workflow's citation block
-  enforces this in agent prompts; hold hand-written edits, rescue passes, and any ad-hoc
+- **Links (required, per the author; 2026-08-29 for web sources, every source since 1.6.44):**
+  every source the memo cites is linked where it is first cited in full, with one inline Markdown
+  link on the case name, or on the title of anything that is not a case, or on the section cite
+  of a statute or rule: `[*Alpha v. Beta*](https://…), 12 U.S. 34, 36 (1990).` Short forms,
+  `Id.` and `supra` are not linked; the Table of Authorities row is. No bare addresses, no
+  addresses in angle brackets, no link in a heading or in the Topic/Date/By block, and never an
+  outlet-name-only attribution like "(Politico)". The address comes from the run's data only (a
+  finding's URL line, a checker's lookup, the address a rescue or fill agent reports), never from
+  memory and never built, except the Caselaw Access Project page of a U.S. Reports cite. The
+  workflow's LINKS rule enforces this in the prompts that write the memo, and code takes out any
+  address the run does not hold; hold hand-written edits, rescue passes and any ad-hoc
   (non-workflow) research memos to the same rule, and instruct any rescue/fill agents to return
   the URL for every source they cite (a claim with no URL is unverified).
+- **The title (1.6.44, T20).** The memo's first line is a level-one heading naming its subject
+  in a few words ('# Venue for Claims Against Federal Officers'), never the bare word
+  'Memorandum', and it carries no link; the Draft is told so. Use that heading for `<Title>` in
+  the saved file's name.
 - **Research memo header & production footer (required, per the author — global rule in
   ~/.claude/CLAUDE.md):** the memo opens directly under the title with the structured
   header block (`Topic:` / `Date:` / `By:`); the `Production details:` block goes at the
@@ -478,8 +501,9 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   the memo by hand (a claim with no skeleton line needs an authority or a hedge before it grows).
 - The Markdown file is always saved (step above). Offer the other formats: **Word** via the
   bundled converter —
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py memo.md memo.docx "<Title>"`; or Google
-  Drive via the connector. If the user asked for .docx up front, just produce it.
+  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py memo.md memo.docx "<Title>"` (since
+  1.6.44 its links are real Word hyperlinks; a link to anything but an http or https address is
+  written as its words); or Google Drive via the connector. If the user asked for .docx up front, just produce it.
 - Offer a follow-up pass on any weak/unverified point, or an output-style switch.
 
 ## Claim calibration (v7)

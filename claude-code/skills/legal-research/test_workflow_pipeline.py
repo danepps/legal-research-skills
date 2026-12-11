@@ -227,8 +227,11 @@ draft, memo = r["draft"], r["memo"]
 check("is to the same effect (checked)." in memo and "is to the same effect." not in memo, "the returned edit is applied")
 untouched = [l for l in draft.split("\n") if "same effect" not in l]
 check(all(l in memo.split("\n") for l in untouched), "every line no edit names is the draft's own, unchanged")
-check(memo.index("## Conclusion") < memo.index("## Table of Authorities") < memo.index("## Limits of this research") and memo.endswith("Open-web sources only.\n"),
-      "the Table of Authorities and Limits sections follow the memo's last line, in that order")
+# 1.6.44 (T22): the Limits section now ends with the code-written 'Links to sources' block, so the
+# Finalize stub's Limits text is followed by that block alone (it was the memo's last line before).
+check(memo.index("## Conclusion") < memo.index("## Table of Authorities") < memo.index("## Limits of this research")
+      and memo.split("\n\n**Links to sources.**")[0].endswith("Open-web sources only.") and memo.count("**Links to sources.**") == 1,
+      "the Table of Authorities and Limits sections follow the memo's last line, in that order, and the links block ends Limits")
 check(r["finalHasEditRules"] and "Return the final memo" not in r["finalMemoSection"], "Finalize is told to return edits, not the memo")
 check(r["counts"]["editsApplied"] == 1 and r["counts"]["editsUnapplied"] == 0 and r["exitState"] == "complete", "counted; a clean run is still complete")
 
@@ -482,6 +485,7 @@ check("nobody read its text" in r["citeCheck"] and "basis rests on this run's re
 print("the research process stays out of the body")
 r = run("gapfill", extra=OPUS)
 check(r["draftHasBodyRule"] and r["finalHasBodyRule"] and r["reviseHasBodyRule"], "the Draft, the call-in and Finalize all carry the rule")
+check(r["draftHasTitleRule"], "T20: the Draft is told that the memo's first line is a level-one heading naming its subject")
 
 print("footnotes renumbered in order")
 r = run("baseline")
@@ -596,6 +600,132 @@ check(len(cited_reads(r)) == 40 and any("4 cited authorities beyond the 40-read 
 r = run("many-cites+budget-1m", "960000", extra={"readCited": "all"})
 check(len(cited_reads(r)) < 40 and r["exitState"] == "budget_exhausted" and any("not read after drafting (budget)" in d for d in r["degradation"]),
       "under a user budget the pass is trimmed to what fits (%d read; %s)" % (len(cited_reads(r)), [d for d in r["degradation"] if "after drafting" in d]))
+
+# ---- Links (1.6.44, T22) -------------------------------------------------------------------------
+# Every source the memo cites is linked from an address an agent of the run reported; code takes out
+# any address the run does not hold, counts the linked and unlinked authorities, and ends Limits
+# with a block that says so. Scenarios in workflow_harness.mjs ('links-*').
+print("links: who is told the rule")
+r = run("gapfill", extra=OPUS)
+check(r["draftHasLinkRule"] and r["finalHasLinkRule"] and r["reviseHasLinkRule"] and r["finalHasToaLinkRule"],
+      "(1) the Draft, the call-in that weaves in a gap-fill find, and Finalize carry the LINKS rule; Finalize links the Table of Authorities")
+check(not r["readHasLinkRule"] and not r["gapHasLinkRule"] and r["readAsksPlainCite"],
+      "(1, changed) the reading and gap-fill agents are not: they return a plain citation and put the address in url")
+check(r["verifyAsksUrl"] and r["draftHasTitleRule"], "the cite-checker copies the lookup script's url into the verdict")
+r = run("refuted")
+check(r["refuteAsksUrl"], "and so does each refutation voter")
+r = run("baseline", extra={"mode": "scholarship"})
+check(r["zoteroAsksDoi"], "the Zotero sweep returns the record's URL and DOI")
+
+print("links: what the draft is shown")
+r = run("links-bundle")
+fl = r["draftFindings"]
+line = lambda cid: next((l for l in fl.split("\n\n") if ("] Case %s," % cid) in l), "")
+check("\n  URL: \n" in line("v1-5") and "/Users/someone" not in fl, "(2) a finding whose address is a local path has an empty URL line, and the path is nowhere in the Draft's findings")
+check("\n  URL: https://doi.org/10.5555/Invented.6\n" in line("v1-6"), "(2) a finding with no address and a DOI shows the doi.org address")
+check("\n  URL: https://example.org/read/v10\n" in line("v1-0"), "a finding with a web address shows it as before")
+
+print("links: the check")
+r = run("links")
+m = r["memo"]
+c = r["counts"]
+check("The rule is settled in [*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990)." in m, "(3) a link to the address its reader reported is kept as written")
+check("See also the commentary and [address removed: not from this run's sources]." in m and "invented.example.net/commentary)" not in m and "](https://example.gov" not in m,
+      "(3) an invented inline link keeps its words; an invented bare address becomes the removed-address words")
+block = m[m.index("**Links to sources.**"):]
+check(block.startswith("**Links to sources.** Of the 3 authorities this memo cites, 1 is linked in its text.")
+      and "- Case v1-1, 101 U.S. 11 (1990): not linked in the text; the run's address for it is [example.org](https://example.org/read/v11)." in block
+      and "- Avery Cole, *A Book of Invented Things* (1990): the run holds no address for it." in block
+      and "2 links were taken out of the memo because their address is not one this run holds." in block
+      and "- `https://invented.example.net/commentary` (after: " in block and "- `https://example.gov/made-up` (after: " in block,
+      "(3) the block lists Beta with its link, the book with no address, and both removed addresses as code")
+check((c["sourcesCited"], c["sourcesLinked"], c["sourcesUnlinked"], c["linksRemoved"]) == (3, 1, 2, 2) and len(r["links"]["removed"]) == 2
+      and [u["reason"] for u in r["links"]["unlinked"]] == ["not-used", "no-address"] and r["links"]["unlinked"][0]["url"] == "https://example.org/read/v11",
+      "(3) counts cited 3, linked 1, unlinked 2, removed 2; links lists the two (%s)" % {k: c[k] for k in ("sourcesCited", "sourcesLinked", "sourcesUnlinked", "linksRemoved")})
+check(r["exitState"] == "complete_with_limits" and any(d.startswith("2 links in the memo had an address this run does not hold") for d in r["degradation"]),
+      "(3) a removed link ends the run complete_with_limits, with the line in degradation")
+check(m.index("## Limits of this research") < m.index("**Links to sources.**") and m.rstrip().split("\n")[-1].startswith("- `https://example.gov/made-up` (after: "),
+      "the block is the last thing in the memo, after Limits")
+check("\n  URL: https://example.org/read/v10" in r["citeCheck"] and "Invented Things* (1990)\n  URL" not in r["citeCheck"],
+      "Finalize's cite-check results carry the held address under each authority, and none under the book")
+check(all(isinstance(v, (int, float)) for v in c.values()), "every count is a number, as the app requires")
+
+r = run("links-keys")
+c = r["counts"]
+check(c["sourcesLinked"] == 4 and c["linksRemoved"] == 1 and r["links"]["removed"][0]["url"] == "https://example.org/read/v14x",
+      "(4) http/https, www, case and a final slash; two CourtListener slugs on one cluster id; a DOI in another case; a fragment: all the same page. A different path is not (%s)" % r["links"])
+check("[*Case v1-0*](http://Example.org/read/v10/)" in r["memo"] and "[*Case v1-3*](https://example.org/read/v13#p5)" in r["memo"], "a kept link is left exactly as written")
+
+r = run("links-cap")
+check(r["counts"]["sourcesLinked"] == 1 and "[*Case v1-4*](https://static.case.law/us/104/html/0014-01.html)" in r["memo"]
+      and [x["url"] for x in r["links"]["removed"]] == ["https://static.case.law/us/999/html/0001-01.html"] and "So is *Omega v. Psi*." in r["memo"],
+      "(5) a Caselaw Access Project address is kept when the memo cites that U.S. Reports page, and taken out when it does not")
+check("or is the Caselaw Access Project page of a U.S. Reports citation the memo gives" in r["memo"], "and the block says where that link's address came from")
+check("**Links to sources.** Of the 1 authority this memo cites, 1 is linked in its text." in r["memo"] and "found none that the run does not hold" not in r["memo"],
+      "every authority linked but a link taken out: the long block, never the one that says no unheld address was found")
+
+r = run("links-code")
+check("`https://invented.example.net/code`" in r["memo"] and "[*Case v1-1*](https://example.org/read/v11) https://invented.example.net/fenced" in r["memo"] and r["counts"]["linksRemoved"] == 0,
+      "(6) an address in a code span or a fenced block is not touched")
+check(r["counts"]["sourcesLinked"] == 1 and r["links"]["unlinked"] == [{"citation": "Case v1-1, 101 U.S. 11 (1990)", "reason": "not-used", "url": "https://example.org/read/v11"}],
+      "(6) and a link there is not counted")
+
+r = run("links-verdict")
+check(r["counts"]["sourcesLinked"] == 1 and r["counts"]["linksRemoved"] == 0 and r["exitState"] == "complete",
+      "(7) an authority whose only held address is its verdict's lookup url counts as linked")
+r = run("links-drafturl")
+check(r["counts"]["sourcesLinked"] == 0 and r["counts"]["linksRemoved"] == 1 and r["links"]["unlinked"][0]["reason"] == "no-address",
+      "the Draft's own citedAuthorities url is not an address the run holds: the same link is taken out")
+
+r = run("links-all")
+check(r["memo"].rstrip().endswith("**Links to sources.** All 2 authorities this memo cites are linked in its text. Each link's address was reported by an agent of this run that searched for, looked up or opened the source; a script compared every address in the memo with those and found none that the run does not hold. Whether an address still answers was not tested.")
+      and r["counts"]["sourcesUnlinked"] == 0 and r["links"] == {"unlinked": [], "removed": []},
+      "(8) every authority linked: the short block, nothing unlinked")
+d = run("links-toa-body")
+check(d["counts"]["sourcesLinked"] == 0 and "| [*Case v1-1*](https://example.org/read/v11) | held |" in d["memo"],
+      "a link in a Table of Authorities that stands in the memo's body is kept and not counted as linking the text")
+d = run("links-dropped")
+check(d["counts"]["sourcesCited"] == 2 and d["counts"]["sourcesLinked"] == 2 and "Omega" not in d["memo"],
+      "an authority the Draft listed that the finished memo does not name is not counted")
+plain = run("links-plain")
+check(r["exitState"] == plain["exitState"] == "complete" and r["degradation"] == plain["degradation"] == [],
+      "(8) and the exit state is what it is without links; unlinked sources alone do not change it")
+
+r = run("links+no-limits")
+check(r["finalize"]["ran"] is False and "**Links to sources.** Of the 3 authorities" in r["memo"] and r["counts"]["linksRemoved"] == 2,
+      "(9) with Finalize dead twice, the block is still written")
+
+r = run("links-structure")
+m = r["memo"]
+check("| *Case v1-1* | the rule |" in m and "\n| Authority | Point |\n|---|---|\n" in m, "a link in a table row loses its address and the table stays a table")
+check("[^1]: [*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990)." in m and "[^2]: *Case v1-1*, 101 U.S. 11 (1990) ([address removed: not from this run's sources])." in m
+      and "The rule is settled.[^1] It is to the same effect elsewhere.[^2]" in m, "footnote markers and definitions are untouched; a held link in a note stays")
+check("See *Case v1-0*, a figure, the notes, the record and [above](#discussion)." in m,
+      "nested links, an image, a file link and a Zotero link keep their words; a link inside the memo stays")
+check("| [*Case v1-0*](https://example.org/read/v10) | checked |" in m and "| *Case v1-1* | checked |" in m and "| [*Case v1-1*](https://example.org/read/v11) | held |" in m
+      and r["counts"]["sourcesLinked"] == 1 and r["links"]["unlinked"][0]["reason"] == "not-used",
+      "the Table of Authorities keeps held links and loses others, and a link there does not count as linking the text")
+check(r["counts"]["linksRemoved"] == 8 and "file:///Users/someone/notes.md" in [x["url"] for x in r["links"]["removed"]], "each address taken out is listed (%d)" % r["counts"]["linksRemoved"])
+body = m[:m.index("**Links to sources.**")]
+check(not any(h in body for h in ("invented.example.net", "file://", "zotero://")), "nothing unheld is left in the memo's text")
+
+r = run("links-structure+links-twice")
+first, second = (x.split("\n\n## Table of Authorities")[0] for x in (r["firstMemo"], r["memo"]))
+check(first == second and [x["url"] for x in r["links"]["removed"]] == ["https://invented.example.net/toa"],
+      "the check is idempotent: run again on its own output, it changes nothing in the text (only the stub's Table of Authorities link is taken out again)")
+
+r = run("links-reasons")
+block = r["memo"][r["memo"].index("**Links to sources.**"):]
+check([(u["citation"][:12], u["reason"]) for u in r["links"]["unlinked"]][2:] == [("Robin Hart, ", "zotero-only"), ("Local memo: ", "local-file")]
+      and "- Robin Hart, *An Invented Treatise on Remedies* (1991): known from the Zotero library's record only, which gives no address." in block
+      and "- Local memo: *Notes on Invented Remedies*: a local file." in block and "/Users/someone" not in r["memo"],
+      "a Zotero item with no address and a local file are listed with their reasons, and the path is not printed")
+
+print("links: memos without links")
+r = run("baseline")
+check(r["counts"]["sourcesCited"] == 2 and r["counts"]["sourcesLinked"] == 0 and r["exitState"] == "complete"
+      and "- Alpha v. Beta, 500 U.S. 1 (1991): the run holds no address for it." in r["memo"],
+      "(10) a run whose sources have no address: counted, listed, and the run is still complete")
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

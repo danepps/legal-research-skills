@@ -220,13 +220,32 @@ const BLUEBOOK = `CITATION FORMAT (Bluebook, lightweight):
 - Cases: *Brown v. Bd. of Educ.*, 347 U.S. 483, 495 (1954); add the deciding court for
   non-SCOTUS cases, e.g. (9th Cir. 2018), (S.D.N.Y. 2020).
 - Articles: Author, *Title*, Vol. Journal Abbrev. FirstPage, Pincite (Year).
-- Always give a pinpoint cite for any specific proposition or quotation.
-- HYPERLINKS (required, per the author): every news story, blog post, report, or other web source
-  MUST carry its working URL as a markdown hyperlink — [Outlet, *Title* (Date)](https://…) —
-  or the bare URL appended to the cite. Never cite a web source by outlet name alone
-  ("(Politico)", "(CNBC, May 2022)"). Use the URL already captured in the findings; a
-  paywalled story still gets its story-page URL. For cases and scholarship, append the
-  best public URL too (CourtListener/LII, SSRN/repository) when one is in the findings.`
+- Always give a pinpoint cite for any specific proposition or quotation.`
+// The link rule (1.6.44, T22) goes only to the passes that write the memo's text: the Draft, the
+// call-in when it weaves in gap-fill finds, and Finalize. A reading agent writes no memo text; it
+// gets READ_CITE instead, so the citation it returns (which code matches, keys and hands to the
+// quotation check) carries no link, and its address goes in its url field.
+const LINKS = `- LINKS (required, per the author): link every source where you first cite it in full. The form
+  is one inline Markdown link on the case name, or on the title of anything that is not a case,
+  or on the section cite of a statute or rule:
+    [*Brown v. Bd. of Educ.*](https://…), 347 U.S. 483, 495 (1954).
+    Author, [*Title*](https://…), 12 Example L. Rev. 100, 104 (1990).
+  The address is the one on that source's URL line in the material you were given, copied
+  character for character. Never write an address from memory, never build one, never change
+  one. A source with no URL line, or whose URL line is not an http or https address, is cited
+  without a link: a script lists the unlinked sources afterward, so do not mention it yourself.
+  Link a source once in the text: not Id., not supra, not a short form, not a later full cite.
+  Put no bare address in the memo, no address in angle brackets, no title inside a link's
+  parentheses, and no link in a heading or in a To/Date/Re block. Keep the citation's closing
+  period outside the link. A news story, blog post, report or other web source is never cited by
+  outlet name alone ("(Politico)"): it is linked on its title like any other source, and a
+  paywalled story still gets its story-page address.`
+const BLUEBOOK_LINKS = `${BLUEBOOK}\n${LINKS}`
+const READ_CITE = `${BLUEBOOK}
+- Give the citation as plain text, with no Markdown link and no web address in it. Put the
+  address of the page you read in url, copied from the tool's output, and the DOI in doi when the
+  source or its record gives one. A news story, blog post or report is cited by its title, never
+  by outlet name alone.`
 
 // ---- v6: analytical-method modules injected into Draft ---------------------------------------
 // Condensed from a strong external methods handbook. Scope classifies the question; Draft gets
@@ -362,6 +381,52 @@ async function retryOnce(label, fn) {
 
 const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
+// ---- Addresses (1.6.44, T22) ------------------------------------------------------------------
+// A memo links each source it cites to an address an agent of this run reported for it. These
+// helpers decide what counts as a web address and when two addresses are the same page. Regular
+// expressions only: the workflow's sandbox is not known to provide URL.
+// webAddress: the address, trimmed, if it may be a link: http or https, a host name with a dot, no
+// user name or password, no white space or control character, none of < > " \ and the backtick,
+// at most 2,000 characters, and not CourtListener's API. '' otherwise.
+const webAddress = (u) => {
+  const s = String(u || '').trim()
+  if (!s || s.length > 2000 || !/^https?:\/\//i.test(s) || /[\s<>"\\`\u0000-\u001f\u007f]/.test(s)) return ''
+  const auth = s.match(/^https?:\/\/([^/?#]*)/i)[1]
+  if (auth.includes('@') || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.?(?::\d{1,5})?$/i.test(auth)) return ''
+  if (/(^|\.)courtlistener\.com$/i.test(auth.replace(/:\d+$/, '').replace(/\.$/, '')) && /^https?:\/\/[^/?#]+\/api(?:[/?#]|$)/i.test(s)) return ''
+  return s
+}
+// doiOf: the DOI in a doi field, a "doi:" string or a doi.org address, or ''.
+const doiOf = (d) => {
+  let s = String(d || '').trim().replace(/^doi:\s*/i, '').replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
+  try { s = decodeURIComponent(s) } catch (e) { /* keep it as written */ }
+  return /^10\.\d{4,9}\/[^\s<>"\\`]+$/.test(s) ? s : ''
+}
+// addrKey: what makes two addresses the same page. Scheme and host lower-cased, a leading www.
+// dropped, http and https alike, the fragment dropped, a final slash and final .,;: dropped, %28
+// and %29 read as parentheses. A CourtListener opinion page is its cluster id; a doi.org address
+// is its DOI in lower case.
+const addrKey = (u) => {
+  const s = webAddress(u)
+  if (!s) return ''
+  const m = s.match(/^https?:\/\/([^/?#]*)([^#]*)/i)
+  const host = m[1].toLowerCase().replace(/\.$/, '').replace(/^www\./, '').replace(/:(?:80|443)$/, '')
+  const rest = m[2].replace(/%28/gi, '(').replace(/%29/gi, ')')
+  if (/^(?:dx\.)?doi\.org$/.test(host)) { const d = doiOf(rest.replace(/^\/+/, '')); if (d) return 'doi:' + d.toLowerCase() }
+  if (host === 'courtlistener.com') { const c = rest.match(/^\/opinion\/(\d+)(?:[/?]|$)/); if (c) return 'cl:opinion:' + c[1] }
+  return host + rest.replace(/[/.,;:]+$/, '')
+}
+// An address as it is written into a Markdown link: parentheses escaped, so the link cannot end early.
+const linkDest = (u) => String(u).replace(/\(/g, '%28').replace(/\)/g, '%29')
+const hostOf = (u) => ((String(u).match(/^https?:\/\/([^/?#:]*)/i) || [])[1] || '').toLowerCase().replace(/^www\./, '')
+// An inline Markdown link: [label](destination) or [label](destination "title"), not a footnote
+// marker; the same shape check_memo_quotes.py and md2docx.py read.
+const MD_LINK = /(!?)\[(?!\^)((?:[^[\]\n]|\[[^[\]\n]*\](?!\())*)\]\(\s*(<[^<>\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)/
+const LINK_DEST = /^(?:[A-Za-z][A-Za-z0-9+.-]*:|\/|#|\.\.?\/)/
+const destOf = (raw) => { const d = raw.trim(); return d.startsWith('<') && d.endsWith('>') ? d.slice(1, -1).trim() : d }
+// A citation with any Markdown link reduced to its words.
+const delinkText = (s) => String(s || '').replace(new RegExp(MD_LINK.source, 'g'), (m, bang, label, dest) => (LINK_DEST.test(destOf(dest)) ? label : m))
+
 // ---------------------------------------------------------------------------
 const PLAN_SCHEMA = {
   type: 'object',
@@ -424,6 +489,7 @@ const CANDIDATES_SCHEMA = {
           kind: { type: 'string', enum: ['case', 'statute', 'article', 'other'] },
           citation: { type: 'string' },
           url: { type: 'string' },
+          doi: { type: 'string', description: 'the DOI, if the record or page gives one (10.xxxx/...); empty otherwise' },
           zoteroKey: { type: 'string', description: "Zotero item key — ONLY for items found in the user's Zotero library" },
           court: { type: 'string' },
           year: { type: 'string' },
@@ -458,6 +524,7 @@ const READ_SCHEMA = {
     kind: { type: 'string', enum: ['case', 'statute', 'article', 'other'] },
     citation: { type: 'string' },
     url: { type: 'string' },
+    doi: { type: 'string', description: 'the DOI, if the source or its record gives one (10.xxxx/...); empty otherwise' },
     court: { type: 'string' },
     year: { type: 'string' },
     proposition: { type: 'string', description: 'what this authority establishes, in your words' },
@@ -566,6 +633,7 @@ const VERDICT_SCHEMA = {
             description: 'strongest check actually performed: read the passage in the full source / in a reliable reproduction (LII, Justia, CourtListener) / confirmed only via secondary material / confirmed only that the citation exists (e.g. the CourtListener API hit)',
           },
           correctedCitation: { type: 'string' },
+          url: { type: 'string', description: 'the url the lookup script printed for this authority, copied exactly; empty if it printed none' },
           quoteAccurate: { type: 'boolean' },
           examined: { type: 'boolean', description: 'false ONLY if you ran no check of your own on this authority (no lookup, no citator, nothing opened); otherwise true or omitted' },
           currentTreatment: { type: 'string' },
@@ -606,6 +674,7 @@ const REFUTE_SCHEMA = {
     },
     reason: { type: 'string' },
     correctedCitation: { type: 'string' },
+    url: { type: 'string', description: 'the url the lookup script printed for this authority, copied exactly; empty if it printed none' },
     quoteAccurate: { type: 'boolean' },
     currentTreatment: { type: 'string' },
     laterHistory: {
@@ -930,7 +999,8 @@ INSTRUCTIONS:
 - Run a few keyword searches against the library (vary terms across the issues above).
 - Report up to ${CANDIDATES_PER_VECTOR} relevant items. For each: the best citation you can build
   from the item's metadata, set zoteroKey to the Zotero item key, and ONE line on relevance.
-  Leave url empty unless the metadata has one. No quotes; you haven't read the texts.
+  Give the record's URL in url and its DOI in doi when the record has them, and leave both empty
+  otherwise. No quotes; you haven't read the texts.
 ${tempFiles('sv-zotero')}`
 
 // v6: sweep the user's own project directory — prior memos, downloaded opinions, notes. Nearly
@@ -981,7 +1051,7 @@ for (const s of surveys.filter(Boolean)) {
       const cur = poolMap.get(k)
       const rank = { high: 3, medium: 2, low: 1 }
       const [win, lose] = (rank[c.authority] || 0) > (rank[cur.authority] || 0) ? [c, cur] : [cur, c]
-      poolMap.set(k, { ...lose, ...win, url: win.url || lose.url, zoteroKey: win.zoteroKey || lose.zoteroKey })
+      poolMap.set(k, { ...lose, ...win, url: win.url || lose.url, doi: win.doi || lose.doi, zoteroKey: win.zoteroKey || lose.zoteroKey })
     }
   }
 }
@@ -1187,7 +1257,7 @@ INSTRUCTIONS:
   pin cite from memory; leave them empty.
 - Never invent anything. Verbatim means verbatim.
 ${tempFiles(slotOf(slotKind, `${c.citation || ''}|${c.url || ''}`))}
-${BLUEBOOK}
+${READ_CITE}
 ${SOURCES}`
 
 phase('Read')
@@ -1373,10 +1443,13 @@ const memoFormat =
    open questions; strongest positions on each side)  4. **Assessment**
 5. **Conclusion & Avenues for Further Work** — use footnote-style numbered citations.`
 
+// A finding's URL line (1.6.44): its address when that is a web address; otherwise the doi.org
+// address of its DOI; otherwise nothing, so the Draft is never shown a local path to link.
+const bundleUrl = (f) => webAddress(f.url) || (doiOf(f.doi) ? `https://doi.org/${doiOf(f.doi)}` : '')
 const bundle = findings
   .map(
     (f, i) =>
-      `[${i}] ${f.citation} ${f.opened ? BASIS_LABEL(f) : '(from search extract — UNREAD)'}${f.mustRead ? ` [NAMED IN THE QUESTION${f.opened ? '' : ': it could NOT be opened, so say so where the memo would have discussed it'}]` : ''}${f.readInPlaceOf ? ` [READ IN PLACE OF A SOURCE NAMED IN THE QUESTION, which could NOT be opened: ${f.readInPlaceOf}. Say in the memo that the named source itself was not read, and never cite this document as if it were that one]` : ''}\n  URL: ${f.url || ''}\n  Kind: ${f.kind || '?'} ${f.court || ''} ${f.year || ''}\n  Proposition: ${f.proposition}\n  Holding: ${f.holding || '(n/a)'}\n  Quote: ${f.quote || '(none)'} ${f.pincite ? '@ ' + f.pincite : ''}${
+      `[${i}] ${f.citation} ${f.opened ? BASIS_LABEL(f) : '(from search extract — UNREAD)'}${f.mustRead ? ` [NAMED IN THE QUESTION${f.opened ? '' : ': it could NOT be opened, so say so where the memo would have discussed it'}]` : ''}${f.readInPlaceOf ? ` [READ IN PLACE OF A SOURCE NAMED IN THE QUESTION, which could NOT be opened: ${f.readInPlaceOf}. Say in the memo that the named source itself was not read, and never cite this document as if it were that one]` : ''}\n  URL: ${bundleUrl(f)}\n  Kind: ${f.kind || '?'} ${f.court || ''} ${f.year || ''}\n  Proposition: ${f.proposition}\n  Holding: ${f.holding || '(n/a)'}\n  Quote: ${f.quote || '(none)'} ${f.pincite ? '@ ' + f.pincite : ''}${
         f.posture ? `\n  Posture: ${f.posture}` : ''
       }${f.bearing ? `\n  Bearing on the question: ${f.bearing}` : ''}${f.limitation ? `\n  Limitation/adverse: ${f.limitation}` : ''}${
         f.separateOpinions ? `\n  Separate opinions: ${f.separateOpinions}` : ''
@@ -1438,8 +1511,13 @@ undisputed ones to a sentence. Equal depth on every point is mis-calibrated by d
 
 ${METHOD_BRIEF}
 
+TITLE: the memo's first line is a level-one Markdown heading that names the memo's subject in
+a few words (for example "# Venue for Claims Against Federal Officers"). It is never the bare
+word "Memorandum" or "Research Memo", and no "MEMORANDUM" line stands above it. A To/Date/Re
+block, if you write one, goes under that heading. The heading and that block carry no link.
+
 ${memoFormat}
-${BLUEBOOK}
+${BLUEBOOK_LINKS}
 
 After the memo:
 - List EVERY authority you actually cited (citedAuthorities). Mark loadBearing=true on the
@@ -1529,7 +1607,7 @@ OVERALL QUESTION: ${QUESTION}
 - If you cannot find or confirm it, set opened=false and say so in fetchNote. NEVER invent a
   citation, quote, or pin cite — an honest miss is fine; the draft already notes the gap.
 ${tempFiles(slotOf(retry ? 'gapr' : 'gap', m))}
-${BLUEBOOK}
+${READ_CITE}
 ${SOURCES}`
   const gapJob = (m, retry) => () =>
     agent(gapPrompt(m, retry), {
@@ -1700,6 +1778,8 @@ the Bash tool (if Bash isn't loaded, first run ToolSearch with query "select:Bas
 It queries CourtListener's free citation-lookup API. A found result whose case name matches the
 cited caption settles existence and the reporter cite — no web search needed for those checks. If
 the script errors (offline / rate-limited), fall back to web checking.
+For each case the script found, copy the url it printed into that verdict's url field, character
+for character; leave url empty when it printed none.
 
 Then, for EACH authority below, do a QUICK confirmation on the free legal web:
 (1) does it genuinely exist; (2) is the citation accurate; (3) if a quote/proposition is given,
@@ -1931,7 +2011,8 @@ real, set refuted=true and say why. A wrong-but-fixable citation is NOT a refuta
 refuted=false and give correctedCitation.
 CASE TOOLS (cases only; run them at the point YOUR ROUTE puts them, not before): existence and
 the reporter cite settle deterministically via the Bash tool (load with ToolSearch "select:Bash"
-if needed): python3 "${CHECK_CITE}" "<cite>"; treatment is checked systematically with: python3 "${CL_TOOLS}" citing "<cite>" --limit 15 (read
+if needed): python3 "${CHECK_CITE}" "<cite>" (if it finds the case, copy the url it printed into url,
+character for character; otherwise leave url empty); treatment is checked systematically with: python3 "${CL_TOOLS}" citing "<cite>" --limit 15 (read
 treatment_probe.most_relevant and name_search_treatment_probe, mentions_target=true rows first; a
 signal about THIS case → currentTreatment with the treating case named; rows about other cases
 are noise; distinct_cases_returned, not row counts, is the number of citing cases). A cite that
@@ -2078,6 +2159,7 @@ const refuteJob = (c) => () =>
       correctedCitation: corrected,
       currentTreatment: treatment,
       laterHistory: vs.flatMap((v) => (Array.isArray(v.laterHistory) ? v.laterHistory : [])),
+      urls: vs.map((v) => v.url).filter(Boolean), // each voter's lookup url (1.6.44): addresses the run holds
       objections,
       notes: [...objections, ...disputed, panelNote, basis ? '' : 'basis not reported by any voter', reasons || `${refutes}/${vs.length} refute votes`].filter(Boolean).join(' | '),
     }]
@@ -2380,8 +2462,77 @@ ${SOURCES}`
   if (historyUnread.length) coverageGaps.push(`${historyUnread.length} later order${historyUnread.length === 1 ? '' : 's'} or opinion${historyUnread.length === 1 ? '' : 's'} reported by a checker could not be read — named in Limits; the memo must not state the earlier decision's present force as settled`)
 }
 const historyReads = [...new Map([...historyByGi.values()].flat().map((x) => [x.read, x])).values()] // one per order read
+
+// ---- The run's addresses (1.6.44, T22) ---------------------------------------------------------
+// `held` is every address an agent of this run reported for a source: what the survey's searches
+// gave (tier search), what a reader opened (opened) or reported without opening (search), the url
+// the lookup script printed for a checked case (lookup), a DOI's doi.org address (doi), and any
+// address in the question or its notes (question: the person asking gave it). The Draft's own
+// citedAuthorities[].url is not a source: the model that writes the memo cannot add an address.
+// Built here, before Finalize, so the passes that write the memo are shown these addresses only.
+const TIER_RANK = { opened: 5, lookup: 4, doi: 3, search: 2, question: 1 }
+const held = new Map() // key -> { url, key, tier, citation }: the best entry for each address
+const heldList = [] // every entry, for matching an authority to the addresses held for it
+const hold = (url, tier, citation) => {
+  const u = webAddress(url)
+  if (!u) return
+  const e = { url: u, key: addrKey(u), tier, citation: delinkText(citation) }
+  heldList.push(e)
+  const cur = held.get(e.key)
+  if (!cur || TIER_RANK[tier] > TIER_RANK[cur.tier]) held.set(e.key, e)
+}
+const holdDoi = (doi, citation) => { const d = doiOf(doi); if (d) hold(`https://doi.org/${d}`, 'doi', citation) }
+const surveyed = surveys.filter(Boolean).flatMap((s) => s.candidates || [])
+for (const c of [...surveyed, ...pool]) { hold(c.url, 'search', c.citation); holdDoi(c.doi, c.citation) }
+for (const f of [...readFindings, ...gapFindings, ...citedReads.values()]) {
+  if (!f) continue
+  hold(f.url, f.opened ? 'opened' : 'search', f.citation)
+  holdDoi(f.doi, f.citation)
+}
+for (const h of historyReads) hold(h.read.url, h.read.opened ? 'opened' : 'search', h.read.citation)
+for (const v of verdicts) for (const u of [v.url, ...(Array.isArray(v.urls) ? v.urls : [])]) hold(u, 'lookup', v.citation)
+for (const m of `${QUESTION || ''}\n${NOTES || ''}`.matchAll(/https?:\/\/[^\s<>()"'`[\]]+/gi)) hold(m[0].replace(/[.,;:!?]+$/, ''), 'question', '')
+// Which source a citation names, for matching an authority to the addresses held for it: its
+// reporter cites, its volume-journal-page triples and its U.S.C. or C.F.R. sections. With none of
+// those, the whole citation and the italic title of anything that is not a case. Matching on these
+// and not on sameSource, which treats a citation with no reporter cite as matching everything.
+const srcKeys = (c) => {
+  const s = delinkText(c)
+  const ks = new Set([...citeKeys(s), ...TRIPLE_KEYS(s)])
+  for (const m of s.matchAll(/\b(\d{1,3})\s+(U\.?\s?S\.?\s?C|C\.?\s?F\.?\s?R)\.?\s*(?:A\.?\s*)?§+\s*([0-9][\w.-]*)/g)) ks.add(`${m[2].replace(/[^A-Za-z]/g, '').toLowerCase()} ${m[1]} ${m[3].replace(/[.-]+$/, '')}`)
+  return [...ks]
+}
+const titleKey = (c) => {
+  const s = delinkText(c)
+  const t = (s.match(/\*([^*\n]{12,200})\*/) || [])[1] || ''
+  return t && !/\bv\.\s/.test(t) ? norm(t) : ''
+}
+const sameAuthority = (a, b) => {
+  const ka = srcKeys(a), kb = srcKeys(b)
+  if (ka.length && kb.length) return ka.some((k) => kb.includes(k))
+  const na = norm(delinkText(a)), nb = norm(delinkText(b))
+  if (na && na === nb) return true
+  const ta = titleKey(a), tb = titleKey(b)
+  return !!ta && ta === tb
+}
+// The entries held for one authority of `tagged`: those whose citation names the same source, and
+// the url its own verdict reported.
+const heldFor = (t) => {
+  const out = heldList.filter((e) => e.citation && sameAuthority(e.citation, t.citation))
+  for (const u of [t.v && t.v.url, ...((t.v && Array.isArray(t.v.urls)) ? t.v.urls : [])]) {
+    const k = addrKey(u)
+    if (k && held.has(k) && !out.some((e) => e.key === k)) out.push(held.get(k))
+  }
+  return out
+}
+const heldUrlFor = (t) => {
+  const es = heldFor(t).sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier])
+  return es.length ? es[0].url : ''
+}
+log(`Addresses held for linking: ${held.size} distinct (${heldList.length} reported).`)
+
 const historyBlock = (t) => (historyByGi.get(t.gi) || []).map(({ read: r }) =>
-  `  LATER HISTORY, read this run: ${r.citation || '(not identified)'}${r.date ? ` (${r.date})` : ''} — effect on the decision above: ${r.effect || 'not stated'}. ${r.effectNote || ''}${r.quote ? `\n  Operative words: "${r.quote}"` : ''}${r.url ? `\n  URL: ${r.url}` : ''}`).join('\n')
+  `  LATER HISTORY, read this run: ${r.citation || '(not identified)'}${r.date ? ` (${r.date})` : ''} — effect on the decision above: ${r.effect || 'not stated'}. ${r.effectNote || ''}${r.quote ? `\n  Operative words: "${r.quote}"` : ''}${webAddress(r.url) ? `\n  URL: ${webAddress(r.url)}` : ''}`).join('\n')
 const HISTORY_WEAVE = `A research agent opened and read the later order or opinion listed for it. Where the memo
   relies on the earlier decision, state its present force accurately and with the date: what was
   vacated (the judgment, the opinion, or both), reversed, or set for rehearing, and when. Add the
@@ -2413,20 +2564,23 @@ const GAP_WEAVE = `Weave each one into the memo where the draft noted the gap, w
   * NOT CONFIRMED: an addition whose cite-check verdict is "unverified" is still woven in as a
     source this run read, with a plain statement of what the cite-check did and did not confirm
     in place of the generic "reportedly" caveat. No conclusion may rest on it alone.`
-const verifyReport = tagged
-  .map(
-    (t) =>
-      `- [${t.v.verdict}${t.v.basis ? ` | ${t.v.basis}` : ''} | tier: ${t.check}] ${t.citation}${t.v.correctedCitation ? ` -> ${t.v.correctedCitation}` : ''}${
-        t.v.currentTreatment ? ` (${t.v.currentTreatment})` : ''
-      }${t.v.notes ? ` — ${t.v.notes}` : ''}`
-  )
+const verifyLine = (t) =>
+  `- [${t.v.verdict}${t.v.basis ? ` | ${t.v.basis}` : ''} | tier: ${t.check}] ${t.citation}${t.v.correctedCitation ? ` -> ${t.v.correctedCitation}` : ''}${
+    t.v.currentTreatment ? ` (${t.v.currentTreatment})` : ''
+  }${t.v.notes ? ` — ${t.v.notes}` : ''}`
+const verifyReport = tagged.map(verifyLine).join('\n')
+// The same results for the Finalize prompt, each with the address the run holds for it (1.6.44):
+// the Table of Authorities links each row from this line. The Finalize-dead Limits section prints
+// verifyReport as it was, with no addresses.
+const verifyReportLinked = tagged
+  .map((t) => { const u = heldUrlFor(t); return verifyLine(t) + (u ? `\n  URL: ${u}` : '') })
   .join('\n')
 
 const gapReport = tagged
   .filter((t) => t.gapFill)
   .map(
     (t) =>
-      `- ${t.citation} [read this run by a research agent | cite-check: ${t.v.verdict}]\n  Proposition: ${t.proposition || ''}\n  Quote: ${t.quote || '(none)'} ${t.pincite ? '@ ' + t.pincite : ''}\n  URL: ${t.url || ''}`
+      `- ${t.citation} [read this run by a research agent | cite-check: ${t.v.verdict}]\n  Proposition: ${t.proposition || ''}\n  Quote: ${t.quote || '(none)'} ${t.pincite ? '@ ' + t.pincite : ''}\n  URL: ${heldUrlFor(t)}`
   )
   .join('\n')
 
@@ -2446,7 +2600,7 @@ const citedReadBlock = (t) => {
   The memo cites it for: ${t.proposition || '(not stated)'}
   What the source says: ${r.supportNote || r.proposition || '(the reader gave no note)'}
   Quote: ${r.quote || '(none)'} ${r.pincite ? '@ ' + r.pincite : ''}${r.posture ? `\n  Posture: ${r.posture}` : ''}${r.limitation ? `\n  Limitation/adverse: ${r.limitation}` : ''}${r.separateOpinions ? `\n  Separate opinions: ${r.separateOpinions}` : ''}
-  URL: ${r.url || t.url || ''}`
+  URL: ${heldUrlFor(t)}`
 }
 const CITED_WEAVE = `The draft cited each of these from a search result or another source's description, hedged
   as unread. A research agent has since opened and read it, so it is now part of what the memo
@@ -2525,7 +2679,7 @@ if (callIn === 'wanted') {
   log(`Cite-check results change what the memo can claim for ${substantive.length} authorit${substantive.length === 1 ? 'y' : 'ies'} — calling in the session model for those before the ${FINALIZE_MODEL} Finalize pass.`)
   const itemBlock = ({ t, reasons }) =>
     `- ${t.citation}\n  Why it is here: ${reasons.join('; ')}\n  Cite-check: [${t.v.verdict}${t.v.basis ? ` | ${t.v.basis}` : ''} | tier: ${t.check}]${t.v.correctedCitation ? ` -> ${t.v.correctedCitation}` : ''}${t.v.currentTreatment ? ` (${t.v.currentTreatment})` : ''}${t.v.notes ? ` — ${t.v.notes}` : ''}${
-      t.gapFill ? `\n  Read this run: a research agent opened this source and reported what follows.\n  Proposition: ${t.proposition || ''}\n  Quote: ${t.quote || '(none)'} ${t.pincite ? '@ ' + t.pincite : ''}\n  URL: ${t.url || ''}` : ''}${
+      t.gapFill ? `\n  Read this run: a research agent opened this source and reported what follows.\n  Proposition: ${t.proposition || ''}\n  Quote: ${t.quote || '(none)'} ${t.pincite ? '@ ' + t.pincite : ''}\n  URL: ${heldUrlFor(t)}` : ''}${
       t.citedRead ? `\n  Read after drafting:\n  ${citedReadBlock(t).replace(/\n/g, '\n  ')}` : ''}${
       historyByGi.has(t.gi) ? `\n${historyBlock(t)}` : ''}`
   const revise = await retryOnce('finalize:revise', () => agent(
@@ -2566,7 +2720,7 @@ What each kind of item calls for:
 ${BODY_RULE}
 
 ${EDIT_RULES}
-${substantive.some((s) => s.t.gapFill) ? BLUEBOOK : ''}
+${substantive.some((s) => s.t.gapFill) ? BLUEBOOK_LINKS : ''}
 
 QUESTION: ${QUESTION}
 
@@ -2706,10 +2860,13 @@ ${handled.map((h) => `  - ${h.t.citation} (${h.reasons.join('; ')})`).join('\n')
     verified only at "secondary-corroboration" or "citation-only". A global claim like "all
     authorities verified" must match the WEAKEST material authority — if the levels are mixed,
     say they are mixed.
-${BLUEBOOK}
+  * In the Table of Authorities, each row links its authority in the same form as the memo (the
+    LINKS item below), from the URL line under that authority in the cite-check results; a row
+    whose authority has no URL line has no link.
+${BLUEBOOK_LINKS}
 
 === CITE-CHECK RESULTS ===
-${verifyReport || '(none)'}
+${verifyReportLinked || '(none)'}
 ${gapReport ? `\n=== POST-DRAFT ADDITIONS ===\n${gapReport}\n` : ''}${historyLeft.length ? `\n=== LATER HISTORY ===\n${historyLeft.map((t) => `- ${t.citation}\n${historyBlock(t)}`).join('\n')}\n` : ''}${citedReadLeft.length ? `\n=== READ AFTER DRAFTING ===\n${citedReadLeft.map(citedReadBlock).join('\n')}\n` : ''}
 === DRAFT MEMO ===
 ${memo || '(empty draft)'}
@@ -2756,8 +2913,159 @@ const unappliedNotice = unapplied.length
   ? `**Changes not made automatically.** ${unapplied.length} change${unapplied.length === 1 ? '' : 's'} that the checking passes called for could not be placed in the memo text and ${unapplied.length === 1 ? 'was' : 'were'} NOT made:\n${unapplied.map((u) => `- ${oneLine(u.why, 200) || 'change to the passage beginning: ' + oneLine(u.find, 80)}`).join('\n')}`
   : ''
 if (unapplied.length) coverageGaps.push(`${unapplied.length} edit${unapplied.length === 1 ? '' : 's'} could not be placed in the memo text — listed at the end of its Limits section and returned in finalize.unappliedEdits to be applied by hand`)
-memo = [memo.replace(/\s+$/, ''), String(final.tableOfAuthorities || '').trim(), String(final.limits || '').trim(), unappliedNotice]
-  .filter(Boolean).join('\n\n') + '\n'
+
+// ---- Links (1.6.44, T22) ------------------------------------------------------------------------
+// Every address in the memo is compared with `held`. One the run holds is kept; so is the Caselaw
+// Access Project page of a U.S. Reports cite the memo gives (static.case.law/us/V/html/PPPP-01.html,
+// documented as stable and the address check_memo_quotes.py builds). Anything else is taken out:
+// an inline link keeps its words, a bare or angle-bracket address becomes REMOVED_WORDS, and each
+// is listed. Code spans and fenced blocks are left alone. Then each authority the memo cites is
+// counted linked or not, by code, and a block saying so ends the Limits section.
+const REMOVED_WORDS = "[address removed: not from this run's sources]"
+const CAP_US = /^https?:\/\/static\.case\.law\/us\/(\d{1,3})\/html\/(\d{4})-01\.html$/i
+const capCite = (u, text) => {
+  const m = String(u).match(CAP_US)
+  return !!m && new RegExp(`\\b${Number(m[1])}\\s+U\\.\\s?S\\.\\s+${Number(m[2])}\\b`).test(text)
+}
+// The words before a removed address, for the list: footnote markers and Markdown marks taken out,
+// at most 40 characters, starting at a word.
+const cleanBefore = (s) => {
+  const c = String(s).replace(/\[\^[^\]]*\]/g, '').replace(/-{3,}|#{1,6}/g, ' ').replace(/[*_`[\]|<>]/g, '').replace(/\s+/g, ' ').trim()
+  if (c.length <= 40) return c
+  const t = c.slice(-40)
+  return /\S/.test(c[c.length - 41]) && /^\S/.test(t) ? t.replace(/^\S*\s*/, '') : t.trim()
+}
+// One piece of the memo: returns its new text, the links kept (with their keys) and the addresses
+// taken out. `whole` is the memo's full text, for the Caselaw Access Project test.
+const scrubLinks = (text, whole) => {
+  const kept = [], removed = []
+  const ok = (u) => { const w = webAddress(u); if (!w) return null; const k = addrKey(w); if (held.has(k)) return { url: w, key: k, how: held.get(k).tier }; if (capCite(w, whole)) return { url: w, key: k, how: 'cap' }; return null }
+  // Inline links first, innermost first, until none is left: a link the run holds is set aside
+  // whole, one it does not hold becomes its words. Then angle-bracket and bare addresses. A mark
+  // (private-use characters) stands where each address was taken out, so the list is in the
+  // memo's order and each entry's words-before are what the reader will see.
+  const LINK_G = new RegExp(MD_LINK.source, 'g')
+  const BARE = /<(https?:\/\/[^<>\s]*)>|\b((?:https?:\/\/|www\.)[^\s<>"'`\]\uE000-\uE003]+)/gi
+  const scrubPlain = (seg) => {
+    const aside = [] // { md, words }
+    const out = [] // { url } per removal, by mark number
+    let s = seg
+    for (let guard = 0; guard < 50; guard++) {
+      let found = false
+      s = s.replace(LINK_G, (m0, bang, label, rawDest) => {
+        found = true
+        const dest = destOf(rawDest)
+        const a = LINK_DEST.test(dest) && !dest.startsWith('#') ? ok(dest) : null
+        if (!LINK_DEST.test(dest) || dest.startsWith('#') || a) { // not a link, a link inside the memo, or one the run holds
+          if (a) kept.push(a)
+          aside.push({ md: m0, words: label })
+          return `\uE000${aside.length - 1}\uE001`
+        }
+        out.push({ url: dest })
+        return `${label}\uE002${out.length - 1}\uE003`
+      })
+      if (!found) break
+    }
+    s = s.replace(BARE, (m0, angle, bare) => {
+      let u = angle !== undefined ? angle : bare
+      let tail = ''
+      if (bare !== undefined) { // trailing punctuation and an unmatched ) belong to the sentence
+        while (/[.,;:!?]$/.test(u) || (u.endsWith(')') && (u.match(/\(/g) || []).length < (u.match(/\)/g) || []).length)) { tail = u.slice(-1) + tail; u = u.slice(0, -1) }
+      }
+      const a = ok(/^www\./i.test(u) ? `http://${u}` : u)
+      if (a) { kept.push(a); return m0 }
+      out.push({ url: u })
+      return `\uE002${out.length - 1}\uE003${REMOVED_WORDS}${tail}`
+    })
+    // Words before each removal, in order, as the reader will see them.
+    const shown = (t) => t.replace(/\uE000(\d+)\uE001/g, (m, i) => (aside[i] ? aside[i].words : '')).replace(/\uE002\d+\uE003/g, '')
+    for (const m of s.matchAll(/\uE002(\d+)\uE003/g)) removed.push({ url: out[m[1]].url, before: cleanBefore(shown(s.slice(0, m.index))) })
+    // Restore what was set aside; a label set aside inside another is restored with it.
+    let r = s.replace(/\uE002\d+\uE003/g, '')
+    for (let guard = 0; guard < 50 && /\uE000\d+\uE001/.test(r); guard++) r = r.replace(/\uE000(\d+)\uE001/g, (m, i) => (aside[i] ? aside[i].md : ''))
+    return r
+  }
+  // Code: fenced blocks (``` or ~~~, to their closing fence or the end) and code spans stay as written.
+  const CODE = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1[^\n]*$|(?![\s\S]))|``[^\n]*?``|`[^`\n]+`/gm
+  let out = ''
+  let at = 0
+  for (const m of text.matchAll(CODE)) { out += scrubPlain(text.slice(at, m.index)) + m[0]; at = m.index + m[0].length }
+  out += scrubPlain(text.slice(at))
+  return { text: out, kept, removed }
+}
+const linkParts = [memo.replace(/\s+$/, ''), String(final.tableOfAuthorities || '').trim(), String(final.limits || '').trim(), unappliedNotice]
+const wholeText = linkParts.join('\n\n')
+const linksKept = [] // in the memo's text before its Table of Authorities
+const linksRemoved = []
+linkParts.forEach((part, i) => {
+  let cur = part
+  for (let pass = 0; pass < 4; pass++) { // until nothing changes, so a second run of the check is a no-op
+    const r = scrubLinks(cur, wholeText)
+    linksRemoved.push(...r.removed)
+    if (pass === 0 && i === 0) {
+      const toa = cur.search(/^#{1,6}\s*\**\s*Table of Authorities\b/im)
+      linksKept.push(...scrubLinks(toa >= 0 ? cur.slice(0, toa) : cur, wholeText).kept)
+    }
+    if (r.text === cur) break
+    cur = r.text
+  }
+  linkParts[i] = cur
+})
+// Count. The authorities are `tagged` (the cited authorities and the gap-fill finds), less any
+// the finished memo no longer names, one entry per source.
+const bodyPlain = delinkText(linkParts.slice(0, 2).join('\n\n'))
+const bodyKeys = new Set(srcKeys(bodyPlain))
+const bodyNorm = ` ${norm(bodyPlain)} `
+const named = (t) => {
+  const ks = srcKeys(t.citation)
+  if (ks.length) return ks.some((k) => bodyKeys.has(k))
+  const tk = titleKey(t.citation)
+  if (tk && bodyNorm.includes(` ${tk} `)) return true
+  const lead = norm(delinkText(t.citation).split(',')[0])
+  return !!lead && bodyNorm.includes(` ${lead} `)
+}
+const linkAuthorities = []
+for (const t of tagged) if (named(t) && !linkAuthorities.some((x) => sameAuthority(x.citation, t.citation))) linkAuthorities.push(t)
+const localPath = (u) => /^(?:\/|~\/|file:|[A-Za-z]:[\\/])/.test(String(u || '').trim())
+const linkRows = linkAuthorities.map((t) => {
+  const hs = heldFor(t)
+  const keys = new Set(hs.map((e) => e.key))
+  const usK = citeKeys(t.citation).filter((k) => / us /.test(k))
+  const linked = linksKept.some((l) => keys.has(l.key) || (l.how === 'cap' && usK.some((k) => { const m = l.url.match(CAP_US); return k === `${Number(m[1])} us ${Number(m[2])}` })))
+  if (linked) return { t, linked: true }
+  const citation = oneLine(delinkText(t.citation), 300)
+  if (hs.length) return { t, linked: false, citation, reason: 'not-used', url: hs.sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier])[0].url }
+  const known = [...surveyed, ...pool, ...readFindings, ...gapFindings].filter((c) => c && c.citation && sameAuthority(c.citation, t.citation))
+  if (known.some((c) => localPath(c.url)) || localPath(t.url)) return { t, linked: false, citation, reason: 'local-file', url: '' }
+  if (known.some((c) => c.zoteroKey)) return { t, linked: false, citation, reason: 'zotero-only', url: '' }
+  return { t, linked: false, citation, reason: 'no-address', url: '' }
+})
+const nCited = linkRows.length
+const nLinked = linkRows.filter((r) => r.linked).length
+const unlinkedRows = linkRows.filter((r) => !r.linked)
+const REASON_WORDS = {
+  'no-address': () => 'the run holds no address for it.',
+  'zotero-only': () => "known from the Zotero library's record only, which gives no address.",
+  'local-file': () => 'a local file.',
+  'not-used': (r) => `not linked in the text; the run's address for it is [${hostOf(r.url)}](${linkDest(r.url)}).`,
+}
+const codeOf = (u) => { const s = String(u).replace(/[\s\u0000-\u001f\u007f]+/g, '').slice(0, 300); const run = Math.max(0, ...(s.match(/`+/g) || []).map((x) => x.length)); const f = '`'.repeat(run + 1); return run ? `${f} ${s} ${f}` : `${f}${s}${f}` }
+const usedCap = linksKept.some((l) => l.how === 'cap')
+const usedQuestion = linksKept.some((l) => l.how === 'question')
+const vouch = `Each link's address was reported by an agent of this run that searched for, looked up or opened the source${usedCap ? ', or is the Caselaw Access Project page of a U.S. Reports citation the memo gives' : ''}${usedQuestion ? ', or was given in the question' : ''}`
+const linkBlock = (() => {
+  const K = linksRemoved.length
+  const removedPart = K ? `${K} ${K === 1 ? 'link was' : 'links were'} taken out of the memo because ${K === 1 ? 'its address is' : 'their address is'} not one this run holds. ${K === 1 ? 'It' : 'They'} may be right; nothing in the run's record vouches for ${K === 1 ? 'it' : 'them'}:\n${linksRemoved.map((r) => `- ${codeOf(r.url)}${r.before ? ` (after: ${r.before})` : ''}`).join('\n')}` : ''
+  if (!nCited) return K ? `**Links to sources.** ${removedPart}` : ''
+  if (nLinked === nCited && !K) {
+    return `**Links to sources.** ${nCited === 1 ? 'The one authority this memo cites is' : `All ${nCited} authorities this memo cites are`} linked in its text. ${vouch}; a script compared every address in the memo with those and found none that the run does not hold. Whether an address still answers was not tested.`
+  }
+  const head = `**Links to sources.** Of the ${nCited} ${nCited === 1 ? 'authority' : 'authorities'} this memo cites, ${nLinked} ${nLinked === 1 ? 'is' : 'are'} linked in its text. ${vouch}. Whether an address still answers was not tested.${unlinkedRows.length ? ` Not linked:\n${unlinkedRows.map((r) => `- ${r.citation}: ${REASON_WORDS[r.reason](r)}`).join('\n')}` : ''}`
+  return [head, removedPart].filter(Boolean).join('\n\n')
+})()
+if (linksRemoved.length) coverageGaps.push(`${linksRemoved.length} link${linksRemoved.length === 1 ? '' : 's'} in the memo had an address this run does not hold and ${linksRemoved.length === 1 ? 'was' : 'were'} taken out — listed at the end of its Limits section`)
+log(`Links: ${nLinked} of ${nCited} cited authorities linked${linksRemoved.length ? `; ${linksRemoved.length} unheld address${linksRemoved.length === 1 ? '' : 'es'} taken out` : ''}.`)
+memo = [...linkParts, linkBlock].filter(Boolean).join('\n\n') + '\n'
 
 // Footnotes in order (first live run, 2026-11-30: the memo's notes ran 0, 41, 18, 9, 13, ..., with
 // 3a-3e and 4b-4c beside them, because the Draft labels notes by finding and later passes add
@@ -2891,6 +3199,19 @@ return {
     footnotesRenumbered: footnotes.renumbered,
     historyReads: historyReads.length,
     historyReportedUnread: historyUnread.length,
+    // Links (1.6.44): of the authorities the finished memo cites (one per source), how many carry a
+    // link in its text to an address the run holds, and how many unheld addresses were taken out.
+    sourcesCited: nCited,
+    sourcesLinked: nLinked,
+    sourcesUnlinked: nCited - nLinked,
+    linksRemoved: linksRemoved.length,
+  },
+  // Links (1.6.44): each cited authority with no link and why (no-address, zotero-only,
+  // local-file, not-used: the run holds an address the text did not use, given in url), and each
+  // address taken out of the memo with the words before it.
+  links: {
+    unlinked: unlinkedRows.map((r) => ({ citation: r.citation, reason: r.reason, url: r.url })),
+    removed: linksRemoved.map((r) => ({ url: r.url, before: r.before })),
   },
   // What the budget guard saw (1.6.26). Output tokens only: the runtime meters nothing else, and
   // input tokens (each agent re-reading its context every turn) are most of what a run costs.

@@ -2,6 +2,10 @@
 """Minimal, dependency-free Markdown -> .docx converter (stdlib only).
 Handles: #/##/### headings, **bold**, *italic*, `code`, bullet & numbered lists,
 blockquotes, horizontal rules, and [^n]-style footnote markers/defs (rendered inline).
+An inline link [text](https://...) becomes a real Word hyperlink when its address is an http or
+https address with a host, no user name or password, and no white space or control character
+(1.6.44); a link with any other address is written as its text alone. A document with no link
+gives the same document.xml and relationships part as before.
 Usage: python3 md2docx.py input.md output.docx ["Document Title"]
 """
 import sys, re, zipfile, html
@@ -9,8 +13,53 @@ import sys, re, zipfile, html
 def esc(s):
     return html.escape(s, quote=False)
 
-def runs(text):
+# An inline link or image: [label](destination) or [label](destination "title"); not a footnote
+# marker. The same shape check_memo_quotes.py reads.
+LINK = re.compile(r'!?\[(?!\^)((?:[^\[\]\n]|\[[^\[\]\n]*\](?!\())*)\]\(\s*(<[^<>\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)'
+                  r'(?:\s+(?:"[^"\n]*"|\'[^\'\n]*\'|\([^()\n]*\)))?\s*\)')
+LINK_DEST = re.compile(r'^(?:[A-Za-z][A-Za-z0-9+.\-]*:|/|#|\.\.?/)')
+HOST = re.compile(r'^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?::\d{1,5})?$')
+LINKS = []  # (relationship id, address) of the hyperlinks in the document being built
+
+def web_address(u):
+    """The address if it may be a link target: http or https, a host, no user name or password, no
+    white space, control character, angle bracket, double quotation mark, backslash or backtick,
+    at most 2,000 characters. None otherwise."""
+    u = (u or '').strip()
+    if len(u) > 2000 or not re.match(r'^https?://', u, re.I) or re.search(r'[\s<>"\\`\x00-\x1f\x7f]', u):
+        return None
+    auth = re.match(r'^https?://([^/?#]*)', u, re.I).group(1)
+    if '@' in auth or not HOST.match(auth):
+        return None
+    return u
+
+def runs(text, link=False):
     """Convert inline markdown to a list of w:r run XML strings."""
+    out = []
+    at = 0
+    for m in LINK.finditer(text):
+        dest = m.group(2).strip()
+        if dest.startswith('<') and dest.endswith('>'):
+            dest = dest[1:-1].strip()
+        if not LINK_DEST.match(dest):
+            continue
+        if m.start() > at:
+            out.append(_runs(text[at:m.start()], link))
+        target = None if link else web_address(dest)
+        if target:
+            rid = 'rIdLink%d' % (len(LINKS) + 1)
+            LINKS.append((rid, target))
+            out.append(f'<w:hyperlink r:id="{rid}">{_runs(m.group(1), True)}</w:hyperlink>')
+        else:
+            out.append(_runs(m.group(1), link))
+        at = m.end()
+    if not out:
+        return _runs(text, link)
+    if at < len(text):
+        out.append(_runs(text[at:], link))
+    return ''.join(out)
+
+def _runs(text, link=False):
     # tokenize on **bold**, *italic*/_italic_, `code`
     pattern = re.compile(r'(\*\*.+?\*\*|\*[^*]+?\*|_[^_]+?_|`[^`]+?`)')
     out = []
@@ -31,6 +80,7 @@ def runs(text):
         if b: props.append('<w:b/>')
         if i: props.append('<w:i/>')
         if c: props.append('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>')
+        if link: props.append('<w:color w:val="0563C1"/><w:u w:val="single"/>')
         rpr = f'<w:rPr>{"".join(props)}</w:rPr>' if props else ''
         out.append(f'<w:r>{rpr}<w:t xml:space="preserve">{esc(t)}</w:t></w:r>')
     return ''.join(out) or '<w:r><w:t/></w:r>'
@@ -74,15 +124,28 @@ def convert(md):
     return '\n'.join(body)
 
 def build(md, title):
+    LINKS.clear()
     parts = []
     if title:
         parts.append(para(title, 'Title'))
     parts.append(convert(md))
     body = '\n'.join(parts)
+    # The relationships namespace is declared only when the document has a hyperlink, so a
+    # document without one is unchanged.
+    rns = ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' if LINKS else ''
     document = f'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"{rns}>
 <w:body>{body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:bottom="1440" w:left="1440" w:right="1440"/></w:sectPr></w:body></w:document>'''
     return document
+
+def document_rels():
+    """The document's relationships part: the styles, and one external relationship per hyperlink
+    in the document build() last made."""
+    if not LINKS:
+        return DOC_RELS
+    extra = ''.join(f'\n<Relationship Id="{rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" '
+                    f'Target="{html.escape(url, quote=True)}" TargetMode="External"/>' for rid, url in LINKS)
+    return DOC_RELS.replace('\n</Relationships>', extra + '\n</Relationships>')
 
 STYLES = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -126,7 +189,7 @@ def main():
         z.writestr('_rels/.rels', RELS)
         z.writestr('word/document.xml', document)
         z.writestr('word/styles.xml', STYLES)
-        z.writestr('word/_rels/document.xml.rels', DOC_RELS)
+        z.writestr('word/_rels/document.xml.rels', document_rels())
     print(f'Wrote {outp}')
 
 if __name__ == '__main__':

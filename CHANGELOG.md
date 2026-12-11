@@ -2,6 +2,71 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.44 (2026-12-11)
+
+Links to sources (T22), and the memo's title (T20 Part B). Dan, 2026-12-11: "Can we also have a
+strong presumption that sources in memos are hyperlinked", and "Links are especially important for
+find cite". No Codex skill changed; the companion Codex version stays **1.7.11**.
+
+What was read before building: the one example memo in the app repository (a resumed run of
+2026-12-04), as counted for the ticket: 54 footnotes, 18 with an address, every one a bare address
+after the citation; no Markdown link; 28 cited authorities in its result.
+
+<!-- Part A (Find a Cite, claude-code/skills/find-cite/): its lines go here. -->
+
+`legal-research`, research memos:
+
+- **The rule.** The Draft, the call-in that weaves in gap-fill finds, and Finalize carry a LINKS
+  rule: every source linked where it is first cited in full, with one inline Markdown link on the
+  case name, or on the title of anything else, or on a statute's section cite; short forms, Id.
+  and supra not linked; the Table of Authorities row linked; no bare or angle-bracket address, no
+  link in a heading or a To/Date/Re block; the address copied from the source's URL line and never
+  written from memory or built. The old HYPERLINKS item (web sources required, an appended address
+  optional for cases and scholarship) is gone. Reading and gap-fill agents get the citation format
+  and a line asking for a plain-text citation with the address in `url`, not the LINKS rule, so
+  the citations code matches and the quotation check keys carry no link.
+- **Where addresses come from.** A cite-check verdict and a refutation vote carry `url`, the
+  address the lookup script printed. Survey candidates and readers carry `doi`; the Zotero sweep
+  returns a record's URL and DOI. The Draft's URL line shows a finding's web address, else the
+  doi.org address of its DOI, else nothing: a local path is never shown. The Finalize prompt's
+  cite-check results, gap-fill and read-after-drafting blocks show, under each authority, the best
+  address the run holds for it (opened, then lookup, then DOI, then search, then the question).
+- **The check, in code.** `held` is every address an agent of the run reported (survey, readers,
+  gap-fill, reads after drafting, later-history reads, verdicts, DOIs, and addresses in the
+  question); the Draft's own `citedAuthorities[].url` is not one. Two addresses are the same page
+  when they differ only in scheme, a leading www, case of the host, a final slash or punctuation,
+  a fragment, `%28`/`%29`; a CourtListener opinion page is its cluster id and a doi.org address its
+  DOI. Every inline link, angle-bracket address and bare address outside code spans and fenced
+  blocks is checked: one the run holds is kept as written, as is the Caselaw Access Project page
+  of a U.S. Reports cite the memo gives; anything else is taken out (an inline link keeps its
+  words, a bare address becomes "[address removed: not from this run's sources]") and listed.
+  Then each authority the finished memo cites is counted linked when a kept link before the
+  Table of Authorities has an address held for it, and otherwise given a reason: no address held,
+  Zotero record only, a local file, or held and not used (with the link).
+- **The block.** A 'Links to sources' paragraph, written by code, ends the Limits section (after
+  the unapplied-edits note), also when Finalize did not run. A removed link adds a coverage gap,
+  so the run ends `complete_with_limits`; unlinked sources alone do not change the exit state.
+- **The result** gains `counts.sourcesCited`, `sourcesLinked`, `sourcesUnlinked`, `linksRemoved`
+  (numbers) and a top-level `links: { unlinked: [{ citation, reason, url }], removed: [{ url,
+  before }] }`, with `reason` one of `no-address`, `zotero-only`, `local-file`, `not-used`.
+- **Title (T20 Part B).** The Draft is told that the memo's first line is a level-one heading
+  naming its subject, never "Memorandum", with any To/Date/Re block under it, and no link in either.
+- `check_memo_quotes.py` reads a memo with each inline link reduced to its words: a link's title
+  or address is never a quotation, citation, pin or short title, and a link on an article's
+  title or a reporter cite no longer hides the citation or the pin after it. Its summary's keys
+  and counts are unchanged. A test runs every memo fixture as written and in six linked forms
+  and requires the same summary, row for row.
+- `md2docx.py` writes a link to an http or https address as a Word hyperlink; any other link as
+  its words. A document with no link converts byte for byte as before.
+- `SKILL.md`: the links rule for hand edits and rescue agents, a delivery step that reports the
+  link counts and acts on removed and unused addresses, and the title rule.
+
+What it does not establish: that an address is the right page for the source it is attached to,
+or that it still answers. It establishes that each kept address was reported by an agent of the
+run (or is the listed Caselaw Access Project pattern for a cite the memo gives), and it counts the
+authorities the Draft declared it cited, as the finished memo still names them. Not tested
+against a live run.
+
 ## 1.6.43 (2026-12-11)
 
 `cite-check`: a citation-metadata finding keeps its identity in 'Since the last report' when the
