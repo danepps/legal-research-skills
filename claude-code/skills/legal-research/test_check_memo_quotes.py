@@ -1344,5 +1344,96 @@ check([q["quote"] for q in qs] == ["the [harbor][berth] master must file the rec
 _, qs = cmq.parse_memo('The court said "the `[harbor](https://example.org/h)` master"[^1]\n\n[^1]: *Alder v. Birch*, 411 F.3d 40, 41 (1st Cir. 2005).\n', {})
 check([q["quote"] for q in qs] == ["the `[harbor](https://example.org/h)` master"], "k: a link inside a code span is left as written (%s)" % [q["quote"] for q in qs])
 
+print("Codex third review of the merge (T18): identity the files state, or no source")
+HW = "the harbor closes when the bell rings"
+HOLDS, HOLDS_NOT = "Here " + HW + " and more." + FILLER, "Here nothing of the kind." + FILLER
+HQ1 = 'A "%s."[^1]\n\n' % HW
+st = lambda rows, n="n.1": (rows.get(n, {}).get("status"), rows.get(n, {}).get("sources"))
+# 1. a hereinafter name is the part's own source's, not a parenthetical's
+FR = [{"citation": "Fern v. Pines, 411 F.3d 40 (2005)", "file": "fern.txt"}, {"citation": "Rill v. Vane, 500 U.S. 80 (2007)", "file": "rill.txt"}]
+for label, texts, want in (("Rill holds the words", {"fern.txt": HOLDS_NOT, "rill.txt": HOLDS}, False), ("Fern holds them", {"fern.txt": HOLDS, "rill.txt": HOLDS_NOT}, True)):
+    out, rows = run_linked('A "first words"[^1] B "%s."[^2]\n\n[^1]: Fern v. Pines, 411 F.3d 40 (2005) [hereinafter Fern Order] (quoting Rill v. Vane, 500 U.S. 80 (2007)).\n'
+                           "[^2]: Fern Order at 12.\n" % HW, FR, texts)
+    check(ok7(rows.get("n.2", {})) == want and rows.get("n.2", {}).get("sources") == ["411 F.3d 40"],
+          "1: 'Fern Order' after '(quoting Rill ...)' is Fern alone, %s: %s (%s)" % (label, "verbatim" if want else "not verbatim", st(rows, "n.2")))
+out, rows = run_linked('A "first words"[^1] B "%s."[^2]\n\n[^1]: Marbury v. Madison, 5 U.S. (1 Cranch) 137 (1803) [hereinafter Marbury Opinion].\n[^2]: Marbury Opinion at 170.\n' % HW,
+                       [{"citation": "Marbury v. Madison, 5 U.S. (1 Cranch) 137 (1803)", "file": "m.txt"}], {"m.txt": HOLDS})
+check(ok7(rows.get("n.2", {})), "1: a name after a nominative-reporter cite is still learned (%s)" % (st(rows, "n.2"),))
+# a filed paper's own parenthetical (its date) stays part of what the name is learned for
+BRS = [{"citation": "Brief for Respondent, Fern v. Pines, No. 04-1234 (1st Cir. May 2, 2004)", "file": "may.txt"},
+       {"citation": "Brief for Respondent, Fern v. Pines, No. 04-1234 (1st Cir. July 9, 2004)", "file": "jul.txt"}]
+out, rows = run_linked('A "first words"[^1] B "%s."[^2]\n\n[^1]: Brief for Respondent, Fern v. Pines, No. 04-1234 (1st Cir. May 2, 2004) [hereinafter Resp. Br.].\n'
+                       "[^2]: Resp. Br. at 3.\n" % HW, BRS, {"may.txt": HOLDS, "jul.txt": HOLDS_NOT})
+check(ok7(rows.get("n.2", {})), "1: a name given to the May brief is the May brief, its date read (%s)" % (st(rows, "n.2"),))
+# 2. "Brief of Appellee in Fern v. Pines, 411 F.3d 40" is the brief, not the opinion
+OPN = [{"citation": "Fern v. Pines, 411 F.3d 40 (1st Cir. 2005)", "file": "op.txt"}]
+out, rows = run_manifest(HQ1 + "[^1]: Brief of Appellee in Fern v. Pines, 411 F.3d 40 (2005).\n", OPN, {"op.txt": HOLDS})
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "2: a brief named 'in' its case is not checked against the opinion (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Brief of Appellee in Fern v. Pines, 411 F.3d 40 (2005).\n",
+                         [{"citation": "Brief of Appellee, Fern v. Pines, 411 F.3d 40 (2005)", "file": "br.txt"}], {"br.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "2: and it takes the brief kept as 'Brief of Appellee, Fern v. Pines' (%s)" % (st(rows),))
+check(cmq.is_filed("Brief of Appellee in Fern v. Pines, 411 F.3d 40") and not cmq.is_filed("In re Lark, 411 F.3d 40") and not cmq.is_filed("Brief v. Jones, 411 F.3d 40"),
+      "2: 'Brief ... in Fern v. Pines' is a paper; 'In re Lark' and 'Brief v. Jones' are cases")
+# 3. a date in a paper's title is a date, not a pin; docket numbers must agree
+LET = [{"citation": "Letter dated May 3, 2023, Fern v. Pines, No. 22-8 (D. Me. 2023)", "file": "l3.txt"}]
+out, rows = run_manifest(HQ1 + "[^1]: Letter dated May 19, 2023, Fern v. Pines, No. 22-8 (D. Me. 2023).\n", LET, {"l3.txt": HOLDS})
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "3: the May 19 letter does not take the May 3 letter (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Letter dated May 3, 2023, Fern v. Pines, No. 22-8 (D. Me. 2023).\n", LET, {"l3.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "3: the May 3 letter takes it (%s)" % (st(rows),))
+ORD = [{"citation": "Order, Fern v. Pines, No. 22-1, 411 F.3d 40 (2005)", "file": "o1.txt"}]
+out, rows = run_manifest(HQ1 + "[^1]: Order, Fern v. Pines, No. 23-9, 411 F.3d 40 (2005).\n", ORD, {"o1.txt": HOLDS})
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "3: an order in docket 23-9 does not take the one in 22-1, both at 411 F.3d 40 (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Order, Fern v. Pines, No. 22-1, 411 F.3d 40 (2005).\n", ORD, {"o1.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "3: the order in docket 22-1 takes it (%s)" % (st(rows),))
+check(cmq.filed_ident("Pretrial Order No. 5, Fern v. Pines")[4] == frozenset() and cmq.filed_ident("ECF No. 45, Fern v. Pines, No. 22-66")[4] == frozenset({"2266"})
+      and cmq.filed_ident("ECF No. 45-2, Fern v. Pines, No. 22-66")[4] == frozenset({"2266"}),
+      "3: a paper's own number and a docket entry are not docket numbers")
+# 4. subsequent history spelled out; checkedAgainst names the copy's own citation
+PO = [{"citation": "Pine v. Oak, 300 F. Supp. 3d 10, affirmed, 920 F.3d 5 (1st Cir. 2019)", "file": "po.txt"}]
+out, rows = run_manifest(HQ1 + "[^1]: Oak v. Elm, 920 F.3d 5, 7 (1st Cir. 2019).\n", PO, {"po.txt": HOLDS})
+check(not ok7(rows.get("n.1", {})), "4: 'affirmed, 920 F.3d 5' in a copy's citation does not make it the affirmance (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Pine v. Oak, 300 F. Supp. 3d 10, 12 (D. Me. 2018).\n", PO, {"po.txt": HOLDS})
+check(ok7(rows.get("n.1", {})) and str(rows["n.1"].get("checkedAgainst")).startswith("Pine v. Oak, 300 F. Supp. 3d 10, affirmed"),
+      "4: the lower court's own cite reaches it, and checkedAgainst names the copy's citation (%s)" % rows.get("n.1", {}).get("checkedAgainst"))
+for phrase in ("affirmed", "reversed", "affirming", "reversing", "certiorari denied", "rehearing denied", "rehearing en banc denied", "vacated in part"):
+    check(cmq.HISTORY.split("Pine v. Oak, 300 F. Supp. 3d 10, %s, 920 F.3d 5" % phrase, maxsplit=1)[0] == "Pine v. Oak, 300 F. Supp. 3d 10",
+          "4: ', %s,' begins subsequent history" % phrase)
+check(cmq.HISTORY.split("Reversed Polarity, 12 Example L. Rev. 100", maxsplit=1)[0] == "Reversed Polarity, 12 Example L. Rev. 100",
+      "4: a title's own word with no comma before it is not history")
+# 5. the title a note names at a shared cite must be the title the copy was kept under
+TN = [{"citation": "Harbor Tidal Notice, 88 Fed. Reg. 7711 (Jan. 3, 2023)", "file": "n1.txt"}]
+out, rows = run_manifest(HQ1 + "[^1]: *Correction to Harbor Tidal Notice*, 88 Fed. Reg. 7711, 7712 (Feb. 9, 2023).\n", TN, {"n1.txt": HOLDS})
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "5: the correction named, the notice kept alone at its page: no source (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: *Harbor Tidal Notice*, 88 Fed. Reg. 7711, 7712 (Jan. 3, 2023).\n",
+                         [{"citation": "Correction to Harbor Tidal Notice, 88 Fed. Reg. 7711 (Feb. 9, 2023)", "file": "n2.txt"}], {"n2.txt": HOLDS})
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "5: the notice named, the correction kept alone: no source (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: *Harbor Tidal Notice*, 88 Fed. Reg. 7711, 7712 (Jan. 3, 2023).\n", TN, {"n1.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "5: the notice named and kept: verbatim (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Avery Cole, *Tides, Bells, and Harbors*, 12 Example L. Rev. 100, 104 (2001).\n",
+                         [{"citation": "Avery Cole, Tides, Bells, and Harbors, 12 Example L. Rev. 100 (2001)", "file": "a.txt"}], {"a.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "5: a kept title with commas in it is still that title (%s)" % (st(rows),))
+# 6. a reference definition only where a renderer reads one
+SV = [{"citation": "North Survey, https://harbor.example/Surveys/N", "url": "https://harbor.example/Surveys/N", "file": "north.txt"},
+      {"citation": "South Survey, https://harbor.example/Surveys/S", "url": "https://harbor.example/Surveys/S", "file": "south.txt"}]
+SV_TX = {"north.txt": HOLDS, "south.txt": HOLDS_NOT}
+out, rows = run_linked(HQ1 + "[^1]: [Minutes], https://harbor.example/Surveys/S.\nThe minutes record it.\n[Minutes]: https://harbor.example/Surveys/N\n", SV, SV_TX)
+check(not ok7(rows.get("n.1", {})) and rows["n.1"].get("sources") == ["South Survey, https://harbor.example/Surveys/S"],
+      "6: '[Minutes]: ...' on a paragraph's continuation line defines nothing (%s)" % (st(rows),))
+out, rows = run_linked(HQ1 + "[^1]: [Minutes].\n\n[Minutes]: https://harbor.example/Surveys/N\n", SV, SV_TX)
+check(ok7(rows.get("n.1", {})), "6: after a blank line it is a definition (%s)" % (st(rows),))
+_, ds = cmq.delink("[a]: https://x.example/a\n[b]: https://x.example/b\ntext [b]\n")
+check(ds[:2] == ["https://x.example/a", "https://x.example/b"], "6: a definition right after another is one (%s)" % ds)
+_, ds = cmq.delink("## Sources\n[a]: https://x.example/a\ntext [a]\n")
+check(ds[:1] == ["https://x.example/a"], "6: a definition right after a heading is one (%s)" % ds)
+_, ds = cmq.delink("Some words.\n[a]: https://x.example/a\ntext [a]\n")
+check(ds == [], "6: one right after a paragraph's line is not (%s)" % ds)
+# 7. an address's path keeps its case
+out, rows = run_linked(HQ1 + "[^1]: North Survey, https://harbor.example/surveys/n.\n", SV[:1], {"north.txt": HOLDS})
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "7: '/surveys/n' does not reach the copy kept from '/Surveys/N' (%s)" % (st(rows),))
+out, rows = run_linked(HQ1 + "[^1]: North Survey, HTTPS://Harbor.Example/Surveys/N.\n", SV[:1], {"north.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "7: the scheme and host compare in any case (%s)" % (st(rows),))
+check(cmq.norm_url("HTTPS://Harbor.Example/A/B?Q=1.") == "https://harbor.example/A/B?Q=1" and cmq.norm_url("www.Example.org/P/") == "www.example.org/P",
+      "7: norm_url lowercases the scheme and host only")
+
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

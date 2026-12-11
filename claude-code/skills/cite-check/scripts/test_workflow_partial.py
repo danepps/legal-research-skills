@@ -236,11 +236,14 @@ with tempfile.TemporaryDirectory() as td:
     # rechecked, never resolved at a guessed note
     check(("quote", 2) in kinds(d["not_rechecked"]) and not d["resolved"] and kinds(d["still_open"]) == [("form", "n.3")],
           "one shared finding moves nothing: the fixed quotation at old note 2 is not rechecked (%s / %s)" % (kinds(d["not_rechecked"]), kinds(d["still_open"])))
-    # two findings at old notes 2 and 4 now at 3 and 5, both moved by one: the draft was renumbered
+    # two findings at old notes 2 and 4 now at 3 and 5, both moved by one: still no renumbering is
+    # inferred (third review of the merge: a draft that repeats two complaints need not repeat them
+    # in either report), so the fixed quotations at old notes 2 and 4, which this run did not read
+    # under those numbers, are not rechecked
     part35 = run(args2, **footnotes_args(ex2, 3, 5))
     d, _ = diff(fi, part35["findingsExport"])
-    check(kinds(d["resolved"]) == [("quote", 2), ("quote", 4)] and kinds(d["still_open"]) == [("form", "n.3"), ("form", "n.5")],
-          "two findings moved alike: the fixed quotations at old notes 2 and 4 resolve at notes 3 and 5 (%s / %s)" % (kinds(d["resolved"]), kinds(d["still_open"])))
+    check(not d["resolved"] and {("quote", 2), ("quote", 4)} <= set(kinds(d["not_rechecked"])) and kinds(d["still_open"]) == [("form", "n.3"), ("form", "n.5")],
+          "two findings moved alike infer no renumbering: the fixed quotations at old notes 2 and 4 are not rechecked (%s / %s)" % (kinds(d["not_rechecked"]), kinds(d["still_open"])))
     d, _ = diff(fi, run(args2)["findingsExport"])
     check(kinds(d["resolved"]) == [("quote", 1), ("quote", 2), ("quote", 3), ("quote", 4), ("quote", 6)] and not d["not_rechecked"],
           "a complete whole-draft re-run of the edited draft resolves every fixed quotation, as before")

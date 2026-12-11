@@ -26,8 +26,12 @@
 //                     characters (key with "harv"), a "confirm:" note (key with "federalism") and an
 //                     untagged finding (key with "cal l rev"); the verify agent returns one evidenced
 //                     metadata finding (META_VERIFY_TEXT, also written in test_workflow_metadata_items.py)
+//   custom            (third review of the merge) the segment and verify agents return what the
+//                     JSON in HARNESS_CUSTOM says: {resolutions: {id: {footnote, quote, source,
+//                     pincite}}, verdicts: {id: {...verdict fields}}, metadataFindings: [text]}
 import fs from 'node:fs'
 const [,, wfPath, argsPath, scenario = 'baseline'] = process.argv
+const CUSTOM = scenario === 'custom' ? JSON.parse(process.env.HARNESS_CUSTOM || '{}') : {}
 const src = fs.readFileSync(wfPath, 'utf8').replace(/^export const meta/m, 'const meta')
 const fn = new Function('args', 'budget', 'agent', 'parallel', 'phase', 'log', 'pipeline', 'workflow', `return (async () => { ${src} })()`)
 // (T14) workflow({ scriptPath }): runs a child script (a data module from workflow_data.py) the
@@ -90,6 +94,7 @@ async function agent(prompt, opts) {
     const retry = prompt.startsWith('RETRY')
     // 2026-11-12 scenarios: a first pass that drops every id, or that leaves a bare "Id." the
     // ledger can resolve (n.2's "See id. at 436" -> McCulloch), or one it cannot (n.5 has no Id.)
+    if (scenario === 'custom') return { resolutions: units.filter((id) => CUSTOM.resolutions[id]).map((id) => ({ id, kind: 'secondary', ...CUSTOM.resolutions[id] })) }
     if (scenario === 'segment-missing' && !retry) return { resolutions: [] }
     if (scenario === 'segment-id') return { resolutions: units.map((id) => ({ id, footnote: 2, quote: 'q', source: 'Id. at 436', kind: 'unknown', pincite: '436' })) }
     if (scenario === 'segment-id-stuck') return { resolutions: units.map((id) => ({ id, footnote: 5, quote: 'q', source: 'Id.', kind: 'unknown', pincite: '' })) }
@@ -119,9 +124,12 @@ async function agent(prompt, opts) {
     const key = prompt.match(/SOURCE-BUNDLE KEY \(echo it back exactly\): (.+)/)[1].trim()
     const qids = ids(prompt, /\[id (\d+)\]/)
     const sids = ids(prompt, /\[support id (\d+)\]/)
+    if (scenario === 'custom') return { sourceKey: key, sourceIdentified: 'https://journal.example/arbor', fetchBasis: 'direct-full-text',
+      metadataFindings: (CUSTOM.metadataFindings || []).map((text) => ({ text, differs: true })),
+      verdicts: qids.map((id) => ({ id, verdict: 'verbatim', severity: 'low', basis: 'direct-full-text', ...((CUSTOM.verdicts || {})[id] || {}) })), supportVerdicts: [] }
     return { sourceKey: key, sourceIdentified: 'CourtListener', fetchBasis: 'authoritative-reproduction',
       ...(scenario === 'metadata' ? { metadataFindings: [{ text: META_VERIFY_TEXT, differs: true }] } : {}),
-      verdicts: qids.map((id) => ({ id, verdict: scenario === 'sweep' ? 'unverifiable' : 'verbatim', severity: 'low', basis: 'authoritative-reproduction' })),
+      verdicts: qids.map((id) => ({ id, verdict: scenario === 'sweep' ? 'unverifiable' : 'verbatim', severity: 'low', basis: 'authoritative-reproduction', ...(scenario === 'metadata' ? { pinciteFinding: 'pin confirmed at 431' } : {}) })),
       supportVerdicts: sids.map((id) => ({ ...supportVerdict(id), sourceKey: scenario === 'bad-results' ? 'wrong-source' : key })) }
   }
   if (L.startsWith('support-tail') || L.startsWith('support')) {

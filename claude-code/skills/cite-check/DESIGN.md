@@ -274,20 +274,31 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   `coverage.metadata.checked` lists its source (the existence pass compared that citation with
   the source's own record on the web this run; a local-copy or Zotero match does not count), on
   a whole-draft run as on a partial one, and a verify-pass one (a pin, a parenthetical) only
-  when `coverage.metadata.verified` lists that occurrence, {source, footnote, pin}: a verify
-  agent judged a quotation from that source at that footnote this run (an article cited without
-  a quotation gets no verify agent, re-checking its existence does not look at its pin, a
-  quotation at note 1 says nothing about the pin at note 20, and a local or Zotero sweep match,
-  in that work or another, judges no pin and is left out); a current file without that list
-  resolves no verify-pass finding. On a partial pass, any finding whose footnote is outside the
-  chosen notes is "not rechecked", whether or not the current file still reports its key, unless
-  two or more findings both files report, each the only one of its key, moved by the same number
-  of notes (a renumbered draft; one repeated complaint is no evidence). Which earlier finding a
-  current one is (second review of the merge): the same label at the same place, else the same
-  `field` there (the element the workflow says the line is about), else the same label elsewhere;
-  never shared words or file order. An earlier item that cannot be tied to a current one while
+  when `coverage.metadata.verified` lists that quotation, {source, footnote, pin, quoteHash}
+  (third review of the merge): a verify agent affirmatively judged the pin of the same
+  quotation, its normalised words hashed, at that footnote this run. The exported finding
+  carries the footnote, pin and hash of the quotation the agent's line names (by its pin, else
+  by the quotation's words); when a batch holds several quotations of the source and the line
+  cannot be tied to exactly one, it carries none and is never resolved. An `Id.` quotation is
+  recorded at the `Id.` note's own footnote. An article cited without a quotation gets no verify
+  agent, re-checking its existence does not look at its pin, a quotation at note 1 or a
+  replacement quotation at the same pin says nothing about this one, a pin found unverifiable or
+  left unjudged is not an entry, and a local or Zotero sweep match judges no pin and is left
+  out; a current file without that list, or a finding without a pin or hash, resolves nothing.
+  No renumbering is inferred (third review): a draft that repeats a complaint at several notes
+  need not repeat it in either report, so findings that seem to have moved alike prove nothing,
+  and an earlier finding is judged at its own footnote number; on a partial pass, one whose
+  footnote is outside the chosen notes is "not rechecked". Which earlier finding a current one
+  is (second review of the merge): the same label at the same place, else the same `field`
+  there (the element the workflow says the line is about), else the same label elsewhere; never
+  shared words or file order, and never two items that both give a pin (or a quotation hash)
+  that differs. An item to confirm with no field therefore stands for an earlier finding only
+  when it has that finding's words. An earlier item that cannot be tied to a current one while
   some current item of the key stays untied is "not rechecked", so a reworded complaint shows
-  twice (still open and not rechecked) rather than resolving the wrong one. A finding whose draft text was edited
+  twice (still open and not rechecked) rather than resolving the wrong one. Two earlier items
+  that differ in any field (two pins under one label) are both kept, and a conservation check
+  puts every earlier item in exactly one list (in use, an item that would fall out is listed as
+  not rechecked). A finding whose draft text was edited
   (a corrected quotation or cite) has no key in common with what a partial pass checked, so only
   a complete whole-draft run (`all`) resolves it.
 

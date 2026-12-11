@@ -705,12 +705,14 @@ support, findings, spend, … }`.
   `coverage` (1.6.38), `support.read` and `history.cases` say what it checked. Everything else is
   listed as "not rechecked", never resolved: on a partial pass, every finding outside the chosen
   notes; support findings when this run's support pass did not run or did not read that unit; a
-  verify-pass metadata finding (a pin, a parenthetical) unless this run's verify pass judged a
-  quotation from that source at that footnote, pin included (an article cited without a
-  quotation gets none, and a quotation at another note says nothing about this one); an earlier
-  finding when the current run reports a reworded item on the same source that the diff cannot
-  tie to it. The diff never pairs findings by shared words, and treats the draft as renumbered
-  only when two or more findings moved by the same number of notes.
+  verify-pass metadata finding (a pin, a parenthetical) unless this run's verify pass judged the
+  pin of the same quotation (same source, footnote, pin and quotation hash) at that footnote (an
+  article cited without a quotation gets none, a quotation at another note or another quotation
+  at the same pin says nothing about this one, and a finding with no pin or quotation hash is
+  never resolved); an earlier finding when the current run reports a reworded item on the same
+  source that the diff cannot tie to it. The diff never pairs findings by shared words, never
+  pairs two items whose pins differ, and infers no renumbering: an earlier finding is judged at
+  its own footnote number. Every earlier item comes out in exactly one list.
   Save the whole `findings` object, `coverage` included: a current file without it resolves
   nothing but support, history and treatment items. Insert that block into the report
   immediately after the TL;DR, before section A. Lead the deliver message with its counts (new,

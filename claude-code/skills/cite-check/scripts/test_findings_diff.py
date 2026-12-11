@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("fd", os.path.join(HERE, "findings_diff.py"))
 fd = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fd)
+fd.STRICT = True  # every diff below must account for every earlier item (conservation check)
 fails = 0
 
 
@@ -284,7 +285,8 @@ check("legacy: unmatched, it is not rechecked on a complete whole-draft run as o
 print("the pass is part of a metadata finding's identity (1.6.43, after review)")
 EX = {"kind": "metadata", "pass": "existence", "sourceKey": SK, "footnote": 8, "label": "[%s] Draft gives (1990); the journal's page says 1991. [source: https://example.org/a]" % SK}
 EX2 = dict(EX, label="[%s] Draft gives author 'Avery Kole'; the journal's page says 'Avery Cole'. [source: https://example.org/a]" % SK)
-VF = {"kind": "metadata", "pass": "verify", "sourceKey": SK, "footnote": 10, "label": "Pincite 205 is outside the article, which ends at 180. [source: https://example.org/a.pdf]"}
+VF = {"kind": "metadata", "pass": "verify", "sourceKey": SK, "footnote": 10, "pin": "205", "quoteHash": "0a1b2c3d4e5f",
+      "label": "Pincite 205 is outside the article, which ends at 180. [source: https://example.org/a.pdf]"}
 check("pass: a verify-pass finding and an existence-pass finding on one source have different keys", fd.key_of(VF) != fd.key_of(EX))
 check("pass: the existence-pass key is the key an older bracketed-prefix finding had",
       fd.key_of(EX) == fd.key_of({"kind": "metadata", "label": EX["label"]}) == fd.key_of(dict(M1, find="anything")))
@@ -382,7 +384,7 @@ check("renumbered: both moves are listed, 10 to 11 and 20 to 21 (%s)" % [(a.get(
 _, _, dr5 = run_files([V10, V20], [dict(VF, footnote=11)], dict(PQ, footnotes=[11]))
 check("renumbered: one reported again under a new number, the other not read: one carried, not two (%s)" % {k: len(v) for k, v in dr5.items()},
       len(dr5["still_open"]) == 1 and len(dr5["not_rechecked"]) == 1)
-VER = lambda *notes: [{"source": SK, "footnote": n} for n in notes]
+VER = lambda *notes, pin="205", qh="0a1b2c3d4e5f": [{"source": SK, "footnote": n, "pin": pin, "quoteHash": qh} for n in notes]
 WHOLE_V = dict(WHOLE, metadata={"all": True, "verified": VER(10, 20, 30)})
 _, _, dr6 = run_files([V10, V20], [V10], WHOLE_V)
 check("whole draft: one of the two reported again, the other's pin checked again and not reported: resolved (%s)" % {k: len(v) for k, v in dr6.items()},
@@ -441,7 +443,7 @@ check("place: two earlier items with the current one's field: no pair, both not 
       len(db6f["not_rechecked"]) == 2 and not db6f["resolved"])
 # a finding renumbered from note 10 to note 12, beside another complaint on the source at note 20:
 # the current item stands for the earlier one with its label, so the note-20 item is the one left
-V310 = dict(VF, footnote=20, label="Pincite 310 is outside the article, which ends at 180. [source: https://example.org/a.pdf]")
+V310 = dict(VF, footnote=20, pin="310", quoteHash="9f8e7d6c5b4a", label="Pincite 310 is outside the article, which ends at 180. [source: https://example.org/a.pdf]")
 V12 = dict(VF, footnote=12)
 P12 = {"partial": True, "footnotes": [12], "metadata": {"all": False, "checked": []}}
 fnl = lambda items: [(i["footnote"], i["label"][:11]) for i in items]
@@ -451,7 +453,7 @@ for name, prev_items in (("in file order", [V10, V310]), ("reversed", [V310, V10
     check("label: renumbered 10 to 12, %s, note 20 not read: the note-20 item carried, the pair renumbered from 10 (%s, %s)" % (name, fnl(dl1["not_rechecked"]), mv(dl1)),
           fnl(dl1["not_rechecked"]) == [(20, "Pincite 310")] and fnl(dl1["still_open"]) == [(12, "Pincite 205")] and not dl1["resolved"]
           and mv(dl1) == [(10, 12)])
-    _, _, dl2 = run_files(prev_items, [V12], {"partial": False, "metadata": {"all": True, "checked": [], "verified": VER(12, 20)}})
+    _, _, dl2 = run_files(prev_items, [V12], {"partial": False, "metadata": {"all": True, "checked": [], "verified": VER(12) + VER(20, pin="310", qh="9f8e7d6c5b4a")}})
     check("label: the same on a whole-draft run: the note-20 item resolved (%s)" % fnl(dl2["resolved"]),
           fnl(dl2["resolved"]) == [(20, "Pincite 310")] and not dl2["not_rechecked"])
 _, _, dl5 = run_files([V10, dict(VF, footnote=11), V310], [V12, dict(VF, footnote=14)], dict(P12, footnotes=[12, 14]))
@@ -462,7 +464,7 @@ check("label: two renumbered items with one label each stand for their own earli
 _, _, dl3 = run_files([V10, V310], [dict(V12, label="The pin falls outside the article. [source: https://example.org/a.pdf]")],
                       {"partial": False, "metadata": {"all": True, "verified": VER(10, 12, 20)}})
 check("label: no place and no label match: no pair, no move, both earlier items not rechecked (%s, %s)" % (fnl(dl3["not_rechecked"]), mv(dl3)),
-      fnl(dl3["not_rechecked"]) == [(10, "Pincite 205"), (20, "Pincite 310")] and not mv(dl3) and not dl3["resolved"])
+      sorted(fnl(dl3["not_rechecked"])) == [(10, "Pincite 205"), (20, "Pincite 310")] and not mv(dl3) and not dl3["resolved"])
 # the same label is the same complaint; a different complaint at the current item's place is not
 _, _, dl4 = run_files([V10, dict(V310, footnote=12)], [V12], P12)
 check("label: the earlier item with the current item's words is its pair, not another complaint at its place (%s)" % fnl(dl4["not_rechecked"]),
@@ -510,15 +512,14 @@ print("Codex review of the merge (T19)")
 check("3b: with metadata.verified, a verify-pass finding on a source the verify pass did not read is not covered, even with all true",
       not fd.covered({"metadata": {"all": True, "checked": [SK], "verified": [{"source": "robin hart another title", "footnote": 10}]}}, VF))
 check("3b: and one on a source it read at the finding's own footnote is covered",
-      fd.covered({"metadata": {"all": False, "checked": [], "verified": [{"source": SK, "footnote": 10}]}}, VF))
+      fd.covered({"metadata": {"all": False, "checked": [], "verified": VER(10)}}, VF))
 check("3b: metadata.verified does not touch an existence-pass finding",
       fd.covered({"metadata": {"all": False, "checked": [SK], "verified": []}}, EX))
 # (c), second review: what was compared is one occurrence (footnote and pin), not the source
 check("c: a quotation verified at note 1 of the same article does not cover the pin finding at note 10",
       not fd.covered({"metadata": {"verified": [{"source": SK, "footnote": 1, "pin": "105"}]}}, VF))
 check("c: a pin finding that gives its pin is covered only by that pin at its note",
-      not fd.covered({"metadata": {"verified": [{"source": SK, "footnote": 10, "pin": "105"}]}}, dict(VF, pin="205"))
-      and fd.covered({"metadata": {"verified": [{"source": SK, "footnote": 10, "pin": "205"}]}}, dict(VF, pin="205")))
+      not fd.covered({"metadata": {"verified": VER(10, pin="105")}}, VF) and fd.covered({"metadata": {"verified": VER(10)}}, VF))
 check("c: the source-level list an earlier build wrote (bare ledger keys) covers nothing",
       not fd.covered({"metadata": {"verified": [SK]}}, VF))
 check("c: a verify-pass finding with no footnote cannot be placed and is not covered",
@@ -542,18 +543,20 @@ check("b: one shared finding from note 20 to note 4 moves nothing: the quotation
 QG = {"kind": "form", "footnote": 25, "find": "Birch v. Vale", "problem": "short form before the full cite"}
 P49 = dict(P4, footnotes=[4, 9], form={"all": False})
 _, _, d3s = run_files([QA, QF20, QG], [dict(QF20, footnote=4), dict(QG, footnote=9)], P49)
-check("b: two findings at notes 20 and 25 now at 4 and 9 (the draft renumbered by 16): the quotation the run checked at note 4 resolves (%s)" % {k: len(v) for k, v in d3s.items()},
-      [i["kind"] for i in d3s["resolved"]] == ["quote"] and not d3s["not_rechecked"])
+# (third review: no renumbering is inferred, however many findings moved alike; the draft may
+# repeat them at both notes, and a finding is judged at its own number)
+check("b: two findings at notes 20 and 25 now at 4 and 9: still no move inferred, the quotation at note 20 not rechecked (%s)" % {k: len(v) for k, v in d3s.items()},
+      [i["kind"] for i in d3s["not_rechecked"]] == ["quote"] and not d3s["resolved"])
 _, _, d3d = run_files([QA, QF20, QG], [dict(QF20, footnote=4), dict(QG, footnote=8)], dict(P49, footnotes=[4, 8]))
 check("b: two findings that moved by different numbers move nothing (%s)" % {k: len(v) for k, v in d3d.items()},
       [i["kind"] for i in d3d["not_rechecked"]] == ["quote"] and not d3d["resolved"])
 VMOVE = dict(VF, footnote=20)
-_, _, d3v = run_files([QF20, QG, VMOVE], [dict(QF20, footnote=4), dict(QG, footnote=9)], dict(P49, metadata={"all": False, "verified": [{"source": SK, "footnote": 4}]}))
-check("c: renumbered by 16, a verify-pass finding at old note 20 is judged at note 4, where its quotation was verified: resolved (%s)" % {k: len(v) for k, v in d3v.items()},
-      [i["kind"] for i in d3v["resolved"]] == ["metadata"] and not d3v["not_rechecked"])
-_, _, d3vn = run_files([QF20, QG, VMOVE], [dict(QF20, footnote=4), dict(QG, footnote=9)], dict(P49, metadata={"all": False, "verified": [{"source": SK, "footnote": 20}]}))
-check("c: the same with the quotation verified at a note 20 of the new draft: not rechecked (%s)" % {k: len(v) for k, v in d3vn.items()},
-      [i["kind"] for i in d3vn["not_rechecked"]] == ["metadata"] and not d3vn["resolved"])
+_, _, d3v = run_files([QF20, QG, VMOVE], [dict(QF20, footnote=4), dict(QG, footnote=9)], dict(P49, metadata={"all": False, "verified": VER(4)}))
+check("c: two findings moved by 16, a verify-pass finding at old note 20, its quotation verified at note 4: not rechecked (no move inferred) (%s)" % {k: len(v) for k, v in d3v.items()},
+      [i["kind"] for i in d3v["not_rechecked"]] == ["metadata"] and not d3v["resolved"])
+_, _, d3vn = run_files([QF20, QG, VMOVE], [dict(QF20, footnote=4), dict(QG, footnote=9)], dict(P49, footnotes=[4, 9, 20], metadata={"all": False, "verified": VER(20)}))
+check("c: the same with that quotation verified at note 20 of the new draft and note 20 read: judged at its own number, resolved (%s)" % {k: len(v) for k, v in d3vn.items()},
+      [i["kind"] for i in d3vn["resolved"]] == ["metadata"] and not d3vn["not_rechecked"])
 VL = dict(VF, label="Year is 1990, the article says 1991.")
 _, _, d3l = run_files([QA, dict(VL, footnote=20), dict(VL, footnote=25)], [dict(VL, footnote=4), dict(VL, footnote=9)], dict(P49, metadata={"all": False, "verified": []}))
 check("b: one label at two notes before and two others now pairs only by guess, so it is no evidence of a move: the quotation at note 20 not rechecked (%s)" % {k: len(v) for k, v in d3l.items()},
@@ -619,6 +622,92 @@ check("e: (fixture) the long label's 1.6.41 key differs from the label key cut a
 _, _, d17l = run_files([O17L], [dict(N17, label=LONG)], W4M)
 check("e: a long 1.6.41 label and the identical finding now: one finding, still open, not new and resolved (%s)" % {k: len(v) for k, v in d17l.items()},
       len(d17l["still_open"]) == 1 and not d17l["new"] and not d17l["resolved"])
+
+print("Codex third review of the merge (T19)")
+AK3 = "arbor harbor article"
+lp = lambda items: [(i.get("footnote"), i.get("pin")) for i in items]
+# 8: a verify-pass finding resolves only on an entry for the same quotation (source, footnote, pin, hash)
+A8 = {"kind": "metadata", "pass": "verify", "sourceKey": AK3, "footnote": 1, "pin": "105", "quoteHash": "aaaa1111", "label": "Pin 105 exceeds the last page."}
+ENT = lambda **kw: dict({"source": AK3, "footnote": 1, "pin": "105", "quoteHash": "aaaa1111"}, **kw)
+W8 = lambda *es: {"partial": False, "metadata": {"all": True, "verified": list(es)}}
+_, _, d8 = run_files([A8], [], W8(ENT()))
+check("8: the same quotation (source, note, pin, hash) judged again and not reported: resolved (%s)" % lp(d8["resolved"]), lp(d8["resolved"]) == [(1, "105")])
+_, _, d8b = run_files([A8], [], W8(ENT(quoteHash="bbbb2222")))
+check("8: a replacement quotation at the same note and pin (another hash): not rechecked (%s)" % lp(d8b["not_rechecked"]),
+      lp(d8b["not_rechecked"]) == [(1, "105")] and not d8b["resolved"])
+_, _, d8c = run_files([{k: v for k, v in A8.items() if k != "pin"}], [], W8(ENT()))
+check("8: an earlier finding with no structured pin is never resolved (%s)" % d8c["resolved"], not d8c["resolved"] and len(d8c["not_rechecked"]) == 1)
+_, _, d8d = run_files([{k: v for k, v in A8.items() if k != "quoteHash"}], [], W8(ENT()))
+check("8: an earlier finding with no quotation hash is never resolved (%s)" % d8d["resolved"], not d8d["resolved"] and len(d8d["not_rechecked"]) == 1)
+_, _, d8e = run_files([A8], [], W8({k: v for k, v in ENT().items() if k != "quoteHash"}))
+check("8: an entry without a quotation hash resolves nothing", not d8e["resolved"])
+_, _, d8f = run_files([A8], [], W8(ENT(pin="804")))
+check("8: an entry for another pin at the note resolves nothing", not d8f["resolved"])
+check("8: a finding with no pin is not resolved even by an entry with no pin",
+      not fd.covered({"metadata": {"verified": [{k: v for k, v in ENT().items() if k != "pin"}]}}, {k: v for k, v in A8.items() if k != "pin"}))
+check("8: nor one with no hash by an entry with no hash",
+      not fd.covered({"metadata": {"verified": [{k: v for k, v in ENT().items() if k != "quoteHash"}]}}, {k: v for k, v in A8.items() if k != "quoteHash"}))
+check("8: the hash compares case-blind (both written by the workflow)",fd.covered({"metadata": {"verified": [ENT(quoteHash="AAAA1111")]}}, A8))
+# 9: two earlier items that differ only in their pin are both kept; pairing never crosses pins
+A9 = {"kind": "metadata", "pass": "verify", "sourceKey": AK3, "footnote": 1, "label": "Pincite falls outside the article"}
+P9 = {"partial": True, "footnotes": [1], "metadata": {"all": False, "verified": []}}
+_, _, d9 = run_files([dict(A9, pin="105"), dict(A9, pin="804")], [], P9)
+check("9: one label at one note, pins 105 and 804, nothing now: both not rechecked (%s)" % lp(d9["not_rechecked"]),
+      sorted(lp(d9["not_rechecked"])) == [(1, "105"), (1, "804")])
+_, _, d9s = run_files([dict(A9, pin="105"), dict(A9, pin="804")], [dict(A9, pin="804")], P9)
+check("9: the 804 item reported again: it stands for the earlier 804, the 105 one is not rechecked (%s / %s)" % (lp(d9s["still_open"]), lp(d9s["not_rechecked"])),
+      lp(d9s["still_open"]) == [(1, "804")] and lp(d9s["not_rechecked"]) == [(1, "105")])
+B9 = dict(A9, field="pin")
+_, _, d9f = run_files([dict(B9, pin="105", label="Pin 105 is past the end")], [dict(B9, pin="804", label="Pin 804 is past the end")], P9)
+check("9: pairing by field needs the same pin: the current 804 complaint does not take up the earlier 105 one (%s)" % lp(d9f["not_rechecked"]),
+      lp(d9f["not_rechecked"]) == [(1, "105")] and lp(d9f["still_open"]) == [(1, "804")])
+_, _, d9r = run_files([dict(B9, pin="105", quoteHash="aaaa1111", label="Pin 105 is past the end")], [dict(B9, pin="804", label="Pin 804 is past the end")],
+                      dict(P9, metadata={"all": False, "verified": [ENT()]}))
+check("9: nor does it hold the 105 complaint back: judged again at 105 and not reported, it resolves (%s)" % lp(d9r["resolved"]), lp(d9r["resolved"]) == [(1, "105")])
+_, _, d9l = run_files([dict(A9, pin="105")], [dict(A9, pin="804", footnote=3)], dict(P9, footnotes=[1, 3]))
+check("9: nor does the same label at another note with another pin (%s)" % lp(d9l["not_rechecked"]), lp(d9l["not_rechecked"]) == [(1, "105")])
+_, _, d9q = run_files([dict(A9, pin="105", quoteHash="aaaa"), dict(A9, pin="105", quoteHash="bbbb")], [dict(A9, pin="105", quoteHash="bbbb")], P9)
+check("9: two quotations at one pin: the hash decides which one is shown again (%s)" % [i.get("quoteHash") for i in d9q["not_rechecked"]],
+      [i.get("quoteHash") for i in d9q["not_rechecked"]] == ["aaaa"])
+FQ = {"kind": "form", "footnote": 4, "find": "Fern", "problem": "Italicize Fern", "label": "Italicize Fern"}
+PF = {"partial": True, "footnotes": [4, 6], "form": {"all": False}}
+_, _, d9p = run_files([dict(FQ, pin="105"), dict(FQ, pin="804")], [dict(FQ, pin="804")], PF)
+check("9: any kind: at one place, the current item stands for the earlier one with its pin (%s)" % lp(d9p["not_rechecked"]), lp(d9p["not_rechecked"]) == [(4, "105")])
+_, _, d9o = run_files([dict(FQ, pin="105")], [dict(FQ, pin="804", footnote=6)], PF)
+check("9: any kind: in file order, never one with another pin (%s / %s)" % (lp(d9o["not_rechecked"]), lp(d9o["new"])),
+      lp(d9o["not_rechecked"]) == [(4, "105")] and not d9o["renumbered"])
+_, _, d9k = run_files([dict(FQ, severity="low"), dict(FQ, severity="high")], [],{"partial": True, "footnotes": [4], "form": {"all": False}})
+check("9: two items alike but for one field are both kept (%s)" % len(d9k["not_rechecked"]), len(d9k["not_rechecked"]) == 2)
+# conservation: an earlier item listed twice (one object under two keys) raises in the tests, and
+# in use is kept once
+dup = dict(FQ, key="k1")
+try:
+    fd.diff({"k1": [dup], "k2": [dup]}, {}, {}, {"coverage": {"form": {"all": True}}}, {})
+    raised = False
+except AssertionError:
+    raised = True
+check("conservation: an earlier item that would be listed twice raises under FINDINGS_DIFF_STRICT", raised)
+fd.STRICT = False
+try:
+    dd = fd.diff({"k1": [dup], "k2": [dup]}, {}, {}, {"coverage": {"form": {"all": True}}}, {})
+finally:
+    fd.STRICT = True
+check("conservation: in use it is listed once (%s)" % {k: len(v) for k, v in dd.items()}, len(dd["resolved"]) + len(dd["not_rechecked"]) == 1)
+# 10: no renumbering is inferred: an unchanged draft repeating two complaints, reported at the
+# later notes before and the earlier ones now, does not resolve the quotation at unread note 22
+IT10 = lambda n: dict(FQ, footnote=n)
+CA10 = lambda n: {"kind": "form", "footnote": n, "find": "Act", "problem": "Capitalize Act", "label": "Capitalize Act"}
+Q10 = {"kind": "quote", "footnote": 22, "quote": "the harbor closes when the bell rings", "source": "Arbor", "verdict": "mismatch", "label": "n.22"}
+C10 = {"partial": True, "footnotes": [4, 5, 6], "form": {"all": False}, "quote": {"all": False, "checked": [{"quote": fd.norm(Q10["quote"])[:160], "source": fd.norm("Arbor")[:80]}]}}
+_, _, d10 = run_files([IT10(20), CA10(21), Q10], [IT10(4), CA10(5)], C10)
+check("10: two complaints moved alike by -16 infer no renumbering: the quotation at unread note 22 not rechecked (%s)" % {k: len(v) for k, v in d10.items()},
+      [i["kind"] for i in d10["not_rechecked"]] == ["quote"] and not d10["resolved"])
+# 11: an item to confirm with no field stands for an earlier finding only by the same words
+C11 = {"kind": "metadata", "pass": "verify", "sourceKey": AK3, "footnote": 1, "label": "Confirm the last page."}
+_, _, d11 = run_files([C11], [dict(C11, kind="metadata-confirm")], P9)
+check("11: a fieldless confirmation with the finding's own words at its place shows it, still open", len(d11["still_open"]) == 1 and not d11["not_rechecked"])
+_, _, d11b = run_files([C11], [dict(C11, kind="metadata-confirm", label="Could not see the back matter.")], P9)
+check("11: one in other words stands for nothing: the finding is not rechecked", not d11b["still_open"] and len(d11b["not_rechecked"]) == 1)
 
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)

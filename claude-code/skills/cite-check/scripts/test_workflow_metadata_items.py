@@ -183,8 +183,8 @@ with tempfile.TemporaryDirectory() as td:
     # item's is the ledger key of its note's cite.
     mc = meta + confirm
     check(all(i.get("pass") in ("existence", "verify") for i in mc), "9: every metadata and metadata-confirm item has a pass (%s)" % [i.get("pass") for i in mc])
-    check(all(set(i) - {"sourceKey", "pass", "field", "pin"} <= {"kind", "label", "footnote", "find", "source"} for i in mc),
-          "9: no field other than sourceKey, pass, field and pin is added (%s)" % sorted({k for i in mc for k in i}))
+    check(all(set(i) - {"sourceKey", "pass", "field", "pin", "quoteHash"} <= {"kind", "label", "footnote", "find", "source"} for i in mc),
+          "9: no field other than sourceKey, pass, field, pin and quoteHash is added (%s)" % sorted({k for i in mc for k in i}))
     # (second review of the merge) field: the one element a line is about, so the diff pairs a
     # reworded complaint with its earlier self by that, never by shared words; pin: the pin the
     # verify-pass item's quotation gives, so its coverage is that occurrence
@@ -292,11 +292,15 @@ with tempfile.TemporaryDirectory() as td:
     print("which sources the verify pass read")
     vcov = r["coverage"]["metadata"]
     # (second review) one entry per occurrence the verify pass judged: source, footnote and pin
-    check(vcov.get("verified") == [{"source": v.get("sourceKey"), "footnote": 1, "pin": v.get("pin")}] and bool(v.get("pin")),
-          "11: metadata.verified is note 1's occurrence alone, with its pin (%s)" % vcov.get("verified"))
+    # (third review) and the quotation's hash, the same one the verify-pass item carries
+    check(vcov.get("verified") == [{"source": v.get("sourceKey"), "footnote": 1, "pin": v.get("pin"), "quoteHash": v.get("quoteHash")}]
+          and bool(v.get("pin")) and bool(v.get("quoteHash")),
+          "11: metadata.verified is note 1's quotation alone, with its pin and quotation hash (%s)" % vcov.get("verified"))
     check(vcov.get("all") is True, "11: and metadata.all is true on this run (%s)" % vcov.get("all"))
-    pin = {"kind": "metadata", "pass": "verify", "footnote": 2, "sourceKey": harv, "label": "Pincite 904 is past the article's last page. [source: https://journal.example/doe]"}
-    held = dict(pin, footnote=1, sourceKey=v.get("sourceKey"), label="Pincite 433 is past the opinion's last page. [source: https://reporter.example/mcculloch]")
+    pin = {"kind": "metadata", "pass": "verify", "footnote": 2, "sourceKey": harv, "pin": "904", "quoteHash": "0000aaaa1111",
+           "label": "Pincite 904 is past the article's last page. [source: https://journal.example/doe]"}
+    held = dict(pin, footnote=1, sourceKey=v.get("sourceKey"), pin=v.get("pin"), quoteHash=v.get("quoteHash"),
+                label="Pincite 431 is past the opinion's last page. [source: https://reporter.example/mcculloch]")
     pp, cp = os.path.join(td, "prev11.json"), os.path.join(td, "cur11.json")
     json.dump({"items": [pin, held]}, open(pp, "w"))
     json.dump({"items": [], "coverage": r["coverage"]}, open(cp, "w"))
@@ -306,6 +310,103 @@ with tempfile.TemporaryDirectory() as td:
     check([i["sourceKey"] for i in d["not_rechecked"]] == [harv] and [i["sourceKey"] for i in d["resolved"]] == [v.get("sourceKey")],
           "11: the pin finding on the unquoted article is not rechecked; the one on the source read is resolved (%s)"
           % {k: [i.get("sourceKey") for i in v2] for k, v2 in d.items() if k != "renumbered"})
+
+# 12 (Codex third review of the merge). The verify-pass item is placed at the quotation its line is
+# about, and coverage.metadata.verified holds each quotation whose pin was affirmatively judged, at
+# the quotation's own note (an Id. note's own), with a hash of its words.
+print("the quotation a verify-pass item and a verified entry are about (third review)")
+FILL = "".join("Filler sentence %d.[^%d] " % (n, n) for n in range(3, 20))
+FILL_NOTES = "".join("[^%d]: Text note %d.\n" % (n, n) for n in range(3, 20))
+ARBOR_CITE = "Avery Arbor, Harbor Law, 12 Example L. Rev. 100"
+HARBOR, BELL, FERRY = "the harbor closes when the bell rings at dusk.", "the bell rings twice before the tide turns.", "the ferry departs only after the last bell sounds."
+ARBOR = ('Arbor wrote that "%s"[^1] He added that "%s"[^2] %sLater he wrote that "%s"[^20]\n\n'
+         "[^1]: %s, 105 (2001).\n[^2]: Id. at 106.\n%s[^20]: %s, 804 (2001).\n") % (HARBOR, BELL, FILL, FERRY, ARBOR_CITE, FILL_NOTES, ARBOR_CITE)
+FERRY_LINE = "The pincite 804 for the ferry quotation exceeds the article's last page, 180. [source: https://journal.example/arbor]"
+with tempfile.TemporaryDirectory() as td:
+    md, ex = os.path.join(td, "arbor.md"), os.path.join(td, "arbor.json")
+    open(md, "w", encoding="utf-8").write(ARBOR)
+    run_script("extract_cites.py", md, ex)
+    units = json.loads(run_script("prepare_units.py", ex, os.path.join(td, "units.json")))
+    ledger = json.loads(run_script("citation_ledger.py", ex, "--compact"))
+    data = json.load(open(ex, encoding="utf-8"))
+    note_of = {i: n for i, n in units["unit_notes"]}
+    uid = {n: i for i, n in note_of.items()}
+    check(sorted(uid) == [1, 2, 20], "12: (fixture) one quotation each at notes 1, 2 and 20 (%s)" % units["unit_notes"])
+    base = {
+        "skillsDir": os.path.dirname(os.path.dirname(HERE)), "extractPath": ex, "draftName": "arbor",
+        "footnoteCount": data["footnote_count"], "unitCount": units["unit_count"], "unitNotes": units["unit_notes"],
+        "caseCites": data["unique_case_cites"], "supraProblems": data["supra_problem_candidates"],
+        "formChecks": data["form_checks"], "ledger": ledger["instances"], "secondaryCites": ledger["secondary"],
+        "unitIds": None, "deep": False, "history": False, "zotero": False, "support": False,
+    }
+
+    def arbor(tag, quotes=None, verdicts=None, lines=(FERRY_LINE,), only=None):
+        q = {1: (HARBOR, "105"), 2: (BELL, "106"), 20: (FERRY, "804")}
+        q.update(quotes or {})
+        q = {n: v for n, v in q.items() if only is None or n in only}
+        custom = {"resolutions": {str(uid[n]): {"footnote": n, "quote": q[n][0], "source": ARBOR_CITE, "pincite": q[n][1]} for n in q},
+                  "verdicts": {str(uid[n]): v for n, v in (verdicts or {}).items()}, "metadataFindings": list(lines)}
+        path = os.path.join(td, "args-%s.json" % tag)
+        json.dump(base, open(path, "w"))
+        env = dict(os.environ, REPORT_PROMPT_OUT=os.path.join(td, "rp-%s.txt" % tag), HARNESS_CUSTOM=json.dumps(custom))
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, "custom"], capture_output=True, text=True, env=env)
+        if p.returncode != 0:
+            print(p.stderr[-2000:])
+            raise SystemExit("harness failed for %s" % tag)
+        return json.loads(p.stdout.strip().splitlines()[-1])
+
+    JUDGED = {1: {"pinciteFinding": "pin confirmed at 105"}, 2: {"pinciteFinding": "pin confirmed at 106"},
+              20: {"verdict": "pincite_off", "pinciteFinding": "pincite 804 is past the article's last page"}}
+    a = arbor("batch", verdicts=JUDGED)
+    vi = [i for i in a["allItems"] if i["kind"] in ("metadata", "metadata-confirm") and i.get("pass") == "verify"]
+    ver = a["coverage"]["metadata"].get("verified") or []
+    by_note = {e["footnote"]: e for e in ver}
+    check(len(vi) == 1 and vi[0].get("footnote") == 20 and vi[0].get("pin") == "804",
+          "12: the ferry pin complaint goes out at note 20, pin 804, not at the batch's earliest quotation (%s)" % [(i.get("footnote"), i.get("pin")) for i in vi])
+    check(sorted(by_note) == [1, 2, 20] and [by_note[n]["pin"] for n in (1, 2, 20)] == ["105", "106", "804"],
+          "12: verified holds each judged quotation at its own note, the Id. note 2 at note 2 (%s)" % [(e["footnote"], e["pin"]) for e in ver])
+    check(len({e.get("quoteHash") for e in ver}) == 3 and all(e.get("quoteHash") for e in ver),
+          "12: each entry carries its own quotation hash (%s)" % [e.get("quoteHash") for e in ver])
+    check(bool(vi) and vi[0].get("quoteHash") == by_note.get(20, {}).get("quoteHash"),
+          "12: the item's hash is the hash of the quotation at note 20")
+    # a line that names no pin of the batch and repeats no quotation's words ties nothing
+    b = arbor("untied", verdicts=JUDGED, lines=("The article ends at page 180. [source: https://journal.example/arbor]",))
+    bi = [i for i in b["allItems"] if i["kind"] in ("metadata", "metadata-confirm") and i.get("pass") == "verify"]
+    check(len(bi) == 1 and not any(k in bi[0] for k in ("footnote", "pin", "quoteHash")),
+          "12: a line tied to no one quotation of a batch of three goes out with no footnote, pin or hash (%s)" % bi)
+    # tied by the quotation's words when the line gives no pin
+    w = arbor("words", verdicts=JUDGED, lines=("The parenthetical misstates where the bell rings twice before the tide. [source: https://journal.example/arbor]",))
+    wi = [i for i in w["allItems"] if i["kind"] in ("metadata", "metadata-confirm") and i.get("pass") == "verify"]
+    check(len(wi) == 1 and wi[0].get("footnote") == 2 and wi[0].get("pin") == "106",
+          "12: a line repeating four words of one quotation is tied to it (%s)" % [(i.get("footnote"), i.get("pin")) for i in wi])
+    # a batch of one quotation: a line about the citation (a year) is that quotation's; one that
+    # speaks of another pin is not
+    for line, want in (("The year is 2002, not 2001. [source: https://journal.example/arbor]", (1, "105")),
+                       ("The pincite 804 exceeds the article's last page, 180. [source: https://journal.example/arbor]", None)):
+        s1 = arbor("single-%s" % (want is None), verdicts=JUDGED, lines=(line,), only=(1,))
+        si = [i for i in s1["allItems"] if i["kind"] in ("metadata", "metadata-confirm") and i.get("pass") == "verify"]
+        got = (si[0].get("footnote"), si[0].get("pin")) if si and "footnote" in si[0] else None
+        check(len(si) == 1 and got == want, "12: one quotation in the batch, %r: tied to %s (%s)" % (line[:30], want, got))
+    # a pin found unverifiable, or with no pin finding at all, is not an entry
+    u = arbor("unjudged", verdicts={1: {"pinciteFinding": "pincite unverifiable — no star pagination"}, 2: {}, 20: JUDGED[20]})
+    check(sorted(e["footnote"] for e in (u["coverage"]["metadata"].get("verified") or [])) == [20],
+          "12: an unverifiable pin and an empty pin finding make no entry (%s)" % u["coverage"]["metadata"].get("verified"))
+    # a replacement quotation at the same note and pin has another hash, so it does not resolve the
+    # earlier complaint about the first quotation
+    r2 = arbor("replaced", quotes={1: ("the ferry departs at noon from the harbor gate.", "105")}, verdicts=JUDGED)
+    h1 = by_note[1]["quoteHash"]
+    h2 = {e["footnote"]: e for e in r2["coverage"]["metadata"]["verified"]}[1]["quoteHash"]
+    check(h1 != h2, "12: the replacement quotation at note 1, pin 105, has another hash")
+    old = {"kind": "metadata", "pass": "verify", "sourceKey": by_note[1]["source"], "footnote": 1, "pin": "105", "quoteHash": h1,
+           "label": "Pin 105 falls past the end of the article. [source: https://journal.example/arbor]"}
+    for name, cov, want in (("the same quotation judged again", a["coverage"], "resolved"), ("only its replacement judged", r2["coverage"], "not_rechecked")):
+        pp, cp = os.path.join(td, "p12.json"), os.path.join(td, "c12.json")
+        json.dump({"items": [old]}, open(pp, "w"))
+        json.dump({"items": [], "coverage": cov}, open(cp, "w"))
+        pm, prev = findings_diff.load(pp)
+        cm, cur = findings_diff.load(cp)
+        d = findings_diff.diff(prev, cur, pm, cm)
+        check(len(d[want]) == 1, "12: the note-1 complaint, %s: %s (%s)" % (name, want, {k: len(x) for k, x in d.items()}))
 
 print("%d failure(s)" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)

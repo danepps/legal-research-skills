@@ -919,7 +919,7 @@ const VERIFY_SCHEMA = {
           },
           severity: { type: 'string', enum: ['high', 'medium', 'low'] },
           sourceText: { type: 'string', description: 'the ACTUAL source language at that location, verbatim, for a side-by-side (empty if not fetched)' },
-          pinciteFinding: { type: 'string', description: 'e.g. "quote sits at 516–17, cited 503" / "pincite unverifiable — no star pagination" — never guess a page' },
+          pinciteFinding: { type: 'string', description: 'whenever the quote has a pin, what you found there: "pin confirmed at 431" / "quote sits at 516–17, cited 503" / "pincite unverifiable — no star pagination" — never guess a page' },
           basis: { type: 'string', enum: ['direct-full-text', 'authoritative-reproduction', 'secondary-corroboration', 'citation-only'] },
           note: { type: 'string' },
         },
@@ -2949,33 +2949,72 @@ const secMetaWhere = (s) => {
   const find = metaFind(x ? x.c : e.cite)
   return { ...(fn != null ? { footnote: fn } : {}), ...(find ? { find } : {}) }
 }
-// A verify-agent row: of the resolutions behind the result's verdicts, the one with the lowest
-// selected footnote; its ledger instance (same key, the same note, else the nearest earlier one,
-// as the ledger join above), else its own footnote and no find-string.
-// Where a resolution's citation stands: its ledger instance (same key, the same note, else the
-// nearest earlier one), else its own footnote; and the pin it gives. The verify-pass item and
-// coverage.metadata.verified both place an occurrence this way, so findings_diff.py compares like
-// with like.
+// A verify-agent row: placed at the one quotation of the result's batch that the line is about
+// (tieMetaLine below), or nowhere. The verify-pass item and coverage.metadata.verified both place
+// a quotation by occurrenceOf, so findings_diff.py compares like with like.
+// Third review of the merge: the occurrence is the quotation itself. Its footnote is the
+// quotation's own (an Id. note's quotation is at the Id. note, not at the note its Id. points to),
+// its find-string comes only from a ledger instance of the source in that same note, and
+// quoteHash is a short hash of the quotation's words, so a replacement quotation at the same note
+// and pin is another quotation.
+const quoteWords = (q) => String(q || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+const quoteHash = (q) => {
+  const s = quoteWords(q)
+  if (!s) return ''
+  let a = 0x811c9dc5
+  let b = 5381
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    a = Math.imul(a ^ c, 0x01000193) >>> 0
+    b = ((b * 33) ^ c) >>> 0
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0').slice(0, 4)
+}
 const occurrenceOf = (r) => {
   const note = Number(r.footnote)
   const pin = String(r.pincite || '').trim()
-  if (r.ledgerKey) {
-    const byKey = LEDGER_ALL.filter((x) => substantive(x) && x.key === r.ledgerKey)
-    const x = byKey.find((y) => y.n === note) || byKey.filter((y) => y.n <= note).sort((a, b) => b.n - a.n)[0]
-    if (x) return { footnote: x.n, x, pin }
-  }
-  return { footnote: note, x: null, pin }
+  const x = r.ledgerKey ? LEDGER_ALL.find((y) => substantive(y) && y.key === r.ledgerKey && y.n === note) || null : null
+  return { footnote: note, x, pin, quoteHash: quoteHash(r.quote) }
 }
-const verifyMetaWhere = (v) => {
+// Which of the batch's quotations a verify agent's metadata line is about (third review: the
+// earliest one in the batch had been named, so a complaint about the ferry quotation's pin 804 at
+// note 20 went out as note 1, pin 105). Only positive evidence ties it: the one quotation whose
+// pin the line names as a number, else the one whose words (four in a row) the line repeats;
+// a batch of one quotation also ties a line that does not speak of a pin (a year, a parallel
+// cite), but not one that speaks of a pin without naming that quotation's. Anything else ties
+// nothing, and the item goes out with no footnote, pin or hash, so it is never resolved.
+const tieMetaLine = (rs, line) => {
+  const occ = [...new Map(rs.map((r) => {
+    const o = occurrenceOf(r)
+    return [`${o.footnote}|${o.pin}|${o.quoteHash}`, { r, o }]
+  })).values()]
+  const text = String(line || '').replace(/\[source:[^\]]*\]/gi, ' ')
+  const nums = new Set(text.match(/\d+/g) || [])
+  const words = ` ${quoteWords(text)} `
+  const byPin = occ.filter((e) => { const n = (e.o.pin.match(/\d+/) || [])[0]; return !!n && nums.has(n) })
+  const byWords = occ.filter((e) => {
+    const w = quoteWords(e.r.quote).split(' ').filter(Boolean)
+    for (let i = 0; i + 4 <= w.length; i++) if (words.includes(` ${w.slice(i, i + 4).join(' ')} `)) return true
+    return false
+  })
+  if (byPin.length === 1) return byPin[0]
+  if (byPin.length > 1) { const both = byPin.filter((e) => byWords.includes(e)); return both.length === 1 ? both[0] : null }
+  if (byWords.length === 1) return byWords[0]
+  if (!byWords.length && occ.length === 1 && !/\bpin(?:cite|point)?s?\b|\bpages?\s+\d|\bp\.\s*\d|\bat\s+\d/i.test(text)) return occ[0]
+  return null
+}
+const verifyMetaWhere = (v, line) => {
   const rs = (v.verdicts || []).map((q) => resById.get(q.id))
     .filter((r) => r && r.footnote != null && Number.isFinite(Number(r.footnote)) && inSelection(r.footnote))
   if (!rs.length) return {}
-  const r = rs.reduce((a, b) => (Number(b.footnote) < Number(a.footnote) ? b : a))
+  const first = rs.reduce((a, b) => (Number(b.footnote) < Number(a.footnote) ? b : a))
   // ledgerKey (1.6.43) goes back to metaRowItem as the item's sourceKey and is not exported itself.
-  const lk = r.ledgerKey ? { ledgerKey: r.ledgerKey } : {}
-  const o = occurrenceOf(r)
+  const lk = first.ledgerKey ? { ledgerKey: first.ledgerKey } : {}
+  const tied = tieMetaLine(rs, line)
+  if (!tied) return lk
+  const o = tied.o
   const find = o.x ? metaFind(o.x.c) : ''
-  return { footnote: o.footnote, ...(find ? { find } : {}), ...(o.pin ? { pin: o.pin } : {}), ...lk }
+  return { footnote: o.footnote, ...(find ? { find } : {}), ...(o.pin ? { pin: o.pin } : {}), ...(o.quoteHash ? { quoteHash: o.quoteHash } : {}), ...lk }
 }
 // field (second review of the merge): the one bibliographic element a metadata line is about, so
 // findings_diff.py can tell a reworded complaint from another complaint on the same source at the
@@ -3005,7 +3044,7 @@ const metaField = (line) => {
 // agent's wording, and resolves an existence-pass item only when its source is in
 // coverage.metadata.checked (its citation compared again with the source's own record).
 const metaRowItem = (kind, row) => {
-  const { ledgerKey, ...where } = row.sec ? secMetaWhere(row.sec) : verifyMetaWhere(row.verify)
+  const { ledgerKey, ...where } = row.sec ? secMetaWhere(row.sec) : verifyMetaWhere(row.verify, row.line)
   const tag = row.line.match(SOURCE_TAG)
   const described = String((row.sec ? row.sec.identified : row.verify.sourceIdentified) || '').trim()
   const source = tag ? tag[1].trim() : described
@@ -3314,19 +3353,22 @@ const findingItems = [
 // compares only the year and volume the copy's first page shows) or only to a Zotero record
 // (whose differences go out as items to confirm), so an earlier existence-pass metadata finding
 // on it is not rechecked, even on a whole-draft run.
-// `verified` (reviews of the merge): each place a verify agent read a cited source for a quotation
-// this run and judged its pin: {source (ledger key), footnote, pin}, placed as the verify-pass
-// item is (occurrenceOf). A verify-pass metadata finding (a pin past the last page, a
-// parenthetical) is about one such place, so it was checked again only if that place is here: an
-// article cited without a quotation gets no verify agent, a quotation at note 1 says nothing about
-// the pin at note 20, and a quotation the local/Zotero text sweep matched (in this work or
-// another) had no pin judged.
+// `verified` (reviews of the merge): each quotation whose pin a verify agent affirmatively judged
+// this run: {source (ledger key), footnote, pin, quoteHash}, placed as the verify-pass item is
+// (occurrenceOf: the quotation's own footnote, an Id. note's included). A verify-pass metadata
+// finding (a pin past the last page, a parenthetical) is about one such quotation, so it was
+// checked again only if that quotation is here: an article cited without a quotation gets no
+// verify agent, a quotation at note 1 says nothing about the pin at note 20, a replacement
+// quotation at the same pin has another hash, and a quotation the local/Zotero text sweep matched
+// (in this work or another), or whose pin finding is empty, unverifiable or not judged, had no
+// pin judged (third review of the merge).
+const PIN_UNJUDGED = /not judged|unverifiab|could not|cannot|can't|unable|not checked|no star pagination|unknown/i
 const quoteCovered = findings.filter((f) => VERIFIED_V.has(f.verdict) || FINDING_V.has(f.verdict))
 const verifiedSources = ((xs) => [...new Map(xs.map((x) => [JSON.stringify(x), x])).values()])(quoteCovered
-  .filter((f) => !f.swept && !f.attributionUnresolved && !/not judged/i.test(String(f.pinciteFinding || '')))
+  .filter((f) => !f.swept && !f.attributionUnresolved && String(f.pinciteFinding || '').trim() && !PIN_UNJUDGED.test(String(f.pinciteFinding)))
   .map((f) => resById.get(f.id))
-  .filter((r) => r && r.ledgerKey && r.footnote != null && Number.isFinite(Number(r.footnote)))
-  .map((r) => { const o = occurrenceOf(r); return { source: r.ledgerKey, footnote: o.footnote, ...(o.pin ? { pin: o.pin } : {}) } }))
+  .filter((r) => r && r.ledgerKey && r.footnote != null && Number.isFinite(Number(r.footnote)) && String(r.pincite || '').trim() && quoteHash(r.quote))
+  .map((r) => { const o = occurrenceOf(r); return { source: r.ledgerKey, footnote: o.footnote, pin: o.pin, quoteHash: o.quoteHash } }))
 const covQuoteAll = !PARTIAL_NOTES && !unresolvedIds.length && !unverifiedUnits.length && !findings.some((f) => !VERIFIED_V.has(f.verdict) && !FINDING_V.has(f.verdict))
 const covCaseAll = !PARTIAL_NOTES && casePassRan && !existMissing.length
 const covSecondaryAll = !PARTIAL_NOTES && secondaryPassRan && !secMissing.length && !secUnconfirmed.length
