@@ -157,13 +157,24 @@ const citeKey = (s) => {
 // pass repeats until nothing matches, because what a pass leaves can join into a new address
 // ('https www.a.example ://x' loses its middle and closes up). What still matches after the
 // limit is dropped whole.
-const MD_LINK_RX = /!?\[([^\]\n]*)\]\([^)\n]*\)/g                         // [text](dest), ![alt](src)
-const MD_REF_LINK_RX = /\[([^\]\n]*)\]\[[^\]\n]*\]/g                       // [text][label], [text][]
-const MD_REF_DEF_RX = /\[[^\]\n]+\]:[ \t]*(?:<[^>\n]*>|\S*[./:@]\S*)/g     // [label]: dest (a definition)
+// The words in brackets are bounded (256) so a run of '[' costs linear time. Longer words are not
+// matched here, but the '](' or '][' after them is still split below, so they are not a link.
+const MD_LINK_RX = /!?\[([^\]\n]{0,256})\]\([^)\n]*\)/g                    // [text](dest), ![alt](src)
+const MD_REF_LINK_RX = /\[([^\]\n]{0,256})\]\[[^\]\n]{0,256}\]/g           // [text][label], [text][]
+const MD_REF_DEF_RX = /\[[^\]\n]{1,256}\]:[ \t]*(?:<[^>\n]*>|\S*[./:@]\S*)/g // [label]: dest (a definition)
 const HTML_TAG_RX = /<\/?[A-Za-z][^<>]*>|<[A-Za-z][^<>]*\b(?:href|src)\b[^<>]*$/g
-const EMAIL_RX = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g
+// The local part is bounded (64, the most an address allows) so that a long run of letters with
+// no '@' costs linear time, not quadratic: each start looks at most 64 characters ahead.
+const EMAIL_RX = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g
 const ENTITY_RX = /(?<!\\)&(?=#?[A-Za-z0-9]{1,32};)/g                      // the reader would decode &#58; and the like
-const ADDRESS_RX = /\b[a-z][a-z0-9+.-]*:\/\/\S*|:\/\/\S+|(?<![\w/:])\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\S*|\bwww\.\S+|\b(?:mailto|javascript|vbscript|data|file|zotero|tel|sms):\S+/gi
+// Addresses: scheme:// (the scheme bounded to 32 characters for the same reason as the email's
+// local part; a longer run is still caught by '://' on its own), protocol-relative //host, www.,
+// the named schemes without //, and a bare host name followed by a path or a port
+// ('archive.example/folio', Codex review finding 9). That last one needs a dot, a final label of
+// two or more letters, then '/' or ':port/', so 'U.S.', 'e.g.', 'No. 12', 'Inc.', 'F.3d',
+// 'L. Rev.' and '3.5' are not addresses. It starts only where no letter, digit, dot or hyphen
+// comes before, so each run of host characters is scanned once (linear time).
+const ADDRESS_RX = /\b[a-z][a-z0-9+.-]{0,31}:\/\/\S*|:\/\/\S+|(?<![\w/:])\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\S*|\bwww\.\S+|\b(?:mailto|javascript|vbscript|data|file|zotero|tel|sms):\S+|(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}(?::\d{1,5})?\/\S*/gi
 // A backslash before ASCII punctuation, which the reader drops ('https:\/\/x' is shown as an
 // address). Not before '&': '\&' is how ENTITY_RX's matches are made inert.
 const ESCAPE_RX = /\\([!-%'-/:-@[-`{-~])/g
@@ -617,7 +628,8 @@ const scrub = (s) => {
 
 // webAddress: an address may become a link only if it is an http or https address with a real
 // host name, no user name or password, no white space or control character, none of the
-// characters that would break a Markdown link destination (< > " \ `), at most 2,000 characters,
+// characters that would break a Markdown link destination (< > " \ `), a port, if any, from 1 to
+// 65535, at most 2,000 characters,
 // not CourtListener's API and not a page of search results. Returns { ok, url, host } or
 // { ok: false, reason, why }: reason is the code the entry's wording follows, why says which rule.
 const MAX_ADDRESS = 2000
@@ -644,9 +656,11 @@ function webAddress(raw) {
   // app's check of a ChatGPT packet's address (CodexFindCiteLink.check).
   if (/[^\x00-\x7f]/.test(m[2])) return no('a host name in characters outside plain ASCII')
   if (m[2].includes('@')) return no('a user name or password in the address')
-  const hp = m[2].match(/^([^:]+)(?::\d{1,5})?$/)
+  const hp = m[2].match(/^([^:]+)(?::(\d{1,5}))?$/)
   const host = hp ? hp[1].toLowerCase().replace(/\.$/, '') : ''
   if (!HOST_RX.test(host)) return no('no valid host name')
+  // A port is 1 to 65535 (Codex review, finding 14); five digits alone would allow 70000.
+  if (hp[2] !== undefined && !(Number(hp[2]) >= 1 && Number(hp[2]) <= 65535)) return no('a port outside 1 to 65535')
   const path = m[3].split(/[?#]/)[0]
   const query = (m[3].match(/\?([^#]*)/) || ['', ''])[1]
   if (/(?:^|\.)courtlistener\.com$/.test(host) && /^\/+api(?:\/|$)/i.test(path)) return no('the CourtListener API, not a page')
@@ -685,14 +699,48 @@ const NO_LINK = {
   unopened_text: 'The only address returned was for a text the checking agent did not report opening.',
   other_citation: 'The only address held is a search result for a citation that does not match the one verified.',
 }
-// The search candidate's address belongs to the citation the search returned. When the checking
-// agent corrected that citation (its step 1 says to) and both carry a reporter citation that
-// differ, the address may be another source's, so it is not used.
+// The search candidate's address belongs to the citation the search returned. The checking agent
+// may have corrected that citation (its step 1 says to), so the address is used only when the
+// work verified is shown to be the work searched (Codex review, finding 8):
+//   - both citations carry a reporter or journal citation (volume, reporter, first page): they
+//     must be the same;
+//   - only one carries one: they cannot be compared, so no;
+//   - neither: the verified work's names must all appear, as whole words, in the searched
+//     citation: a case's name; an article's, note's or book's title (before any subtitle) and
+//     the surname of every author; an 'other' source's citation text without its parenthetical.
+//     A work with no author, or a name that normalises to nothing, cannot be compared, so no.
+//     Where both show a year, or both an edition, they must agree.
+const idText = (s) => ` ${String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim()} `
+const hasWords = (hay, words) => { const w = idText(words); return w.trim().length > 0 && hay.includes(w) }
+const yearsIn = (s) => [...String(s || '').matchAll(/\b(1[5-9]\d\d|20\d\d)\b/g)].map((m) => m[1])
+const EDITION_RX = /\b(\d{1,2})(?:st|nd|rd|th|d)\s*ed\b/i
+const NAME_SUFFIX_RX = /^(?:jr|sr|ii|iii|iv|et al|eds?|editors?)$/
+const surnames = (authors) => String(authors || '').split(/\s*(?:,|;|&|\band\b)\s*/i)
+  .map((p) => idText(p).trim()).filter((p) => p && !NAME_SUFFIX_RX.test(p)).map((p) => p.split(' ').pop())
 const candidateMatches = (cand, v) => {
-  const a = [...String(cand.citation || '').matchAll(CITE_TRIPLE)][0]
+  const cited = String(cand.citation || '')
   const rendered = renderCitation(v, '')
+  const a = [...cited.matchAll(CITE_TRIPLE)][0]
   const b = [...rendered.matchAll(CITE_TRIPLE)][0]
-  return !(a && b) || citeKey(cand.citation) === citeKey(rendered)
+  if (a && b) return citeKey(cited) === citeKey(rendered)
+  if (a || b) return false
+  const hay = idText(cited)
+  let names
+  if (v.kind === 'case') names = [v.caseName]
+  else if (v.kind === 'other') names = [String(v.citationText || '').replace(/\([^()]*\)\s*$/, '')]
+  else {
+    const people = surnames(v.authors)
+    if (!people.length) return false
+    names = [String(v.title || '').split(/:\s/)[0].replace(/^\s*(?:the|a|an)\s+/i, ''), ...people]
+  }
+  if (!names.every((n) => hasWords(hay, n))) return false
+  const yc = yearsIn((cited.match(/\(([^()]*)\)\s*$/) || ['', cited])[1])
+  const yv = yearsIn(v.kind === 'case' ? v.courtYear : v.kind === 'other' ? v.citationText : v.year)
+  if (yc.length && yv.length && !yc.some((y) => yv.includes(y))) return false
+  const ec = (cited.match(EDITION_RX) || [])[1]
+  const ev = (String(v.kind === 'other' ? v.citationText : v.edition || '').match(EDITION_RX) || [])[1]
+  return !(ec && ev && ec !== ev)
 }
 // Code chooses the link, in this order, taking the first address webAddress accepts:
 //   1. textUrl, or url when textUrl is empty and the cite counts as opened: kind text;
@@ -771,7 +819,8 @@ function checkQuote(q, rc) {
   if (HAS_ADDRESS_RX.test(quote)) return { ok: false, why: 'contains a web address or a Markdown link' }
   if (!rc || typeof rc !== 'object') return { ok: false, why: 'no receipt from the quotation check' }
   if (rc.quote_hash !== quoteHash(quote)) return { ok: false, why: 'the receipt is for different text than the quotation returned' }
-  if (!['verbatim', 'normalized'].includes(rc.status)) return { ok: false, why: `the quotation check reported ${rc.status || 'no status'}` }
+  // The status is named only when it is one plain word (it goes into cites[].quotationCheck).
+  if (!['verbatim', 'normalized'].includes(rc.status)) return { ok: false, why: `the quotation check reported ${!rc.status ? 'no status' : /^[a-z_]{1,24}$/.test(rc.status) ? rc.status : 'a status it does not use'}` }
   if (!fold(rc.match_excerpt).includes(fold(quote))) return { ok: false, why: 'the quotation is not inside the matched source passage' }
   return { ok: true, why: `confirmed by verify_quotes.py (${rc.status})` }
 }
@@ -820,7 +869,14 @@ const missingFields = (v) => {
 //   paraphrase, fit, shortfall, basis, treatment: scrub (one line, no address, no other reporter cite);
 //   quote: checkQuote (no line break, control character, double quotation mark or address);
 //   signal: one of SIGNALS; opinionPart: compared with fixed values only, never printed as given;
-//   quoteReceipt.page and page_end: printed only when integers; the classifier's reason: oneLine.
+//   the classifier's reason: oneLine.
+//   The quotation receipt (audited 2026-12-11, Codex review finding 9): page is printed only as an
+//   integer inside the work's page range; page_end only as an integer from page to that range's
+//   end, else dropped; the range they make must pass PIN_RX. pincite_ok is only compared with
+//   false; quote_hash only compared with the hash of the quotation; match_excerpt only searched
+//   for the quotation; status only compared with verbatim and normalized, and named in
+//   cites[].quotationCheck only when it is one plain word. id, text_from, source and
+//   source_sha256 are not read.
 //   The search candidate's citation goes only into `dropped`, which the entry does not print.
 const CITATION_FIELDS = ['caseName', 'reporterCite', 'courtYear', 'subsequentHistory', 'authors', 'title', 'volume', 'journal',
   'firstPage', 'year', 'edition', 'citationText', 'opinionAuthor']
@@ -883,8 +939,13 @@ function judge(x) {
     // The verifier reads printed pages off the text's own page markers. Use them when they fall
     // in the work's page range (a parallel reporter's star pages would not) and the agent's pin
     // is missing or outside them.
-    if (Number.isInteger(rc.page) && fp != null && rc.page >= fp && rc.page < fp + 400 && (!pinSeen || rc.pincite_ok === false)) {
-      pin = pageRange(rc.page, rc.page_end); pinSeen = true; pinNote = 'pincite read from the source text\'s page markers'
+    // page_end gets the same check as page and must not come before it; one that fails is
+    // dropped and the pincite is the single page (Codex review, finding 9). What is printed must
+    // also pass PIN_RX, like an agent's pincite.
+    const end = Number.isInteger(rc.page_end) && rc.page_end >= rc.page && rc.page_end < fp + 400 ? rc.page_end : null
+    const fromMarkers = Number.isInteger(rc.page) ? pageRange(rc.page, end) : ''
+    if (Number.isInteger(rc.page) && fp != null && rc.page >= fp && rc.page < fp + 400 && (!pinSeen || rc.pincite_ok === false) && PIN_RX.test(fromMarkers)) {
+      pin = fromMarkers; pinSeen = true; pinNote = 'pincite read from the source text\'s page markers'
     }
   }
   const supportsOk = v.supports === 'squarely' || v.supports === 'partially'

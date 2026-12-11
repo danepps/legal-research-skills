@@ -134,18 +134,23 @@ chosen, and the counts. It comes early in the result, so the completion notice c
 **Links.** Every cite has a `Source:` line under its citation; the citation line itself carries
 no link, so it pastes cleanly into a draft. Code, not a model, picks the link: the address of the
 text the run read, else the record page that confirmed the citation, else `https://doi.org/` and
-the DOI from the record, else the address the search returned (not used when the checking agent
-corrected the search's citation to a different one). It is a link only if it is an http
+the DOI from the record, else the address the search returned. That last is used only when the
+work verified is shown to be the work searched: the same volume, reporter and first page when
+both citations have them; otherwise, when neither has them, the verified case name, or title and
+every author's surname, or citation text, found in the searched citation, with no disagreeing
+year or edition. When the two cannot be compared, there is no link. It is a link only if it is an http
 or https address whose host name is plain ASCII, with no user name, password, white space or
-control character, and is not a local file, CourtListener's API or a page of search results;
+control character, a port (if any) from 1 to 65535, and is not a local file, CourtListener's API or a page of search results;
 other characters outside ASCII are percent-encoded, as the app does for a ChatGPT packet. The link's
 text is the host, and the words after it say which of the four it is and whether the run opened
 the text. A cite with no usable address says `no link.` and why. When the link is the text read
 and a different record page is also held, a `Record:` line follows. Everything an agent wrote
 that the entry prints (citation fields, parenthetical, fit, basis, treatment, gap, the
-classifier's reason) is put on one line, and its addresses, Markdown and HTML links, reference
+classifier's reason) is put on one line, and its addresses (a bare host name followed by a path,
+such as `archive.example/folio`, included), Markdown and HTML links, reference
 definitions and email addresses are taken out until none is left; a pincite is printed only if
-it is a page reference. So the only addresses in `entry` are on the Source and Record lines. The `Checked:` line
+it is a page reference, and a page range read from a quotation receipt only if both ends are
+whole numbers, the second not before the first. So the only addresses in `entry` are on the Source and Record lines. The `Checked:` line
 says how many cites carry a link, and `counts` has `linked` and `unlinked`.
 
 - **Print `entry` exactly as returned**, as ordinary Markdown in your reply (not in a code
