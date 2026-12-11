@@ -150,45 +150,14 @@ def _comparable(out):
     return {k: v for k, v in out.items() if k not in ("memo", "workdir")}
 
 
-def _cites_of(text):
-    """The reporter and volume-publication-page cites a text gives, as plain strings (test only)."""
-    t = " ".join(_re.sub(r"[*_]", "", text).split())
-    return {" ".join(m.group(1, 2, 3)) for m in _re.finditer(r"\b(\d{1,4}) ((?:[A-Z][\w.'’&]*\s?){1,6}?) ?(\d{1,5})\b", t)}
-
-
 def moved_reference(memo_text, held=None):
-    """What name+moved is compared with (1.6.44 review, corrected after the Codex review of the
-    merge): a link's address gives a note part with no reporter or journal cite of its own its
-    source, as a bare address does; in a part with a cite of its own it only chooses among the
-    sources that cite keys. So where name+moved moves a bare address onto a link in a part with a
-    cite of its own, the result is that of the memo as it is when the address belongs to a source
-    the run kept whose citation gives the part's cite (held: address -> the run's citation), and
-    that of the memo with the address gone when it does not; in a part with no cite of its own, that
-    of the memo as it is. The address is kept or dropped by comparing the citations' text, never by
-    running the script."""
-    if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))
-    import check_memo_quotes as cmq
-    held = {cmq.norm_url(u): c for u, c in (held or {}).items() if u}
-
-    def do_part(part):
-        bare = _BARE.search(part)
-        if not bare:
-            return part
-        addr = _re.sub(r"[.,;:]+$", "", bare.group(0))
-        gone = part[: bare.start()].rstrip().rstrip(",") + part[bare.start() + len(addr):]
-        head = _re.split(r"\((?:quoting|citing)\b", gone, maxsplit=1, flags=_re.I)[0]
-        t = cmq.plain(cmq.delink(head if head.strip(" .;,") else gone)[0])
-        if not (cmq.CITE.search(t) or cmq.SHORT.search(t) or cmq.JOURNAL.search(t)):
-            return part
-        own = held.get(cmq.norm_url(addr))
-        return part if own is not None and _cites_of(own.split("(", 1)[0]) & _cites_of(t) else gone
-
-    out = []
-    for line in memo_text.split("\n"):
-        m = _re.match(r"^(\[\^[^\]]+\]:\s*)(.*)$", line)
-        out.append(m.group(1) + ";".join(do_part(p) for p in _top_parts(m.group(2))) if m else line)
-    return "\n".join(out)
+    """What name+moved is compared with. Since the second Codex review of the merge a bare address
+    and a link's address are read alike wherever they stand (an address gives a part with no cite
+    of its own its source, and in a part with a cite of its own only chooses among, or names, the
+    copies the part's words admit), so moving a bare address onto the name changes nothing: the
+    reference is the memo as it is (the earlier rule dropped a moved address in a part with a cite
+    of its own unless the run's citation gave that cite)."""
+    return memo_text
 
 
 def same_with_links(label, memo_text, runner, held=None):
@@ -480,13 +449,15 @@ with tempfile.TemporaryDirectory() as d:
         {"citation": "Eta v. Theta, 502 U.S. 12, 112 S. Ct. 300 (1992)", "url": "https://example.org/c", "file": str(d / "c.txt")},
         {"citation": "Iota v. Kappa, 380 F.3d 50, aff'd, 503 U.S. 70, 390 F.3d 60 (2004)", "url": "", "file": str(d / "e.txt")},
         {"citation": "Nu v. Xi, 504 U.S. 80 (1992) (quoting Lambda v. Mu, 300 F.3d 9 (2002))", "url": "", "file": str(d / "f.txt")}])
-    check(files.get("380 f3d 50") == str(d / "e.txt") and files.get("503 us 70") == str(d / "e.txt") and "390 f3d 60" not in files,
-          "(d) before the parenthesis, only the first cite in each reporter keys the file")
+    # (second review of the merge) a cite after a history phrase is another decision's, whether or
+    # not a parenthetical stands before the phrase
+    check(files.get("380 f3d 50") == str(d / "e.txt") and "503 us 70" not in files and "390 f3d 60" not in files,
+          "(d) only the copy's own first cite keys the file, not the decision after 'aff'd' (%s)" % sorted(files))
     check("504 us 80" in files and "300 f3d 9" not in files, "(e) a case in another reporter inside '(quoting ...)' does not get the file")
     check("501 us 11" in files and "401 us 21" not in files, "(a) a case named in '(quoting ...)' does not get the quoting case's file (%s)" % sorted(files))
     check("170 f4th 470" in files and "160 f4th 380" not in files, "(b) the case a 'denying reh'g of' names, in the same reporter, does not get it")
     check(files.get("502 us 12") == str(d / "c.txt") and files.get("112 sct 300") == str(d / "c.txt"), "(c) a parallel cite in another reporter before the year still reaches the file")
-    check(by_url.get("https://example.org/a") == "501 us 11" and len(files) == 7, "by_url takes the first key, and nothing else is keyed (%s)" % sorted(files))
+    check(by_url.get("https://example.org/a") == "501 us 11" and len(files) == 6, "by_url takes the first key, and nothing else is keyed (%s)" % sorted(files))
 
 
 def run_case(d, memo_text, manifest=None, sources_dir=None, *extra):
@@ -739,8 +710,16 @@ out, rows = run_manifest('The notice says "the first notice alone uses these inv
                          "[^1]: 90 Fed. Reg. 8449, 8450.\n[^2]: 90 Fed. Reg. 8449, 8451.\n",
                          [{"citation": "Notice of Rule, 90 Fed. Reg. 8449 (Jan. 20, 2025)", "file": "n1.txt"}, {"citation": "Correction to Notice, 90 Fed. Reg. 8449 (Feb. 1, 2025)", "file": "n2.txt"}],
                          {"n1.txt": "Notice. Here the first notice alone uses these invented words." + FILLER, "n2.txt": "Correction. Here the second notice alone uses those invented words." + FILLER})
+# (second review of the merge) a bare triple two documents give does not say which is meant: no
+# source, rather than a verbatim against whichever holds the words; the title says which
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources") and not ok7(rows.get("n.2", {})) and not rows["n.2"].get("sources"),
+      "two documents giving one triple, the notes giving the triple alone: no source for either (%s | %s)" % (rows.get("n.1", {}).get("status"), rows.get("n.2", {}).get("status")))
+out, rows = run_manifest('The notice says "the first notice alone uses these invented words"[^1] and the correction "the second notice alone uses those invented words"[^2]\n\n'
+                         "[^1]: Notice of Rule, 90 Fed. Reg. 8449, 8450.\n[^2]: Correction to Notice, 90 Fed. Reg. 8449, 8451.\n",
+                         [{"citation": "Notice of Rule, 90 Fed. Reg. 8449 (Jan. 20, 2025)", "file": "n1.txt"}, {"citation": "Correction to Notice, 90 Fed. Reg. 8449 (Feb. 1, 2025)", "file": "n2.txt"}],
+                         {"n1.txt": "Notice. Here the first notice alone uses these invented words." + FILLER, "n2.txt": "Correction. Here the second notice alone uses those invented words." + FILLER})
 check(ok7(rows.get("n.1", {})) and "n1.txt" in (rows["n.1"].get("checkedAgainst") or "") and ok7(rows.get("n.2", {})) and "n2.txt" in (rows["n.2"].get("checkedAgainst") or ""),
-      "two documents giving one triple are both reachable: each quotation is found in its own (%s | %s)" % (rows.get("n.1", {}).get("checkedAgainst"), rows.get("n.2", {}).get("checkedAgainst")))
+      "with their titles, each note reaches its own document (%s | %s)" % (rows.get("n.1", {}).get("checkedAgainst"), rows.get("n.2", {}).get("checkedAgainst")))
 out, rows = run_manifest('The opinion says "the second order alone uses these particular invented words"[^1] and, pinned on it, "the first order alone uses these other invented words"[^2]\n\n'
                          "[^1]: Opinion at 9, *Tau v. Upsilon*, No. 23 Civ. 1234 (S.D.N.Y. Jun. 1, 2024).\n[^2]: Opinion at 10, *Tau v. Upsilon*, No. 23 Civ. 1234 (S.D.N.Y. Jun. 1, 2024).\n",
                          [{"citation": "Order at 3, Tau v. Upsilon, No. 23 Civ. 1234 (S.D.N.Y. Mar. 1, 2024)", "file": "o1.txt"}, {"citation": "Opinion at 9, Tau v. Upsilon, No. 23 Civ. 1234 (S.D.N.Y. Jun. 1, 2024)", "file": "o2.txt"}],
@@ -914,12 +893,13 @@ for t in PAPERS:
     check(cmq.is_filed("%s, United States v. Rho, 600 U.S. 1 (2023)" % t), "a filed paper: %s, United States v. Rho, ..." % t)
 for c in ("The Government's Brief, United States v. Rho, 600 U.S. 1 (2023)", "Brief in opposition, United States v. Rho, 600 U.S. 1 (2023)", "Protective Order, Tau v. Upsilon, No. 23 Civ. 1234"):
     check(cmq.is_filed(c), "a filed paper with no pin, its title not opening with the word: %s" % c)
-check(not cmq.is_filed("The Order issued in 2020, Alpha v. Beta, 501 U.S. 11 (1991)"), "a sentence ending in a year before a case is not a paper with a pin")
+check(cmq.is_filed("The Order issued in 2020, Alpha v. Beta, 501 U.S. 11 (1991)"), "(changed, second review of the merge) a sentence holding a paper's word before a case is read as a paper: it cannot be told from a title")
+check(not cmq.is_filed("The Court held as much in 2020, Alpha v. Beta, 501 U.S. 11 (1991)"), "a sentence with no paper's word before a case is not a paper")
 for t in ("Indictment ¶ 12", "ECF No. 45, at 3", "Hr'g Tr. 14:2"):
     out, rows = run_manifest('Text "%s"[^1]\n\n[^1]: %s, *United States v. Rho*, 600 U.S. 1 (2023).\n' % (SHARED_Q, t), OPINION, {"a.txt": SHARED})
     check(not ok7(rows.get("n.1", {})) and not rows.get("n.1", {}).get("sources"), "a quotation cited to '%s, ...' is not checked against the opinion (%s)" % (t, rows.get("n.1", {}).get("status")))
 NOT_FILED = ["Motion Picture Ass'n of Am., Inc. v. Rho, 500 U.S. 5 (1991)", "Response Oncology, Inc. v. Rho, 100 F.3d 5 (2d Cir. 1996)", "Order of St. Rho, Inc. v. Sigma, 500 U.S. 6 (1991)",
-             "Letter Carriers, Branch 496 v. Austin, 418 U.S. 264 (1974)", "Avery Brief, Alpha v. Beta Revisited, 12 Example L. Rev. 100 (1990)",
+             "Letter Carriers, Branch 496 v. Austin, 418 U.S. 264 (1974)", "Avery Cole, Alpha v. Beta Revisited, 12 Example L. Rev. 100 (1990)",
              "Exec. Order No. 13,769, 82 Fed. Reg. 8977 (Jan. 27, 2017)", "Exec. Order No. 13769, 82 Fed. Reg. 8977 (Jan. 27, 2017)", "The Federalist No. 78, at 465 (Avery Cole)",
              "Id. at 5, Alpha v. Beta", "Brief for Respondent, supra note 3, at 5, Gamma v. Delta",
              # a party name past a comma that ends in a number; a number with a comma in it; a case name with a pin
@@ -930,13 +910,24 @@ for c in NOT_FILED:
 K4 = keys_of(NOT_FILED[:6])
 check([K4.get(i) for i in range(4)] == [["500 us 5"], ["100 f3d 5"], ["500 us 6"], ["418 us 264"]], "the party names that run past a comma keep their case keys (%s)" % [K4.get(i) for i in range(4)])
 check(cmq.DOC_CITES.get(("12", "examplelrev", "100")) == K4.get(4) and cmq.DOC_CITES.get(("82", "fedreg", "8977")) == K4.get(5),
-      "the article by an author named Brief and the executive order seed their own cites (%s)" % sorted(cmq.DOC_CITES))
+      "an article whose title opens with a case name and the executive order seed their own cites (%s)" % sorted(cmq.DOC_CITES))
+check(cmq.is_filed("Avery Brief, Alpha v. Beta Revisited, 12 Example L. Rev. 100 (1990)"),
+      "(changed, second review of the merge) an article by an author named Brief cannot be told from 'Respondent's Brief, State v. Pi, 100 N.J. 5': a paper")
 ALPHA_ONLY = [{"citation": "Alpha v. Beta, 501 U.S. 11 (1991)", "file": "a.txt"}]
 for label, note in (("prose naming the Court's opinion before the case", "The Court's Opinion is plain on this, *Alpha v. Beta*, 501 U.S. 11, 15 (1991)."),
-                    ("prose naming a paper before the case", "As the Reply concedes, *Alpha v. Beta*, 501 U.S. 11, 15 (1991), controls."),
-                    ("prose ending in a number before the case", "The Order issued in 2020, see *Alpha v. Beta*, 501 U.S. 11, 15 (1991).")):
+                    ("prose naming a paper before the case", "As the Reply concedes, *Alpha v. Beta*, 501 U.S. 11, 15 (1991), controls.")):
+    r = one_doc(note, ALPHA_ONLY[0]["citation"])
+    check(not ok7(r) and not r.get("sources"), "(changed, second review of the merge) %s: read as a paper, so not checked against the case (%s, %s)" % (label, r.get("status"), r.get("sources")))
+for label, note in (("prose with no paper's word before the case", "As the Court explained, *Alpha v. Beta*, 501 U.S. 11, 15 (1991)."),
+                    ("prose naming a paper, then a signal before the case", "The Order issued in 2020, see *Alpha v. Beta*, 501 U.S. 11, 15 (1991).")):
     r = one_doc(note, ALPHA_ONLY[0]["citation"])
     check(ok7(r) and r.get("sources") == ["501 U.S. 11"], "%s: the case's own source (%s, %s)" % (label, r.get("status"), r.get("sources")))
+for note in ("The Government's Memorandum of law at 5, *Alpha v. Beta*, 501 U.S. 11 (1991).", "Respondent's Brief, *Alpha v. Beta*, 501 U.S. 11 (1991)."):
+    r = one_doc(note, ALPHA_ONLY[0]["citation"])
+    check(not ok7(r) and not r.get("sources"), "limit 555: '%s' is a paper, not checked against the opinion (%s, %s)" % (note[:40], r.get("status"), r.get("sources")))
+NJ = [{"citation": "State v. Pi, 100 N.J. 5 (1985)", "file": "nj.txt"}]
+out, rows = run_manifest('X "the first invented holding binds the lower courts"[^1]\n\n[^1]: Respondent\'s Brief, *State v. Pi*, 100 N.J. 5 (1985).\n', NJ, {"nj.txt": CASE_A})
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "limit 555: a pinless brief before an N.J. cite is not checked against the opinion (%s)" % rows.get("n.1", {}).get("status"))
 out, rows = run_manifest('One "the shared invented words appear"[^1] Two "%s"[^2]\n\n[^1]: *Motion Picture Ass\'n of Am., Inc. v. Rho*, 500 U.S. 5, 6 (1991).\n[^2]: *Motion Picture Ass\'n*, 500 U.S. at 9.\n' % SHARED_Q,
                          [{"citation": "Motion Picture Ass'n of Am., Inc. v. Rho, 500 U.S. 5 (1991)", "file": "a.txt"}], {"a.txt": SHARED})
 check(ok7(rows.get("n.2", {})) and rows["n.2"].get("sources") == ["500 U.S. 5"], "the short form of a case whose name runs past a comma finds it (%s)" % rows.get("n.2", {}).get("status"))
@@ -990,7 +981,8 @@ for c in ("Brief for Appellant, State v. Pi, 100 N.J. 5 (1985) (No. A-12).", "Th
     check(cmq.is_filed(c), "a filed paper (a pinless brief in a reporter with J. in its name; a title ending 'in opposition' or 'in support'): %s" % c)
 for c in ("The Court's Opinion is plain at 5, Alpha v. Beta, 501 U.S. 11 (1991)", "As the Reply concedes at 5, Alpha v. Beta, 501 U.S. 11 (1991)",
           "Avery Brief, Alpha v. Beta Revisited, 12 Example L.J. 100 (1990)"):
-    check(not cmq.is_filed(c), "not a filed paper (prose with a pin; an article by an author named Brief): %s" % c)
+    check(cmq.is_filed(c), "(changed, second review of the merge) read as a filed paper (prose holding a paper's word; an article by an author named Brief): %s" % c)
+check(not cmq.is_filed("As the Court held at 5, Alpha v. Beta, 501 U.S. 11 (1991)"), "prose with a pin and no paper's word is not a filed paper")
 N2_SRC = [{"citation": "Alpha v. Beta, 501 U.S. 11 (1991)", "file": "alpha.txt"}]
 for label, memo in (("a brief the run has no copy of", 'In Alpha v. Beta, 501 U.S. 11 (1991), the petitioner argued that "the first invented holding binds the lower courts"[^1]\n\n'
                      "[^1]: Brief for Petitioner at 5, *Alpha v. Beta*, 501 U.S. 11 (1991) (No. 90-1).\n"),
@@ -1020,12 +1012,14 @@ with tempfile.TemporaryDirectory() as td:
     for k, n1 in art_forms.items():
         notes, _ = cmq.parse_memo('A "first words here."[^1] B "second words here."[^2]\n\n[^1]: %s\n[^2]: Cole & Hart, 12 Example L. Rev. 100, at 105.\n' % n1, by_url)
         got[k] = (notes["1"]["keys"], notes["2"]["keys"], notes["1"]["pins"], notes["2"]["pins"])
-    # Changed in review: the note's part has a journal cite of its own, so a link's address gives it
-    # no source; the three link forms read exactly as the note with no address. A bare address
-    # after the citation still does, as before 1.6.44.
-    check(got["title"] == got["none"] and got["bare"][1] == ["0 doc 1"],
-          "(11, changed) a link on an article's title in a part with a journal cite gives no key the note without it lacks; a bare address still does (%s)" % (got,))
-    check(got["title"] == got["cite"] == got["whole"] == got["none"], "(14, changed) the article's three link forms read as the note with no address, note and short form (%s)" % got)
+    # Changed in the second review: the part's journal cite keys no run copy, and its words hold the
+    # whole title of the copy its address names, so the address names that copy, wherever it stands
+    # (on the title, on the cite, around the citation, or bare after it); with no address, nothing.
+    check(got["title"] == got["cite"] == got["whole"] == got["bare"] and got["bare"][:2] == (["0 doc 1"], ["0 doc 1"]) and got["none"][:2] == ([], []),
+          "(11, changed again) an address in a part whose journal cite keys no copy names the copy whose whole title the part holds, in every place (%s)" % (got,))
+    notes, _ = cmq.parse_memo('A "first words here."[^1]\n\n[^1]: Avery Cole & Robin Hart, *Another Title Altogether*, 12 Example L. Rev. 100, 104 (1990), https://example.org/ch.\n', by_url)
+    check(notes["1"]["keys"] == [], "an address to a copy whose title the part does not hold adds nothing (%s)" % notes["1"]["keys"])
+    check(got["title"] == got["cite"] == got["whole"] == got["bare"], "(14, changed again) the article's three link forms read as the note with its bare address, note and short form (%s)" % got)
     notes, _ = cmq.parse_memo('A "first words here."[^1]\n\n[^1]: Avery Cole & Robin Hart, [*Synthetic Title of the Article*](https://example.org/ch) (1990).\n', by_url)
     check(notes["1"]["keys"] == ["0 doc 1"], "a link in a part with no reporter or journal cite of its own still gives it its source (%s)" % notes["1"]["keys"])
     notes, qs = cmq.parse_memo('The case said "the first [invented](https://example.org/ch) holding"[^1] and "[more](https://example.org/ch) words"[^1]\n\n'
@@ -1041,7 +1035,12 @@ with tempfile.TemporaryDirectory() as td:
     check(got[0] == got[1], "a link in a quoting parenthetical with a cite of its own gives no source (%s)" % got)
     n5 = 'A "words here."[^1]\n\n[^1]: *Alpha v. Beta*, 12 U.S. 34, 36 (1990) (quoting *Gamma*, 1 U.S. 2, 3); see also Order, *In re Invented Matter*, %s.\n'
     got = [cmq.parse_memo(n5 % w, by_url)[0]["1"]["keys"] for w in ("No. 1", "[No. 1](https://example.org/ch)")]
-    check("0 doc 1" not in got[0] and "0 doc 1" in got[1], "after a quoting parenthetical, each part is judged alone: a link on an order with no cite of its own gives it its source (%s)" % got)
+    # (second review of the merge) an order is a filed paper, identified by its title, case and date
+    # alone: a link on it adds no source (here the address is the article's, not the order's)
+    check("0 doc 1" not in got[0] and "0 doc 1" not in got[1], "after a quoting parenthetical, each part is judged alone: a link on an order adds no source (%s)" % got)
+    n6 = 'A "words here."[^1]\n\n[^1]: *Alpha v. Beta*, 12 U.S. 34, 36 (1990) (quoting *Gamma*, 1 U.S. 2, 3); see also *Synthetic Title of the Article*, %s.\n'
+    got = [cmq.parse_memo(n6 % w, by_url)[0]["1"]["keys"] for w in ("2020", "[2020](https://example.org/ch)")]
+    check("0 doc 1" not in got[0] and "0 doc 1" in got[1], "after a quoting parenthetical, each part is judged alone: a link in a part with no cite of its own gives it its source (%s)" % got)
     _, qs = cmq.parse_memo('In the [order](https://example.org/ch) the court said "the words here."\n', by_url)
     check([q["inlineKeys"] for q in qs] == [[]], "a link in a body paragraph, outside the quotation, gives the quotation no source (%s)" % [q["inlineKeys"] for q in qs])
     notes, _ = cmq.parse_memo('A "words here."[^1]\n\n[^1]: Order, *In re Invented Matter*, No. 1 (D.D.C. 2020) ("the [order](https://example.org/ch) is entered").\n', by_url)
@@ -1053,7 +1052,7 @@ with tempfile.TemporaryDirectory() as td:
     check([q["quote"] for q in qs] == ["words here."] and notes["1"]["keys"] == ["12 us 34"], "a link title in curly quotation marks is neither (%s, %s)" % ([q["quote"] for q in qs], notes["1"]["keys"]))
     _, qs = cmq.parse_memo('In [*Alpha v.\nBeta*](https://example.org/ab "x 7 U.S. 8, 9"), 12 U.S. 34, 36 (1990), the Court said "the words here."\n', by_url)
     check([q["quote"] for q in qs] == ["the words here."] and all("7 us 8" not in q["inlineKeys"] for q in qs), "a label split across two lines is a link (%s)" % [(q["quote"], q["inlineKeys"]) for q in qs])
-    notes, _ = cmq.parse_memo('A "words here."[^1]\n\n[^1]: Order, *In re Invented Matter*, No. 1 (D.D.C. 2020), <HTTPS://example.org/ch>.\n', by_url)
+    notes, _ = cmq.parse_memo('A "words here."[^1]\n\n[^1]: *Synthetic Title of the Article* (2020), <HTTPS://example.org/ch>.\n', by_url)
     check(notes["1"]["keys"] == ["0 doc 1"], "an autolink with an upper-case scheme is an address (%s)" % notes["1"]["keys"])
     CASE = {"name": "[*Alpha v. Beta*](https://example.org/ab), 12 U.S. 34, 36 (1990).",
             "cite": "*Alpha v. Beta*, [12 U.S. 34](https://example.org/ab), 36 (1990).",
@@ -1214,6 +1213,129 @@ with tempfile.TemporaryDirectory() as sd:
     notes, _ = cmq.parse_memo('X "words here now"[^1]\n\n[^1]: Tidal Notice, 88 Fed. Reg. 7711, 7712 (Jan. 3, 2023).\n', {})
     check(notes["1"]["keys"] == [] and list(cmq.DOC_NAMES) == ["0 doc 1"] and not cmq.DOC_CITES,
           "a note citing the first manifest's notice does not reach the second manifest's guide (%s, %s)" % (notes["1"]["keys"], cmq.DOC_NAMES))
+
+print("Codex second review of the merge (T18): refusals where identity was a guess")
+HT = [{"citation": "Harbor Tidal Notice, 88 Fed. Reg. 7711 (Jan. 3, 2023)", "url": "https://example.org/tidal", "file": "n1.txt"},
+      {"citation": "Correction to Harbor Tidal Notice, 88 Fed. Reg. 7711 (Feb. 9, 2023)", "url": "https://example.org/tidal-corr", "file": "n2.txt"}]
+HT_TX = {"n1.txt": "Notice. Here the original notice alone holds these invented words." + FILLER,
+         "n2.txt": "Correction. Here the correction alone holds those invented words." + FILLER}
+H1 = "[^1]: *Harbor Tidal Notice*, 88 Fed. Reg. 7711 (Jan. 3, 2023), https://example.org/tidal.\n"
+HQ = 'A "first words of it"[^1] B "the original notice alone holds these invented words"[^2]\n\n'
+CORR2 = "Correction to Harbor Tidal Notice, 88 Fed. Reg. 7711 (Feb. 9, 2023)"
+# (f) a name learned from note 1 never overrides the copy note 2's words and address pick
+for label, note in (("its address trailing", "*Correction to Harbor Tidal Notice*, 88 Fed. Reg. 7711, 7712 (Feb. 9, 2023), https://example.org/tidal-corr."),
+                    ("its address on the title", "[*Correction to Harbor Tidal Notice*](https://example.org/tidal-corr), 88 Fed. Reg. 7711, 7712 (Feb. 9, 2023).")):
+    out, rows = run_linked(HQ + H1 + "[^2]: %s\n" % note, HT, HT_TX)
+    r = rows.get("n.2", {})
+    check(not ok7(r) and r.get("sources") == [CORR2], "f: after note 1 taught 'Harbor Tidal Notice', the correction, %s, is checked against the correction alone (%s, %s)" % (label, r.get("status"), r.get("sources")))
+# (f) with no address the words choose; an address the words exclude gives no source
+HQ2 = 'B "the original notice alone holds these invented words"[^1]\n\n'
+out, rows = run_linked(HQ2 + "[^1]: *Correction to Harbor Tidal Notice*, 88 Fed. Reg. 7711, 7712 (Feb. 9, 2023).\n", HT, HT_TX)
+check(not ok7(rows.get("n.1", {})) and rows["n.1"].get("sources") == [CORR2], "f: the correction named at the shared page, no address: the correction alone, not both (%s, %s)" % (rows.get("n.1", {}).get("status"), rows.get("n.1", {}).get("sources")))
+out, rows = run_linked(HQ2 + "[^1]: [*Correction to Harbor Tidal Notice*](https://example.org/tidal), 88 Fed. Reg. 7711, 7712 (Feb. 9, 2023).\n", HT, HT_TX)
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "f: the correction named, its title linked to the original: no source (%s, %s)" % (rows.get("n.1", {}).get("status"), rows.get("n.1", {}).get("sources")))
+out, rows = run_linked(HQ2 + "[^1]: 88 Fed. Reg. 7711, 7712, https://example.org/tidal.\n", HT, HT_TX)
+check(ok7(rows.get("n.1", {})) and rows["n.1"].get("sources") == ["Harbor Tidal Notice, 88 Fed. Reg. 7711 (Jan. 3, 2023)"],
+      "f: the triple alone with the original's address: the address chooses between the two the words admit (%s, %s)" % (rows.get("n.1", {}).get("status"), rows.get("n.1", {}).get("sources")))
+# (f) a hereinafter name is learned from the copy a link on the title picks, as from a trailing address
+HQ3 = 'A "the correction alone holds those"[^1] B "the correction alone holds those invented words"[^2]\n\n'
+for label, n1 in (("trailing", "*Correction to Harbor Tidal Notice*, 88 Fed. Reg. 7711 (Feb. 9, 2023) [hereinafter Correction Order], https://example.org/tidal-corr."),
+                  ("on the title", "[*Correction to Harbor Tidal Notice*](https://example.org/tidal-corr), 88 Fed. Reg. 7711 (Feb. 9, 2023) [hereinafter Correction Order].")):
+    out, rows = run_linked(HQ3 + "[^1]: %s\n[^2]: Correction Order at 3.\n" % n1, HT, HT_TX)
+    check(ok7(rows.get("n.2", {})) and rows["n.2"].get("sources") == [CORR2], "f: 'Correction Order at 3' after a hereinafter with the address %s (%s, %s)" % (label, rows.get("n.2", {}).get("status"), rows.get("n.2", {}).get("sources")))
+out, rows = run_linked('A "first words of it"[^1] B "the original notice alone holds these invented words"[^2]\n\n' + H1 + "[^2]: *Correction to Harbor Tidal Notice* at 7712.\n", HT, HT_TX)
+check(not ok7(rows.get("n.2", {})) and rows["n.2"].get("sources") != ["Harbor Tidal Notice, 88 Fed. Reg. 7711 (Jan. 3, 2023)"],
+      "f: 'Correction to Harbor Tidal Notice at 7712', with no cite, does not take the notice whose learned name it contains (%s, %s)" % (rows.get("n.2", {}).get("status"), rows.get("n.2", {}).get("sources")))
+# (f) a caption link inside a brief cite adds no source, to a reported opinion kept under a document key or to a guide
+MASS = [{"citation": "Opinion of the Justices, 300 Mass. 500 (1938)", "url": "https://example.org/mass", "file": "m.txt"},
+        {"citation": "River Guide (2020)", "url": "https://example.org/guide", "file": "g.txt"},
+        {"citation": "Brief for Respondent, Fern v. Pines, No. 04-1234 (1st Cir. 2004)", "file": "b.txt"}]
+MASS_TX = {"m.txt": "Opinion. Here the brief alone holds these invented words." + FILLER, "g.txt": "Guide. Here the brief alone holds these invented words." + FILLER,
+           "b.txt": "Brief. Here nothing of the kind." + FILLER}
+for target in ("mass", "guide"):
+    out, rows = run_linked('X "the brief alone holds these invented words"[^1]\n\n[^1]: Brief for Respondent, [*Fern v. Pines*](https://example.org/%s), No. 04-1234 (1st Cir. 2004).\n' % target, MASS, MASS_TX)
+    r = rows.get("n.1", {})
+    check(not ok7(r) and r.get("sources") == ["Brief for Respondent, Fern v. Pines, No. 04-1234 (1st Cir. 2004)"], "f: a brief's caption linked to the kept %s: the brief alone (%s, %s)" % (target, r.get("status"), r.get("sources")))
+# (f, limit 587) a bare address after a part's own reporter cite adds no other source
+out, rows = run_manifest('X "the brief alone holds these invented words"[^1]\n\n[^1]: *Alder v. Birch*, 411 F.3d 40, 41 (1st Cir. 2005), https://example.org/guide.\n',
+                         MASS[1:2] + [{"citation": "Alder v. Birch, 411 F.3d 40 (1st Cir. 2005)", "file": "a.txt"}], dict(MASS_TX, **{"a.txt": "Opinion. Nothing of the kind." + FILLER}))
+check(not ok7(rows.get("n.1", {})) and rows["n.1"].get("sources") == ["411 F.3d 40"], "f: an unrelated bare address after the case's cite adds nothing (%s, %s)" % (rows.get("n.1", {}).get("status"), rows.get("n.1", {}).get("sources")))
+# (g) a filed paper's date and exhibit are identity
+DV = [{"citation": "Declaration of Vale (Exhibit A), Fern v. Pines, No. 04-1234 (D. Mass. May 4, 2004)", "file": "dec.txt"}]
+DV_TX = {"dec.txt": "Declaration. Here the declaration alone holds these invented words." + FILLER}
+for note, want in (("Declaration of Vale (Exhibit A), *Fern v. Pines*, No. 04-1234 (D. Mass. July 6, 2004)", False),
+                   ("Declaration of Vale (Exhibit A), *Fern v. Pines*, No. 04-1234 (D. Mass. May 4, 2004)", True),
+                   ("Declaration of Vale (Exhibit B), *Fern v. Pines*, No. 04-1234 (D. Mass. May 4, 2004)", False)):
+    out, rows = run_manifest('X "the declaration alone holds these invented words"[^1]\n\n[^1]: %s.\n' % note, DV, DV_TX)
+    r = rows.get("n.1", {})
+    check(ok7(r) == want and (want or not r.get("sources")), "g: '%s' %s the May declaration, Exhibit A (%s)" % (note[26:40] + note[-14:], "takes" if want else "does not take", r.get("status")))
+# (g) a docket entry in every spelling is the paper's number; Doc 46 is not Doc. 45
+DK = [{"citation": "Doc. 45, Alder v. Birch, No. 22-66 (D. Mass. 2023)", "file": "d45.txt"}]
+DK_TX = {"d45.txt": "Docket entry. Here the docket paper alone holds these invented words." + FILLER}
+for note, want in (("Doc 46", False), ("Doc 45", True), ("ECF No. 45", True), ("Docket Entry 46", False)):
+    out, rows = run_manifest('X "the docket paper alone holds these invented words"[^1]\n\n[^1]: %s, *Alder v. Birch*, No. 22-66 (D. Mass. 2023).\n' % note, DK, DK_TX)
+    check(ok7(rows.get("n.1", {})) == want, "g: '%s' %s the kept Doc. 45 (%s)" % (note, "takes" if want else "does not take", rows.get("n.1", {}).get("status")))
+check(cmq.filed_ident("Dkt. 45, Alder v. Birch, No. 22-66")[0] == cmq.filed_ident("ECF No. 45, Alder v. Birch, No. 22-66")[0] == "dkt45", "g: Dkt. 45 and ECF No. 45 are one title, dkt45")
+# (g) two docket papers saved side by side are two sources, never one text
+with tempfile.TemporaryDirectory() as sd:
+    for name in ("Alder-dkt45.txt", "Alder-dkt46.txt"):
+        Path(sd, name).write_text("y" + FILLER, encoding="utf-8")
+    check([Path(p).name for p in cmq.Sources._parts(str(Path(sd, "Alder-dkt46.txt")))] == ["Alder-dkt46.txt"], "g: Alder-dkt46.txt is read alone, not with Alder-dkt45.txt")
+    for name in ("Alder-text.txt", "Alder-text2.txt"):
+        Path(sd, name).write_text("y" + FILLER, encoding="utf-8")
+    check([Path(p).name for p in cmq.Sources._parts(str(Path(sd, "Alder-text.txt")))] == ["Alder-text.txt", "Alder-text2.txt"],
+          "g: a text's numbered pieces are read together, without another paper saved under the prefix")
+    check([Path(p).name for p in cmq.Sources._parts(str(Path(sd, "Alder-dkt46.txt")))] == ["Alder-dkt46.txt"],
+          "g: Alder-dkt46.txt is read alone, not replaced by the text pieces saved under its prefix")
+out, rows = run_manifest('X "the docket paper alone holds these invented words"[^1]\n\n[^1]: Dkt. 46, *Alder v. Birch*, No. 22-66 (D. Mass. 2023).\n',
+                         [{"citation": "Dkt. 46, Alder v. Birch, No. 22-66 (D. Mass. 2023)", "file": "Alder-dkt46.txt"}],
+                         {"Alder-dkt46.txt": "Docket 46. Nothing of that sort." + FILLER, "Alder-dkt45.txt": "Docket 45. Here the docket paper alone holds these invented words." + FILLER})
+check(rows.get("n.1", {}).get("status") == "not_found", "g: Dkt. 46's quotation is not confirmed by words that only Dkt. 45, saved beside it, holds (%s)" % rows.get("n.1", {}).get("status"))
+# (g, limit 544) the right reporter cite and the wrong caption: no source
+out, rows = run_manifest('X "the gamma brief alone holds these invented words"[^1]\n\n[^1]: Brief for Respondent, *Rho v. Sigma*, 603 U.S. 593 (2024).\n',
+                         [{"citation": "Brief for Respondent, Gamma v. Delta, 603 U.S. 593 (2024)", "file": "g.txt"}], {"g.txt": "Brief. Here the gamma brief alone holds these invented words." + FILLER})
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "g: a brief cited with the right reporter cite and another caption takes no copy (%s)" % rows.get("n.1", {}).get("status"))
+# (limit 555) a paper's title before a party name that a union's branch begins is a paper
+out, rows = run_manifest('X "the opinion alone holds these invented words"[^1]\n\n[^1]: Brief for Respondent, *Branch v. Rho*, 538 U.S. 254 (2003).\n',
+                         [{"citation": "Branch v. Rho, 538 U.S. 254 (2003)", "file": "o.txt"}], {"o.txt": "Opinion. Here the opinion alone holds these invented words." + FILLER})
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "a brief in Branch v. Rho is not checked against the opinion (%s, %s)" % (rows.get("n.1", {}).get("status"), rows.get("n.1", {}).get("sources")))
+# (h) named short forms: a pin outside the named case, a name learned from prose, an unknown name
+TWO_RF = '[^1]: *Rill v. Vane*, 411 F.3d 40, 41 (1st Cir. 2005).\n[^2]: *Fern v. Pines*, 411 F.3d 70, 71 (1st Cir. 2005).\n'
+for short, words in (("*Fern*, 411 F.3d at 43", "the rill opinion alone holds these invented"), ("*Unknown*, 411 F.3d at 44", "the rill opinion alone holds these invented")):
+    out, rows = run_manifest('A "the rill opinion alone holds these"[^1] B "the fern opinion alone holds those"[^2] C "%s"[^3]\n\n%s[^3]: %s.\n' % (words, TWO_RF, short), RFL, RFL_TX)
+    check(not ok7(rows.get("n.3", {})) and not rows["n.3"].get("sources"), "h: '%s' (Rill at 40, Fern at 70): no source (%s, %s)" % (short, rows.get("n.3", {}).get("status"), rows.get("n.3", {}).get("sources")))
+out, rows = run_manifest('A "the rill opinion alone holds these"[^1] B "the fern opinion alone holds those"[^2] C "the fern opinion alone holds those invented"[^3]\n\n'
+                         "[^1]: *Rill v. Vane*, 411 F.3d 40, 41 (1st Cir. 2005).\n[^2]: Unlike Rill, *Fern v. Pines*, 411 F.3d 70, 71 (1st Cir. 2005).\n[^3]: *Rill*, 411 F.3d at 72.\n", RFL, RFL_TX)
+check(not ok7(rows.get("n.3", {})) and not rows["n.3"].get("sources"), "h: 'Unlike Rill, Fern v. Pines' does not teach 'Rill' as Fern's name (%s, %s)" % (rows.get("n.3", {}).get("status"), rows.get("n.3", {}).get("sources")))
+out, rows = run_manifest('B "the fern opinion alone holds those"[^1] C "the fern opinion alone holds those invented"[^2]\n\n'
+                         "[^1]: Unlike Rill, *Fern v. Pines*, 411 F.3d 70, 71 (1st Cir. 2005).\n[^2]: *Rill*, 411 F.3d at 72.\n", RFL, RFL_TX)
+check(not ok7(rows.get("n.2", {})) and not rows["n.2"].get("sources"), "h: with no Rill cited in full, 'Rill, 411 F.3d at 72' after 'Unlike Rill, Fern v. Pines' is not Fern (%s, %s)" % (rows.get("n.2", {}).get("status"), rows.get("n.2", {}).get("sources")))
+# (i) an Id. inherits the note's own source, not its parenthetical's
+out, rows = run_manifest('A "words of the brief here"[^1] B "the fern opinion alone holds those invented"[^2]\n\n'
+                         "[^1]: Brief for Appellant at 4, *Moss v. Lark*, No. 05-77 (1st Cir. 2006) (quoting *Fern v. Pines*, 411 F.3d 70, 71 (1st Cir. 2005)).\n[^2]: *Id.* at 72.\n", RFL, RFL_TX)
+check(not ok7(rows.get("n.2", {})) and not rows["n.2"].get("sources"), "i: an Id. after a brief that quotes Fern is not Fern (%s, %s)" % (rows.get("n.2", {}).get("status"), rows.get("n.2", {}).get("sources")))
+out, rows = run_manifest('A "words of the brief here"[^1] B "the fern opinion alone holds those invented"[^2]\n\n'
+                         "[^1]: Brief for Appellant at 4, *Moss v. Lark*, No. 05-77 (1st Cir. 2006) (quoting *Fern v. Pines*, 411 F.3d 70, 71 (1st Cir. 2005)).\n[^2]: *Moss*, *supra* note 1, at 5.\n", RFL, RFL_TX)
+check(not ok7(rows.get("n.2", {})) and not rows["n.2"].get("sources"), "i: 'Moss, supra note 1' to that note is not Fern either (%s, %s)" % (rows.get("n.2", {}).get("status"), rows.get("n.2", {}).get("sources")))
+out, rows = run_manifest('A "the fern opinion alone holds those"[^1] B "the fern opinion alone holds those invented"[^2] C "fern opinion alone holds"[^3] D "the fern opinion alone"[^4]\n\n'
+                         "[^1]: *Infra* note 3, at 71.\n[^2]: *Id.* at 72.\n[^3]: *Infra* note 4, at 71.\n[^4]: *Fern v. Pines*, 411 F.3d 70, 71 (1st Cir. 2005).\n", RFL, RFL_TX)
+check(ok7(rows.get("n.2", {})) and rows["n.2"].get("sources") == ["411 F.3d 70"], "i: a chain Infra 3 -> Infra 4 -> Fern, and the Id. after the first, resolves (%s, %s)" % (rows.get("n.2", {}).get("status"), rows.get("n.2", {}).get("sources")))
+# (j) a note citing only the decision in a copy's subsequent history does not reach the copy
+out, rows = run_manifest('X "the district court alone holds these invented words"[^1]\n\n[^1]: *Pine v. Oak*, 920 F.3d 5, 7 (1st Cir. 2019).\n',
+                         [{"citation": "Pine v. Oak, 300 F. Supp. 3d 10, aff'd, 920 F.3d 5 (1st Cir. 2019)", "file": "lower.txt"}],
+                         {"lower.txt": "District court. Here the district court alone holds these invented words." + FILLER})
+check(not ok7(rows.get("n.1", {})), "j: the affirmance alone is not checked against the lower court's copy (%s)" % rows.get("n.1", {}).get("status"))
+# (k) reference links read with the renderer's scope
+AB = [{"citation": "Alder v. Birch, 411 F.3d 40 (1st Cir. 2005)", "file": "a.txt"}]
+AB_TX = {"a.txt": "Opinion. Here the harbor master must file the record within ten days." + FILLER}
+out, rows = run_manifest('The court said "the [harbor] master must file the record"[^1]\n\n[^1]: *Alder v. Birch*, 411 F.3d 40, 41 (1st Cir. 2005).\n\n[harbor]: https://example.org/h\n', AB, AB_TX)
+check(rows.get("n.1", {}).get("status") == "verbatim", "k: a defined shortcut reference in a quotation is its words (%s)" % rows.get("n.1", {}).get("status"))
+_, qs = cmq.parse_memo('The court said "the [harbor][berth] master must file the record"[^1]\n\n[^1]: *Alder v. Birch*, 411 F.3d 40, 41 (1st Cir. 2005).\n\n```\n[berth]: https://example.org/b\n```\n', {})
+check([q["quote"] for q in qs] == ["the [harbor][berth] master must file the record"], "k: a definition inside a code fence defines nothing (%s)" % [q["quote"] for q in qs])
+_, qs = cmq.parse_memo('The court said "the [harbor][berth] master must file the record"[^1]\n\n[^1]: *Alder v. Birch*, 411 F.3d 40, 41 (1st Cir. 2005).\n\n```\nnote\n\n[berth]: https://example.org/b\n```\n', {})
+check([q["quote"] for q in qs] == ["the [harbor][berth] master must file the record"], "k: a definition inside a code fence with a blank line in it defines nothing (%s)" % [q["quote"] for q in qs])
+_, qs = cmq.parse_memo('The court said "the `[harbor](https://example.org/h)` master"[^1]\n\n[^1]: *Alder v. Birch*, 411 F.3d 40, 41 (1st Cir. 2005).\n', {})
+check([q["quote"] for q in qs] == ["the `[harbor](https://example.org/h)` master"], "k: a link inside a code span is left as written (%s)" % [q["quote"] for q in qs])
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

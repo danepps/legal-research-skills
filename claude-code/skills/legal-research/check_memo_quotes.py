@@ -49,9 +49,21 @@ starts on the report's first page. The summary says which for every source.
 
 Links (1.6.44). A memo's inline Markdown links are read with each link reduced to its words: the
 address and any link title are never taken for a quotation, a citation, a pin or a short title, so
-a memo gives the same results with links as without them. A link's address names the source of
-the part of the note it stands in only when that part has no reporter or journal cite of its own
-(an order or a memorandum cited by title); in a body paragraph or inside a quotation it names none.
+a memo gives the same results with links as without them. An address, bare or a link's, names the
+source of the part of the note it stands in only when that part has no reporter or journal cite of
+its own and is not a filed paper (a memorandum or a report cited by title), or, in a part whose
+journal cite no kept copy gives, the copy whose whole title the part's words hold; with a journal
+cite several copies give, it only chooses among those the words name. In a body paragraph or
+inside a quotation it names none.
+
+Refusals (second Codex review of the merge). Where the memo's text does not settle which source a
+footnote means, the script attaches none, and the quotation is reported as having no source (or
+as found_uncited), never checked against a guess: a shared journal cite whose copies the words do
+not tell apart, or whose address names a copy the words exclude; a named short form that matches
+no single full cite, or whose page falls outside that case; a filed paper whose title (with its
+exhibit and docket entry), case cites, caption or date differs from every kept copy's; an Id.
+whose antecedent note cites its case only in a parenthetical; a cite that stands only in a kept
+copy's subsequent history.
 
 Stdlib only; needs pdftotext for PDFs. Uses fetch_page.py and cl_case_tools.py from this folder
 and ../cite-check/scripts/verify_quotes.py.
@@ -104,6 +116,12 @@ LINK_DEF = re.compile(r"^ {0,3}\[(?!\^)([^\]\n]+)\]:[ \t]*(?:\n[ \t]*)?(<[^<>\n]
 # A full or collapsed reference link, "[clerk][role]" or "[clerk][]": reduced to its words when the
 # label it names is defined in the memo (so "[t]he" and "[sic]" stay as they are).
 REF_LINK = re.compile(r"!?\[(?!\^)([^\[\]\n]+)\]\[([^\[\]\n]*)\]")
+# A shortcut reference: "[label]" not followed by a destination, another label or a colon.
+SHORTCUT_REF = re.compile(r"!?(?<![\]\\])\[(?!\^)([^\[\]\n]+)\](?![\(\[:])()")
+# Code a renderer reads as code: a fenced block, an inline code span (backtick runs of one length).
+CODE_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[`~]*[ \t]*$|\Z)", re.M | re.S)
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)\1(?!`)", re.S)
+CODE_HOLD = re.compile("[]")
 LINK_DEST = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.\-]*:|/|#|\.\.?/)")
 LINK_MARK0, LINK_MARKS = 0xF0000, 0xFFFD  # plane-15 private use: one character per link
 MARK_RE = re.compile("[\U000F0000-\U000FFFFD]")
@@ -120,6 +138,17 @@ def delink(text):
     marks delink issues are ever read as links."""
     dests = []
     text = MARK_RE.sub("", text)
+    # Code is set aside first, as a renderer does: a definition or a link inside a fenced block or
+    # an inline code span is neither (second review of the merge: '[berth]: ...' in a fence had
+    # made '[harbor][berth]' in a quotation read as a link). It is put back unchanged at the end.
+    text = CODE_HOLD.sub("", text)
+    held = []
+
+    def hold(m):
+        held.append(m.group(0))
+        return "%d" % (len(held) - 1)
+
+    text = CODE_SPAN.sub(hold, CODE_FENCE.sub(hold, text))
     defined = {}
     for m in LINK_DEF.finditer(text):
         defined.setdefault(" ".join(m.group(1).lower().split()), m.group(2).strip("<>").strip())
@@ -148,7 +177,10 @@ def delink(text):
         dests.append(defined[label])
         return chr(LINK_MARK0 + len(dests) - 1) + m.group(1)
 
-    return REF_LINK.sub(sub_ref, LINK.sub(sub, LINK_DEF.sub(sub_def, text))), dests
+    # a shortcut reference, "[harbor]" alone, is a link when its label is defined (as a renderer
+    # reads it), and stays as written when not ("[t]he", "[sic]")
+    out = SHORTCUT_REF.sub(sub_ref, REF_LINK.sub(sub_ref, LINK.sub(sub, LINK_DEF.sub(sub_def, text))))
+    return re.sub("(\\d+)", lambda m: held[int(m.group(1))], out), dests
 
 
 def plain(s):
@@ -180,6 +212,22 @@ REPORTER_NAMES = {"us": "U.S.", "sct": "S. Ct.", "led": "L. Ed.", "led2d": "L. E
 DOC_NAMES = {}  # key of a source that has no reporter cite ("0 doc 3") -> how the run named it
 DOC_CITES = {}  # (volume, publication, page) of such a source, from the run's citation -> its keys
 DOC_FILED = {}  # key of a filed document (a brief, a transcript) -> what identifies it (filed_ident)
+DOC_TITLES = {}  # key of such a source that is not a filed paper -> the words of its title (title_words)
+
+
+def title_words(s):
+    """The words of a title, lower case, without signals, italics, links or punctuation."""
+    s = re.sub(r"^\W*(?:(?:see|also|cf\.?|but|accord|compare|contra|e\.g\.,?)\s+)*", "", re.sub(r"[*_]", "", plain(s)), flags=re.I)
+    return frozenset(w for w in re.findall(r"[a-z0-9]+", s.lower()) if w not in ("at",))
+
+
+def title_fits(keys, words):
+    """Of the run copies `keys`, those whose whole title stands in `words` (a note part's words),
+    and of those only the fullest: a part that names "Correction to Harbor Tidal Notice" names the
+    correction, not the notice whose title its words also hold. A copy with no recorded title
+    never fits."""
+    fit = [k for k in keys if DOC_TITLES.get(k) and DOC_TITLES[k] <= words]
+    return [k for k in fit if not any(DOC_TITLES[k] < DOC_TITLES[o] for o in fit)]
 
 # A source cited by volume, publication and first page: "12 Example L. Rev. 100", "2019 Sup. Ct.
 # Rev. 1". A reporter cite matches too; it is told apart by its publication (REPORTER_NAMES below)
@@ -210,31 +258,54 @@ FILED_WORD = re.compile(r"(?<![\w.])(?:Brief|Br\.|Petition|Pet\.|Reply|Motion|Mo
 # aside, in a lower-case word ("The Court's Opinion is plain on this", "As the Reply concedes",
 # "The Order issued in 2020"). "The Government's Brief" and "Brief in opposition" are titles.
 PROSE_OPEN = re.compile(r"\s*(?:The|A|An|As|In|On|At|This|That|When|Where|While|After|Before|Because|If|Although|But)\s")
-# A periodical's volume, name and page ("12 Example L. Rev. 100"): with no reporter cite and no pin
-# in the first part, the citation is an article, whatever its author is called ("Avery Brief, ...").
-PERIODICAL = re.compile(r"\b(?:L\.|Rev\.|J\.|Q\.|Law\b|Journal|Review)")
 CASE_START = re.compile(r"\s*[*_]*\s*(?:In\s+re\b|Ex\s+parte\b|Matter\s+of\b|[A-Z][^,]*?\sv\.?\s)")
 # The rest of a party's name after a comma: "Inc. v. Rho", "Branch 496 v. Austin".
 NAME_GOES_ON = re.compile(r"\s*(?:Inc|Co|Corp|Ltd|LLC|L\.\s?L\.\s?C|L\.\s?P|LLP|N\.\s?A|P\.\s?C|S\.\s?A|Jr|Sr|Branch|Local|Lodge|AFL-CIO)\b")
-DOCKET_ENTRY = r"\b(?:Dkt\.?|ECF(?:\s+No\.)?|D\.\s?E\.|Doc\.(?:\s+No\.)?)\s*\d+"
+DOCKET_ENTRY = r"\b(?:Dkt\.?|Docket(?:\s+Entry)?(?:\s+No\.?)?|ECF(?:\s+No\.?)?|D\.\s?E\.|Doc\.?(?:\s+No\.?)?)\s*\d+"
+# A docket-entry number in any of its spellings, read as one token ("Doc 46", "ECF No. 46" and "Dkt.
+# 46" are all "dkt46"), so that its digits are identity and are never taken for a pin (second
+# review of the merge: "Doc 46" took the kept "Doc. 45").
+DOCKET_TOKEN = re.compile(r"\b(?:Dkt|Docket(?:\s+Entry)?|ECF|D\.\s?E|Doc)\.?(?:\s+No\.?)?\s*(\d+)\b", re.I)
 PIN = re.compile(r"\bat\s+\*?\d|¶|(?<!No\.)(?<!Nos\.)\s\d+[a-z]?\s*$")
 FILED_PIN = re.compile(r"\bat\s+\*?\d|¶|" + DOCKET_ENTRY + r"|(?<!No\.)(?<!Nos\.)(?<!§)(?<!Exhibit)(?<!Ex\.)\s\d+(?::\d+)?[a-z]?\s*$")
 
 
 MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*$"
+# The caption at the end of the words before a full cite: "Fern v. Pines, ", "In re Lark, ", with a
+# party's corporate suffix after a comma.
+_GOES_ON = r",\s*(?:Inc|Co|Corp|Ltd|LLC|L\.\s?L\.\s?C|L\.\s?P|LLP|N\.\s?A|P\.\s?C|S\.\s?A|Jr|Sr|Branch|Local|Lodge|AFL-CIO)\b"
+CAPTION_END = re.compile(r"((?:In\s+re|Ex\s+parte|Matter\s+of)\s+(?:[^,]|" + _GOES_ON + r")+?|[A-Z](?:[^,]|" + _GOES_ON + r")*?\sv\.?\s(?:[^,]|" + _GOES_ON + r")+?)"
+                         r"\.?\s*,?\s*$")
+# Capitalised words before a short form that are not its name: signals and sentence openers.
+SHORT_SKIP = {"see", "also", "cf", "but", "accord", "compare", "contra", "generally", "with", "at", "id", "e", "g", "the", "a", "an",
+              "as", "in", "on", "this", "that", "when", "where", "while", "after", "before", "because", "if", "although", "unlike",
+              "like", "under", "following", "and", "or", "here", "there", "thus", "so"}
+
+
+def _fold(citation):
+    """The citation with a parenthetical inside a paper's title (before its first comma, with no
+    case name or cite before it) opened into the title's words: "Declaration of Vale (Exhibit A),
+    Fern v. Pines, 411 F.3d 40 (D. Mass. May 4, 2004)" reads "Declaration of Vale Exhibit A, Fern
+    v. Pines, 411 F.3d 40 (D. Mass. May 4, 2004)". The exhibit is part of what the paper is, and
+    the first parenthetical left is the court and date (second review of the merge: the title's
+    parenthetical had been dropped from the title and read as the date)."""
+    s = re.sub(r"[*_]", "", citation)
+    while True:
+        m = re.match(r"([^(),]*?)\s*\(([^()]*)\)(?=\s*,)", s)
+        if not m or re.search(r"\sv\.?\s|\bIn\s+re\b|\bEx\s+parte\b|\bMatter\s+of\b|\d", m.group(1)) or not FILED_WORD.search(m.group(1)):
+            break
+        # a date there ("Memorandum Opinion (Jan. 5, 2001), 25 Op. O.L.C. 1") is not part of the
+        # title and is set aside as before; other words ("Exhibit A") are the title's
+        inner = m.group(2)
+        dated = re.search(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s|\b(?:1[6-9]|20)\d\d\b", inner)
+        s = m.group(1) + ("" if dated else " " + inner.replace(",", " ")) + s[m.end():]
+    return s
 
 
 def _filed_head(citation):
-    """The text before a citation's first parenthesis, less a parenthetical inside a paper's title
-    (before its first comma, with no case name or cite before it): "Declaration of Vale (Exhibit A),
-    Fern v. Pines, 411 F.3d 40" reads "Declaration of Vale, Fern v. Pines, 411 F.3d 40"."""
-    s = re.sub(r"[*_]", "", citation)
-    while True:
-        m = re.match(r"([^(),]*?)\s*\([^()]*\)(?=\s*,)", s)
-        if not m or re.search(r"\sv\.?\s|\bIn\s+re\b|\bEx\s+parte\b|\bMatter\s+of\b|\d", m.group(1)) or not FILED_WORD.search(m.group(1)):
-            break
-        s = m.group(1) + s[m.end():]
-    return s.split("(", 1)[0]
+    """The text before a citation's first parenthesis, once a paper's title parenthetical is opened
+    (_fold)."""
+    return _fold(citation).split("(", 1)[0]
 
 
 def _filed_parts(citation):
@@ -256,13 +327,24 @@ def is_filed(citation):
         return False
     first, rest, went_on = _filed_parts(citation)
     if went_on and re.search(r"\sv\.?\s", first):
-        return False
+        # A title that opens with a paper's word, before a party name that a union's branch or local
+        # begins ("Brief for Respondent, Local 28 v. Rho", "Memorandum of Law, Branch v. Rho"), is
+        # a paper: it is not checked against the case's opinion (second review of the merge). A
+        # corporate suffix ("Motion Picture Ass'n of Am., Inc. v. Rho") still runs the name on.
+        # (A title is a paper's word alone, or followed by "for", "of", "in", "to", "on", "by" or
+        # another paper's word: "Letter Carriers, Branch 496 v. Austin" stays the case.)
+        segs = re.split(r",(?!\d{3}(?!\d))", head)
+        title = re.match(r"\s*(?:" + FILED_WORD.pattern + r")(?:\s*$|\s+(?:for|of|in|to|on|by)\b|\s+(?:" + FILED_WORD.pattern + "))", segs[0])
+        return bool(title and re.match(r"\s*(?:Branch|Local|Lodge)\b", segs[1] if len(segs) > 1 else ""))
     bare = re.sub(r"\bat\s+\*?\d.*$|¶.*$|\s\d+(?::\d+)?[a-z]?\s*$", "", first).strip()
-    # (one that ends "in opposition" or "in support" is a title: "The United States' Memorandum in
-    # opposition at 5")
-    if PROSE_OPEN.match(bare) and re.search(r"(?<![\w.'’])[a-z][\w'’]*$", bare) and not re.search(r"\bin\s+(?:opposition|support)$", bare):
-        return False
     case_after = any(CASE_START.match(seg) for seg in rest if seg.strip())
+    # (one that ends "in opposition" or "in support" is a title: "The United States' Memorandum in
+    # opposition at 5"). A sentence that holds a paper's word before a case ("The Government's
+    # Memorandum of law at 5, Alpha v. Beta") cannot be told from a paper's title, so it is read as
+    # a paper and the case's copy is not used (second review of the merge).
+    if PROSE_OPEN.match(bare) and re.search(r"(?<![\w.'’])[a-z][\w'’]*$", bare) and not re.search(r"\bin\s+(?:opposition|support)$", bare) \
+            and not (case_after and FILED_WORD.search(bare)):
+        return False
     if case_after and FILED_PIN.search(first) and not CASE_START.match(first):
         return True
     # A paper known only by its number ("Pretrial Order No. 5") is one, unless the citation goes on
@@ -272,27 +354,40 @@ def is_filed(citation):
         return False
     if PIN.search(first) or numbered:
         return True
-    # an article: the word stands after an author's name, not at the head of the title ("Avery
-    # Brief, ..."), so "Brief for Appellant, State v. Pi, 100 N.J. 5" stays a paper
-    article = not FILED_WORD.match(first.strip()) and not CITE.search(head) and any(PERIODICAL.search(m.group(2)) for m in JOURNAL.finditer(head))
-    return case_after and not article
+    # A paper's word before a case name is a paper even when the cite looks like a periodical's:
+    # "Respondent's Brief, State v. Pi, 100 N.J. 5" cannot be told from an article by an author
+    # named Brief ("Avery Brief, Alpha v. Beta Revisited, 12 Example L. Rev. 100"), so both are read
+    # as papers and neither is checked against the case (second review of the merge; before, the
+    # word after another name made an article).
+    return case_after
 
 
 def _filed_title(first):
     """A filed document's title without its pin, digits kept: "exhibit 5 to declaration of rho",
     "dkt 45", "brief for respondent". A number after "No.", "Exhibit" or a docket-entry word ("Dkt.
     45", "ECF 45", "D.E. 45", "Doc. 45") names the paper, with a pin or without one."""
-    t = re.sub(r"\bat\s+\*?\d.*$|¶.*$|(?<!No\.)(?<!Nos\.)(?<!Exhibit)(?<!Ex\.)(?<!Dkt\.)(?<!Dkt)(?<!ECF)(?<!D\.E\.)(?<!D\. E\.)(?<!Doc\.)\s\d+(?::\d+)?[a-z]?\s*$", "", first)
+    first = DOCKET_TOKEN.sub(lambda m: " dkt%s " % m.group(1), first)
+    t = re.sub(r"\bat\s+\*?\d.*$|¶.*$|(?<!No\.)(?<!Nos\.)(?<!Exhibit)(?<!Ex\.)\s\d+(?::\d+)?[a-z]?\s*$", "", first)
     return " ".join(re.findall(r"[a-z0-9]+", t.lower()))
+
+
+def _caption(rest):
+    """The case name a paper was filed in, as words: the text after the title up to the case's cite,
+    docket number or date ("gamma v delta"); '' when there is none."""
+    s = re.sub(r"[*_]", "", ",".join(rest))
+    s = re.split(r"\bNos?\.\s*\d|\(|" + CITE.pattern + r"|\b\d{1,4}\s+(?:[A-Z][\w.&'’]*\s+){1,7}\d", s, maxsplit=1)[0]
+    return " ".join(re.findall(r"[a-z0-9]+", s.lower())) if re.search(r"\sv\.?\s|\bIn\s+re\b|\bEx\s+parte\b|\bMatter\s+of\b", s) else ""
 
 
 def filed_ident(citation):
     """What identifies a filed document, the same for the run's citation and a memo's note: the
-    words of its title without the pin ("brief for respondent", "exhibit 5 to ..."), and the case
-    cites before the first parenthesis (or, with none, the rest of that text: the case name and
-    docket number). The first parenthetical (a court and date, or a docket number) is kept apart."""
-    plain = re.sub(r"[*_]", "", citation)
-    paren = re.search(r"\(([^)]*)\)", plain)
+    words of its title without the pin ("brief for respondent", "exhibit 5 to ...", a docket entry
+    as "dkt45"), the case cites before the first parenthesis (or, with none, the rest of that text:
+    the case name and docket number), the first parenthetical after the title (a court and date,
+    or a docket number), and the case name (second review of the merge: 'Brief for Respondent, Rho
+    v. Sigma, 603 U.S. 593' had taken the brief kept for Gamma v. Delta, 603 U.S. 593)."""
+    folded = _fold(citation)
+    paren = re.search(r"\(([^)]*)\)", folded)
     # a month by its first three letters, so "June" and "Jun." agree
     when = " ".join(w[:3] if re.match(MONTH, w) else w for w in re.findall(r"[a-z0-9]+", paren.group(1).lower())) if paren else ""
     head = _filed_head(citation)
@@ -300,7 +395,7 @@ def filed_ident(citation):
     refs = {"%s %s %s" % triple_of(m) for m in JOURNAL.finditer(head)} | {key_of(*m.groups()) for m in CITE.finditer(head)}
     if not refs:
         refs = {" ".join(re.findall(r"[a-z0-9]+", re.sub(r"\bat\s+\*?\d[\d,\s–-]*", " ", ",".join(rest)).lower()))}
-    return _filed_title(first), frozenset(refs), when
+    return _filed_title(first), frozenset(refs), when, _caption(rest)
 
 
 def _same_when(a, b):
@@ -312,15 +407,21 @@ def _same_when(a, b):
 
 
 def filed_keys(citation):
-    """The run's copies of the filed document a note part cites: those with the same title words
-    and case cites, and a first parenthetical that agrees (_same_when), even when there is only one
-    such copy; when that is more than one, the one with the same first parenthetical; none when it
-    is still more than one."""
-    words, refs, when = filed_ident(citation)
-    hits = [k for k, v in DOC_FILED.items() if v[:2] == (words, refs) and _same_when(when, v[2])]
+    """The run's copies of the filed document a note part cites: those with the same title words,
+    case cites and case name (when both give one), and a first parenthetical that agrees
+    (_same_when), even when there is only one such copy; when that is more than one, the one with
+    the same first parenthetical; none when it is still more than one."""
+    words, refs, when, caption = filed_ident(citation)
+    hits = [k for k, v in DOC_FILED.items() if v[:2] == (words, refs) and _same_when(when, v[2])
+            and (not caption or not v[3] or caption == v[3])]
     if len(hits) > 1:
         hits = [k for k in hits if DOC_FILED[k][2] == when]
     return hits if len(hits) == 1 else []
+
+
+# A subsequent-history phrase: what follows it is another decision's citation.
+HISTORY = re.compile(r"[,;]?\s*\b(?:aff['’]?d|rev['’]?d|aff['’]?g|rev['’]?g|cert\.?\s+(?:denied|granted|dismissed)|vacated|modified|cited\s+in|"
+                     r"overruled|abrogated|remanded|reh['’]?g\s+(?:denied|granted)|superseded|withdrawn|appeal\s+dismissed|dismissed)\b", re.I)
 
 
 def triple_of(m):
@@ -393,13 +494,18 @@ def load_run_sources(entries):
     DOC_FILED.clear()
     DOC_NAMES.clear()
     DOC_CITES.clear()
+    DOC_TITLES.clear()
     for i, e in enumerate(entries or []):
         f = os.path.expanduser(str((e or {}).get("file") or ""))
         if not f or not os.path.isfile(f) or os.path.getsize(f) < 200:
             continue
         citation = link_free(e.get("citation"))
         keys, reporters = [], set()
-        for m in ([] if is_filed(citation) else own_cites(citation, CITE)):
+        # A copy is keyed by its own first cite and its parallels, never by a later decision its
+        # citation names in subsequent history ("A, 380 F.3d 50, aff'd, 503 U.S. 70": second review
+        # of the merge, a note citing the affirmance alone was checked against the lower court's text).
+        own = HISTORY.split(citation, maxsplit=1)[0]
+        for m in ([] if is_filed(citation) else own_cites(own, CITE)):
             k = key_of(*m.groups())
             if k.split(" ")[1] not in reporters:
                 reporters.add(k.split(" ")[1])
@@ -412,7 +518,10 @@ def load_run_sources(entries):
                 # every cite in a filed document's citation is the case's, never the document's
                 DOC_FILED[k] = filed_ident(citation)
             else:
-                for m in own_cites(citation, JOURNAL, fallback=False):
+                # its title's words: what a note that cites it must name (title_fits)
+                found = [m for m in own_cites(own, JOURNAL, fallback=False) if triple_of(m)[1] not in REPORTER_NAMES]
+                DOC_TITLES[k] = title_words(own[: found[0].start()] if found else own.split("(", 1)[0])
+                for m in own_cites(own, JOURNAL, fallback=False):
                     if triple_of(m)[1] in REPORTER_NAMES:
                         continue
                     have = DOC_CITES.setdefault(triple_of(m), [])
@@ -492,24 +601,34 @@ def parse_memo(text, by_url=None):
 
     def urls_in(s, links=True, own_parts=False):
         """The addresses in a delinked string, in order: each bare address, and (links) each http
-        or https link destination at its mark, except a link inside a quotation and (own_parts) a
-        link in a part of s that has a cite of its own (key_free). Bare addresses are read from the
-        whole string, as before links were read."""
+        or https link destination at its mark, except a link inside a quotation; with own_parts,
+        only an address (bare or a link's) in a part of s that may take its source from one
+        (link_gives: no cite of its own, not a filed paper). Second review of the merge: a bare
+        address after a part's own cite had added the run copy it named, whatever the cite."""
         out = []
         quoted = [q.span() for q in re.finditer(r"“[^”]*”|\"[^\"]*\"", s)] if links else []
-        spans = part_spans(s) if links and own_parts else None
+        spans = part_spans(s) if own_parts else None
         for m in re.finditer(r"[\U000F0000-\U000FFFFD]|https?://[^\s)>\]\U000F0000-\U000FFFFD]+", s, re.I):
             if len(m.group(0)) == 1:
                 i = ord(m.group(0)) - LINK_MARK0
                 if i >= len(dests) or not links or any(a < m.start() < b for a, b in quoted):
                     continue
                 d = dests[i]
-                if spans is not None and not any(a <= m.start() < b and link_gives(s[a:b], d) for a, b in spans):
-                    continue
-                if re.match(r"https?://", d, re.I):
-                    out.append(d)
             else:
-                out.append(m.group(0))
+                d = m.group(0)
+            if spans is not None and not any(a <= m.start() < b and link_gives(s[a:b], d) for a, b in spans):
+                continue
+            if re.match(r"https?://", d, re.I):
+                out.append(d)
+        return out
+
+    def part_addrs(part):
+        """The run copies the addresses of a part name (bare, or a link's outside a quotation)."""
+        out = []
+        for u in urls_in(part):
+            k = by_url.get(norm_url(u))
+            if k and k not in out:
+                out.append(k)
         return out
 
     def key_free(s):
@@ -521,13 +640,12 @@ def parse_memo(text, by_url=None):
         return not (CITE.search(t) or SHORT.search(t) or JOURNAL.search(t))
 
     def link_gives(part, dest):
-        """Whether a link with this address may give the part its source: only in a part with no
-        cite of its own (key_free), and in a part that cites a filed paper, only when the address is
-        that of a source the run kept with no reporter cite, never an opinion's (a link on the
-        caption inside 'Brief for Respondent, Fern v. Pines, No. 04-1234')."""
-        if not key_free(part):
-            return False
-        return not is_filed(paper(part)) or str(by_url.get(norm_url(dest)) or "").split(" ")[1:2] == ["doc"]
+        """Whether an address may give the part its source: only in a part with no cite of its own
+        (key_free) that does not cite a filed paper. A filed paper is identified by its title, case
+        and date alone (filed_keys): a link on the caption inside 'Brief for Respondent, Fern v.
+        Pines, No. 04-1234' adds nothing, to an opinion or to any other copy (second review of the
+        merge: a link to a reported opinion kept with no reporter cite of ours had passed)."""
+        return key_free(part) and not is_filed(paper(part))
 
     end = END_OF_BODY.search(text)
     body = text[: end.start()] if end else text
@@ -547,27 +665,34 @@ def parse_memo(text, by_url=None):
     for m in CITE.finditer(P(text)):
         vr = (m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower()))
         full.setdefault(vr, set()).add(int(m.group(3)))
-        # the words before the full cite, back to the last semicolon, colon or line start: its name
+        # The case's name: the caption that stands right before the full cite ("Fern v. Pines, ",
+        # "In re Lark, "), never the prose before it (second review of the merge: 'Unlike Rill,
+        # Fern v. Pines, 411 F.3d 70' had taught "Rill" as a name of Fern).
         lead_in = re.split(r"[;:\n]|\[\^[^\]]+\]", P(text)[max(0, m.start() - 200): m.start()])[-1]
-        full_names.setdefault(vr + (int(m.group(3)),), set()).update(w.lower() for w in re.findall(r"[A-Za-z][A-Za-z'’\-]+", lead_in))
+        cap = CAPTION_END.search(re.sub(r"[*_]", "", lead_in))
+        full_names.setdefault(vr + (int(m.group(3)),), set()).update(w.lower() for w in re.findall(r"[A-Za-z][A-Za-z'’\-]+", cap.group(1) if cap else ""))
 
     def short_pick(part, m, firsts):
-        """The first page a short form ("Rill, 411 F.3d at 72") means: the last full cite in that
-        volume at or before its page, unless the name before it names another of those cases and
-        not that one (Fern v. Pines at 70 and Rill v. Vane at 40: 'Rill, 411 F.3d at 72' is a pin
-        past Fern's first page, so it is Rill's only if Rill ran on past Fern's start, which no
-        case does): then none, rather than the other case."""
-        pick = max(firsts)
-        before = unsigned(re.split(r"[;]", P(part)[: m.start()])[-1])
-        words = [w.lower() for w in re.findall(r"[A-Za-z][A-Za-z'’\-]+", before)
-                 if w.lower() not in ("see", "also", "cf", "but", "accord", "compare", "contra", "generally", "with", "at", "id")]
+        """The first page a short form ("Rill, 411 F.3d at 72") means, of the volume's full cites
+        `firsts` (every first page the memo cites in that volume). A short form with no name ("411
+        F.3d at 72") means the last of them at or before its page. A named one means the one full
+        cite whose caption holds every word of the name, when its first page is at or before the
+        pin and no other first page the memo cites falls between them; else none (second review of
+        the merge: 'Fern, 411 F.3d at 43', with Fern at 70, had taken Rill at 40, and
+        'Unknown, 411 F.3d at 44' the case at 40)."""
+        pin = int(m.group(3))
+        before = re.split(r"[;]", P(part)[: m.start()])[-1]
+        segs = [g for g in re.sub(r"[*_]", "", before).split(",") if g.strip()]
+        words = [w.lower() for w in re.findall(r"[A-Z][A-Za-z'’\-]*", segs[-1] if segs else "")
+                 if w.lower() not in SHORT_SKIP]
+        below = [p for p in firsts if p <= pin]
         if not words:
-            return pick
+            return max(below) if below else None
         vr = (m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower()))
-        has = lambda p: all(w in full_names.get(vr + (p,), ()) for w in words)
-        if has(pick) or not any(has(p) for p in firsts):
-            return pick
-        return None
+        named = [p for p in firsts if all(w in full_names.get(vr + (p,), ()) for w in words)]
+        if len(named) != 1 or named[0] > pin or any(named[0] < q <= pin for q in firsts):
+            return None
+        return named[0]
 
     def keys_in(s, fallback, links=True):
         # A part that cites a filed document (a brief, a transcript) is not a cite to the case it
@@ -581,7 +706,7 @@ def parse_memo(text, by_url=None):
         rest = [p for p in parts if p not in filed]
         keys = [key_of(*m.groups()) for p in rest for m in CITE.finditer(P(p))]
         for part, m in ((p, m) for p in rest for m in SHORT.finditer(P(p))):
-            firsts = [p for p in full.get((m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower())), ()) if p <= int(m.group(3))]
+            firsts = sorted(full.get((m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower())), ()))
             pick = short_pick(part, m, firsts) if firsts else None
             if pick is not None:
                 keys.append(key_of(m.group(1), m.group(2), pick))
@@ -608,7 +733,9 @@ def parse_memo(text, by_url=None):
 
     def learn_names(s):
         for part in s.split(";"):
-            ks = keys_in(part, None)
+            # the sources the part itself resolves to, the same way its quotation is read: a copy a
+            # link on its title picks (by_cite) teaches its name as a trailing address does
+            ks = list(dict.fromkeys(keys_in(part, None) + by_cite(part)))
             if not ks:
                 continue
             t_part = P(part)
@@ -634,44 +761,50 @@ def parse_memo(text, by_url=None):
 
     def by_cite(s, have=()):
         """The sources of the volume-publication-page cites in s, outside any part that cites a
-        filed document. A triple two sources give adds neither when one of them is in `have`
-        already (the note reached it through its URL), and only the one a link in the part names
-        when it names one of them (picks: a link on the title of a correction that shares its
-        notice's page)."""
+        filed document (`have` is no longer read). A triple one source gives is that source. Of a
+        triple several give, the words before it must name one (title_fits: the fullest title the
+        words hold); an address in the part (bare, or a link's, as on the title of a correction
+        that shares its notice's page) may choose among those the words admit, never one they
+        exclude. When an address names a run copy outside them, or more than one is left, the
+        triple gives no source (second review of the merge: the place of an address, and a name
+        learned from another note, had chosen a document the part's words did not name)."""
         out = []
         for part in parts_of(s):
             if is_filed(paper(part)):
                 continue
-            chosen = picks(part)
-            for m in JOURNAL.finditer(P(part)):
-                ks = cites.get(triple_of(m), ())
-                if any(k in have for k in ks):
-                    continue
-                ks = [k for k in ks if k in chosen] or ks
+            named = part_addrs(part)
+            t = P(part)
+            hit = False
+            for m in JOURNAL.finditer(t):
+                ks = list(cites.get(triple_of(m), ()))
+                hit = hit or bool(ks)
+                if len(ks) > 1:
+                    ks = title_fits(ks, title_words(t[: m.start()])) or ks
+                    if named:
+                        ks = [] if any(k not in ks for k in named) else [k for k in ks if k in named]
+                    if len(ks) > 1:
+                        ks = []
                 out += [k for k in ks if k not in out]
-        return out
-
-    def picks(part):
-        """The sources the links of a part with a cite of its own name (not in a quotation). Such a
-        link gives the part no source the cite does not key (key_free); it only chooses among the
-        sources the cite keys (by_cite)."""
-        if key_free(part):
-            return []
-        quoted = [q.span() for q in re.finditer(r"“[^”]*”|\"[^\"]*\"", part)]
-        out = []
-        for m in re.finditer(r"[\U000F0000-\U000FFFFD]", part):
-            i = ord(m.group(0)) - LINK_MARK0
-            if i < len(dests) and not any(a < m.start() < b for a, b in quoted):
-                k = by_url.get(norm_url(dests[i]))
-                if k:
-                    out.append(k)
+            # A triple no run copy gives (the run kept the article under its title alone): an
+            # address in the part names the copy only when the part's words hold that copy's whole
+            # title ('Cole & Hart, *Synthetic Title*, 12 Example L. Rev. 100, https://...'); an
+            # address to a copy the words do not name adds nothing.
+            first = JOURNAL.search(t)
+            if first and not hit and named and not CITE.search(t) and not SHORT.search(t):
+                out += [k for k in title_fits(named, title_words(t[: first.start()])) if k not in out]
         return out
 
     def by_name(s):
+        """The source a short name learned from an earlier note stands for ("Correction Order at
+        3"), the longest name s holds; none when s's words hold the whole title of a run copy that
+        is not that source (a learned "Harbor Tidal Notice" inside "Correction to Harbor Tidal
+        Notice at 3": second review of the merge)."""
         flat = " ".join(re.sub(r"\*", "", P(s)).split()).lower()
         for name in sorted(names, key=len, reverse=True):
-            if name in flat:
-                return list(names[name])
+            if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(name), flat):
+                ks = list(names[name])
+                fits = title_fits(list(DOC_TITLES), title_words(s))
+                return [] if fits and not set(ks) & set(fits) else ks
         return []
 
     is_id = lambda s: re.match(r"\W*(?:see\W+)?id\b", P(s), re.I)
@@ -738,7 +871,8 @@ def parse_memo(text, by_url=None):
         ambiguous, and checking the quotation against another source of note N would let its
         words pass as the cited one's."""
         target = notes.get(m.group(1)) or {}
-        tk = target.get("keys") or []
+        # the target's own sources, not one named only in its "(quoting ...)"
+        tk = target.get("own") or []
         parts = [p for p in parts_of(target.get("raw") or "") if P(p).strip(" .")]
         single = len(tk) <= 1 and len(parts) <= 1
         # The name is what stands between the last semicolon or earlier pointer and this one.
@@ -774,13 +908,15 @@ def parse_memo(text, by_url=None):
         lead = re.split(r"\((?:quoting|citing)\b", n["raw"], maxsplit=1, flags=re.I)[0]
         inner = n["raw"][len(lead):]
         keys = keys_in(lead, previous)
+        # A source cited by volume, publication and page, in full or short form, wherever in the lead.
+        keys = keys + [k for k in by_cite(lead) if k not in keys]
         if not keys and not is_id(lead):
-            # A URL is the note's own source wherever in the note it stands.
-            keys = [k for k in (by_url.get(norm_url(u)) for u in urls_in(n["raw"], own_parts=True)) if k] or by_name(lead)
+            # An address is the note's own source wherever in the note it stands, in a part with no
+            # cite of its own (urls_in); else a name learned from an earlier note, in such a part.
+            keys = [k for k in (by_url.get(norm_url(u)) for u in urls_in(n["raw"], own_parts=True)) if k]
+            keys = keys or [k for p in parts_of(lead) if key_free(p) for k in by_name(p)]
         if is_id(lead) and previous and previous not in keys:
             keys = [previous] + keys
-        # A source cited by volume, publication and page, in full or short form, wherever in the lead.
-        keys = keys + [k for k in by_cite(lead, keys) if k not in keys]
         # "Name, supra note 7." points at note 7's source wherever the pointer stands in the lead,
         # when the note has no source of its own; of a note with several, the one the name names
         # (supra_keys). An earlier note has its keys already. An ambiguous pointer gives none, and
@@ -796,6 +932,9 @@ def parse_memo(text, by_url=None):
                 if got:
                     keys += got
                     lender = lender or notes[m.group(1)]
+        # own: what the note itself cites, which an Id. after it and a supra to it inherit; keys
+        # adds the sources named only inside its "(quoting ...)", second places to look
+        n["own"] = list(dict.fromkeys(keys))
         n["keys"] = list(dict.fromkeys(keys + keys_in(inner, None)))
         n["pins"] = page_ranges(P(lead))
         n["urls"] = urls_in(n["raw"])
@@ -815,24 +954,35 @@ def parse_memo(text, by_url=None):
     # a note that had no keys when the loop reached it. An Id. note that had none because the note
     # before it had none then follows what that note resolves to here ('Infra note 3' and the
     # 'Id. at 43' after it).
-    prev = None
-    for fid in order:
-        n = notes[fid]
-        lead = re.split(r"\((?:quoting|citing)\b", n["raw"], maxsplit=1, flags=re.I)[0]
-        m = re.search(r"\b(?:supra|infra)\W+note\W+(\w+)", lead, re.I)
-        got = supra_keys(lead, m) if m and not n["keys"] else []
-        if got:
-            n["keys"] = got
-            n["urls"] = n["urls"] or list(notes[m.group(1)].get("urls") or [])
-            n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (notes[m.group(1)].get("urlsFor") or {}).items() if k in got}
-        elif not n["keys"] and is_id(lead) and prev:
-            n["keys"] = [prev[0]]
-            n["urls"] = n["urls"] or list(prev[1].get("urls") or [])
-            n["urlsFor"] = n["urlsFor"] or {prev[0]: list((prev[1].get("urlsFor") or {}).get(prev[0]) or [])}
-        if n["keys"]:
-            prev = (n["keys"][0], n)
-        elif not is_id(lead):
-            prev = None
+    # An Id. inherits the note before it's own source, never one named only in its "(quoting ...)"
+    # (second review of the merge: 'Brief ... (quoting Fern v. Pines, ...)' then 'Id. at 72' had
+    # been checked against Fern). The pass repeats until nothing changes, so a chain of pointers
+    # ('Infra note 3' to 'Infra note 4' to a case, and the Id. after the first) resolves.
+    for _ in range(len(order) + 1):
+        changed, prev = False, None
+        for fid in order:
+            n = notes[fid]
+            lead = re.split(r"\((?:quoting|citing)\b", n["raw"], maxsplit=1, flags=re.I)[0]
+            m = re.search(r"\b(?:supra|infra)\W+note\W+(\w+)", lead, re.I)
+            got = supra_keys(lead, m) if m and not n["own"] else []
+            if got:
+                n["own"] = list(got)
+                n["keys"] = list(dict.fromkeys(got + n["keys"]))
+                n["urls"] = n["urls"] or list(notes[m.group(1)].get("urls") or [])
+                n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (notes[m.group(1)].get("urlsFor") or {}).items() if k in got}
+                changed = True
+            elif not n["own"] and is_id(lead) and prev:
+                n["own"] = [prev[0]]
+                n["keys"] = list(dict.fromkeys([prev[0]] + n["keys"]))
+                n["urls"] = n["urls"] or list(prev[1].get("urls") or [])
+                n["urlsFor"] = n["urlsFor"] or {prev[0]: list((prev[1].get("urlsFor") or {}).get(prev[0]) or [])}
+                changed = True
+            if n["own"]:
+                prev = (n["own"][0], n)
+            elif not is_id(lead):
+                prev = None
+        if not changed:
+            break
 
     for n in notes.values():
         n["text"] = P(n["raw"])
@@ -906,16 +1056,18 @@ class Sources:
     @staticmethod
     def _parts(f):
         """The text files a reader saved under the same prefix as f (its name up to the last
-        hyphen) and the same name after it but for its numbers ("-text.txt", "-text2.txt"), in
-        name order; [f] when the name has no such prefix or nothing else shares it. A file of
-        another name under the prefix ("-brief.txt" beside "-opinion.txt") is another source."""
+        hyphen) as the numbered pieces of one text, "-text.txt", "-text2.txt", "-text3.txt", in
+        number order; [f] when f is not such a piece or nothing else shares its prefix. Only that
+        name is read as pieces: a file of another name under the prefix ("-brief.txt" beside
+        "-opinion.txt", "-dkt45.txt" beside "-dkt46.txt") is another source, and its numbers are
+        part of what it is (second review of the merge: Dkt. 45's words passed as Dkt. 46's)."""
         d, base = os.path.dirname(f), os.path.basename(f)
-        if "-" not in base:
+        piece = re.compile(r"text\d*\.(?:txt|md)$", re.I)
+        if "-" not in base or not piece.fullmatch(base[base.rindex("-") + 1:]):
             return [f]
         prefix = base[: base.rindex("-") + 1]
-        stem = lambda n: re.sub(r"\d+", "", os.path.splitext(n[len(prefix):])[0]).lower()
         try:
-            sib = sorted(n for n in os.listdir(d) if n.startswith(prefix) and stem(n) == stem(base) and n.lower().endswith((".txt", ".md")) and os.path.getsize(os.path.join(d, n)) > 200)
+            sib = sorted(n for n in os.listdir(d) if n.startswith(prefix) and piece.fullmatch(n[len(prefix):]) and os.path.getsize(os.path.join(d, n)) > 200)
         except OSError:
             return [f]
         key = lambda n: (len(re.sub(r"\D", "", n[len(prefix):])) and int(re.sub(r"\D", "", n[len(prefix):])[:6]) or 0, n)

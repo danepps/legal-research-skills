@@ -41,12 +41,15 @@ keys whose citation the existence pass compared with the source's own record on 
 existence-pass metadata finding (its `pass` is 'existence', or it has no `pass` and its label
 opens with its source key in brackets) is rechecked only when that list holds its source key, on a
 whole-draft run as on a partial one; a file without the list (written before it) falls back to
-`all`. A verify-pass metadata finding (a pin, a parenthetical) is rechecked only when
-`metadata.verified` (the ledger keys of the sources the verify pass read this run) holds its
-source key; a file without that list falls back to `all`. On a partial pass, a finding whose
-footnote the run did not read is not rechecked, whatever the kind's list says, unless another
-finding both files report shows that its note is now one the run read (a renumbered draft); an
-item with no footnote is judged by its kind's list alone. A current file without `coverage` (every
+`all`. A verify-pass metadata finding (a pin, a parenthetical) is about one place the source is
+cited: it is rechecked only when `metadata.verified` holds that occurrence, {source, footnote,
+pin}: a quotation from that source at that footnote that a verify agent judged this run, pin
+included (a local or Zotero sweep match judges no pin and is never there). An item that gives its
+pin must have the same pin; one with no footnote or no source key is never rechecked; a file
+without the list resolves no verify-pass finding (second review of the merge). On a partial
+pass, a finding whose footnote the run did not read is not rechecked, whatever the kind's list
+says, unless the draft was shown to be renumbered (below); an item with no footnote is judged by
+its kind's list alone. A current file without `coverage` (every
 file written before 1.6.38) is unknown coverage: its absent findings of these kinds are listed
 as not rechecked, never resolved. The previous file needs no coverage.
 
@@ -57,16 +60,20 @@ reported it, not by its label, which is the agents' own wording and differs from
 existence-pass item's key is the one an older bracketed-prefix finding already had; a verify-pass
 item's is a different one, so a pincite outside an article and a wrong year on the same article
 are two findings. Several findings can share a key (two problems with one source's year and
-author): every one is kept, each with its own text, and they take the key's outcome together
-(still open if the current run reports the key, resolved only if each was rechecked). When the
-current run reports the key with fewer items than the earlier file had, each current item (an
-item to confirm on the key included) stands for one earlier item at its footnote and location
-(the same label first, else the one whose words it shares most, else the first in file order),
-or, with none there, for one with its label (a finding renumbered), and every other earlier
-item is listed as resolved if it was checked again and as not rechecked if not (on a partial
-pass, an item whose footnote the run did not read was not), the two together at most as many as
-the difference. A file that holds the same finding twice (the same key, label, footnote and location) counts it
-once.
+author): every one is kept, each with its own text. When the current run reports the key, each
+current item (an item to confirm on an earlier metadata finding's key included) stands for an
+earlier item only by an identity the files state, never by shared words or file order (second
+review of the merge): the one at its footnote and location with the same label (or the label the
+pre-1.6.40 export cut at 200 characters); else the one there with the same `field` (the element
+the workflow says the line is about: year, author, pin, ...), when it is the only one on each
+side; else one with its label at another note (a finding renumbered). An earlier item left
+unpaired while a current item of the key is unpaired too is not rechecked (that current item may
+be it), unless both name their field and the fields differ; otherwise it is resolved if it was
+checked again and not rechecked if not. Every other kind's key is the complaint itself, so its
+items pair at their place and then in file order. The draft counts as renumbered only when at
+least two findings at two earlier notes, each the only one of its key on each side, are reported
+again and all moved by the same number of notes; one repeated complaint moves nothing. A file
+that holds the same finding twice (the same key, label, footnote and location) counts it once.
 
 A metadata finding that one side gives without naming its source (no sourceKey and no bracketed
 prefix: a verify-pass finding written before 1.6.43, or one whose ledger match failed in one of
@@ -79,16 +86,16 @@ both name their source.
 
 Items to confirm (kind `metadata-confirm`, 1.6.40) are left out of the comparison when a file is
 loaded, so on their own they are never new, still open, resolved or not rechecked. One exception
-(1.6.43): an item to confirm on the key of an earlier `metadata` finding stands for one earlier
-finding, paired as a current finding is (above): that finding is still open, shown by the item to
-confirm, and each other earlier finding on the key is resolved or not rechecked on its own (an
-author confirmation leaves an earlier year finding to the coverage, and does not resolve the
-author finding beside a year finding raised again). A finding counts as moved to another
-footnote only when both files give it a footnote; every moved pair is listed.
+(1.6.43): an item to confirm on the key of an earlier `metadata` finding that pairs with one
+earlier finding (above) shows that finding, still open; one that pairs with none is listed
+nowhere, and the earlier findings it might be are not rechecked (unless their field differs from
+its own). A finding counts as moved to another footnote only when both files give it a footnote;
+every pair at two footnotes is listed.
 
-A saved `key` is used as it is, except a metadata key that is the label hash the code before
-1.6.43 wrote (1.6.41 saved keys explicitly) on an item that names its source: that item is keyed
-again as it would be now, so an identical finding is not both new and resolved.
+A saved `key` is used as it is, except a metadata key that is a label hash the code before
+1.6.43 wrote (1.6.41 saved keys explicitly: its kind and whole label, normalised, cut at 160; or
+the label cut at 200 first) on an item that names its source: that item is keyed again as it
+would be now, so an identical finding is not both new and resolved.
 """
 import hashlib
 import json
@@ -148,13 +155,22 @@ def legacy_key(item):
     return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:16]
 
 
+def label_key_141(item):
+    """The key 1.6.41 and earlier wrote for a metadata item (findings_diff.py at 356f4f0, which
+    1.6.41 saved in the file): the item's kind and its whole label, normalised, cut at 160."""
+    basis = f"{item.get('kind') or ''}|{norm(item.get('label'))[:160]}"
+    return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:16]
+
+
 def key_of(item):
     """Stable identity of a finding, independent of footnote numbering. A saved key is used as it
-    is, except a metadata key the code before 1.6.43 wrote from the label (legacy_key) on an item
-    that names its source: that item is keyed again as it would be now, so a file saved by 1.6.41
-    with explicit keys and a current file with the same finding agree."""
+    is, except a metadata key the code before 1.6.43 wrote from the label (label_key_141, the
+    function 1.6.41 used, or legacy_key) on an item that names its source: that item is keyed
+    again as it would be now, so a file saved by 1.6.41 with explicit keys and a current file with
+    the same finding agree, whatever the label's length."""
     kind = item.get("kind") or ""
-    if item.get("key") and not (kind in ("metadata", "metadata-confirm") and meta_source(item) and item["key"] == legacy_key(item)):
+    if item.get("key") and not (kind in ("metadata", "metadata-confirm") and meta_source(item)
+                                and item["key"] in (legacy_key(item), label_key_141(item))):
         return item["key"]
     if kind == "quote":
         basis = f"{norm(item.get('quote'))[:160]}|{norm(item.get('source'))[:80]}|{item.get('verdict') or ''}"
@@ -229,7 +245,7 @@ def _q(s, width):
     return norm(s)[:width].strip()
 
 
-def covered(coverage, item):
+def covered(coverage, item, at=None):
     """Was this earlier finding checked again by the current run? (1.6.38)
 
     `coverage` is the current findings file's `coverage` export: per kind, `all` (the pass covered
@@ -251,19 +267,24 @@ def covered(coverage, item):
         # only to a Zotero record): the finding was
         # checked again only if its source is there, on a whole-draft run as on a partial one.
         # Without that list (a file written before it), `all` decides, as before. A verify-pass
-        # finding (a pin, a parenthetical) was checked again only if the verify pass read its
-        # source this run: coverage.metadata.verified lists those sources' ledger keys (Codex
-        # review of the merge: a run that only re-checked an unquoted article's existence
-        # exported metadata.all true and resolved the earlier out-of-range-pin finding). Without
-        # that list (a file written before it), `all` decides, as before.
+        # finding (a pin, a parenthetical) is about one place the source is cited: it was checked
+        # again only if the verify pass read that source for a quotation at the same footnote this
+        # run, with the pin judged (coverage.metadata.verified: {source, footnote, pin}; a Zotero or
+        # local sweep match is never in it, and an item that gives its pin must have the same one).
+        # A file without that list resolves no verify-pass finding (second review of the merge:
+        # metadata.all, and then a source-level list, had resolved a pin no one compared again).
         checked = cov.get("checked")
         key = norm(item.get("sourceKey")) or label_prefix(item)
-        if meta_pass(item) == "existence" and isinstance(checked, list):
-            return bool(key) and any(isinstance(c, str) and norm(c) == key for c in checked)
+        if meta_pass(item) == "existence":
+            if isinstance(checked, list):
+                return bool(key) and any(isinstance(c, str) and norm(c) == key for c in checked)
+            return cov.get("all") is True
         verified = cov.get("verified")
-        if meta_pass(item) == "verify" and isinstance(verified, list):
-            return bool(key) and any(isinstance(c, str) and norm(c) == key for c in verified)
-        return cov.get("all") is True
+        # `at`: the note the item's footnote is now, when the draft was renumbered (diff works it out)
+        fn, pin = str(at if at is not None else item.get("footnote") or ""), norm(str(item.get("pin") or ""))
+        return bool(key and fn) and isinstance(verified, list) and any(
+            isinstance(v, dict) and norm(str(v.get("source") or "")) == key and str(v.get("footnote") or "") == fn
+            and (not pin or norm(str(v.get("pin") or "")) == pin) for v in verified)
     if cov.get("all") is True:
         return True
     checked = cov.get("checked")
@@ -301,6 +322,8 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
     coverage = (cur_meta or {}).get("coverage")
     coverage = coverage if isinstance(coverage, dict) else None
 
+    place = [lambda f: f]  # where an earlier note is now; set once the pairing is done
+
     def rechecked(item):
         if item.get("kind") in ("history", "treatment"):
             cases = ((cur_meta or {}).get("history") or {}).get("cases") or []
@@ -308,7 +331,7 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
             cite = norm(item.get("cite") or item.get("source"))
             return bool(cite) and any(norm(c.get("cite")) == cite and c.get(field) is True for c in cases)
         if item.get("kind") not in SUPPORT_KINDS:
-            return covered(coverage, item)
+            return covered(coverage, item, place[0](str(item.get("footnote") or "")) if item.get("footnote") not in (None, "") else None)
         if read is None:
             return fallback
         src, claim = norm(item.get("source"))[:80], norm(item.get("claim"))[:160]
@@ -346,46 +369,35 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
     still = [it for k in C if k in P for it in C[k]]
     still += [it for _, it in by_legacy]
     resolved, not_rechecked = [], []
-    # A key both files give, where the earlier file holds more of its findings than the current one:
-    # a partial re-run reads one place (note 10) and reports that finding again, and the same
-    # finding at a place it did not read (note 20) must not vanish. Each current item of the key is
-    # paired with one earlier item at its footnote and location (the same label first, else file
-    # order), or, with none there, with one that has its label, else one of the rest in file order;
-    # that earlier item is shown by it (still open) and listed nowhere else. Every earlier
-    # item left unpaired, at another place or a second one at the same place (two problems on one
-    # source in note 8, one reported again), is resolved if it was checked again (compared again
-    # and not reported, on a whole-draft run as on a partial one) and goes to not_rechecked if not;
-    # the two together are at most as many as the earlier file has over the current one, so a
-    # finding the run reports again under a new footnote number is not carried or resolved as a
-    # second one. On a partial pass, an item whose footnote is not among the footnotes the run read
-    # was not checked again, whatever the kind's list says (a quotation's coverage names the words
-    # and the source, not the footnote).
     where = lambda a: (str(a.get("footnote") or ""), str(a.get("location") or ""))
     read_notes = coverage.get("footnotes") if coverage and coverage.get("partial") else None
     read_notes = {str(n) for n in read_notes} if isinstance(read_notes, list) else None
-    # On a partial pass, a finding whose footnote the run did not read was not checked again,
-    # whether or not the current file still reports its key (Codex review of the merge: a
-    # quotation at note 20 was resolved by a run of note 4 that checked the same words).
-    # (An item with no footnote, a metadata finding written before 1.6.40, cannot be placed; its
-    # source's coverage decides, as before.)
-    # (seen_again is defined below the pairing, once it is known where each earlier note is now.)
-    # The words a label holds, less its bracketed source key, its [source: ...] tag and the
-    # common words, to tell which of two earlier findings at one place a reworded current item
-    # (or an item to confirm) is about: 'confirm: a catalogue lists the author as ...' shares
-    # 'author' with the earlier author finding and nothing with the year finding.
-    STOP = {"the", "a", "an", "of", "and", "or", "as", "is", "in", "on", "to", "for", "by", "its", "it", "this", "that",
-            "draft", "gives", "says", "page", "source", "record", "s", "confirm", "not", "but", "with", "from", "at"}
-    words = lambda a: set(norm(re.sub(r"\[source:[^\]]*\]", " ", re.sub(r"^\[[^\]]*\] ", "", str(a.get("label") or "")), flags=re.I)).split()) - STOP
-    pairs, handled, leftover = {}, set(), []
-    # Each current item of a key the earlier file gives, and each item to confirm on such a key
-    # (it stands for an earlier finding as a finding does), is paired with one earlier item: at its
-    # footnote and location, the one with the same label, else the one whose label shares the most
-    # words with it, else the first there in file order; with none at its place, one with its label
-    # (a finding renumbered); then one of the rest, in file order, after those resolved or carried.
-    # Every earlier item left over, as many as the earlier file has over the current items, is
-    # resolved when it was checked again and not rechecked when not; a current item no earlier item
-    # is left for is unpaired (a finding is new or still open as above; an item to confirm is
-    # listed nowhere).
+    # Which earlier item a current one is (second review of the merge): only an identity the
+    # files state, never a guess. A current item of a key the earlier file gives (a finding, or an
+    # item to confirm on an earlier metadata finding's key) is the earlier item
+    #   - at its footnote and location with the same label;
+    #   - else at its footnote and location with the same `field` (the bibliographic element the
+    #     workflow says the complaint is about: year, author, pin, ...), when it is the only earlier
+    #     and the only current item there with that field;
+    #   - else, for a label several items share at other places (one complaint, word for word, at
+    #     notes 10 and 20 then 11 and 21), the earlier items with that label in file order, as many
+    #     as both sides have.
+    # Words in common and file order alone never pair anything. An earlier item left unpaired in a
+    # key that still has an unpaired current item (a finding reworded with no field to say what it
+    # is about, an item to confirm) is not rechecked: the current item may be that complaint, so it
+    # is neither resolved nor shown by the current item; only a current item whose field differs
+    # from the earlier item's leaves it to be judged. Otherwise an unpaired earlier item is
+    # resolved when it was checked again and not rechecked when not. Every current finding of a
+    # key the earlier file gives is listed under still open; an item to confirm only when paired.
+    field = lambda a: str(a.get("field") or "").strip().lower()
+
+    def same_label(p, c):
+        # the same words; or an earlier label of exactly 200 characters that is the current label
+        # cut there (the export before 1.6.40 cut every metadata label at 200)
+        lp, lc = str(p.get("label") or ""), str(c.get("label") or "")
+        return norm(lp) == norm(lc) or (len(lp) == 200 and len(lc) > 200 and norm(lc[:200]) == norm(lp))
+
+    pairs, handled, leftover, blocked, ambiguous = {}, set(), [], [], set()
     for k in P:
         hard = C.get(k, []) if k in C else []
         soft = [it for it in CF.get(k, ()) if id(it) not in claimed] if any(i.get("kind") == "metadata" for i in P[k]) else []
@@ -393,42 +405,84 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
         if not group:
             continue
         handled.add(k)
-        surplus = max(0, len(P[k]) - len(group))
         paired, pair = set(), {}
+        if not any(p.get("kind") == "metadata" for p in P[k]):
+            # Any other kind's key is the complaint itself (the same words, source and verdict; the
+            # same find-string and problem): every item of it is the same finding, so the items
+            # pair at their place first and then in file order. Only a key held once on each side
+            # says where a note went.
+            for c in group:
+                there = [p for p in P[k] if id(p) not in paired and where(p) == where(c)]
+                if there:
+                    pair[id(c)] = there[0]
+                    paired.add(id(there[0]))
+            rest = iter([p for p in P[k] if id(p) not in paired])
+            for c in group:
+                if id(c) not in pair:
+                    p = next(rest, None)
+                    if p is not None:
+                        pair[id(c)] = p
+                        paired.add(id(p))
+            if len(P[k]) > 1 or len(group) > 1:
+                ambiguous.update(id(c) for c in group)
+            leftover.extend(p for p in P[k] if id(p) not in paired)
+            pairs.update({id(c): (c, pair[id(c)]) for c in group if id(c) in pair})
+            continue
         for c in group:
-            there = [p for p in P[k] if id(p) not in paired and where(p) == where(c)]
-            if not there:
+            same = [p for p in P[k] if id(p) not in paired and where(p) == where(c) and same_label(p, c)]
+            if same:
+                pair[id(c)] = same[0]
+                paired.add(id(same[0]))
+        for c in group:
+            f = field(c)
+            if id(c) in pair or not f:
                 continue
-            same = [p for p in there if norm(p.get("label")) == norm(c.get("label"))]
-            best = max((len(words(p) & words(c)) for p in there), default=0)
-            near = [p for p in there if best and len(words(p) & words(c)) == best]
-            pair[id(c)] = (same or near or there)[0]
-            paired.add(id(pair[id(c)]))
-        for c in group:
-            named = [p for p in P[k] if id(c) not in pair and id(p) not in paired and norm(p.get("label")) == norm(c.get("label"))]
-            if named:
-                pair[id(c)] = named[0]
-                paired.add(id(named[0]))
-        left = [p for p in P[k] if id(p) not in paired]
-        leftover.extend(left[:surplus])
-        rest = iter(left[surplus:])
+            there = [p for p in P[k] if id(p) not in paired and where(p) == where(c) and field(p) == f]
+            rivals = [x for x in group if id(x) not in pair and where(x) == where(c) and field(x) == f]
+            if len(there) == 1 and len(rivals) == 1:
+                pair[id(c)] = there[0]
+                paired.add(id(there[0]))
+        labels = {}
         for c in group:
             if id(c) not in pair:
-                pair[id(c)] = next(rest, None)
-        still.extend(c for c in soft if pair.get(id(c)) is not None)
-        pairs.update({i: (c, p) for c in group for i, p in [(id(c), pair.get(id(c)))] if p is not None})
-    # Where each earlier note is now: a finding both files report, at note f before and g now,
-    # says note f became note g (a note inserted in front renumbers the draft). An earlier item is
-    # placed at the note its footnote became when every such finding agrees, else at its own.
+                labels.setdefault(norm(c.get("label")), []).append(c)
+        for lab, cs in labels.items():
+            ps = [p for p in P[k] if id(p) not in paired and same_label(p, cs[0])]
+            for p, c in zip(ps, cs):
+                pair[id(c)] = p
+                paired.add(id(p))
+                # the same words at several notes say nothing about where a note went
+                if len(ps) > 1 or len(cs) > 1:
+                    ambiguous.add(id(c))
+        # an unpaired current item may be any earlier item of its key, unless both name their
+        # field and the fields differ (a translator to confirm is not the earlier year finding)
+        loose = [c for c in group if id(c) not in pair]
+        for p in (p for p in P[k] if id(p) not in paired):
+            (blocked if any(not (field(c) and field(p) and field(c) != field(p)) for c in loose) else leftover).append(p)
+        still.extend(c for c in soft if id(c) in pair)
+        pairs.update({id(c): (c, pair[id(c)]) for c in group if id(c) in pair})
+    # Where each earlier note is now (a note inserted in front renumbers the draft): only when at
+    # least two findings, at two earlier notes, each the only one of its words in its key, are
+    # reported again by both files and every such finding moved by the same number of notes. One
+    # repeated complaint, or findings that disagree, move nothing (second review of the merge: a
+    # form complaint raised at note 20 before and at note 4 now, in a draft that repeats it at both,
+    # had resolved note 20's quotation finding).
     note_of = lambda a: str(a.get("footnote") or "") or (lambda m: m.group(1) if m else "")(re.match(r"n\.?\s*(\d+)\b", str(a.get("location") or "")))
-    became = {}
-    for p, c in [(p, c) for c, p in pairs.values()] + list(by_legacy):
-        if note_of(p) and note_of(c):
-            became.setdefault(note_of(p), set()).add(note_of(c))
-    now_at = lambda f: next(iter(became[f])) if len(became.get(f, ())) == 1 else f
+    shift = None
+    evidence = [(note_of(p), note_of(c)) for i, (c, p) in pairs.items() if i not in ambiguous] + [(note_of(p), note_of(c)) for p, c in by_legacy]
+    evidence = [(a, b) for a, b in evidence if a.isdigit() and b.isdigit()]
+    deltas = {int(b) - int(a) for a, b in evidence}
+    if len({a for a, _ in evidence}) >= 2 and len(deltas) == 1:
+        shift = deltas.pop()
+    now_at = lambda f: str(int(f) + shift) if shift is not None and f.isdigit() else f
+    place[0] = now_at
+    # On a partial pass, a finding whose footnote the run did not read was not checked again,
+    # whether or not the current file still reports its key (Codex review of the merge). An item
+    # with no footnote (a metadata finding written before 1.6.40) is judged by its kind's coverage.
     seen_again = lambda p: rechecked(p) and (read_notes is None or not where(p)[0] or now_at(where(p)[0]) in read_notes)
     for p in leftover:
         (resolved if seen_again(p) else not_rechecked).append(p)
+    not_rechecked.extend(blocked)
     for k in P:
         if k in handled:
             continue

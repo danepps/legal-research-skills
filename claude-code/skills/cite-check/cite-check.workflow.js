@@ -2952,23 +2952,53 @@ const secMetaWhere = (s) => {
 // A verify-agent row: of the resolutions behind the result's verdicts, the one with the lowest
 // selected footnote; its ledger instance (same key, the same note, else the nearest earlier one,
 // as the ledger join above), else its own footnote and no find-string.
+// Where a resolution's citation stands: its ledger instance (same key, the same note, else the
+// nearest earlier one), else its own footnote; and the pin it gives. The verify-pass item and
+// coverage.metadata.verified both place an occurrence this way, so findings_diff.py compares like
+// with like.
+const occurrenceOf = (r) => {
+  const note = Number(r.footnote)
+  const pin = String(r.pincite || '').trim()
+  if (r.ledgerKey) {
+    const byKey = LEDGER_ALL.filter((x) => substantive(x) && x.key === r.ledgerKey)
+    const x = byKey.find((y) => y.n === note) || byKey.filter((y) => y.n <= note).sort((a, b) => b.n - a.n)[0]
+    if (x) return { footnote: x.n, x, pin }
+  }
+  return { footnote: note, x: null, pin }
+}
 const verifyMetaWhere = (v) => {
   const rs = (v.verdicts || []).map((q) => resById.get(q.id))
     .filter((r) => r && r.footnote != null && Number.isFinite(Number(r.footnote)) && inSelection(r.footnote))
   if (!rs.length) return {}
   const r = rs.reduce((a, b) => (Number(b.footnote) < Number(a.footnote) ? b : a))
-  const note = Number(r.footnote)
   // ledgerKey (1.6.43) goes back to metaRowItem as the item's sourceKey and is not exported itself.
   const lk = r.ledgerKey ? { ledgerKey: r.ledgerKey } : {}
-  if (r.ledgerKey) {
-    const byKey = LEDGER_ALL.filter((x) => substantive(x) && x.key === r.ledgerKey)
-    const x = byKey.find((y) => y.n === note) || byKey.filter((y) => y.n <= note).sort((a, b) => b.n - a.n)[0]
-    if (x) {
-      const find = metaFind(x.c)
-      return { footnote: x.n, ...(find ? { find } : {}), ...lk }
-    }
-  }
-  return { footnote: note, ...lk }
+  const o = occurrenceOf(r)
+  const find = o.x ? metaFind(o.x.c) : ''
+  return { footnote: o.footnote, ...(find ? { find } : {}), ...(o.pin ? { pin: o.pin } : {}), ...lk }
+}
+// field (second review of the merge): the one bibliographic element a metadata line is about, so
+// findings_diff.py can tell a reworded complaint from another complaint on the same source at the
+// same note without guessing from shared words. A line that names none of these, or more than one,
+// gets no field, and is then paired with an earlier item only by its exact words.
+const META_FIELDS = [
+  ['pin', /\bpin\s?cites?\b|\bpinpoint\b|\bpast the (?:last|final) page\b|\boutside the (?:article|opinion|book|chapter|work|essay|report)\b/i],
+  ['year', /\byears?\b|\bdated?\b/i],
+  ['author', /\bauthors?(?:ship)?\b|\bwritten by\b/i],
+  ['title', /\btitle\b(?!\s+page)/i],
+  ['volume', /\bvol(?:ume|\.)/i],
+  ['first-page', /\bfirst page\b|\bstarting page\b|\bopening page\b/i],
+  ['journal', /\bjournal\b|\bperiodical\b/i],
+  ['edition', /\bedition\b|\b\d+(?:st|nd|rd|th|d) ed\./i],
+  ['translator', /\btranslat/i],
+  ['publisher', /\bpublisher\b|\bpress\b/i],
+  ['court', /\bcourt\b/i],
+  ['parenthetical', /\bparenthetical\b/i],
+]
+const metaField = (line) => {
+  const t = String(line || '').replace(/\[source:[^\]]*\]/gi, ' ').replace(/^\[[^\]]*\]\s*/, '')
+  const hits = META_FIELDS.filter(([, re]) => re.test(t)).map(([f]) => f)
+  return hits.length === 1 ? hits[0] : ''
 }
 // sourceKey and pass (1.6.43): findings_diff.py keys a metadata item on the cited source it is
 // about (the existence row's source key, or the verify row's ledger key) and the pass, not on the
@@ -2980,7 +3010,8 @@ const metaRowItem = (kind, row) => {
   const described = String((row.sec ? row.sec.identified : row.verify.sourceIdentified) || '').trim()
   const source = tag ? tag[1].trim() : described
   const sourceKey = row.sec ? row.sec.key : ledgerKey
-  return { kind, label: metaLabel(row.line), ...where, ...(source ? { source } : {}), ...(sourceKey ? { sourceKey } : {}), pass: row.sec ? 'existence' : 'verify' }
+  const field = metaField(row.line)
+  return { kind, label: metaLabel(row.line), ...where, ...(source ? { source } : {}), ...(sourceKey ? { sourceKey } : {}), pass: row.sec ? 'existence' : 'verify', ...(field ? { field } : {}) }
 }
 const urlFindings = verifyResults.map((v) => v.urlFinding).filter(Boolean)
 const supraReport = SUPRA_PROBLEMS.map((s) => `- n.${s.footnote}: "${s.claims}, supra note ${s.supra_note}" — target note ${s.supra_note} does not name ${s.claims} (holds: "${(s.target_excerpt || '').slice(0, 90)}…")`).join('\n')
@@ -3283,13 +3314,19 @@ const findingItems = [
 // compares only the year and volume the copy's first page shows) or only to a Zotero record
 // (whose differences go out as items to confirm), so an earlier existence-pass metadata finding
 // on it is not rechecked, even on a whole-draft run.
-// `verified` (Codex review of the merge): the ledger keys of the sources the verify pass read
-// this run (a quotation from it reached a verdict). A verify-pass metadata finding (a pin past
-// the last page, a parenthetical) is about what a verify agent saw in the source, so it was
-// checked again only if its source is here: an article cited without a quotation gets no verify
-// agent, and a run that only re-checks its existence does not look at its pin.
+// `verified` (reviews of the merge): each place a verify agent read a cited source for a quotation
+// this run and judged its pin: {source (ledger key), footnote, pin}, placed as the verify-pass
+// item is (occurrenceOf). A verify-pass metadata finding (a pin past the last page, a
+// parenthetical) is about one such place, so it was checked again only if that place is here: an
+// article cited without a quotation gets no verify agent, a quotation at note 1 says nothing about
+// the pin at note 20, and a quotation the local/Zotero text sweep matched (in this work or
+// another) had no pin judged.
 const quoteCovered = findings.filter((f) => VERIFIED_V.has(f.verdict) || FINDING_V.has(f.verdict))
-const verifiedSources = [...new Set(quoteCovered.map((f) => (resById.get(f.id) || {}).ledgerKey).filter(Boolean))]
+const verifiedSources = ((xs) => [...new Map(xs.map((x) => [JSON.stringify(x), x])).values()])(quoteCovered
+  .filter((f) => !f.swept && !f.attributionUnresolved && !/not judged/i.test(String(f.pinciteFinding || '')))
+  .map((f) => resById.get(f.id))
+  .filter((r) => r && r.ledgerKey && r.footnote != null && Number.isFinite(Number(r.footnote)))
+  .map((r) => { const o = occurrenceOf(r); return { source: r.ledgerKey, footnote: o.footnote, ...(o.pin ? { pin: o.pin } : {}) } }))
 const covQuoteAll = !PARTIAL_NOTES && !unresolvedIds.length && !unverifiedUnits.length && !findings.some((f) => !VERIFIED_V.has(f.verdict) && !FINDING_V.has(f.verdict))
 const covCaseAll = !PARTIAL_NOTES && casePassRan && !existMissing.length
 const covSecondaryAll = !PARTIAL_NOTES && secondaryPassRan && !secMissing.length && !secUnconfirmed.length

@@ -413,10 +413,20 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   words to, or whose words they are within it, so the named source should be read against the
   citation. A footnote that cites two sources, or a case quoting another, is confirmed against
   whichever of them holds the words.
-  A link on a name, title or cite is read as its words, so a memo with links gets the same
-  results as one without. A link's address names the footnote's source only in a part of the
-  note with no reporter or journal cite of its own (an order or a memorandum cited by title),
-  never in the body text and never inside a quotation.
+  Where the footnote does not settle which source it means, the script attaches none rather than
+  guess, and the quotation is reported under `noSource` or `foundUncited`: a volume, publication
+  and page that two kept documents share, unless the footnote's words name one of them; a short
+  form whose name matches no single case cited in full, or whose page falls outside that case; a
+  filed paper whose title, exhibit, docket entry, caption or date differs from the kept copy's;
+  an `Id.` after a note whose only case sits in a parenthetical; a note citing only the decision
+  in a kept copy's subsequent history.
+  A link on a name, title or cite is read as its words, and a bare address the same as a link's,
+  so a memo with links gets the same results as one without. An address names the footnote's
+  source only in a part of the note with no reporter or journal cite of its own that is not a
+  filed paper (a memorandum or a report cited by title), or, in a part with a journal cite no
+  kept copy gives, the copy whose whole title the part's words hold; with a shared journal cite
+  it only chooses among the copies the words name. Never in the body text, never inside a
+  quotation.
   Paraphrases and their pins are not checked by this. Give the counts in the delivery message.
 - **Apply any unapplied edits before delivering.** If the summary's `unappliedEdits` is not
   empty (`counts.editsUnapplied` > 0), the checking passes called for changes whose target text

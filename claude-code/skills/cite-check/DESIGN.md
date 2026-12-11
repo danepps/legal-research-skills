@@ -274,11 +274,20 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   `coverage.metadata.checked` lists its source (the existence pass compared that citation with
   the source's own record on the web this run; a local-copy or Zotero match does not count), on
   a whole-draft run as on a partial one, and a verify-pass one (a pin, a parenthetical) only
-  when `coverage.metadata.verified` lists its source's ledger key (the verify pass read that
-  source this run; an article cited without a quotation gets no verify agent, and re-checking its
-  existence does not look at its pin); a current file without that list falls back to
-  `metadata.all`. On a partial pass, any finding whose footnote is outside the chosen notes is
-  "not rechecked", whether or not the current file still reports its key. A finding whose draft text was edited
+  when `coverage.metadata.verified` lists that occurrence, {source, footnote, pin}: a verify
+  agent judged a quotation from that source at that footnote this run (an article cited without
+  a quotation gets no verify agent, re-checking its existence does not look at its pin, a
+  quotation at note 1 says nothing about the pin at note 20, and a local or Zotero sweep match,
+  in that work or another, judges no pin and is left out); a current file without that list
+  resolves no verify-pass finding. On a partial pass, any finding whose footnote is outside the
+  chosen notes is "not rechecked", whether or not the current file still reports its key, unless
+  two or more findings both files report, each the only one of its key, moved by the same number
+  of notes (a renumbered draft; one repeated complaint is no evidence). Which earlier finding a
+  current one is (second review of the merge): the same label at the same place, else the same
+  `field` there (the element the workflow says the line is about), else the same label elsewhere;
+  never shared words or file order. An earlier item that cannot be tied to a current one while
+  some current item of the key stays untied is "not rechecked", so a reworded complaint shows
+  twice (still open and not rechecked) rather than resolving the wrong one. A finding whose draft text was edited
   (a corrected quotation or cite) has no key in common with what a partial pass checked, so only
   a complete whole-draft run (`all`) resolves it.
 

@@ -231,8 +231,16 @@ with tempfile.TemporaryDirectory() as td:
     part2 = run(args2, **footnotes_args(ex2, 3))
     check(part2["quoteSources"] == [[3, "Gamma v. Delta, 101 U.S. 300, 305 (1951)", "verbatim"]], "the old note 2 is now note 3")
     d, _ = diff(fi, part2["findingsExport"])
-    check(kinds(d["resolved"]) == [("quote", 2)] and kinds(d["still_open"]) == [("form", "n.3")],
-          "the fixed quotation still resolves, and the form finding is still open at its new number (%s / %s)" % (kinds(d["resolved"]), kinds(d["still_open"])))
+    # (second review of the merge) one finding seen at note 2 before and note 3 now does not show
+    # that the draft was renumbered (the draft may repeat it at both): the fixed quotation is not
+    # rechecked, never resolved at a guessed note
+    check(("quote", 2) in kinds(d["not_rechecked"]) and not d["resolved"] and kinds(d["still_open"]) == [("form", "n.3")],
+          "one shared finding moves nothing: the fixed quotation at old note 2 is not rechecked (%s / %s)" % (kinds(d["not_rechecked"]), kinds(d["still_open"])))
+    # two findings at old notes 2 and 4 now at 3 and 5, both moved by one: the draft was renumbered
+    part35 = run(args2, **footnotes_args(ex2, 3, 5))
+    d, _ = diff(fi, part35["findingsExport"])
+    check(kinds(d["resolved"]) == [("quote", 2), ("quote", 4)] and kinds(d["still_open"]) == [("form", "n.3"), ("form", "n.5")],
+          "two findings moved alike: the fixed quotations at old notes 2 and 4 resolve at notes 3 and 5 (%s / %s)" % (kinds(d["resolved"]), kinds(d["still_open"])))
     d, _ = diff(fi, run(args2)["findingsExport"])
     check(kinds(d["resolved"]) == [("quote", 1), ("quote", 2), ("quote", 3), ("quote", 4), ("quote", 6)] and not d["not_rechecked"],
           "a complete whole-draft re-run of the edited draft resolves every fixed quotation, as before")

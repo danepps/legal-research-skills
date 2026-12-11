@@ -205,6 +205,9 @@ class LocalTests(unittest.TestCase):
         self.assertNotIn("NOT in any", prompts)
         self.assertNotIn("Zotero undefined", prompts)
         self.assertIn("pincite not judged by the local/Zotero text sweep", prompts)
+        # (second review of the merge) a quotation the sweep matched had no pin judged, in this work
+        # or another, so it names no occurrence in coverage.metadata.verified
+        self.assertEqual(result["findingsExport"]["coverage"]["metadata"]["verified"], [])
 
 
 if __name__ == "__main__":

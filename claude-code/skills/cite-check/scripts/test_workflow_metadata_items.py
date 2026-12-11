@@ -183,8 +183,16 @@ with tempfile.TemporaryDirectory() as td:
     # item's is the ledger key of its note's cite.
     mc = meta + confirm
     check(all(i.get("pass") in ("existence", "verify") for i in mc), "9: every metadata and metadata-confirm item has a pass (%s)" % [i.get("pass") for i in mc])
-    check(all(set(i) - {"sourceKey", "pass"} <= {"kind", "label", "footnote", "find", "source"} for i in mc),
-          "9: no field other than sourceKey and pass is added (%s)" % sorted({k for i in mc for k in i}))
+    check(all(set(i) - {"sourceKey", "pass", "field", "pin"} <= {"kind", "label", "footnote", "find", "source"} for i in mc),
+          "9: no field other than sourceKey, pass, field and pin is added (%s)" % sorted({k for i in mc for k in i}))
+    # (second review of the merge) field: the one element a line is about, so the diff pairs a
+    # reworded complaint with its earlier self by that, never by shared words; pin: the pin the
+    # verify-pass item's quotation gives, so its coverage is that occurrence
+    by_label = {i["label"].split("] ", 1)[-1][:24]: i.get("field") for i in mc}
+    check(f.get("field") == "edition" and "field" not in c and "field" not in h,
+          "field: the edition item to confirm is 'edition'; a line about two elements (year and volume; first page, volume and pin) gets none (%s)" % by_label)
+    check(v.get("field") == "year" and v.get("pin") and "pin" not in h,
+          "field: the verify item about the year is 'year' and gives its pin; the existence item gives no pin (%r, %r)" % (v.get("field"), v.get("pin")))
     ex_items = [i for i in mc if i.get("pass") == "existence"]
     check(len(ex_items) == 3 and all(i.get("sourceKey") and i["label"].startswith("[%s] " % i["sourceKey"]) for i in ex_items)
           and {i["sourceKey"] for i in ex_items} == {harv, fed, cal},
@@ -283,8 +291,9 @@ with tempfile.TemporaryDirectory() as td:
     # true, and one on the source the verify pass read is resolved.
     print("which sources the verify pass read")
     vcov = r["coverage"]["metadata"]
-    check(vcov.get("verified") == [v.get("sourceKey")] and harv not in vcov.get("verified", []),
-          "11: metadata.verified is note 1's source alone (%s)" % vcov.get("verified"))
+    # (second review) one entry per occurrence the verify pass judged: source, footnote and pin
+    check(vcov.get("verified") == [{"source": v.get("sourceKey"), "footnote": 1, "pin": v.get("pin")}] and bool(v.get("pin")),
+          "11: metadata.verified is note 1's occurrence alone, with its pin (%s)" % vcov.get("verified"))
     check(vcov.get("all") is True, "11: and metadata.all is true on this run (%s)" % vcov.get("all"))
     pin = {"kind": "metadata", "pass": "verify", "footnote": 2, "sourceKey": harv, "label": "Pincite 904 is past the article's last page. [source: https://journal.example/doe]"}
     held = dict(pin, footnote=1, sourceKey=v.get("sourceKey"), label="Pincite 433 is past the opinion's last page. [source: https://reporter.example/mcculloch]")
