@@ -89,25 +89,45 @@ def names_key(key, text):
 REPORTER_NAMES = {"us": "U.S.", "sct": "S. Ct.", "led": "L. Ed.", "led2d": "L. Ed. 2d", "f": "F.", "f2d": "F.2d", "f3d": "F.3d", "f4th": "F.4th",
                   "fsupp": "F. Supp.", "fsupp2d": "F. Supp. 2d", "fsupp3d": "F. Supp. 3d", "opolc": "Op. O.L.C.", "opattygen": "Op. Att'y Gen."}
 DOC_NAMES = {}  # key of a source that has no reporter cite ("0 doc 3") -> how the run named it
-DOC_CITES = {}  # (volume, publication, page) of such a source, from the run's citation -> its key
+DOC_CITES = {}  # (volume, publication, page) of such a source, from the run's citation -> its keys
 
-# A source cited by volume, publication and first page: "12 Example L. Rev. 100". A reporter cite
-# matches too; it is told apart by its publication (REPORTER_NAMES below) and left to CITE.
-JOURNAL = re.compile(r"\b(\d{1,3})\s+((?:(?:[A-Z][\w.&'’]*|on|of|the|and|for|&)\s+){1,7}?)(\d{1,5})\b")
+# A source cited by volume, publication and first page: "12 Example L. Rev. 100", "2019 Sup. Ct.
+# Rev. 1". A reporter cite matches too; it is told apart by its publication (REPORTER_NAMES below)
+# and left to CITE. A docket number ("No. 23 Civ. 1234") is not one.
+JOURNAL = re.compile(r"(?<!No\.\s)(?<!No\.)(?<!Nos\.\s)\b(\d{1,4})\s+((?:(?:[A-Z][\w.&'’]*|on|of|the|and|for|&)\s+){1,7}?)(\d{1,5})\b")
+
+# A filed document cited by its title and a page or paragraph before the case it was filed in:
+# "Brief for Respondent at 12, Gamma v. Delta, 603 U.S. 593", "Transcript of Oral Argument at 30,
+# ...", "Order at 3, ...", "Complaint ¶ 12, ...". The test is on the citation's first part, up to
+# its first comma: it opens with one of these words and gives a pin there. A case name that opens
+# with one of them ("Motion Picture Patents Co. v. ...", "Petition of Kinsman Transit Co.") gives no
+# pin before its first comma and stays a case.
+FILED = re.compile(r"\s*(?:Brief|Petition|Reply|Motion|Memorandum|Letter|Transcript|Order|Opinion|Complaint|Declaration|Affidavit|Answer|Response|Opposition"
+                   r"|Notice|Stipulation|Joint\s+Appendix|Appendix|Pet\.|Resp\.|Br\.|J\.\s?A\.|Oral\s+Arg)\b")
+
+
+def is_filed(citation):
+    first = citation.split(",", 1)[0]
+    return bool(FILED.match(first)) and bool(re.search(r"\bat\s+\d|¶|\s\d+[a-z]?\s*$", first))
 
 
 def triple_of(m):
     return (m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower()), m.group(3))
 
 
-def own_cites(citation, pattern):
+def own_cites(citation, pattern, fallback=True):
     """The matches of pattern that a citation gives for its own source: those before its first
-    parenthesis, else the first anywhere in it (a cite after a parenthetical name), else none. The
-    words after the first parenthesis are another source's ("(quoting ...)", "denying reh'g of")."""
-    head = citation.split("(", 1)[0]
+    parenthesis. The words after the first parenthesis are another source's ("(quoting ...)",
+    "(applying ...)", "denying reh'g of"). With fallback, a match that begins before the first
+    parenthesis and runs through one ("5 U.S. (1 Cranch) 137") is taken alone when the head has
+    none; a match that begins after it never is."""
+    cut = citation.find("(")
+    head = citation if cut < 0 else citation[:cut]
     found = list(pattern.finditer(head))
-    if not found:
-        found = list(pattern.finditer(citation))[:1]
+    if not found and fallback:
+        m = pattern.search(citation)
+        if m and (cut < 0 or m.start() < cut):
+            found = [m]
     return found
 
 
@@ -127,10 +147,13 @@ def load_run_sources(entries):
     [{citation, url, file}]. Returns (files by key, keys by URL). A source with a reporter cite is
     keyed by its own cite: the cites before the citation's first parenthesis, one per reporter (so
     parallel cites of the case all reach the file and a second case in the same reporter does
-    not), else the first cite in it. A case named in another's citation ("(quoting ...)", "denying
-    reh'g of ...") is not given this file. One without a reporter cite (a memorandum, a report, an
-    order, an article) gets a key of its own and is reached through its URL in the memo's footnote,
-    or through the volume, publication and page its citation gives (DOC_CITES)."""
+    not), else a cite that begins before the first parenthesis and runs through it. A case named in
+    another's citation ("(quoting ...)", "(applying ...)", "denying reh'g of ...") is not given
+    this file. One without a reporter cite of its own (a memorandum, a report, an order, an article,
+    or a filed document such as a brief, which names the case it was filed in: FILED) gets a key
+    of its own and is reached through its URL in the memo's footnote, or through the volume,
+    publication and page its citation gives before its first parenthesis (DOC_CITES; a triple two
+    documents give reaches both)."""
     files, by_url = {}, {}
     for i, e in enumerate(entries or []):
         f = os.path.expanduser(str((e or {}).get("file") or ""))
@@ -138,7 +161,7 @@ def load_run_sources(entries):
             continue
         citation = str(e.get("citation") or "")
         keys, reporters = [], set()
-        for m in own_cites(citation, CITE):
+        for m in ([] if is_filed(citation) else own_cites(citation, CITE)):
             k = key_of(*m.groups())
             if k.split(" ")[1] not in reporters:
                 reporters.add(k.split(" ")[1])
@@ -147,8 +170,13 @@ def load_run_sources(entries):
             k = "0 doc %d" % (i + 1)
             DOC_NAMES[k] = re.sub(r"\s+", " ", str(e.get("citation") or e.get("url") or "source %d" % (i + 1)))[:70]
             keys = [k]
-            for m in own_cites(citation, JOURNAL):
-                DOC_CITES.setdefault(triple_of(m), k)
+            # a reporter cite in a filed document's citation is the case's, never the document's
+            for m in own_cites(citation, JOURNAL, fallback=False):
+                if triple_of(m)[1] in REPORTER_NAMES:
+                    continue
+                have = DOC_CITES.setdefault(triple_of(m), [])
+                if k not in have:
+                    have.append(k)
         for k in keys:
             files.setdefault(k, f)
         if e.get("url"):
@@ -253,8 +281,9 @@ def parse_memo(text, by_url=None):
     # A source's volume, publication and first page ("12 Example L. Rev. 100"), so that a later
     # note that cites it in short form ("Cole & Hart, 12 Example L. Rev. 100, at 105") finds it.
     # Seeded from the run's own copies; a part of a note that reaches a source with no reporter
-    # cite (through its URL) teaches the first such cite in that part.
-    cites = dict((t, [k]) for t, k in DOC_CITES.items())
+    # cite (through its URL) teaches the first such cite before the part's first parenthesis. A
+    # triple that two sources give maps to both.
+    cites = dict((t, list(ks)) for t, ks in DOC_CITES.items())
 
     def learn_names(s):
         for part in s.split(";"):
@@ -265,12 +294,13 @@ def parse_memo(text, by_url=None):
             for name in found:
                 names.setdefault(" ".join(name.split()).strip(" ,.").lower(), ks)
             # Only a source with no reporter cite is learned this way, and only from the part's
-            # first such cite, so an article named inside a case's parenthetical is not given
-            # the case's key.
+            # first such cite before its first parenthesis, so an article named inside a case's or
+            # a document's parenthetical is not given that source's key.
             doc_ks = [k for k in ks if k.split(" ")[1] == "doc"]
-            journal = [t for t in (triple_of(m) for m in JOURNAL.finditer(part)) if t[1] not in REPORTER_NAMES]
+            journal = [t for t in (triple_of(m) for m in own_cites(part, JOURNAL, fallback=False)) if t[1] not in REPORTER_NAMES]
             if doc_ks and journal:
-                cites.setdefault(journal[0], doc_ks)
+                have = cites.setdefault(journal[0], [])
+                have += [k for k in doc_ks if k not in have]
 
     def by_cite(s):
         out = []
@@ -327,6 +357,31 @@ def parse_memo(text, by_url=None):
                         owned[k].append(u)
         return owned
 
+    unsigned = lambda s: re.sub(r"^\W*(?:(?:see|also|cf\.?|but|accord|compare|contra|e\.g\.,?)\s+)*", "", " ".join(re.sub(r"[*_]", "", s).split()), flags=re.I)
+
+    def supra_keys(lead, m):
+        """The sources a "Name, supra note N" pointer (match m in lead) stands for: all of note N's
+        when it has one; when it has more, those of the one part of note N that names the words
+        before "supra" (preferring, among several, the part that opens with them: the first party
+        or the author). None or several such parts: [] — the pointer is ambiguous, and checking the
+        quotation against every source of note N would let another source's words pass as the
+        cited one's."""
+        target = notes.get(m.group(1)) or {}
+        tk = target.get("keys") or []
+        if len(tk) <= 1:
+            return list(tk)
+        before = unsigned(re.split(r";", lead[: m.start()])[-1])
+        words = [w for w in re.findall(r"[A-Za-z][A-Za-z'’\-]+", before) if w.lower() not in ("see", "also", "cf", "but", "accord", "compare", "contra", "generally")]
+        if not words:
+            return []
+        own = lambda p: [k for k in dict.fromkeys(keys_in(re.split(r"\((?:quoting|citing)\b", p, maxsplit=1, flags=re.I)[0], None)
+                                                   + by_cite(p.split("(", 1)[0])) if k in tk]
+        flat = lambda p: " ".join(re.sub(r"[*_]", "", p).split())
+        cand = [p for p in parts_of(target["text"]) if own(p) and all(re.search(r"\b%s\b" % re.escape(w), flat(p), re.I) for w in words)]
+        if len(cand) > 1:
+            cand = [p for p in cand if re.match(r"\W+".join(map(re.escape, words)) + r"\b", unsigned(p), re.I)]
+        return own(cand[0]) if len(cand) == 1 else []
+
     previous = None
     for fid in order:
         n = notes[fid]
@@ -345,11 +400,13 @@ def parse_memo(text, by_url=None):
         # A source cited by volume, publication and page, in full or short form, wherever in the lead.
         keys = keys + [k for k in by_cite(lead) if k not in keys]
         # "Name, supra note 7." points at note 7's source wherever the pointer stands in the lead,
-        # when the note has no source of its own. An earlier note has its keys already.
+        # when the note has no source of its own; of a note with several, the one the name names
+        # (supra_keys). An earlier note has its keys already. An ambiguous pointer gives none, and
+        # the Id. after it then resolves to nothing.
         lender = None
         if not keys and not is_id(lead):
             for m in re.finditer(r"\bsupra\W+note\W+(\w+)", lead, re.I):
-                got = [k for k in (notes.get(m.group(1), {}).get("keys") or []) if k not in keys]
+                got = [k for k in supra_keys(lead, m) if k not in keys]
                 if got:
                     keys += got
                     lender = lender or notes[m.group(1)]
@@ -359,7 +416,7 @@ def parse_memo(text, by_url=None):
         n["urlsFor"] = urls_for(n["text"], previous)
         if lender:
             n["urls"] = n["urls"] or list(lender.get("urls") or [])
-            n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (lender.get("urlsFor") or {}).items()}
+            n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (lender.get("urlsFor") or {}).items() if k in keys}
         learn_names(n["text"])
         if keys:
             previous = keys[0]
@@ -374,10 +431,11 @@ def parse_memo(text, by_url=None):
         n = notes[fid]
         lead = re.split(r"\((?:quoting|citing)\b", n["text"], maxsplit=1, flags=re.I)[0]
         m = re.search(r"\b(?:supra|infra)\W+note\W+(\w+)", lead, re.I)
-        if m and not n["keys"] and notes.get(m.group(1), {}).get("keys"):
-            n["keys"] = list(notes[m.group(1)]["keys"])
+        got = supra_keys(lead, m) if m and not n["keys"] else []
+        if got:
+            n["keys"] = got
             n["urls"] = n["urls"] or list(notes[m.group(1)].get("urls") or [])
-            n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (notes[m.group(1)].get("urlsFor") or {}).items()}
+            n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (notes[m.group(1)].get("urlsFor") or {}).items() if k in got}
 
     quotes = []
 

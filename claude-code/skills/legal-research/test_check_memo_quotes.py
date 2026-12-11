@@ -394,5 +394,142 @@ with tempfile.TemporaryDirectory() as d:
           "the addendum labels the two differently")
     check("Of 7 quotations, 7 were checked" in text, "a found_uncited row counts as checked in the addendum's sentence")
 
+# 2026-12-11, after a second reading of T18: a quotation is never confirmed against a source other
+# than the one it is cited to. Every name and text here is invented.
+ok7 = lambda r: r.get("status") in ("verbatim", "normalized", "altered")
+FILLER = " Filler words for the size floor." * 8
+CASE_A = "Alpha opinion. We say the first invented holding binds the lower courts in every circuit of the land." + FILLER
+CASE_B = "Beta opinion. We say the second invented holding limits the reach of the remedy at law in all cases." + FILLER
+
+
+def keys_of(citations):
+    """load_run_sources on the citations, each with a file of its own: {citation index: keys}."""
+    cmq.DOC_NAMES.clear()
+    cmq.DOC_CITES.clear()
+    with tempfile.TemporaryDirectory() as td:
+        ents = []
+        for i, c in enumerate(citations):
+            f = Path(td) / ("f%d.txt" % i)
+            f.write_text(CASE_A, encoding="utf-8")
+            ents.append({"citation": c, "file": str(f)})
+        files, _ = cmq.load_run_sources(ents)
+        out = {}
+        for k, f in files.items():
+            out.setdefault(int(Path(f).stem[1:]), []).append(k)
+        return out
+
+
+def run_manifest(memo_text, entries, texts):
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        man = []
+        for e in entries:
+            (d / e["file"]).write_text(texts[e["file"]], encoding="utf-8")
+            man.append(dict(e, file=str(d / e["file"])))
+        out, _ = run_case(d, memo_text, man)
+        return out, {r["citedTo"]: r for r in out.get("rows", [])}
+
+
+print("T18 review: a supra pointer to a note that cites two sources")
+TWO_CASES = [{"citation": "Alpha v. Beta, 501 U.S. 11 (1991)", "file": "alpha.txt"}, {"citation": "Beta v. Gamma, 90 U.S. 40 (1875)", "file": "beta.txt"}]
+out, rows = run_manifest(
+    'First "the first invented holding binds the lower courts"[^1] Then "the second invented holding limits the reach of the remedy"[^2] '
+    'Again "limits the reach of the remedy at law in all cases"[^3] Alpha\'s words pinned on Beta: "binds the lower courts in every circuit of the land"[^4]\n\n'
+    "[^1]: *Alpha v. Beta*, 501 U.S. 11, 12 (1991); *Beta v. Gamma*, 90 U.S. 40, 41 (1875).\n[^2]: *Beta*, *supra* note 1, at 41.\n[^3]: *Id.* at 42.\n[^4]: *Beta*, *supra* note 1, at 43.\n",
+    TWO_CASES, {"alpha.txt": CASE_A, "beta.txt": CASE_B})
+check(ok7(rows.get("n.2", {})) and rows["n.2"].get("sources") == ["90 U.S. 40"], "'*Beta*, *supra* note 1' takes only the part that opens with Beta (%s)" % rows.get("n.2", {}).get("sources"))
+check(ok7(rows.get("n.3", {})) and rows["n.3"].get("sources") == ["90 U.S. 40"], "and the Id. after it is Beta, not note 1's first case (%s)" % rows.get("n.3", {}).get("sources"))
+check(rows.get("n.4", {}).get("status") == "found_elsewhere" and rows["n.4"].get("sources") == ["90 U.S. 40"],
+      "Alpha's words under '*Beta*, *supra* note 1' are not confirmed: found in a different source (%s)" % rows.get("n.4", {}).get("status"))
+
+TWO_ARTICLES = [{"citation": "Avery Cole, First Synthetic Title Here, 12 Example L. Rev. 100 (1990)", "url": "https://example.org/a1", "file": "a1.txt"},
+                {"citation": "Robin Hart, Second Synthetic Title Here, 30 Sample L.J. 200 (1995)", "url": "https://example.org/a2", "file": "a2.txt"}]
+ART1 = "Article one. It is said that the first invented article argues for a narrow reading of the clause." + FILLER
+ART2 = "Article two. It is said that the second invented article argues for a broad reading of the clause." + FILLER
+out, rows = run_manifest(
+    'One "the second invented article argues for a broad reading"[^2] Two "argues for a broad reading of the clause"[^3] Article one\'s words pinned on Hart: "the first invented article argues for a narrow reading"[^4]\n\n'
+    "[^1]: Avery Cole, *First Synthetic Title Here*, 12 Example L. Rev. 100 (1990), https://example.org/a1; Robin Hart, *Second Synthetic Title Here*, 30 Sample L.J. 200 (1995), https://example.org/a2.\n"
+    "[^2]: Hart, *supra* note 1, at 205.\n[^3]: *Id.* at 206.\n[^4]: Hart, *supra* note 1, at 207.\n",
+    TWO_ARTICLES, {"a1.txt": ART1, "a2.txt": ART2})
+hart = "Robin Hart, Second Synthetic Title Here, 30 Sample L.J. 200 (1995)"
+check(ok7(rows.get("n.2", {})) and rows["n.2"].get("sources") == [hart] and ok7(rows.get("n.3", {})) and rows["n.3"].get("sources") == [hart],
+      "'Hart, supra note 1' and the Id. after it are Hart's article alone (%s, %s)" % (rows.get("n.2", {}).get("sources"), rows.get("n.3", {}).get("sources")))
+check(not ok7(rows.get("n.4", {})) and rows["n.4"].get("sources") == [hart], "article one's words under 'Hart, supra note 1' are not confirmed (%s)" % rows.get("n.4", {}).get("status"))
+
+out, rows = run_manifest(
+    'First "the first invented holding binds the lower courts"[^1] Unclear "binds the lower courts in every circuit of the land"[^2] Then "the first invented holding binds"[^3]\n\n'
+    "[^1]: *Alpha v. Beta*, 501 U.S. 11, 12 (1991); *Beta v. Gamma*, 90 U.S. 40, 41 (1875).\n[^2]: *Zeta*, *supra* note 1, at 13.\n[^3]: *Id.* at 13.\n",
+    TWO_CASES, {"alpha.txt": CASE_A, "beta.txt": CASE_B})
+check(not rows.get("n.2", {}).get("sources") and rows.get("n.2", {}).get("status") == "found_uncited",
+      "a name that no part of the two-source note gives: no source, found with no citation attached, never verbatim (%s, %s)" % (rows.get("n.2", {}).get("status"), rows.get("n.2", {}).get("sources")))
+check("n.3" in rows and not rows["n.3"].get("sources") and not ok7(rows["n.3"]), "and the Id. after it resolves to nothing (%s)" % rows.get("n.3", {}).get("sources"))
+
+print("T18 review: an article named inside another source's citation is not that source")
+MEMO_DOC = "Memorandum text. As Smith wrote, the invented power of removal is plenary and admits of no exception at all. Here the memo adds its own remark and stops." + FILLER
+M_SMITH = ('The memorandum says "the memo adds its own remark and stops"[^1] Smith wrote that "the invented power of removal is plenary and admits of no exception"[^2]\n\n'
+           "[^1]: Memorandum from Ann to Ben (Jan. 5, 2001) %s, https://example.org/memo.\n[^2]: Smith, 100 Example L.J. 5, 9.\n")
+for label, note_paren, man_cite in (("from the note's parenthetical", "(citing Smith, 100 Example L.J. 5)", "Memorandum from Ann to Ben (Jan. 5, 2001)"),
+                                    ("from the run's citation, after its parenthesis", "", "Memorandum from Ann to Ben (Jan. 5, 2001) (citing Smith, 100 Example L.J. 5)")):
+    out, rows = run_manifest(M_SMITH % note_paren, [{"citation": man_cite, "url": "https://example.org/memo", "file": "memo.txt"}], {"memo.txt": MEMO_DOC})
+    check(ok7(rows.get("n.1", {})) and rows.get("n.2", {}).get("status") == "found_uncited" and not rows["n.2"].get("sources"),
+          "%s: the article is not learned as the memorandum (%s, %s)" % (label, rows.get("n.2", {}).get("status"), rows.get("n.2", {}).get("sources")))
+for label, note1 in (("inside a case's parenthetical", "*Alpha v. Beta*, 501 U.S. 11, 12 (1991) (citing Cole, 12 Example L. Rev. 100), https://example.org/cole"),
+                     ("beside a case, before any parenthesis", "*Alpha v. Beta*, 501 U.S. 11, 12, discussed in Cole, 12 Example L. Rev. 100 (1990), https://example.org/cole")):
+    out, rows = run_manifest('The case says "the first invented holding binds the lower courts"[^1] Cole says "binds the lower courts in every circuit of the land"[^2]\n\n'
+                             "[^1]: %s.\n[^2]: Cole, 12 Example L. Rev. 100, at 105.\n" % note1,
+                             [{"citation": "Alpha v. Beta, 501 U.S. 11 (1991)", "file": "alpha.txt"}, {"citation": "Cole article", "url": "https://example.org/cole", "file": "cole.txt"}],
+                             {"alpha.txt": CASE_A, "cole.txt": "The article's own text, which says nothing quoted here." + FILLER})
+    check(not ok7(rows.get("n.2", {})) and "501 U.S. 11" not in rows.get("n.2", {}).get("sources", []),
+          "an article %s is not learned as the case (%s, %s)" % (label, rows.get("n.2", {}).get("status"), rows.get("n.2", {}).get("sources")))
+
+print("T18 review: one volume-publication-page triple, two documents; a docket number")
+check([cmq.triple_of(m) for m in cmq.JOURNAL.finditer("Order at 3, Tau v. Upsilon, No. 23 Civ. 1234 (S.D.N.Y. 2024); Nos. 12 Civ. 34")] == [],
+      "a docket number is not read as a volume, publication and page")
+check([cmq.triple_of(m) for m in cmq.JOURNAL.finditer("Rho Sigma, Title, 2019 Sup. Ct. Rev. 1")] == [("2019", "supctrev", "1")], "a year volume is read (2019 Sup. Ct. Rev. 1)")
+out, rows = run_manifest('The notice says "the first notice alone uses these invented words"[^1] and the correction "the second notice alone uses those invented words"[^2]\n\n'
+                         "[^1]: 90 Fed. Reg. 8449, 8450.\n[^2]: 90 Fed. Reg. 8449, 8451.\n",
+                         [{"citation": "Notice of Rule, 90 Fed. Reg. 8449 (Jan. 20, 2025)", "file": "n1.txt"}, {"citation": "Correction to Notice, 90 Fed. Reg. 8449 (Feb. 1, 2025)", "file": "n2.txt"}],
+                         {"n1.txt": "Notice. Here the first notice alone uses these invented words." + FILLER, "n2.txt": "Correction. Here the second notice alone uses those invented words." + FILLER})
+check(ok7(rows.get("n.1", {})) and "n1.txt" in (rows["n.1"].get("checkedAgainst") or "") and ok7(rows.get("n.2", {})) and "n2.txt" in (rows["n.2"].get("checkedAgainst") or ""),
+      "two documents giving one triple are both reachable: each quotation is found in its own (%s | %s)" % (rows.get("n.1", {}).get("checkedAgainst"), rows.get("n.2", {}).get("checkedAgainst")))
+out, rows = run_manifest('The opinion says "the second order alone uses these particular invented words"[^1] and, pinned on it, "the first order alone uses these other invented words"[^2]\n\n'
+                         "[^1]: Opinion at 9, *Tau v. Upsilon*, No. 23 Civ. 1234 (S.D.N.Y. Jun. 1, 2024).\n[^2]: Opinion at 10, *Tau v. Upsilon*, No. 23 Civ. 1234 (S.D.N.Y. Jun. 1, 2024).\n",
+                         [{"citation": "Order at 3, Tau v. Upsilon, No. 23 Civ. 1234 (S.D.N.Y. Mar. 1, 2024)", "file": "o1.txt"}, {"citation": "Opinion at 9, Tau v. Upsilon, No. 23 Civ. 1234 (S.D.N.Y. Jun. 1, 2024)", "file": "o2.txt"}],
+                         {"o1.txt": "Order. Here the first order alone uses these other invented words." + FILLER, "o2.txt": "Opinion. Here the second order alone uses these particular invented words." + FILLER})
+check(not ok7(rows.get("n.2", {})) and rows.get("n.1", {}).get("status") != "not_found",
+      "two orders in one docket: neither a false verbatim nor a false not found (%s, %s)" % (rows.get("n.1", {}).get("status"), rows.get("n.2", {}).get("status")))
+
+print("T18 review: a filed document is not the case it names; a case is still a case")
+K = keys_of(["Brief for Respondent at 12, Gamma v. Delta, 603 U.S. 593 (2024) (No. 23-939)",
+             "Transcript of Oral Argument at 30, Eps v. Zeta, 601 U.S. 100 (2024) (No. 22-1)",
+             "Brief for the United States as Amicus Curiae 12, Gamma v. Delta, 604 U.S. 7 (2024)",
+             "Complaint ¶ 12, Gamma v. Delta, 300 F. Supp. 3d 5 (D.D.C. 2019)",
+             "Memorandum Opinion for the Attorney General (Jan. 5, 2001) (applying Eta v. Theta, 400 U.S. 9 (1970))",
+             "Motion Picture Co. v. Film Co., 243 U.S. 502 (1917)",
+             "Petition of Kinsman Transit Co., 338 F.2d 708 (2d Cir. 1964)",
+             "Order of Railroad Telegraphers v. Railway Express Agency, 321 U.S. 342 (1944)",
+             "Marbury v. Madison, 5 U.S. (1 Cranch) 137 (1803)",
+             "Letter Carriers v. Austin, 418 U.S. 264 (1974)",
+             "Report of the Committee (2001) (discussing Eta v. Theta, 401 U.S. 19 (1971))"])
+check(K.get(10, [""])[0].startswith("0 doc"), "a report whose only case cite is in a parenthetical gets a document key, not the case's (%s)" % K.get(10))
+check(all(K.get(i, [""])[0].startswith("0 doc") for i in range(5)), "briefs, a transcript, a complaint and a memorandum naming a case in a parenthetical get document keys (%s)" % [K.get(i) for i in range(5)])
+check([K.get(i) for i in range(5, 10)] == [["243 us 502"], ["338 f2d 708"], ["321 us 342"], ["5 us 137"], ["418 us 264"]],
+      "case names that open with Motion, Petition, Order or Letter, and a cite that runs through a parenthesis, stay cases (%s)" % [K.get(i) for i in range(5, 10)])
+BRIEF_TEXT = "Brief text. The respondent argues that the invented rule reaches every federal officer without exception." + FILLER
+out, rows = run_manifest('The Court held that "the invented rule reaches every federal officer without exception."[^1]\n\n[^1]: *Gamma v. Delta*, 603 U.S. 593, 600 (2024).\n',
+                         [{"citation": "Brief for Respondent at 12, Gamma v. Delta, 603 U.S. 593 (2024) (No. 23-939)", "file": "brief.txt"}], {"brief.txt": BRIEF_TEXT})
+check(rows.get("n.1", {}).get("status") == "no_source", "a quotation cited to the case is not confirmed against a brief filed in it (%s)" % rows.get("n.1", {}).get("status"))
+out, rows = run_manifest('The case said "the first invented holding binds the lower courts"[^1]\n\n[^1]: *Eta v. Theta*, 400 U.S. 9, 10 (1970).\n',
+                         [{"citation": "Report of the Committee (2001) (applying Eta v. Theta, 400 U.S. 9 (1970))", "file": "olc.txt"}],
+                         {"olc.txt": "OLC memo. As the case held, the first invented holding binds the lower courts." + FILLER})
+check(rows.get("n.1", {}).get("status") == "no_source", "nor against a report that names the case in a parenthetical (%s)" % rows.get("n.1", {}).get("status"))
+
+print("T18 review: a journal whose volume is a year")
+SCR = "Article text. The yearly review says the invented doctrine has no settled core and never did." + FILLER
+out, rows = run_manifest('One "the invented doctrine has no settled core"[^1] Two "has no settled core and never did"[^2]\n\n'
+                         "[^1]: Rho Sigma, *The Year Book of Things*, 2019 Sup. Ct. Rev. 1, 3, https://example.org/scr.\n[^2]: Sigma, 2019 Sup. Ct. Rev. 1, at 4.\n",
+                         [{"citation": "Rho Sigma, The Year Book of Things, 2019 Sup. Ct. Rev. 1", "url": "https://example.org/scr", "file": "scr.txt"}], {"scr.txt": SCR})
+check(ok7(rows.get("n.2", {})) and "scr.txt" in (rows["n.2"].get("checkedAgainst") or ""), "a short-form note to '2019 Sup. Ct. Rev. 1' finds the article (%s)" % rows.get("n.2", {}).get("status"))
+
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)
