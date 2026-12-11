@@ -384,9 +384,10 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
     passage in the source). OCR debris in the copy and a footnote falling inside the quoted
     sentence both defeat the match; a changed word is a real finding. Fix the quotation, or tag
     it as unconfirmed, and add a line under the addendum saying which it was.
-  - `foundElsewhere`: a footnoted quotation whose words are not in the source its footnote cites
-    but are in a different source the memo cites. It means a quotation inside a quotation or a
-    wrong footnote, and the sentence needs a look.
+  - `foundElsewhere`: a footnoted quotation whose words are not in any source the script attached
+    to its footnote but are in a different source the memo cites (one its paragraph names, or one
+    another footnote cites). It usually means a quotation inside a quotation or a wrong footnote,
+    and the sentence needs a look.
   - `foundUncited`: the words are in one of the memo's sources, and the script could attach no
     citation to the quotation. For a table cell with no footnote that is the expected case; for a
     footnoted sentence it means the script could not read the footnote's citation, so check the
@@ -405,6 +406,12 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   - `noSource`: say in the delivery message which cases could not be checked.
   - `runSources`: how many source texts the run listed and how many were still on disk. If few
     were usable, say so; the check then covered less than it should have.
+  'Verbatim' means the quoted words appear, word for word, in the text named in the 'checked
+  against' column, which is one of the sources the script could attach to the quotation's footnote
+  or sentence by pattern. It does not establish that this is the source the memo attributes the
+  words to, or whose words they are within it, so the named source should be read against the
+  citation. A footnote that cites two sources, or a case quoting another, is confirmed against
+  whichever of them holds the words.
   Paraphrases and their pins are not checked by this. Give the counts in the delivery message.
 - **Apply any unapplied edits before delivering.** If the summary's `unappliedEdits` is not
   empty (`counts.editsUnapplied` > 0), the checking passes called for changes whose target text

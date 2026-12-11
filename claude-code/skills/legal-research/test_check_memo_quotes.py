@@ -650,5 +650,110 @@ out, rows = run_manifest('The correction says "the first notice alone uses these
 check(not ok7(rows.get("n.1", {})) and rows.get("n.1", {}).get("sources") == ["Correction to Notice, 90 Fed. Reg. 8449 (Feb. 1, 2025)"],
       "a note whose URL reaches one of two documents sharing a cite does not also take the other (%s, %s)" % (rows.get("n.1", {}).get("status"), rows.get("n.1", {}).get("sources")))
 
+print("T18 third review: the run's only copy of a filed document is not taken for another one")
+SHARED = "Paper. Here the shared invented words appear in both of these papers, as stated." + FILLER
+SHARED_Q = "the shared invented words appear in both of these papers"
+
+
+def one_doc(note, kept):
+    """The memo quotes words that are in the run's one kept document, citing note."""
+    out, rows = run_manifest('Text "%s"[^1]\n\n[^1]: %s\n' % (SHARED_Q, note), [{"citation": kept, "file": "a.txt"}], {"a.txt": SHARED})
+    return rows.get("n.1", {})
+
+
+for label, note, kept in (
+        ("a brief in another docket, the number only in the parenthetical", "Brief for Respondent at 5, *Gamma v. Delta* (No. 18-500).", "Brief for Respondent at 12, Gamma v. Delta (No. 23-939)"),
+        ("a June order; the run kept the March order", "Order at 2, *Tau v. Upsilon*, No. 23 Civ. 1234 (S.D.N.Y. Jun. 1, 2024).", "Order at 3, Tau v. Upsilon, No. 23 Civ. 1234 (S.D.N.Y. Mar. 1, 2024)"),
+        ("the same, docket without 'No.'", "Order at 2, *Tau v. Upsilon*, 23 Civ. 1234 (S.D.N.Y. Jun. 1, 2024).", "Order at 3, Tau v. Upsilon, 23 Civ. 1234 (S.D.N.Y. Mar. 1, 2024)"),
+        ("the same, the run's citation without a pin", "Order at 2, *Tau v. Upsilon*, No. 23 Civ. 1234 (S.D.N.Y. Jun. 1, 2024).", "Order, Tau v. Upsilon, No. 23 Civ. 1234 (S.D.N.Y. Mar. 1, 2024)"),
+        ("a letter of another date", "Letter from Sen. Rho to Att'y Gen. Sigma at 2 (Mar. 9, 2022).", "Letter from Sen. Rho to Att'y Gen. Sigma at 1 (Jan. 5, 2021)"),
+        ("a memorandum of another date", "Memorandum for the Counsel to the Board at 4 (Mar. 9, 2002).", "Memorandum for the Counsel to the Board at 1 (Jan. 5, 2001)"),
+        ("Exhibit 5; the run kept Exhibit 4", "Exhibit 5 to Declaration of Rho at 2, *Tau v. Upsilon*, No. 23 Civ. 1234 (S.D.N.Y. Mar. 1, 2024).", "Exhibit 4 to Declaration of Rho at 2, Tau v. Upsilon, No. 23 Civ. 1234 (S.D.N.Y. Mar. 1, 2024)"),
+        ("Exhibit 5 with no pin; the run kept Exhibit 4", "Exhibit 5, *Tau v. Upsilon*, No. 23 Civ. 1234.", "Exhibit 4, Tau v. Upsilon, No. 23 Civ. 1234"),
+        ("Dkt. 46; the run kept Dkt. 45", "Dkt. 46 at 3, *United States v. Rho*, No. 23 Cr. 1.", "Dkt. 45 at 3, United States v. Rho, No. 23 Cr. 1"),
+        # no parenthetical on either side, so only the case cites tell the two briefs apart
+        ("a brief in another case of the same parties (only the case cite differs)", "Brief for Respondent at 5, *Gamma v. Delta*, 590 U.S. 100.", "Brief for Respondent at 12, Gamma v. Delta, 603 U.S. 593")):
+    r = one_doc(note, kept)
+    check(not ok7(r) and not r.get("sources"), "%s: no match, never verbatim (%s, %s)" % (label, r.get("status"), r.get("sources")))
+for label, note, kept in (
+        ("the same brief, no parenthetical in the note", "Brief for Respondent 5, *Gamma v. Delta*, 603 U.S. 593.", "Brief for Respondent at 12, Gamma v. Delta, 603 U.S. 593 (2024) (No. 23-939)"),
+        ("the same order, the note giving the year only", "Order at 2, *Tau v. Upsilon*, No. 23 Civ. 1234 (2024).", "Order at 3, Tau v. Upsilon, No. 23 Civ. 1234 (S.D.N.Y. Mar. 1, 2024)"),
+        ("the same transcript", "Tr. of Oral Arg. 30, *Gamma v. Delta*, 603 U.S. 593 (2024).", "Tr. of Oral Arg. 12, Gamma v. Delta, 603 U.S. 593 (2024) (No. 23-939)"),
+        ("the same order, its month spelled out", "Order at 2, *Tau v. Upsilon*, No. 23 Civ. 1234 (S.D.N.Y. March 1, 2024).", "Order at 3, Tau v. Upsilon, No. 23 Civ. 1234 (S.D.N.Y. Mar. 1, 2024)"),
+        ("a paper known by its number", "Pretrial Order No. 5, at 2.", "Pretrial Order No. 5"),
+        ("the same hearing transcript at another page and line", "Hr'g Tr. 14:2, *United States v. Rho*, No. 23 Cr. 1.", "Hr'g Tr. 3:1, United States v. Rho, No. 23 Cr. 1"),
+        ("the same exhibit", "Exhibit 4 to Declaration of Rho at 7, *Tau v. Upsilon*, No. 23 Civ. 1234 (S.D.N.Y. Mar. 1, 2024).", "Exhibit 4 to Declaration of Rho at 2, Tau v. Upsilon, No. 23 Civ. 1234 (S.D.N.Y. Mar. 1, 2024)")):
+    r = one_doc(note, kept)
+    check(ok7(r) and "a.txt" in (r.get("checkedAgainst") or ""), "%s: matched (%s)" % (label, r.get("status")))
+
+print("T18 third review: a filed paper by its structure, whatever it is called")
+OPINION = [{"citation": "United States v. Rho, 600 U.S. 1 (2023)", "file": "a.txt"}]
+PAPERS = ["Indictment ¶ 12", "Dkt. 45 at 3", "ECF No. 45, at 3", "Plea Agreement ¶ 4", "Joint Status Report at 2", "Judgment at 1", "Statement of Interest of the United States at 4",
+          "Pl.'s Opp. 5", "Def.'s Mem. 5", "Cert. Pet. 12", "Pet. App. 12a", "Hr'g Tr. 14:2", "Report and Recommendation at 6", "Supp. Br. 3", "Jury Instructions at 9", "Stay Appl. 12", "U.S. Br. 14", "Sentencing Hr'g 14:2"]
+for t in PAPERS:
+    check(cmq.is_filed("%s, United States v. Rho, 600 U.S. 1 (2023)" % t), "a filed paper: %s, United States v. Rho, ..." % t)
+for c in ("The Government's Brief, United States v. Rho, 600 U.S. 1 (2023)", "Brief in opposition, United States v. Rho, 600 U.S. 1 (2023)", "Protective Order, Tau v. Upsilon, No. 23 Civ. 1234"):
+    check(cmq.is_filed(c), "a filed paper with no pin, its title not opening with the word: %s" % c)
+check(not cmq.is_filed("The Order issued in 2020, Alpha v. Beta, 501 U.S. 11 (1991)"), "a sentence ending in a year before a case is not a paper with a pin")
+for t in ("Indictment ¶ 12", "ECF No. 45, at 3", "Hr'g Tr. 14:2"):
+    out, rows = run_manifest('Text "%s"[^1]\n\n[^1]: %s, *United States v. Rho*, 600 U.S. 1 (2023).\n' % (SHARED_Q, t), OPINION, {"a.txt": SHARED})
+    check(not ok7(rows.get("n.1", {})) and not rows.get("n.1", {}).get("sources"), "a quotation cited to '%s, ...' is not checked against the opinion (%s)" % (t, rows.get("n.1", {}).get("status")))
+NOT_FILED = ["Motion Picture Ass'n of Am., Inc. v. Rho, 500 U.S. 5 (1991)", "Response Oncology, Inc. v. Rho, 100 F.3d 5 (2d Cir. 1996)", "Order of St. Rho, Inc. v. Sigma, 500 U.S. 6 (1991)",
+             "Letter Carriers, Branch 496 v. Austin, 418 U.S. 264 (1974)", "Avery Brief, Alpha v. Beta Revisited, 12 Example L. Rev. 100 (1990)",
+             "Exec. Order No. 13,769, 82 Fed. Reg. 8977 (Jan. 27, 2017)", "Exec. Order No. 13769, 82 Fed. Reg. 8977 (Jan. 27, 2017)", "The Federalist No. 78, at 465 (Avery Cole)",
+             "Id. at 5, Alpha v. Beta", "Brief for Respondent, supra note 3, at 5, Gamma v. Delta",
+             # a party name past a comma that ends in a number; a number with a comma in it; a case name with a pin
+             "Letter Carriers, Branch 496 v. Lodge 12, 418 U.S. 264 (1974)", "Exec. Order 13,769, 82 Fed. Reg. 8977 (Jan. 27, 2017)",
+             "Alpha v. Beta at 15, Gamma v. Delta, 90 U.S. 40 (1875)"]
+for c in NOT_FILED:
+    check(not cmq.is_filed(c), "not a filed document: %s" % c)
+K4 = keys_of(NOT_FILED[:6])
+check([K4.get(i) for i in range(4)] == [["500 us 5"], ["100 f3d 5"], ["500 us 6"], ["418 us 264"]], "the party names that run past a comma keep their case keys (%s)" % [K4.get(i) for i in range(4)])
+check(cmq.DOC_CITES.get(("12", "examplelrev", "100")) == K4.get(4) and cmq.DOC_CITES.get(("82", "fedreg", "8977")) == K4.get(5),
+      "the article by an author named Brief and the executive order seed their own cites (%s)" % sorted(cmq.DOC_CITES))
+ALPHA_ONLY = [{"citation": "Alpha v. Beta, 501 U.S. 11 (1991)", "file": "a.txt"}]
+for label, note in (("prose naming the Court's opinion before the case", "The Court's Opinion is plain on this, *Alpha v. Beta*, 501 U.S. 11, 15 (1991)."),
+                    ("prose naming a paper before the case", "As the Reply concedes, *Alpha v. Beta*, 501 U.S. 11, 15 (1991), controls."),
+                    ("prose ending in a number before the case", "The Order issued in 2020, see *Alpha v. Beta*, 501 U.S. 11, 15 (1991).")):
+    r = one_doc(note, ALPHA_ONLY[0]["citation"])
+    check(ok7(r) and r.get("sources") == ["501 U.S. 11"], "%s: the case's own source (%s, %s)" % (label, r.get("status"), r.get("sources")))
+out, rows = run_manifest('One "the shared invented words appear"[^1] Two "%s"[^2]\n\n[^1]: *Motion Picture Ass\'n of Am., Inc. v. Rho*, 500 U.S. 5, 6 (1991).\n[^2]: *Motion Picture Ass\'n*, 500 U.S. at 9.\n' % SHARED_Q,
+                         [{"citation": "Motion Picture Ass'n of Am., Inc. v. Rho, 500 U.S. 5 (1991)", "file": "a.txt"}], {"a.txt": SHARED})
+check(ok7(rows.get("n.2", {})) and rows["n.2"].get("sources") == ["500 U.S. 5"], "the short form of a case whose name runs past a comma finds it (%s)" % rows.get("n.2", {}).get("status"))
+
+print("T18 third review: a name before supra must stand in the target part before its parenthesis")
+HART_ENT = [{"citation": "Alpha v. Beta, 501 U.S. 11 (1991)", "file": "alpha.txt"}, {"citation": "Robin Hart, Commentary on the Invented Rule, 30 Sample L.J. 200 (1995)", "file": "hart.txt"}]
+HART_TEXT = "Hart article. The author says that only Hart wrote these particular invented words in the piece." + FILLER
+for label, paren, ents in (("discussing an article the run kept", "(discussing Robin Hart, *Commentary on the Invented Rule*, 30 Sample L.J. 200 (1995))", HART_ENT),
+                           ("citing the article", "(citing Robin Hart, *Commentary on the Invented Rule*, 30 Sample L.J. 200, 205 (1995))", HART_ENT),
+                           ("citing an article the run did not keep", "(citing Robin Hart, *Commentary on the Invented Rule*, 30 Sample L.J. 200, 205 (1995))", HART_ENT[:1])):
+    out, rows = run_manifest('x "the first invented holding binds the lower courts"[^2] y "binds the lower courts in every circuit"[^3]\n\n'
+                             "[^1]: *Alpha v. Beta*, 501 U.S. 11, 12 (1991) %s.\n[^2]: Hart, *supra* note 1, at 205.\n[^3]: *Id.* at 206.\n" % paren,
+                             ents, {"alpha.txt": CASE_A, "hart.txt": HART_TEXT})
+    check("501 U.S. 11" not in (rows.get("n.2", {}).get("sources") or []) and not ok7(rows.get("n.2", {})) and not ok7(rows.get("n.3", {})),
+          "'Hart, supra note 1' to a one-part note naming Hart only in the case's parenthetical, %s: not the case, nor the Id. after it (%s, %s)"
+          % (label, rows.get("n.2", {}).get("status"), rows.get("n.3", {}).get("status")))
+for label, ptr in (("a bare 'Supra note 1'", "*Supra* note 1, at 13."), ("the case's own name", "*Alpha*, *supra* note 1, at 13.")):
+    out, rows = run_manifest('x "binds the lower courts in every circuit"[^2]\n\n[^1]: *Alpha v. Beta*, 501 U.S. 11, 12 (1991).\n[^2]: %s\n' % ptr, HART_ENT[:1], {"alpha.txt": CASE_A})
+    check(ok7(rows.get("n.2", {})) and rows["n.2"].get("sources") == ["501 U.S. 11"], "%s to a one-part, one-source note takes its source (%s)" % (label, rows.get("n.2", {}).get("status")))
+out, rows = run_manifest('x "only Hart wrote these particular invented words"[^3]\n\n[^1]: *Alpha v. Beta*, 501 U.S. 11, 12 (1991).\n'
+                         "[^2]: Robin Hart, *Commentary on the Invented Rule*, 30 Sample L.J. 200 (1995).\n[^3]: *Compare* *Alpha*, *supra* note 1, at 12, *with* Hart, *supra* note 2, at 205.\n",
+                         HART_ENT, {"alpha.txt": CASE_A, "hart.txt": HART_TEXT})
+check(ok7(rows.get("n.3", {})) and "hart.txt" in (rows["n.3"].get("checkedAgainst") or ""),
+      "two pointers in one note: each name is read from its own pointer, so 'with Hart, supra note 2' takes the article (%s)" % rows.get("n.3", {}).get("status"))
+
+print("T18 third review: a cite in the paragraph is a source only when the notes give none")
+SRC2 = [{"citation": "Alpha v. Beta, 501 U.S. 11 (1991)", "file": "alpha.txt"}, {"citation": "Beta v. Gamma, 90 U.S. 40 (1875)", "file": "beta.txt"}]
+out, rows = run_manifest('In Alpha v. Beta, 501 U.S. 11 (1991), the Court spoke. Later Beta v. Gamma said "the first invented holding binds the lower courts"[^1]\n\n'
+                         "[^1]: *Beta v. Gamma*, 90 U.S. 40, 41 (1875).\n", SRC2, {"alpha.txt": CASE_A, "beta.txt": CASE_B})
+check(rows.get("n.1", {}).get("status") == "found_elsewhere" and rows["n.1"].get("sources") == ["90 U.S. 40"] and "alpha.txt" in (rows["n.1"].get("checkedAgainst") or ""),
+      "words cited to the note's case and found only in a case the paragraph names: found_elsewhere, not verbatim (%s, %s)" % (rows.get("n.1", {}).get("status"), rows.get("n.1", {}).get("sources")))
+out, rows = run_manifest('In Alpha v. Beta, 501 U.S. 11, 12 (1991), the Court said "the first invented holding binds the lower courts" and moved on.\n', SRC2, {"alpha.txt": CASE_A, "beta.txt": CASE_B})
+r = next(iter(rows.values()), {})
+check(ok7(r) and r.get("sources") == ["501 U.S. 11"], "a quotation with no footnote is still checked against the cite in its paragraph (%s, %s)" % (r.get("status"), r.get("sources")))
+out, rows = run_manifest('In Alpha v. Beta, 501 U.S. 11 (1991), the Court said "the first invented holding binds the lower courts"[^1]\n\n[^1]: *Alpha*, 501 U.S. at 12.\n',
+                         SRC2, {"alpha.txt": CASE_A, "beta.txt": CASE_B})
+check(ok7(rows.get("n.1", {})) and rows["n.1"].get("sources") == ["501 U.S. 11"], "the note and the paragraph citing one case: verbatim (%s)" % rows.get("n.1", {}).get("status"))
+
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

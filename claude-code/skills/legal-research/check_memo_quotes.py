@@ -28,8 +28,15 @@ change the memo's body; fix a differing pin by hand after looking at the page.
 
 What a result means. "verbatim" / "normalized" / "altered" are the verifier's tiers (exact;
 typographic differences only; exact once the memo's marked ellipses and [brackets] are honored).
-"found_elsewhere" means the words are in a different source the memo cites, which usually signals
-a quotation inside a quotation or a wrong footnote. "found_uncited" means the words are in one of
+'Verbatim' means the quoted words appear, word for word, in the text named in the 'checked against'
+column, which is one of the sources the script could attach to the quotation's footnote or sentence
+by pattern. It does not establish that this is the source the memo attributes the words to, or
+whose words they are within it, so the named source should be read against the citation. (A note
+that cites two sources, or a case quoting another, is confirmed against whichever of them holds the
+words.) "found_elsewhere" means the words are not in any source attached to the quotation's
+footnote but are in another source the memo cites (one the paragraph names, or one another
+quotation's footnote cites), which usually signals a quotation inside a quotation or a wrong
+footnote. "found_uncited" means the words are in one of
 the memo's sources and the script could attach no citation to the quotation (a table cell, or a
 sentence whose footnote it could not resolve), so nothing says which source they should be in.
 "not_found" is a prompt to look at the page,
@@ -98,55 +105,121 @@ DOC_FILED = {}  # key of a filed document (a brief, a transcript) -> what identi
 JOURNAL = re.compile(r"(?<!No\.\s)(?<!No\.)(?<!Nos\.\s)\b(\d{1,4})\s+((?:(?:[A-Z][\w.&'’]*|on|of|the|and|for|&)\s+){1,7}?)(\d{1,5})\b")
 
 # A filed document cited by its title before the case it was filed in: "Brief for Respondent at
-# 12, Gamma v. Delta, 603 U.S. 593", "Brief for Respondent, Gamma v. Delta, ...", "Tr. of Oral Arg.
-# 30, ...", "Compl. ¶ 12, ...", "Brief of Smith, Jones & Co. as Amici Curiae at 4, ...". The test is
-# on the text before the citation's first parenthesis (so a date's digit is not a pin): its first
-# part, up to the first comma, holds one of these words, and either gives a pin there or a case
-# name begins after a later comma. A case whose name holds one of the words ("Brief v. Jones",
-# "In re Complaint of ...", "Order of Railroad Telegraphers v. ...", "Petition of Kinsman Transit
-# Co.", "Letter Carriers v. Austin", "Motion Picture Patents Co. v. ...") gives neither and stays a
-# case; so does a reported advisory opinion cited like one ("Opinion of the Justices, 300 Mass. 500").
+# 12, Gamma v. Delta, 603 U.S. 593", "Indictment ¶ 12, United States v. Rho, ...", "ECF No. 45, at
+# 3, ...", "Hr'g Tr. 14:2, ...", "Brief for Respondent, Gamma v. Delta, ...". The test is on the
+# text before the citation's first parenthesis (so a date's digit is not a pin), cut into parts at
+# its commas (not the comma in "13,769"). By structure, whatever the paper is called: the first part
+# is not a case name, it gives a pin (a page, a paragraph, "at", a docket-entry number), and a case
+# name begins after a later comma. Or by name: the first part holds one of the words below, and
+# gives a pin there, or is a paper known by its number ("Pretrial Order No. 5"), or a case name
+# follows. A part that begins "Id." or holds "supra" is a pointer, not a document; a sentence
+# before a case (PROSE_OPEN) is not a title.
+# What stays a case or an ordinary source: a party name that runs past a comma ("Motion Picture
+# Ass'n of Am., Inc. v. Rho", "Letter Carriers, Branch 496 v. Austin"), a case whose name holds one
+# of the words and gives no pin ("Order of Railroad Telegraphers v. ...", "Petition of Kinsman
+# Transit Co."), a reported advisory opinion ("Opinion of the Justices, 300 Mass. 500"), an author
+# whose surname is one of the words ("Avery Brief, Alpha v. Beta Revisited, 12 Example L. Rev.
+# 100": the word does not begin the title), and a numbered document ("Exec. Order No. 13,769, 82
+# Fed. Reg. 8977": a number after "No." is not a pin).
 FILED_WORD = re.compile(r"(?<![\w.])(?:Brief|Br\.|Petition|Pet\.|Reply|Motion|Mot\.|Memorandum|Mem\.|Letter|Transcript|Tr\.|Order|Opinion|Complaint|Compl\."
                         r"|Declaration|Decl\.|Affidavit|Aff\.|Answer|Response|Resp\.|Opposition|Opp['’]n|Notice|Stipulation|Appendix|J\.\s?A\.|Oral\s+Arg"
                         r"|Application|Appl\.|Amicus|Amici|Exhibit)(?!\w)")
+# A sentence before a case is not a paper's title: a first part that opens like one and ends, its pin
+# aside, in a lower-case word ("The Court's Opinion is plain on this", "As the Reply concedes",
+# "The Order issued in 2020"). "The Government's Brief" and "Brief in opposition" are titles.
+PROSE_OPEN = re.compile(r"\s*(?:The|A|An|As|In|On|At|This|That|When|Where|While|After|Before|Because|If|Although|But)\s")
+# A periodical's volume, name and page ("12 Example L. Rev. 100"): with no reporter cite and no pin
+# in the first part, the citation is an article, whatever its author is called ("Avery Brief, ...").
+PERIODICAL = re.compile(r"\b(?:L\.|Rev\.|J\.|Q\.|Law\b|Journal|Review)")
 CASE_START = re.compile(r"\s*[*_]*\s*(?:In\s+re\b|Ex\s+parte\b|Matter\s+of\b|[A-Z][^,]*?\sv\.?\s)")
-PIN = re.compile(r"\bat\s+\*?\d|¶|\s\d+[a-z]?\s*$")
+# The rest of a party's name after a comma: "Inc. v. Rho", "Branch 496 v. Austin".
+NAME_GOES_ON = re.compile(r"\s*(?:Inc|Co|Corp|Ltd|LLC|L\.\s?L\.\s?C|L\.\s?P|LLP|N\.\s?A|P\.\s?C|S\.\s?A|Jr|Sr|Branch|Local|Lodge|AFL-CIO)\b")
+DOCKET_ENTRY = r"\b(?:Dkt\.?|ECF(?:\s+No\.)?|D\.\s?E\.|Doc\.(?:\s+No\.)?)\s*\d+"
+PIN = re.compile(r"\bat\s+\*?\d|¶|(?<!No\.)(?<!Nos\.)\s\d+[a-z]?\s*$")
+FILED_PIN = re.compile(r"\bat\s+\*?\d|¶|" + DOCKET_ENTRY + r"|(?<!No\.)(?<!Nos\.)(?<!§)(?<!Exhibit)(?<!Ex\.)\s\d+(?::\d+)?[a-z]?\s*$")
+
+
+MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*$"
 
 
 def _filed_head(citation):
     return re.sub(r"[*_]", "", citation).split("(", 1)[0]
 
 
+def _filed_parts(citation):
+    """The title part of a citation's head and the parts after it. The title runs past a comma when
+    the next part goes on with a party's name ("..., Inc. v. Rho"); went_on says that it did."""
+    segs = re.split(r",(?!\d{3}(?!\d))", _filed_head(citation))
+    first, i = segs[0], 1
+    while i < len(segs) and NAME_GOES_ON.match(segs[i]):
+        first += "," + segs[i]
+        i += 1
+    return first, segs[i:], i > 1
+
+
 def is_filed(citation):
-    first, _, rest = _filed_head(citation).partition(",")
+    head = _filed_head(citation)
+    if re.match(r"\W*(?:see\W+(?:also\W+)?)?id\b", head, re.I) or re.search(r"\bsupra\b", head, re.I):
+        return False
+    first, rest, went_on = _filed_parts(citation)
+    if went_on and re.search(r"\sv\.?\s", first):
+        return False
+    bare = re.sub(r"\bat\s+\*?\d.*$|¶.*$|\s\d+(?::\d+)?[a-z]?\s*$", "", first).strip()
+    if PROSE_OPEN.match(bare) and re.search(r"(?<![\w.'’])[a-z][\w'’]*$", bare):
+        return False
+    case_after = any(CASE_START.match(seg) for seg in rest if seg.strip())
+    if case_after and FILED_PIN.search(first) and not CASE_START.match(first):
+        return True
+    # A paper known only by its number ("Pretrial Order No. 5") is one, unless the citation goes on
+    # to publish it ("Exec. Order No. 13,769, 82 Fed. Reg. 8977").
+    numbered = re.search(r"\bNos?\.\s*\d[\d,\-]*\s*$", first) and not JOURNAL.search(",".join(rest))
     if not FILED_WORD.search(first):
         return False
-    return bool(PIN.search(first)) or any(CASE_START.match(seg) for seg in rest.split(",") if seg.strip())
+    if PIN.search(first) or numbered:
+        return True
+    article = not CITE.search(head) and any(PERIODICAL.search(m.group(2)) for m in JOURNAL.finditer(head))
+    return case_after and not article
+
+
+def _filed_title(first):
+    """A filed document's title without its pin, digits kept: "exhibit 5 to declaration of rho",
+    "dkt 45", "brief for respondent". A number after "No." or "Exhibit" names the paper."""
+    t = re.sub(r"\bat\s+\*?\d.*$|¶.*$|(?<!No\.)(?<!Nos\.)(?<!Exhibit)(?<!Ex\.)\s\d+(?::\d+)?[a-z]?\s*$", "", first)
+    return " ".join(re.findall(r"[a-z0-9]+", t.lower()))
 
 
 def filed_ident(citation):
     """What identifies a filed document, the same for the run's citation and a memo's note: the
-    words of its title without the pin ("brief for respondent"), and the case cites before the
-    first parenthesis (or, with none, the rest of that text: the case name and docket number).
-    The first parenthetical (a court and date) is kept apart, to tell two such documents apart."""
+    words of its title without the pin ("brief for respondent", "exhibit 5 to ..."), and the case
+    cites before the first parenthesis (or, with none, the rest of that text: the case name and
+    docket number). The first parenthetical (a court and date, or a docket number) is kept apart."""
     plain = re.sub(r"[*_]", "", citation)
     paren = re.search(r"\(([^)]*)\)", plain)
-    when = " ".join(re.findall(r"[a-z0-9]+", paren.group(1).lower())) if paren else ""
+    # a month by its first three letters, so "June" and "Jun." agree
+    when = " ".join(w[:3] if re.match(MONTH, w) else w for w in re.findall(r"[a-z0-9]+", paren.group(1).lower())) if paren else ""
     head = _filed_head(citation)
-    first, _, rest = head.partition(",")
-    words = " ".join(re.findall(r"[a-z]+", re.sub(r"\bat\s+\*?\d.*$|¶.*$|\s\d+[a-z]?\s*$", "", first).lower()))
+    first, rest, _ = _filed_parts(citation)
     refs = {"%s %s %s" % triple_of(m) for m in JOURNAL.finditer(head)} | {key_of(*m.groups()) for m in CITE.finditer(head)}
     if not refs:
-        refs = {" ".join(re.findall(r"[a-z0-9]+", re.sub(r"\bat\s+\*?\d[\d,\s–-]*", " ", rest).lower()))}
-    return words, frozenset(refs), when
+        refs = {" ".join(re.findall(r"[a-z0-9]+", re.sub(r"\bat\s+\*?\d[\d,\s–-]*", " ", ",".join(rest)).lower()))}
+    return _filed_title(first), frozenset(refs), when
+
+
+def _same_when(a, b):
+    """Two first parentheticals agree when either is missing or one's words hold the other's: a note
+    that gives only "(2024)" agrees with a copy's "(U.S. filed Mar. 3, 2024)"; "(S.D.N.Y. Jun. 1,
+    2024)" and "(S.D.N.Y. Mar. 1, 2024)" do not, nor do "(No. 18-500)" and "(No. 23-939)"."""
+    a, b = set(a.split()), set(b.split())
+    return not a or not b or a <= b or b <= a
 
 
 def filed_keys(citation):
     """The run's copies of the filed document a note part cites: those with the same title words
-    and case cites; when that is more than one, the one with the same first parenthetical too; none
-    when it is still more than one."""
+    and case cites, and a first parenthetical that agrees (_same_when), even when there is only one
+    such copy; when that is more than one, the one with the same first parenthetical; none when it
+    is still more than one."""
     words, refs, when = filed_ident(citation)
-    hits = [k for k, v in DOC_FILED.items() if v[:2] == (words, refs)]
+    hits = [k for k, v in DOC_FILED.items() if v[:2] == (words, refs) and _same_when(when, v[2])]
     if len(hits) > 1:
         hits = [k for k in hits if DOC_FILED[k][2] == when]
     return hits if len(hits) == 1 else []
@@ -443,25 +516,31 @@ def parse_memo(text, by_url=None):
     unsigned = lambda s: re.sub(r"^\W*(?:(?:see|also|cf\.?|but|accord|compare|contra|e\.g\.,?)\s+)*", "", " ".join(re.sub(r"[*_]", "", s).split()), flags=re.I)
 
     def supra_keys(lead, m):
-        """The sources a "Name, supra note N" pointer (match m in lead) stands for: note N's own
-        when it is one part with one source; otherwise those of the one part of note N that names
-        the words before "supra". No such part, several (a second party's name, a surname two
-        authors share), or a part with no source of its own: [] — the pointer is ambiguous, and
-        checking the quotation against another source of note N would let its words pass as the
-        cited one's."""
+        """The sources a "Name, supra note N" pointer (match m in lead) stands for. With a name
+        before "supra": those of the one part of note N whose text before its first parenthesis
+        holds every word of the name, also when note N is one part (so "Hart, supra note 1" does
+        not take the case of a note that names Hart only in the case's parenthetical); of a
+        one-part note with one source, that source. With no name ("Supra note 1"): note N's own
+        when it is one part with one source. No such part, several (a second party's name, a
+        surname two authors share), or a part with no source of its own: [] — the pointer is
+        ambiguous, and checking the quotation against another source of note N would let its
+        words pass as the cited one's."""
         target = notes.get(m.group(1)) or {}
         tk = target.get("keys") or []
         parts = [p for p in parts_of(target.get("text") or "") if p.strip(" .")]
-        if len(tk) <= 1 and len(parts) <= 1:
-            return list(tk)
-        before = unsigned(re.split(r";", lead[: m.start()])[-1])
-        words = [w for w in re.findall(r"[A-Za-z][A-Za-z'’\-]+", before) if w.lower() not in ("see", "also", "cf", "but", "accord", "compare", "contra", "generally")]
+        single = len(tk) <= 1 and len(parts) <= 1
+        # The name is what stands between the last semicolon or earlier pointer and this one.
+        before = unsigned(re.split(r";|\b(?:supra|infra)\W+note\W+\w+", lead[: m.start()], flags=re.I)[-1])
+        words = [w for w in re.findall(r"[A-Za-z][A-Za-z'’\-]+", before)
+                 if w.lower() not in ("see", "also", "cf", "but", "accord", "compare", "contra", "generally", "with", "at")]
         if not words:
-            return []
+            return list(tk) if single else []
         def own(p):
+            if single:
+                return list(tk)
             ks = keys_in(re.split(r"\((?:quoting|citing)\b", p, maxsplit=1, flags=re.I)[0], None)
             return [k for k in dict.fromkeys(ks + by_cite(p.split("(", 1)[0], ks)) if k in tk]
-        flat = lambda p: " ".join(re.sub(r"[*_]", "", p).split())
+        flat = lambda p: " ".join(re.sub(r"[*_]", "", p.split("(", 1)[0]).split())
         cand = [p for p in parts if all(re.search(r"\b%s\b" % re.escape(w), flat(p), re.I) for w in words)]
         return own(cand[0]) if len(cand) == 1 else []
 
@@ -823,7 +902,16 @@ def check(memo_text, sources, workdir, by_url=None):
                 cand += n["keys"]
                 pins += n["pins"]
                 cited.append("n.%s" % fid)
-        cand = list(dict.fromkeys(cand + q["inlineKeys"]))
+        # A cite written into the paragraph is a source only for a quotation whose notes give
+        # none: a paragraph names other cases as it goes ("In Alpha v. Beta, 501 U.S. 11, the Court
+        # spoke. Later Beta v. Gamma said '...'"), and the words of a quotation cited to Beta must
+        # not pass as verbatim because Alpha holds them. When the notes give a source, the
+        # paragraph's cites are looked in only after it, and words found there only are
+        # found_elsewhere (the last loop below).
+        cand = list(dict.fromkeys(cand))
+        later = [k for k in dict.fromkeys(q["inlineKeys"]) if k not in cand] if cand else []
+        if not cand:
+            cand = list(dict.fromkeys(q["inlineKeys"]))
         pins = pins + list(q["inlinePins"])
         row = {"quote": q["quote"], "opening": " ".join(q["quote"].split()[:9]), "citedTo": ", ".join(cited) or "(no footnote)",
                "sources": [show_key(k) for k in cand[:4]], "memoPins": ["%d" % a if a == b else "%d-%d" % (a, b) for a, b in pins],
@@ -873,7 +961,7 @@ def check(memo_text, sources, workdir, by_url=None):
                 break
             row["hint"] = (r.get("hint") or {}).get("text") if isinstance(r.get("hint"), dict) else r.get("hint")
             row["checkedAgainst"] = "%s — %s" % (show_key(k), src["origin"])
-        row["missingSources"], row["_cand"] = missing, cand
+        row["missingSources"], row["_cand"], row["_later"] = missing, cand, later
         if row["status"] in ("verbatim", "normalized", "altered"):
             page = row["page"]
             if not isinstance(page, int):
@@ -890,10 +978,15 @@ def check(memo_text, sources, workdir, by_url=None):
     # looked for in the memo's other sources once all of them are in hand. Found there, the first
     # is found_elsewhere (cited to one source, in another); the second is found_uncited, since it
     # had no source of its own for the place found to differ from.
+    # The paragraph's own cites (row "_later") are looked in first, fetched if need be, since they
+    # may be in no other row's hands.
     for row in rows:
-        cand = row.pop("_cand")
+        cand, later = row.pop("_cand"), row.pop("_later")
         if row["status"] in ("not_found", "no_source") and not (row["status"] == "no_source" and cand):
-            for k, src in list(sources.cache.items()):
+            for k in later:
+                if k not in sources.cache:
+                    sources.get(k, owned.get(k, ()))
+            for k, src in sorted(sources.cache.items(), key=lambda kv: kv[0] not in later):
                 if src["path"] and k not in cand and could_hold(src["path"], row["quote"]):
                     r = verify(src, row["quote"], workdir)
                     if r.get("status") in ("verbatim", "normalized", "altered"):
@@ -912,7 +1005,9 @@ def addendum(rows, today):
     checked = [r for r in rows if r["status"] not in ("no_source", "error")]
     out = [ADDENDUM_TITLE + " (%s)" % today, "",
            "Done by script (`check_memo_quotes.py`) after the memo was saved; no model read the sources. Each quotation was "
-           "searched for in a copy of the source its footnote cites, using the cite-check skill's deterministic verifier. "
+           "searched for in a copy of a source the script could attach to its footnote or sentence by pattern, using the cite-check skill's deterministic verifier. "
+           "'Verbatim' means the quoted words appear, word for word, in the text named in the 'Checked against' column; it does not establish "
+           "that this is the source the memo attributes the words to, or whose words they are within it, so read the named source against the citation. "
            "Of %d quotations, %d were checked and %d could not be, for want of a source." % (len(rows), len(checked), len(rows) - len(checked)),
            "", "A result of NOT FOUND is a prompt to look at the page, not proof of a misquotation. A page 'counted' from a local PDF "
            "is right only if the PDF begins on the report's first page. Paraphrases and the pins attached to them were not checked. "
