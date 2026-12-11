@@ -142,50 +142,84 @@ no copy of it was fetched.
 - Run copies (`load_run_sources`): an entry is keyed by the reporter cites before its
   citation's first parenthesis, the first cite in each reporter only (so parallel cites still
   reach the file and a second case in the same reporter does not). When that stretch has none,
-  a cite that begins before the first parenthesis and runs through it (`5 U.S. (1 Cranch) 137`)
-  is taken alone; a cite that begins after it never keys the file, so a document whose only case
-  cite is in a parenthetical ('Report ... (applying Eta v. Theta, 400 U.S. 9)') gets a document
-  key. A case named after the parenthesis is fetched like any case the run did not keep.
-- Filed documents: a citation whose first part, up to its first comma, opens with Brief,
-  Petition, Reply, Motion, Memorandum, Letter, Transcript, Order, Opinion, Complaint,
-  Declaration, Affidavit, Answer, Response, Opposition, Notice, Stipulation, Joint Appendix,
-  Appendix, Pet., Resp., Br., J.A. or Oral Arg. and gives a pin there (`at 12`, a paragraph sign,
-  or a closing page number: 'Brief for the United States as Amicus Curiae 12') is a document,
-  not the case it was filed in: 'Brief for Respondent at 12, Gamma v. Delta, 603 U.S. 593' gets
-  a document key, so a quotation cited to the case is no longer confirmed against the brief and
-  labelled as the case's own copy. A case name that opens with one of these words ('Motion
-  Picture Co. v. Film Co.', 'Petition of Kinsman Transit Co.', 'Order of Railroad Telegraphers v.
-  ...') has no pin before its first comma and stays a case. A reporter cite in a document's
-  citation is never taken as the document's volume, publication and page.
+  a cite that stands right after the first parenthetical, with only its closing parenthesis and a
+  comma between ('Fisher v. University of Texas (Fisher II), 579 U.S. 365'; 'Memorandum Opinion
+  for the Attorney General (Jan. 5, 2001), 25 Op. O.L.C. 1'), is taken alone, and so is a cite
+  that begins before the first parenthesis and runs through it (`5 U.S. (1 Cranch) 137`). A cite
+  inside a parenthetical, or after one with other words between, never keys the file, so a
+  document whose only case cite is in a parenthetical ('Report ... (applying Eta v. Theta, 400
+  U.S. 9)') gets a document key. A case named after the parenthesis is fetched like any case the
+  run did not keep.
+- Filed documents: a citation is a filed document, not the case it was filed in, when the text
+  before its first parenthesis has, in its first part (up to the first comma), one of the words
+  Brief, Br., Petition, Pet., Reply, Motion, Mot., Memorandum, Mem., Letter, Transcript, Tr.,
+  Order, Opinion, Complaint, Compl., Declaration, Decl., Affidavit, Aff., Answer, Response,
+  Resp., Opposition, Opp'n, Notice, Stipulation, Appendix, J.A., Oral Arg., Application, Appl.,
+  Amicus, Amici or Exhibit, and either a pin there (`at 12`, a paragraph sign, a closing page
+  number) or a case name ('X v. Y', 'In re', 'Ex parte', 'Matter of') beginning after a later
+  comma. So 'Brief for Respondent, Gamma v. Delta, 603 U.S. 593', 'Transcript of Oral Argument,
+  ...', 'Petitioner's Brief at 12, ...', 'Tr. of Oral Arg. 30, ...', 'Compl. ¶ 12, ...', 'First
+  Amended Complaint ¶ 12, ...', 'Amicus Brief of Rho at 5, ...', 'Application for a Stay at 3,
+  ...' and 'Brief of Smith, Jones & Co. as Amici Curiae at 4, ...' get a document key, and a
+  quotation cited to the case is no longer confirmed against the brief. A case whose name holds
+  one of the words ('Brief v. Jones', 'In re Complaint of ...', 'Order of Railroad Telegraphers
+  v. ...', 'Petition of Kinsman Transit Co.', 'Letter Carriers v. Austin', 'Motion Picture
+  Patents Co. v. ...') has neither and stays a case. 'Opinion of the Justices, 300 Mass. 500' is
+  a reported advisory opinion cited like a case: it is not a filed document, gets a document key
+  only because the script does not know the Mass. reporter, and seeds `300 Mass. 500`, so a note
+  citing it finds the copy. A filed document seeds no volume-publication-page cite at all (every
+  cite in its citation is the case's: 'Brief for Appellant at 12, People v. Pi, 100 N.Y.2d 5' no
+  longer makes `100 N.Y.2d 5` the brief's).
+- A memo's note part that is itself a filed-document citation (by the same test) is not a cite
+  to the case: it takes no reporter key and no volume-publication-page source, and takes the
+  run's copy of that document when the run kept one with the same title words (pin aside) and
+  the same case cites (or, with none, the same case name and docket number); between two such
+  copies, the one with the same first parenthetical (court and date); if still more than one,
+  neither. So a quotation from a brief cited to the brief is checked against the brief, the
+  `Id.` after it follows the brief, and with no copy of the brief the quotation is reported as
+  having no source, never checked against the opinion.
 - A source cited by volume, publication and first page (`12 Example L. Rev. 100`,
-  `2019 Sup. Ct. Rev. 1`: pattern `JOURNAL`, volume up to four digits; a docket number such as
+  `2019 Sup. Ct. Rev. 1`: pattern `JOURNAL`, volume up to four digits; a docket number written
   `No. 23 Civ. 1234` is not one): a run copy with no reporter cite is reached by the cites its
-  citation gives before its first parenthesis, never after it (`DOC_CITES`); and a note part
-  that reaches such a copy through its URL teaches the part's first such cite before the part's
-  first parenthesis. A cite that two run copies give (two documents citing one Federal Register
-  page) reaches both, and the quotation is checked against each. Every note then gains the
-  sources of each such cite in its lead, so a short-form note resolves and an `Id.` after it
-  follows it. An article named in a case's or a document's parenthetical does not take that
-  source's key. A publication whose abbreviation has a lower-case word other than on, of, the,
-  and, for is not matched, and a short form with no first page (`2019 Sup. Ct. Rev. at 5`) is not
-  either; such a note stays unresolved as before.
+  citation gives before its first parenthesis or right after its first parenthetical, never
+  inside or later (`DOC_CITES`); and a note part that reaches such a copy through its URL teaches
+  the part's first such cite, by the same rule. A cite that two run copies give (two documents
+  citing one Federal Register page) reaches both, and the quotation is checked against each,
+  unless the note already reached one of them through its URL, when it takes that one alone.
+  Every note then gains the sources of each such cite in its lead, outside a part that cites a
+  filed document, so a short-form note resolves and an `Id.` after it follows it. An article
+  named in a case's or a document's parenthetical does not take that source's key.
 - `supra note N` anywhere in a note's lead, when the note has no source of its own and does not
-  open with `Id.`, takes note N's source when note N has one. When note N has several, it takes
-  only the sources of the one part of note N that names the words before `supra` (among several
-  such parts, the one that opens with them: the first party or the author), and an `Id.` after
-  it follows that source. When no part or more than one part matches, the pointer is ambiguous:
-  the note gets no source from it (a quotation found in a source is then `found_uncited`) and an
-  `Id.` after it resolves to nothing. The second loop now searches the lead for `supra` or
-  `infra` in place of matching only the note's opening, with the same rule, and still only for a
-  note with no source of its own.
-- Left as they are: a history phrase with no parenthetical before it ('A, 380 F.3d 50, aff'd,
-  503 U.S. 70 (2005)'; likewise 'cited in') keys both cites to the one file, since a cite in
-  another reporter before the parenthesis is taken as a parallel cite; the L. Ed. parallel cite
-  of an early U.S. Reports case written with its nominative reporter ('5 U.S. (1 Cranch) 137,
-  2 L. Ed. 60') no longer keys the file, only the U.S. cite does; and a prose note that mentions
-  'supra note N' ('As discussed supra note 1, the Court in Beta ...') takes note N's source when
-  note N has only one, so a quotation from another case it names is reported not found there,
-  or found elsewhere, never confirmed.
+  open with `Id.`, takes note N's source when note N is one part with one source. When note N has
+  several parts or several sources, it takes the sources of the one part of note N that names
+  the words before `supra`, and an `Id.` after it follows that source. When no part names them,
+  when more than one does (a second party's name, as 'Beta' for Alpha v. Beta beside Beta v.
+  Gamma; a surname two authors share; the name as a word in another part's title), or when the
+  one part that does has no source of its own (an article the run has no copy of, beside a case
+  it has), the pointer is ambiguous: the note gets no source from it and an `Id.` after it
+  resolves to nothing. The second loop searches the lead for `supra` or `infra` with the same
+  rule, still only for a note with no source of its own.
+- Limits that remain:
+  - A history phrase with no parenthetical before it ('A, 380 F.3d 50, aff'd, 503 U.S. 70
+    (2005)'; likewise 'cited in') keys both cites to the one file, since a cite in another
+    reporter before the parenthesis is taken as a parallel cite.
+  - The L. Ed. parallel cite of an early U.S. Reports case written with its nominative reporter
+    ('5 U.S. (1 Cranch) 137, 2 L. Ed. 60') no longer keys the file; only the U.S. cite does.
+  - A prose note that mentions 'supra note N' ('As discussed supra note 1, the Court in Beta
+    ...') takes note N's source when note N is one part with one source, so a quotation from
+    another case it names is reported not found there, or found elsewhere, never confirmed.
+  - A bare 'supra note N' or 'Supra note N, at 4' with no name before it, to a note with several
+    parts or sources, gets no source; before 1.6.42 it took every source of note N.
+  - A note citing a filed document in other words than the run's citation ('Br. for Resp't' for
+    'Brief for Respondent') does not reach the run's copy of it, and its quotation is reported
+    as having no source. A prose note part that holds a document word with a pin before its
+    first comma ('The respondent's Brief at 12 argues ...') is read as citing that document and
+    loses its case cite.
+  - A publication whose abbreviation has a lower-case word other than on, of, the, and, for is
+    not matched, nor is a short form with no first page (`2019 Sup. Ct. Rev. at 5`) or a page
+    of more than five digits (`2020 WL 1234567`); such a note stays unresolved as before. A
+    docket number written without 'No.' ('23 Civ. 1234') is still read as a volume, publication
+    and page; it reaches only a run copy whose own citation gives it.
 - Statuses: in the last pass, a quotation with no candidate source that is found in one of the
   memo's sources is `found_uncited`, labelled 'Found in a source (no citation attached)' in the
   addendum and listed under the summary's new `foundUncited`; `found_elsewhere` and
@@ -207,8 +241,18 @@ no copy of it was fetched.
   volume, two documents giving one Federal Register cite, two orders in one docket, filed
   documents and case names that open like them, and a quotation cited to a case whose only run
   copy is a brief or a report naming it. Its table-cell check now expects `found_uncited`.
-  Across every memo the test program runs (24 runs, 82 rows), no row moved from a confirmed or
-  correct result to not found compared with 1.6.41.
+  After a third reading: every filed-document shape and every case shape above, a case and an
+  opinion with a parenthetical before the cite, a case named only inside or after a
+  parenthetical, a quotation from a brief cited to the brief (with and without its URL, with
+  the `Id.` after it, and with no copy of the brief), two orders with one title told apart by
+  date and two with one date that cannot be, a brief cited by a state-reporter case cite, a
+  shared Federal Register cite reached through a URL, and the ambiguous `supra` shapes.
+  Compared with 1.6.41 over every memo the test program runs (39 runs, 102 rows, besides one
+  re-run with --append that both versions refuse by design), every row that left 'verbatim'
+  was a false confirmation (a quotation cited to a case and confirmed against a brief or a
+  memorandum filed in or naming it, or cited to a brief the run had no copy of and confirmed
+  against the opinion), and every row that moved to 'not_found' holds words that are not in the
+  source cited (another source's words pinned on it).
 
 ## 1.6.41 (2026-12-10)
 
