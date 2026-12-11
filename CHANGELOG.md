@@ -107,16 +107,26 @@ after the citation; no Markdown link; 28 cited authorities in its result.
   naming its subject, never "Memorandum", with any To/Date/Re block under it, and no link in either.
 - `check_memo_quotes.py` reads a memo with each inline link reduced to its words, and each
   reference definition to nothing: a link's title (straight or curly quotation marks) or address
-  is never a quotation, citation, pin or short title, a label may run onto a second line, and a
-  link on an article's title or a reporter cite no longer hides the citation or the pin after it.
-  A link's address gives a source only to a note part with no reporter or journal cite of its own
-  (before any quoting or citing parenthetical), never in a body paragraph and never from a link
-  inside a quotation; an upper-case scheme is an address. A note part is tested as a filed
+  is never a quotation, citation, pin or short title, a label may run onto a second line; a
+  destination may hold parentheses three deep, and a link with a title is a link whatever its
+  destination; a reference definition's destination or title may stand on the next line; a full
+  or collapsed reference link to a defined label is reduced to its words, inside a quotation too;
+  a private-use character already in the memo is dropped before links are read, so only the marks
+  the reader issues count; and a link on an article's title or a reporter cite no longer hides the
+  citation or the pin after it. A link's address adds a source only to a note part with no
+  reporter or journal cite of its own (before any quoting or citing parenthetical), never in a
+  body paragraph and never from a link inside a quotation; in a part with a cite of its own, a
+  link whose address names one of the run copies the part's own cite keys selects that copy (a
+  notice and its correction sharing a Federal Register cite), as a bare address after the
+  citation does, and any other link address adds nothing; in a part read as a filed paper, a
+  link's address adds only a run copy kept without a reporter cite, never an opinion; an
+  upper-case scheme is an address. A note part is tested as a filed
   document's citation (1.6.42) without any address after it, so a bare or angle-bracket address
   after a brief's citation no longer keeps it from matching the run's copy. Its summary's keys and
   counts are unchanged. A test runs every memo fixture as written and in seven linked forms and requires the
   same summary, row for row (the form that moves a bare address onto a link is compared with the
-  memo whose address is simply gone where the part has a cite of its own).
+  memo as written when the part has no cite of its own or the address names a run copy that
+  shares a cite with the part, and with the memo whose address is gone otherwise).
 - `md2docx.py` writes a link to an http or https address on a host with a dot as a Word
   hyperlink; any other link as its words. A link in a code span or a fenced block is printed as
   written; bold or italic around a link carries into the link's words and prints no asterisks. A
@@ -161,7 +171,10 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   `metadata|verify|<source>`, so a verify-pass finding (a pincite outside an article, a caption
   read from the opinion) and an existence-pass finding about the same source are two findings,
   and one can never stand for, hide or resolve the other. An item with no source keeps the label
-  rule. An explicit `key` still wins.
+  rule. An explicit `key` still wins, except a metadata key equal to the key the code before
+  1.6.43 gave the item from its label (`legacy_key`; 1.6.41 saved keys in the file) on an item
+  that names its source: it is keyed again as now, so that finding and the identical current one
+  are one finding, still open.
 - `findings_diff.py`, `load`: every item is kept, as a list per key, in file order. Several
   findings can share a key (an existence-pass year error and author error on one article): each
   is listed with its own text, and they take the key's outcome together: if the current run
@@ -171,7 +184,9 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   the key but fewer of its findings than the earlier file held (a partial re-run reads note 10 and
   reports again a finding that the earlier file had in notes 10 and 20), each current item of the
   key stands for one earlier item at its footnote and location (the one with the same label, else
-  the first there in file order); a current item with no earlier item at its place stands for an
+  the one whose label shares the most words with it, the source key, `[source: ...]` tag and
+  common words aside, else the first there in file order); an item to confirm on the key is
+  paired the same way (below); a current item with no earlier item at its place stands for an
   unpaired one with its label (a finding reported again under a new footnote number: 'Pincite
   205' at old note 10 reported at note 12, beside 'Pincite 310' at note 20, stands for the note-10
   item, so the note-20 one is the one carried or resolved, and the renumbering reported is 10 to
@@ -180,7 +195,10 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   at the same place, is 'Resolved' when it was checked again
   (compared again and not reported, on a whole-draft run as on a partial one) and goes to 'Not
   rechecked' when it was not, which on a partial pass includes any item whose footnote the run did
-  not read (a quotation's coverage names the words and source, not the footnote); the two
+  not read (a quotation's coverage names the words and source, not the footnote), whether or not
+  the current run reports the key at all, unless another finding both runs report shows that the
+  item's note is now one the run read (a renumbered draft; an item with no footnote is judged by
+  its kind's coverage alone); the two
   together are at most as many as the earlier file has over the current one, so a finding
   reported again under a new footnote number is neither carried nor resolved as a second one. The
   earlier item paired with a current one is shown by it, under 'Still open', and listed nowhere
@@ -196,16 +214,21 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   and feeds them back in) are not double-counted on re-load. `load` still returns a dict by key,
   now of lists; `diff` also accepts the old dict of single items.
 - `findings_diff.py`: `load(path, confirm)` puts the current file's items to confirm, by key, in
-  `confirm`; `diff(..., cur_confirm)` lists an earlier `metadata` finding absent from the current
-  findings but present as an item to confirm with its key (so from the same pass, on the same
-  source) under 'Still open', shown by the current item. An item to confirm with no earlier
+  `confirm`; `diff(..., cur_confirm)` pairs each item to confirm on the key of an earlier
+  `metadata` finding (so from the same pass, on the same source) with one earlier finding of that
+  key, as a current finding is paired: that finding is 'Still open', shown by the item to
+  confirm, and each other earlier finding of the key is resolved or not rechecked on its own. So,
+  with earlier year and author findings on one article, an author confirmation alone leaves the
+  year finding to the coverage, and the year finding raised again beside an author confirmation
+  resolves neither. An item to confirm with no earlier
   finding of its key is still not compared, and a current finding whose source was only an item
   to confirm last time is new.
 - `findings_diff.py`, `covered`: an absent existence-pass metadata finding is resolved only when
   the current file's `coverage.metadata.checked` holds its source key, on a whole-draft run as on
   a partial one. A current file without that list (written before it) gives not rechecked on a
   partial pass and follows `metadata.all` on a whole-draft one, as before. A verify-pass finding
-  follows `metadata.all` alone. `coverage.secondary.checked` is no longer read for metadata
+  (a pin, a parenthetical) is resolved only when `coverage.metadata.verified` holds its source
+  key; a current file without that list follows `metadata.all`. `coverage.secondary.checked` is no longer read for metadata
   findings: it lists every source the existence pass reached a verdict on, including a source
   now not found, whose metadata was not compared.
 - `cite-check.workflow.js`: `coverage.metadata` gains `checked`, the source keys the existence
@@ -217,7 +240,11 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   only to a Zotero record, whose differences go out as items to confirm, never as fixes.
   `metadata.all` is unchanged (the quotation pass and the secondary pass complete on a
   whole-draft run); it still counts a source found not to exist as covered, which is why the
-  list now decides for existence-pass findings even on a whole-draft run.
+  list now decides for existence-pass findings even on a whole-draft run. `coverage.metadata`
+  also gains `verified`, the ledger keys of the sources whose quotation reached a verdict in the
+  verify pass this run: an article cited without a quotation gets no verify agent, so a run that
+  only re-checked its existence (which still exports `metadata.all` true) no longer resolves an
+  earlier out-of-range-pin finding on it.
 - `cite-check.workflow.js`, `metaRowItem`: each exported `metadata` and `metadata-confirm` item
   gains `sourceKey` (the existence row's source key, or the ledger key of the resolution
   `verifyMetaWhere` chooses, left out when there is none) and `pass` ('existence' or 'verify').
@@ -238,10 +265,11 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   When the current run reports the key, an earlier item of it at another footnote or location is
   resolved if the run checked it again and not rechecked if not (above); before the fix after the
   third review it was dropped from every list, even when the run had not read its place. What
-  remains: which earlier item a current one stands for is chosen by footnote and location, then
-  by label, then by file order. So when the agent words a finding differently from run to run
-  and two earlier items of the key share a place, the pair is the first there in file order,
-  which may be the one fixed (the other is then listed as resolved or not rechecked in its stead,
+  remains: which earlier item a current one stands for is chosen by footnote and location (there
+  by label, then by words in common, then by file order), then by label, then by file order. So
+  when the agent words a finding differently from run to run
+  and two earlier items of the key share a place, the pair is the one whose label shares the most
+  words with it, else the first there in file order, which may be the one fixed (the other is then listed as resolved or not rechecked in its stead,
   with its own text). And when a finding is both renumbered and reworded, so that neither its
   place nor its label matches, the earlier items left are taken in file order: the first ones,
   as many as the count difference, are resolved or carried and a later one is the pair, so the
@@ -249,6 +277,20 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   the other problem is shown as the pair, and the renumbering reported is from that other
   item's footnote. A place match comes before a label match: a current item at note 12 stands
   for the earlier item at note 12 even when another earlier item, at note 10, has its label.
+  `renumbered` lists every moved pair; before, only the first current item of each key.
+- Limits after the review of the merge:
+  - Pairing by words in common is a rule of thumb: when two earlier findings at one place share
+    no word with the reworded current item (or item to confirm), file order decides, and the
+    pair may be the wrong one.
+  - On a partial pass, that an earlier note is now one the run read is learned only from another
+    finding both runs report. In a renumbered draft with no such finding, a fixed quotation whose
+    old note number is outside the chosen notes is listed as not rechecked, never resolved.
+  - A current file written before `coverage.metadata.verified` existed still resolves a
+    verify-pass finding on `metadata.all`.
+  - `legacy_key` cuts the label at 200 characters before normalising, as 1.6.40 exported it,
+    while 1.6.41 keyed the whole label; a 1.6.41 explicit key made from a longer label whose first
+    200 characters normalise to fewer than 160 is not recognised, and that finding can still come
+    out both new and resolved.
 - Upgrade: existence-pass findings in older files keep their identity, through the bracketed
   prefix. A metadata finding that one side gives without naming its source (no `sourceKey` and
   no bracketed prefix: a verify-pass finding written before 1.6.43, or one whose ledger match
@@ -261,7 +303,9 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   used between two items that both name their source, and never across kinds. If the agent
   worded the finding differently, it does not match, which is no worse than before 1.6.43.
 - `DESIGN.md` and the workflow's coverage comment no longer say metadata findings have no
-  per-item coverage.
+  per-item coverage, and say that a verify-pass finding is rechecked only through
+  `metadata.verified`; `SKILL.md`'s 'not rechecked' list adds a verify-pass finding whose source
+  this run's verify pass did not read.
 - Tests: `test_findings_diff.py` gains the rewording, `sourceKey`, `find`, `[source: ...]` and
   explicit-key rules, the bracketed prefix over `find`, the re-run that showed the fault, the
   finding back as an item to confirm (through `load`, `diff` and the command line), an item to
@@ -288,18 +332,26 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   place (two findings on one source in one note and one reported again: the other resolved on a
   whole-draft run and on a partial run that compared the source again, not rechecked when it did
   not; two earlier and two current: nothing extra; three earlier and one current: the
-  same-label one paired, two resolved; no label match: the first in file order paired; two
+  same-label one paired, two resolved; no label match: the earlier item sharing the current
+  item's words paired, and with no word shared the first in file order; two
   earlier in one note at two locations: the pair is at the current item's location), a finding
   renumbered from note 10 to 12 beside another at note 20 (in file order and reversed; on a
   partial pass the note-20 item carried, on a whole-draft run resolved, the renumbering reported
   from 10; two renumbered with their labels, each standing for its own; with no place or label
   match, file order; a place match before a label match), and the carry round trip (`key`
-  stripped, re-loaded twice over, counted once). The test of one fixed
+  stripped, re-loaded twice over, counted once); and, after the review of the merge: the item to
+  confirm paired per finding (an author confirmation alone, on a partial and a whole-draft run; a
+  year finding plus an author confirmation), a quotation at note 20 not resolved by a partial run
+  of note 4 with the same words, and resolved when another finding shows note 20 became note 4, a
+  verify-pass finding resolved only through `metadata.verified`, a 1.6.41 explicit key, and both
+  moves listed. The test of one fixed
   and one reported again on a source compared again now expects the fixed one resolved. `test_workflow_metadata_items.py` checks `pass` and `sourceKey` on
   the exported items and that no other field is added, and, through a new harness scenario,
   that `coverage.metadata.checked` holds the source found on the web and not the one not found,
   the local-copy match or the Zotero match, and that the diff on that coverage resolves the one
-  and not the other.
+  and not the other; and it checks `metadata.verified` (note 1's source, not the unquoted
+  articles) and that the diff on it leaves a pin finding on an unquoted article not rechecked
+  and resolves the one on the source the verify pass read.
   `test_workflow_case_metadata.py`: its 'findings diff keys stay compatible' check now asserts,
   through `diff`, that an old report's label-only item and the newly exported item are one
   still-open finding with nothing new or not rechecked, and asserts key equality only for
@@ -392,7 +444,12 @@ no copy of it was fetched.
   quotation from a brief cited to the brief is checked against the brief, the `Id.` after it
   follows the brief, and with no copy of the brief the quotation is never checked against the
   opinion: it is reported as having no source, or as `found_uncited` when its paragraph names
-  the case and the case's copy holds the words.
+  the case and the case's copy holds the words. An unpinned docket-entry number is part of the
+  paper's identity ('Dkt. 46' does not take the run's Dkt. 45; 'Dkt. 45 at 3' does). A
+  parenthetical inside the title before its first comma, after a filing word and no case name or
+  digit ('Declaration of Vale (Exhibit A), Fern v. Pines, ...'), is read past, not taken as the
+  end of the citation. In a part read as a filed paper, a link on the case caption adds no
+  opinion.
 - A source cited by volume, publication and first page (`12 Example L. Rev. 100`,
   `2019 Sup. Ct. Rev. 1`: pattern `JOURNAL`, volume up to four digits; a docket number written
   `No. 23 Civ. 1234` is not one): a run copy with no reporter cite is reached by the cites its
@@ -404,8 +461,8 @@ no copy of it was fetched.
   Every note then gains the sources of each such cite in its lead, outside a part that cites a
   filed document, so a short-form note resolves and an `Id.` after it follows it. An article
   named in a case's or a document's parenthetical does not take that source's key.
-- `supra note N` anywhere in a note's lead, when the note has no source of its own and does not
-  open with `Id.` (`supra_keys`). With words before `supra` (the name, read back to the last
+- `supra note N` anywhere in a note's lead, when the note has no source of its own, or the
+  pointer's own part has none, and the note does not open with `Id.` (`supra_keys`). With words before `supra` (the name, read back to the last
   semicolon or the pointer before it, so 'Compare Alpha, supra note 1, with Hart, supra note 2'
   reads 'Hart' for note 2): it takes the sources of the one part of note N whose text before its
   first parenthesis holds every word of the name, and an `Id.` after it follows that source.
@@ -419,6 +476,17 @@ no copy of it was fetched.
   resolves to nothing. A bare 'Supra note N' with no name takes note N's source when note N is
   one part with one source. The second loop searches the lead for `supra` or `infra` with the
   same rule, still only for a note with no source of its own.
+- `--sources`: a file whose name, read as a citation, is a filed paper is not indexed by the
+  reporter cite in its name, and the parts of one source file are the files with its prefix and
+  the same name apart from digits.
+- An italic title or hereinafter name is learned as a source's name only outside the part's
+  parentheticals, so '(quoting *River Doctrine Handbook*)' does not name the case.
+- A short form whose name names another full cite in the same volume and not the one its page
+  selects gets no source ('Rill, 411 F.3d at 72' with Fern v. Pines at 70 and Rill v. Vane at
+  40). A supra in one part of a note resolves on its own when another part has its own source
+  ('Fern, supra note 1; Lark v. Moss, 421 F.3d 70'). An `Id.` after a note that took its source
+  by supra or infra follows that note.
+- Each `load_run_sources` call starts from empty name, cite and filed-paper tables.
 - Cites written into the body paragraph (`check`): a quotation is checked against the reporter
   cites its paragraph names only when it has no footnote (a table cell, a sentence with none).
   For a quotation with a footnote, those cites are looked in only after a miss, fetched if need
@@ -480,6 +548,10 @@ no copy of it was fetched.
     of more than five digits (`2020 WL 1234567`); such a note stays unresolved as before. A
     docket number written without 'No.' ('23 Civ. 1234') is still read as a volume, publication
     and page; it reaches only a run copy whose own citation gives it.
+  - A bare address after a citation that points to a run copy the part's own cite does not key
+    still adds that source; a link's address in the same place adds nothing (1.6.44).
+  - A short form whose name matches no full cite in its volume keeps the page choice: the last
+    full cite at or before its page.
 - Statuses: in the last pass, a quotation with no candidate source that is found in one of the
   memo's sources is `found_uncited`, labelled 'Found in a source (no citation attached)' in the
   addendum and listed under the summary's new `foundUncited`; `found_elsewhere` and
