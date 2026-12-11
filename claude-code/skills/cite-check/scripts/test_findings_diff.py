@@ -365,11 +365,27 @@ _, _, dr5 = run_files([V10, V20], [dict(VF, footnote=11)], dict(PQ, footnotes=[1
 check("renumbered: one reported again under a new number, the other not read: one carried, not two (%s)" % {k: len(v) for k, v in dr5.items()},
       len(dr5["still_open"]) == 1 and len(dr5["not_rechecked"]) == 1)
 _, _, dr6 = run_files([V10, V20], [V10], WHOLE)
-check("whole draft: one of the two reported again, the other fixed: nothing carried, as before (%s)" % {k: len(v) for k, v in dr6.items()},
-      [i["footnote"] for i in dr6["still_open"]] == [10] and not dr6["not_rechecked"] and not dr6["resolved"] and not dr6["new"])
+check("whole draft: one of the two reported again, the other compared again and not reported: resolved (%s)" % {k: len(v) for k, v in dr6.items()},
+      [i["footnote"] for i in dr6["still_open"]] == [10] and [i["footnote"] for i in dr6["resolved"]] == [20] and not dr6["not_rechecked"] and not dr6["new"])
 _, _, dr7 = run_files([V10, V20], [V10], dict(PQ, footnotes=[10, 20], metadata={"all": True}))
-check("partial: the other note read too and its finding not reported: dropped as fixed, not carried (%s)" % {k: len(v) for k, v in dr7.items()},
-      not dr7["not_rechecked"])
+check("partial: the other note read too and its finding not reported: resolved, not carried (%s)" % {k: len(v) for k, v in dr7.items()},
+      [i["footnote"] for i in dr7["resolved"]] == [20] and not dr7["not_rechecked"])
+_, _, dr7b = run_files([QD, dict(QD, footnote=9)], [QD], dict(PQ, footnotes=[3, 9]))
+check("partial: a quotation finding in notes 3 and 9, both read, note 9's words on the quote list and not reported: resolved (%s)" % {k: len(v) for k, v in dr7b.items()},
+      [i["footnote"] for i in dr7b["resolved"]] == [9] and not dr7b["not_rechecked"])
+V30 = dict(VF, footnote=30)
+_, _, db1 = run_files([V10, V20, V30], [dict(VF, footnote=11)], WHOLE)
+check("bound: three earlier, one reported again under a new number, whole draft: two resolved, not three (%s)" % {k: len(v) for k, v in db1.items()},
+      len(db1["resolved"]) == 2 and not db1["not_rechecked"] and len(db1["still_open"]) == 1)
+_, _, db2 = run_files([V10, V20, V30], [dict(VF, footnote=11)], dict(PQ, footnotes=[11, 20], metadata={"all": True}))
+check("bound: carried and resolved together never exceed the difference (%s)" % {k: len(v) for k, v in db2.items()},
+      len(db2["resolved"]) + len(db2["not_rechecked"]) == 2)
+_, _, db3 = run_files([V10, V20], [dict(VF, footnote=11), dict(VF, footnote=21)], WHOLE)
+check("bound: both reported again under new numbers, whole draft: nothing resolved (%s)" % {k: len(v) for k, v in db3.items()},
+      not db3["resolved"] and not db3["not_rechecked"] and len(db3["still_open"]) == 2)
+_, _, db4 = run_files([EX, EX2], [EX2], PART_EX)
+check("place: an earlier item at the place of a current one is still shown by it, not resolved, though its source was compared (%s)" % {k: len(v) for k, v in db4.items()},
+      not db4["resolved"] and not db4["not_rechecked"] and len(db4["still_open"]) == 1)
 _, _, dr9 = run_files([EX, EX2], [EX2], PART_M)
 check("partial: an earlier item at the place where the run reports one of its key again is not carried (%s)" % {k: len(v) for k, v in dr9.items()},
       [i["label"] for i in dr9["still_open"]] == [EX2["label"]] and not dr9["not_rechecked"])
