@@ -406,6 +406,32 @@ check("place: the pair is at the current item's location, not only its footnote 
 _, _, db6 = run_files([EX, EX2], [dict(EX2, label="[%s] The author is 'Avery Cole', not 'Avery Kole'." % SK)], PART_M)
 check("place: no label match: the first earlier item there in file order is the pair (%s)" % {k: len(v) for k, v in db6.items()},
       [i["label"] for i in db6["not_rechecked"]] == [EX2["label"]])
+# a finding renumbered from note 10 to note 12, beside another complaint on the source at note 20:
+# the current item stands for the earlier one with its label, so the note-20 item is the one left
+V310 = dict(VF, footnote=20, label="Pincite 310 is outside the article, which ends at 180. [source: https://example.org/a.pdf]")
+V12 = dict(VF, footnote=12)
+P12 = {"partial": True, "footnotes": [12], "metadata": {"all": False, "checked": []}}
+fnl = lambda items: [(i["footnote"], i["label"][:11]) for i in items]
+mv = lambda d: [(x["footnote"], y["footnote"]) for x, y in d["renumbered"]]
+for name, prev_items in (("in file order", [V10, V310]), ("reversed", [V310, V10])):
+    _, _, dl1 = run_files(prev_items, [V12], P12)
+    check("label: renumbered 10 to 12, %s, note 20 not read: the note-20 item carried, the pair renumbered from 10 (%s, %s)" % (name, fnl(dl1["not_rechecked"]), mv(dl1)),
+          fnl(dl1["not_rechecked"]) == [(20, "Pincite 310")] and fnl(dl1["still_open"]) == [(12, "Pincite 205")] and not dl1["resolved"]
+          and mv(dl1) == [(10, 12)])
+    _, _, dl2 = run_files(prev_items, [V12], {"partial": False, "metadata": {"all": True, "checked": []}})
+    check("label: the same on a whole-draft run: the note-20 item resolved (%s)" % fnl(dl2["resolved"]),
+          fnl(dl2["resolved"]) == [(20, "Pincite 310")] and not dl2["not_rechecked"])
+_, _, dl5 = run_files([V10, dict(VF, footnote=11), V310], [V12, dict(VF, footnote=14)], dict(P12, footnotes=[12, 14]))
+check("label: two renumbered items with one label each stand for their own earlier one, so the note-20 item is carried (%s)" % fnl(dl5["not_rechecked"]),
+      fnl(dl5["not_rechecked"]) == [(20, "Pincite 310")] and len(dl5["still_open"]) == 2)
+# with neither the place nor the label matching, file order decides (the limit CHANGELOG 1.6.43 states)
+_, _, dl3 = run_files([V10, V310], [dict(V12, label="The pin falls outside the article. [source: https://example.org/a.pdf]")], P12)
+check("label: no place and no label match: the first earlier item in file order carried, the later one the pair (%s, %s)" % (fnl(dl3["not_rechecked"]), mv(dl3)),
+      fnl(dl3["not_rechecked"]) == [(10, "Pincite 205")] and mv(dl3) == [(20, 12)])
+# a place match comes before a label match elsewhere
+_, _, dl4 = run_files([V10, dict(V310, footnote=12)], [V12], P12)
+check("label: an earlier item at the current item's place is its pair before one with its label at another place (%s)" % fnl(dl4["not_rechecked"]),
+      fnl(dl4["not_rechecked"]) == [(10, "Pincite 205")] and not dl4["renumbered"])
 # the carry round trip: the app strips `key` from the not-rechecked items and writes them into the
 # next file beside the run's own items; on re-load, and with the carried item there twice, each is once
 carried19 = [{k: v for k, v in i.items() if k != "key"} for i in dr1["not_rechecked"]]

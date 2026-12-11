@@ -42,7 +42,12 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   the key but fewer of its findings than the earlier file held (a partial re-run reads note 10 and
   reports again a finding that the earlier file had in notes 10 and 20), each current item of the
   key stands for one earlier item at its footnote and location (the one with the same label, else
-  the first there in file order), and every other earlier item, at another place or a second one
+  the first there in file order); a current item with no earlier item at its place stands for an
+  unpaired one with its label (a finding reported again under a new footnote number: 'Pincite
+  205' at old note 10 reported at note 12, beside 'Pincite 310' at note 20, stands for the note-10
+  item, so the note-20 one is the one carried or resolved, and the renumbering reported is 10 to
+  12), and with no place or label match, for one of the rest in file order after those taken
+  below. Every other earlier item, at another place or a second one
   at the same place, is 'Resolved' when it was checked again
   (compared again and not reported, on a whole-draft run as on a partial one) and goes to 'Not
   rechecked' when it was not, which on a partial pass includes any item whose footnote the run did
@@ -104,12 +109,17 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   When the current run reports the key, an earlier item of it at another footnote or location is
   resolved if the run checked it again and not rechecked if not (above); before the fix after the
   third review it was dropped from every list, even when the run had not read its place. What
-  remains: which earlier item a current one stands for is chosen by footnote, location and
-  label, so when the agent words a finding differently from run to run and two earlier items of
-  the key share a place, the pair is the first in file order, which may be the one fixed (the
-  other is then listed as resolved or not rechecked in its stead, with its own text). And when
-  more earlier items qualify than the count difference, the first ones in file order are taken,
-  so after a renumbering the resolved or carried item can show its old footnote number.
+  remains: which earlier item a current one stands for is chosen by footnote and location, then
+  by label, then by file order. So when the agent words a finding differently from run to run
+  and two earlier items of the key share a place, the pair is the first there in file order,
+  which may be the one fixed (the other is then listed as resolved or not rechecked in its stead,
+  with its own text). And when a finding is both renumbered and reworded, so that neither its
+  place nor its label matches, the earlier items left are taken in file order: the first ones,
+  as many as the count difference, are resolved or carried and a later one is the pair, so the
+  carried or resolved item can be the renumbered finding under its old footnote number while
+  the other problem is shown as the pair, and the renumbering reported is from that other
+  item's footnote. A place match comes before a label match: a current item at note 12 stands
+  for the earlier item at note 12 even when another earlier item, at note 10, has its label.
 - Upgrade: existence-pass findings in older files keep their identity, through the bracketed
   prefix. A metadata finding that one side gives without naming its source (no `sourceKey` and
   no bracketed prefix: a verify-pass finding written before 1.6.43, or one whose ledger match
@@ -150,8 +160,12 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   whole-draft run and on a partial run that compared the source again, not rechecked when it did
   not; two earlier and two current: nothing extra; three earlier and one current: the
   same-label one paired, two resolved; no label match: the first in file order paired; two
-  earlier in one note at two locations: the pair is at the current item's location), and the
-  carry round trip (`key` stripped, re-loaded twice over, counted once). The test of one fixed
+  earlier in one note at two locations: the pair is at the current item's location), a finding
+  renumbered from note 10 to 12 beside another at note 20 (in file order and reversed; on a
+  partial pass the note-20 item carried, on a whole-draft run resolved, the renumbering reported
+  from 10; two renumbered with their labels, each standing for its own; with no place or label
+  match, file order; a place match before a label match), and the carry round trip (`key`
+  stripped, re-loaded twice over, counted once). The test of one fixed
   and one reported again on a source compared again now expects the fixed one resolved. `test_workflow_metadata_items.py` checks `pass` and `sourceKey` on
   the exported items and that no other field is added, and, through a new harness scenario,
   that `coverage.metadata.checked` holds the source found on the web and not the one not found,

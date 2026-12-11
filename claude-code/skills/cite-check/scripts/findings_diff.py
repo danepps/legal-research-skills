@@ -55,7 +55,8 @@ are two findings. Several findings can share a key (two problems with one source
 author): every one is kept, each with its own text, and they take the key's outcome together
 (still open if the current run reports the key, resolved only if each was rechecked). When the
 current run reports the key with fewer items than the earlier file had, each current item stands
-for one earlier item at its footnote and location (the same label first), and every other earlier
+for one earlier item at its footnote and location (the same label first), or, with none there,
+for one with its label (a finding renumbered), and every other earlier
 item is listed as resolved if it was checked again and as not rechecked if not (on a partial
 pass, an item whose footnote the run did not read was not), the two together at most as many as
 the difference. A file that holds the same finding twice (the same key, label, footnote and location) counts it
@@ -326,7 +327,8 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
     # a partial re-run reads one place (note 10) and reports that finding again, and the same
     # finding at a place it did not read (note 20) must not vanish. Each current item of the key is
     # paired with one earlier item at its footnote and location (the same label first, else file
-    # order); that earlier item is shown by it (still open) and listed nowhere else. Every earlier
+    # order), or, with none there, with one that has its label, else one of the rest in file order;
+    # that earlier item is shown by it (still open) and listed nowhere else. Every earlier
     # item left unpaired, at another place or a second one at the same place (two problems on one
     # source in note 8, one reported again), is resolved if it was checked again (compared again
     # and not reported, on a whole-draft run as on a partial one) and goes to not_rechecked if not;
@@ -338,22 +340,38 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
     where = lambda a: (str(a.get("footnote") or ""), str(a.get("location") or ""))
     read_notes = coverage.get("footnotes") if coverage and coverage.get("partial") else None
     read_notes = {str(n) for n in read_notes} if isinstance(read_notes, list) else None
+    pairs = {}
     for k in C:
         surplus = len(P.get(k, ())) - len(C[k])
         if surplus <= 0:
             continue
         # each current item stands for one earlier item at its footnote and location: the one with
-        # the same label if there is one, else the first there in file order
-        paired = set()
+        # the same label if there is one, else the first there in file order. A current item with
+        # no earlier item at its place stands for an unpaired one with its label (a finding the run
+        # reports again under a new footnote number), the first in file order if several.
+        paired, pair = set(), {}
         for c in C[k]:
             there = [p for p in P[k] if id(p) not in paired and where(p) == where(c)]
             same = [p for p in there if norm(p.get("label")) == norm(c.get("label"))]
             if there:
-                paired.add(id((same or there)[0]))
+                pair[id(c)] = (same or there)[0]
+                paired.add(id(pair[id(c)]))
+        for c in C[k]:
+            named = [p for p in P[k] if id(c) not in pair and id(p) not in paired and norm(p.get("label")) == norm(c.get("label"))]
+            if named:
+                pair[id(c)] = named[0]
+                paired.add(id(named[0]))
+        # the rest, in file order: the first as many as the surplus are resolved or carried, and
+        # each later one stands for a current item still unpaired
         left = [p for p in P[k] if id(p) not in paired]
         for p in left[:surplus]:
             seen = rechecked(p) and (read_notes is None or where(p)[0] in read_notes)
             (resolved if seen else not_rechecked).append(p)
+        rest = iter(left[surplus:])
+        for c in C[k]:
+            if id(c) not in pair:
+                pair[id(c)] = next(rest, None)
+        pairs.update({i: p for i, p in pair.items() if p is not None})
     for k in P:
         if k in C or k in as_confirm:
             continue
@@ -363,9 +381,12 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
             (resolved if all(rechecked(i) for i in rest) else not_rechecked).extend(rest)
     # a finding moved only when both files give it a footnote (1.6.40): a metadata finding written
     # before 1.6.40 has none, and its first footnote is not a move
+    # (where the earlier file holds more of a key, the current item is compared with the earlier
+    # item it stands for, above)
     fn = lambda a: a.get("footnote") not in (None, "")
-    moved = [(P[k][0], C[k][0]) for k in C if k in P
-             and fn(P[k][0]) and fn(C[k][0]) and P[k][0].get("footnote") != C[k][0].get("footnote")]
+    first = lambda k: pairs.get(id(C[k][0]), P[k][0])
+    moved = [(first(k), C[k][0]) for k in C if k in P
+             and fn(first(k)) and fn(C[k][0]) and first(k).get("footnote") != C[k][0].get("footnote")]
     moved += [(p, it) for p, it in by_legacy if fn(p) and fn(it) and p.get("footnote") != it.get("footnote")]
     return {"new": new, "still_open": still, "resolved": resolved, "not_rechecked": not_rechecked, "renumbered": moved}
 
