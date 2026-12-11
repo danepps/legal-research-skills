@@ -9,7 +9,11 @@
   * an address with an ampersand or parentheses stays well-formed XML; underscores in an address
     do not turn into italics;
   * a document with no link gives the same document.xml and relationships part as the converter
-    gave before links existed (hashes taken from plugin 1.6.43's md2docx.py).
+    gave before links existed (hashes taken from plugin 1.6.43's md2docx.py);
+  * (second review) the forms the memo link check credits are hyperlinks in Word too: reference-
+    style links, with their definitions not printed; autolinks and bare addresses; an HTML anchor
+    is its words and an image its alt text, never a hyperlink; an escaped bracket starts nothing;
+    a code span that begins on an earlier line is code.
 """
 from __future__ import annotations
 
@@ -120,7 +124,36 @@ check(doc is not None and links_of(doc, rels) == [("the long label", "https://ar
       and "A next line." in text_of(doc) and len(ET.fromstring(doc).findall(".//" + W + "p")) == 3,
       "(18) a link whose words wrap onto the next line is a hyperlink, and only those two lines are joined (%s)" % links_of(doc, rels))
 doc, rels, err = convert("See [half\n\nlabel](https://archive.example/no) here.\n")
-check(doc is not None and links_of(doc, rels) == [], "(18) a blank line ends the paragraph: no link across it")
+check(doc is not None and links_of(doc, rels) == [("https://archive.example/no", "https://archive.example/no", "External")],
+      "(18) a blank line ends the paragraph: no link across it (the bare address left is a link, as GFM reads it) (%s)" % links_of(doc, rels))
+
+print("the second review: credit and the Word export agree")
+doc, rels, err = convert("See [*Fern v. Pines*][f], 412 F.3d 50, [the record][], and [Shortcut].\n\n[f]: https://archive.example/fern\n[the record]: <https://archive.example/rec> \"t\"\n[shortcut]:\n  https://archive.example/short\n")
+check(doc is not None and links_of(doc, rels) == [("Fern v. Pines", "https://archive.example/fern", "External"), ("the record", "https://archive.example/rec", "External"),
+      ("Shortcut", "https://archive.example/short", "External")] and "archive.example" not in text_of(doc) and text_of(doc) == "See Fern v. Pines, 412 F.3d 50, the record, and Shortcut.",
+      "(11) reference-style links (full, collapsed, shortcut; a definition's address on the next line) are hyperlinks, and definitions print nothing (%s | %s)" % (links_of(doc, rels), text_of(doc)))
+doc, rels, err = convert("The clerk entered the ruling:\n[Motion]:\nDenied. See [Motion].\n")
+check(doc is not None and links_of(doc, rels) == [] and "[Motion]:" in text_of(doc) and "Denied." in text_of(doc),
+      "(3) '[Motion]:' inside a paragraph is prose, not a definition: printed (%s)" % text_of(doc))
+doc, rels, err = convert("The clerk wrote:\n[r]: https://archive.example/x\nSee [w][r].\n")
+check(doc is not None and links_of(doc, rels) == [("https://archive.example/x", "https://archive.example/x", "External")] and "[w][r]" in text_of(doc),
+      "(3) a definition-like line inside a paragraph is prose, as GFM reads it: printed, its bare address a link, and [w][r] not a link (%s)" % (links_of(doc, rels),))
+doc, rels, err = convert("```\n[f]: https://archive.example/fenced\n```\n\nSee [x][f].\n")
+check(doc is not None and links_of(doc, rels) == [] and "[f]: https://archive.example/fenced" in text_of(doc), "a definition-like line in a fenced block defines nothing")
+doc, rels, err = convert('See <a href="https://archive.example/fern">*Fern v. Pines*</a> and <img src="https://archive.example/i.png" alt="a map"> here.\n')
+check(doc is not None and links_of(doc, rels) == [] and text_of(doc) == "See Fern v. Pines and a map here.",
+      "(6) an HTML anchor is its words alone and an img its alt text: no hyperlink, no tags printed (%s)" % text_of(doc))
+doc, rels, err = convert("See ![a map](https://archive.example/map.png \"Harbor\") and [![badge](https://archive.example/b.png)](https://archive.example/target).\n")
+got = links_of(doc, rels) if doc else None
+check(doc is not None and got == [("badge", "https://archive.example/target", "External")] and "map.png" not in rels and "b.png" not in rels and "a map" in text_of(doc) and "!" not in text_of(doc) and "https" not in text_of(doc),
+      "(11) an image is its alt text, never a hyperlink to the picture; a link around an image keeps its own address (%s | %s)" % (got, text_of(doc)))
+doc, rels, err = convert("Mail <https://archive.example/auto> or see https://archive.example/bare. Also www.archive.example/w, and \\[not](https://archive.example/esc) a link.\n")
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://archive.example/auto", "https://archive.example/bare", "http://www.archive.example/w", "https://archive.example/esc"]
+      and "[not](" in text_of(doc) and "\\" not in text_of(doc) and "bare." in text_of(doc),
+      "an autolink and bare addresses are hyperlinks, as GFM renders them; an escaped bracket starts no link and its backslash is not printed (%s | %s)" % (links_of(doc, rels), text_of(doc)))
+doc, rels, err = convert("The form is `see\n[*Fern v. Pines*](https://archive.example/fern), 412 F.3d 50` here.\n")
+check(doc is not None and links_of(doc, rels) == [] and "[*Fern v. Pines*](https://archive.example/fern)" in text_of(doc),
+      "(11) a code span that begins on the line before is code: printed as written, no hyperlink (%s)" % links_of(doc, rels))
 
 print("a document with no link is unchanged")
 MD = "# Venue for Claims\n\nThe rule is **settled** in *Alpha v. Beta*, 500 U.S. 1 (1991).[^1]\n\n- a `code` item\n1. numbered\n\n> quoted\n\n---\n\n[^1]: *Id.* at 2; see snake_case_word and a [bracket] (paren) and [sic](1990).\n"

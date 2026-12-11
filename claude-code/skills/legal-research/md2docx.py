@@ -4,9 +4,15 @@ Handles: #/##/### headings, **bold**, *italic*, `code`, bullet & numbered lists,
 blockquotes, horizontal rules, and [^n]-style footnote markers/defs (rendered inline).
 An inline link [text](https://...) becomes a real Word hyperlink when its address is an http or
 https address with a host, no user name or password, and no white space or control character
-(1.6.44); a link with any other address is written as its text alone. A link in a code span (of
-any number of backticks) or a fenced block is printed as written; a link whose words run onto the
-next line of a paragraph joins the two lines into one. A document with no link gives the same
+(1.6.44); a link with any other address is written as its text alone. So do the other forms the
+memo link check counts (1.6.44, second review): a reference-style link ([text][label], [text][]
+or [text], with a definition "[label]: address" on its own line where a paragraph starts, which
+is not printed), an autolink <https://...> and a bare http(s):// or www. address. An image is its
+alt text, never a hyperlink; an HTML anchor <a href=...>text</a> is its text alone. A link in a
+code span (of any number of backticks, which may begin on an earlier line of the paragraph) or a
+fenced block is printed as written; a link or code span that runs onto the next line of a
+paragraph joins the two lines into one. A backslash before a punctuation mark is an escape: the
+mark is printed and starts nothing. A document with no link and no escape gives the same
 document.xml and relationships part as before.
 Usage: python3 md2docx.py input.md output.docx ["Document Title"]
 """
@@ -24,6 +30,70 @@ LINK_DEST = re.compile(r'^(?:[A-Za-z][A-Za-z0-9+.\-]*:|/|#|\.\.?/)')
 HOST = re.compile(r'^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.?(?::\d{1,5})?$')
 LINK_MARK = re.compile('(\\d+)')
 LINKS = []  # (relationship id, address) of the hyperlinks in the document being built
+REFS = {}  # the reference definitions of the document being built: normalized label -> address
+# A reference-style use: [words][label], [words][] or [words]; not a footnote marker, and not
+# followed by "(" (an inline link), ":" (a definition) or "[" .
+REF_USE = re.compile(r'(!?)\[(?!\^)((?:\\.|[^\\\[\]\n])+)\](?:\[((?:\\.|[^\\\[\]\n])*)\])?(?![(:\[])')
+# A definition on one line, or with its address alone on the next: [label]: address "title".
+REF_DEF = re.compile(r'^ {0,3}\[(?!\^)((?:\\.|[^\\\[\]])+)\]:[ \t]*(\S*)[ \t]*(?:("[^"]*"|\'[^\']*\'|\([^()]*\))[ \t]*)?$')
+AUTOLINK = re.compile(r'<([A-Za-z][A-Za-z0-9+.\-]{1,31}:[^\s<>]*)>')
+BARE = re.compile(r'(^|[\s*_~(])((?:https?://|www\.)[^\s<]+)')
+HTML_A = re.compile(r'<a(?:\s(?:"[^"]*"|\'[^\']*\'|[^<>"\'])*)?>(.*?)</a\s*>', re.I | re.S)
+HTML_IMG = re.compile(r'<img(\s(?:"[^"]*"|\'[^\']*\'|[^<>"\'])*)/?>', re.I)
+ESCAPE = re.compile(r'\\([!-/:-@\[-`{-~])')
+
+def ref_label(s):
+    return re.sub(r'\s+', ' ', s.strip()).lower()
+
+def escaped(text, i):
+    """Whether the character at i follows an odd number of backslashes."""
+    k = i - 1
+    while k >= 0 and text[k] == '\\':
+        k -= 1
+    return (i - 1 - k) % 2 == 1
+
+def trim_bare(u):
+    """A bare address as GFM ends it: trailing ? ! . , : * _ ~ and an unmatched ) are not part of it."""
+    while u:
+        if u[-1] in '?!.,:*_~':
+            u = u[:-1]
+        elif u.endswith(')') and u.count('(') < u.count(')'):
+            u = u[:-1]
+        else:
+            break
+    return u
+
+def outside_code(text, fn):
+    """fn applied to each part of text outside its code spans."""
+    out, at = [], 0
+    for a, b in code_spans(text):
+        out.append(fn(text[at:a]))
+        out.append(text[a:b])
+        at = b
+    out.append(fn(text[at:]))
+    return ''.join(out)
+
+def plain_images(text):
+    """A Markdown image becomes its alt text (outside code spans; an escaped one is left), so an
+    image inside a link's words leaves the link around its alt text."""
+    def one(t):
+        out, at = [], 0
+        for m in LINK.finditer(t):
+            if m.group(0).startswith('!') and not escaped(t, m.start()):
+                out.append(t[at:m.start()] + m.group(1))
+                at = m.end()
+        return ''.join(out) + t[at:]
+    prev = None
+    while prev != text:
+        prev, text = text, outside_code(text, one)
+    return text
+
+def plain_html(text):
+    """An HTML anchor becomes its words and an img its alt text (outside code spans)."""
+    def alt(m):
+        a = re.search(r'\salt\s*=\s*("([^"]*)"|\'([^\']*)\'|([^\s"\'=<>`]+))', m.group(1) or '', re.I)
+        return html.unescape(next(g for g in a.groups()[1:] if g is not None)) if a else ''
+    return outside_code(text, lambda t: HTML_IMG.sub(alt, HTML_A.sub(lambda m: m.group(1), t)))
 
 def web_address(u):
     """The address if it may be a link target: http or https, a host, no user name or password, no
@@ -68,33 +138,59 @@ def runs(text, nolink=False):
     a line of a fenced code block (nolink), is written as it stands, never as a hyperlink. Each
     link is replaced by a mark while bold and italic are read, so emphasis around a link applies to
     the link's words and leaves no asterisks."""
-    found = []
+    found = []  # (start, end, words, address or None for the words alone)
     if not nolink:
+        text = plain_images(plain_html(text))
         code = code_spans(text)
+        busy = list(code)
+        free = lambda a, b: not any(a < y and x < b for x, y in busy)
         for m in LINK.finditer(text):
-            if any(a <= m.start() < b for a, b in code):
+            img = m.group(0).startswith('!')
+            if not free(m.start(), m.end()) or escaped(text, m.start() + (1 if img else 0)):
                 continue
             dest = m.group(2).strip()
             if dest.startswith('<') and dest.endswith('>'):
                 dest = dest[1:-1].strip()
-            if LINK_DEST.match(dest):
-                found.append((m, dest))
+            if img:  # an image is its alt text, never a hyperlink (1.6.44, second review)
+                found.append((m.start(), m.end(), m.group(1), None))
+            elif LINK_DEST.match(dest):
+                found.append((m.start(), m.end(), m.group(1), dest))
+            else:
+                continue
+            busy.append((m.start(), m.end()))
+        for m in REF_USE.finditer(text):
+            label = m.group(3) if m.group(3) else m.group(2)
+            if not free(m.start(), m.end()) or escaped(text, m.start() + len(m.group(1))) or ref_label(label) not in REFS:
+                continue
+            found.append((m.start(), m.end(), m.group(2), None if m.group(1) else REFS[ref_label(label)]))
+            busy.append((m.start(), m.end()))
+        for m in AUTOLINK.finditer(text):
+            if free(m.start(), m.end()) and not escaped(text, m.start()):
+                found.append((m.start(), m.end(), m.group(1), m.group(1)))
+                busy.append((m.start(), m.end()))
+        for m in BARE.finditer(text):
+            u = trim_bare(m.group(2))
+            a = m.start(2)
+            if u and free(a, a + len(u)):
+                found.append((a, a + len(u), u, u if u.lower().startswith('http') else 'http://' + u))
+                busy.append((a, a + len(u)))
+        found.sort()
     if not found:
         return _runs(text)
     marked, at = [], 0
-    for n, (m, _) in enumerate(found):
-        marked.append(text[at:m.start()] + '%d' % n)
-        at = m.end()
+    for n, (a, b, _, _) in enumerate(found):
+        marked.append(text[at:a] + '%d' % n)
+        at = b
     marked.append(text[at:])
 
     def link_runs(n, props):
-        m, dest = found[n]
-        target = web_address(dest)
+        _, _, words, dest = found[n]
+        target = web_address(dest) if dest else None
         if not target:
-            return _runs(m.group(1), extra=props)
+            return _runs(words, extra=props)
         rid = 'rIdLink%d' % (len(LINKS) + 1)
         LINKS.append((rid, target))
-        return f'<w:hyperlink r:id="{rid}">{_runs(m.group(1), True, props)}</w:hyperlink>'
+        return f'<w:hyperlink r:id="{rid}">{_runs(words, True, props)}</w:hyperlink>'
 
     return _runs(''.join(marked), links=link_runs)
 
@@ -132,6 +228,8 @@ def _runs(text, link=False, extra=(), links=None):
         if c: props.append('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>')
         if link: props.append('<w:color w:val="0563C1"/><w:u w:val="single"/>')
         rpr = f'<w:rPr>{"".join(props)}</w:rPr>' if props else ''
+        if not c:
+            t = ESCAPE.sub(r'\1', t)  # an escaped mark is printed without its backslash
         out.append(f'<w:r>{rpr}<w:t xml:space="preserve">{esc(t)}</w:t></w:r>')
     return ''.join(out) or '<w:r><w:t/></w:r>'
 
@@ -147,23 +245,65 @@ def para(text, style=None, ind=False, nolink=False):
 BLOCK_START = re.compile(r'^(?:#{1,6}\s|>\s?|[-*+]\s|\d+[.)]\s|(?:\*\*\*|---|___)\s*$|`{3,}|~{3,}|\[\^[^\]]*\]:)')
 
 def joins_link(s, nxt):
-    """Whether a link starts on line s and ends on the next line nxt, which continues the paragraph
-    (not blank, not a heading, list item, quotation, rule, fence or footnote)."""
+    """Whether a link or a code span starts on line s and ends on the next line nxt, which continues
+    the paragraph (not blank, not a heading, list item, quotation, rule, fence or footnote)."""
     t = nxt.strip()
     if not t or BLOCK_START.match(t) or not s.strip():
         return False
     joined = s + ' ' + t
-    return any(m.start() < len(s) < m.end() for m in LINK.finditer(joined))
+    return any(m.start() < len(s) < m.end() for m in LINK.finditer(joined)) or any(a < len(s) < b for a, b in code_spans(joined))
+
+def read_defs(lines):
+    """The reference definitions (1.6.44, second review): a line "[label]: address" (or with the
+    address alone on the next line, and a title after it) outside fenced blocks, where a paragraph
+    starts: after a blank line, a heading, a rule, a fence or another definition, or first in the
+    document. A first definition of a label counts. Returns (label -> address, the lines they take)."""
+    refs, used = {}, set()
+    fence = None
+    prev = ''  # what the line before was: 'blank', 'def', 'block' or 'text'
+    i = 0
+    while i < len(lines):
+        s = lines[i].strip()
+        f = re.match(r'^(`{3,}|~{3,})(.*)$', s)
+        if fence is None and f and not (f.group(1)[0] == '`' and '`' in f.group(2)):
+            fence, prev = f.group(1), 'block'
+        elif fence is not None:
+            if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
+                fence = None
+        elif not s:
+            prev = 'blank'
+        else:
+            m = REF_DEF.match(lines[i]) if prev in ('', 'blank', 'def', 'block') else None
+            take = 0
+            if m and m.group(2) and (m.group(2)[0] != '<' or m.group(2).endswith('>')):
+                take, dest = 1, m.group(2)
+            elif m and not m.group(2) and not m.group(3) and i + 1 < len(lines):
+                n = re.match(r'^[ \t]*(\S+)[ \t]*(?:("[^"]*"|\'[^\']*\'|\([^()]*\))[ \t]*)?$', lines[i + 1])
+                if n:
+                    take, dest = 2, n.group(1)
+            if take:
+                dest = dest[1:-1] if dest.startswith('<') and dest.endswith('>') else dest
+                refs.setdefault(ref_label(m.group(1)), ESCAPE.sub(r'\1', dest))
+                used.update(range(i, i + take))
+                i += take
+                prev = 'def'
+                continue
+            prev = 'block' if re.match(r'^(?:#{1,6}\s|(?:\*\*\*|---|___)\s*$)', s) else 'text'
+        i += 1
+    return refs, used
 
 def convert(md):
     body = []
     lines = md.split('\n')
+    refs, def_lines = read_defs(lines)
+    REFS.clear()
+    REFS.update(refs)
     i = 0
     fence = None  # the opening fence of the code block the line is in, if any
     while i < len(lines):
         line = lines[i].rstrip()
         s = line.strip()
-        if not s:
+        if not s or i in def_lines:  # a definition renders as nothing
             i += 1
             continue
         # A line of a fenced code block is laid out as before, but a link in it is never a hyperlink.
