@@ -109,12 +109,16 @@ to searching or fetching yourself.
      delivered as a paraphrase in the parenthetical, and the entry says so.
    - A pincite ships only if it was seen in the opened source. A source that could not be
      opened is **partially verified** and carries no pincite.
+   - *Addresses*: the checking agent reports apart the address of the text it read (`textUrl`),
+     the record page that confirmed the citation (`recordUrl`, for a case the address the lookup
+     script printed) and, for scholarship, the DOI as the record prints it. Each is copied from a
+     tool's output, never written from memory.
    - A lane delivers its own kind of authority: a request for cases delivers cases only, and
      a source of some other kind that could not be opened is dropped, not listed as partly verified.
    - Anything that fails verification is **dropped and counted**, never smoothed over.
 4. **Assemble** in code: rank (verified in full before partial, square support before partial,
-   student notes last), render Bluebook citations from the verified fields, state the gaps, and
-   build `entry`.
+   student notes last), render Bluebook citations from the verified fields, choose and check each
+   cite's link, state the gaps, and build `entry`.
 
 **Caps.** At most **12 agent starts per run**, retries included (a normal run uses at most 10).
 A dead agent is retried once; a second death, or anything the cap or the token budget cut, is
@@ -122,10 +126,23 @@ recorded in `degradation` and makes the run `complete_with_limits`.
 
 ## 4. Deliver
 The workflow returns `{ proposition, authorityType, authorityTypeBasis, exitState, degradation,
-entry, gaps, counts, cites, dropped }`. `entry` is the whole footnote-ready answer: the
-proposition, the ranked cites (each with its source URL, fit, verification level and basis,
-treatment, tentative signal, and a student-note flag), the gaps, any limits of the run, and the
-counts. It comes early in the result, so the completion notice carries it whole.
+entry, gaps, counts, cites, dropped }`. `entry` is the whole footnote-ready answer: the ranked
+cites (each with its Source line, fit, verification level and basis, treatment, tentative
+signal, and a student-note flag), the gaps, any limits of the run, how the authority type was
+chosen, and the counts. It comes early in the result, so the completion notice carries it whole.
+
+**Links.** Every cite has a `Source:` line under its citation; the citation line itself carries
+no link, so it pastes cleanly into a draft. Code, not a model, picks the link: the address of the
+text the run read, else the record page that confirmed the citation, else `https://doi.org/` and
+the DOI from the record, else the address the search returned (not used when the checking agent
+corrected the search's citation to a different one). It is a link only if it is an http
+or https address with a real host name and no user name, password, white space or control
+character, and is not a local file, CourtListener's API or a page of search results. The link's
+text is the host, and the words after it say which of the four it is and whether the run opened
+the text. A cite with no usable address says `no link.` and why. When the link is the text read
+and a different record page is also held, a `Record:` line follows. Addresses in an agent's own
+words are taken out, so the only addresses in `entry` are on those lines. The `Checked:` line
+says how many cites carry a link, and `counts` has `linked` and `unlinked`.
 
 - **Print `entry` exactly as returned**, as ordinary Markdown in your reply (not in a code
   block). Do not add, remove or reword authorities, quotations, pincites or parentheticals, and
@@ -149,7 +166,10 @@ counts. It comes early in the result, so the completion notice carries it whole.
 
 A host program reads the same result from the workflow's output file: `entry` to append under
 its own heading, and `cites` (ordered best first; each with `kind`, `citation`, `pincite`,
-`url`, `support` {`type`: quotation | paraphrase, `text`}, `paraphrase`, `quotationCheck`, `fit`,
+`url` (the chosen link's address, or empty), `link` {`kind`: text | record | doi | search | none,
+`url`, `host`, `recordUrl`, `recordHost`, `reason` (why there is no link: none_returned,
+not_web_address, search_page, unopened_text or other_citation; empty when there is a link), `refused` (each address field that failed the check and why, without the address)},
+`support` {`type`: quotation | paraphrase, `text`}, `paraphrase`, `quotationCheck`, `fit`,
 `supports`, `verification` {`level`: verified | partial, `basis`}, `treatment`, `studentNote`,
 `signal`, `opinionPart`) to show as a list.
 
