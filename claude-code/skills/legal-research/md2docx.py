@@ -8,12 +8,17 @@ https address with a host, no user name or password, and no white space or contr
 memo link check counts (1.6.44, second review): a reference-style link ([text][label], [text][]
 or [text], with a definition "[label]: address" on its own line where a paragraph starts, which
 is not printed), an autolink <https://...> and a bare http(s):// or www. address. An image is its
-alt text, never a hyperlink; an HTML anchor <a href=...>text</a> is its text alone. A link in a
-code span (of any number of backticks, which may begin on an earlier line of the paragraph) or a
-fenced block is printed as written; a link or code span that runs onto the next line of a
-paragraph joins the two lines into one. A backslash before a punctuation mark is an escape: the
-mark is printed and starts nothing. A document with no link and no escape gives the same
-document.xml and relationships part as before.
+alt text, never a hyperlink, and nothing in its alt text is read as an address (third review); an
+HTML anchor <a href=...>text</a> is its text alone. A link in a code span (of any number of
+backticks, which may begin any number of lines earlier in the paragraph), a fenced block or an
+indented code block (four spaces or a tab, after a blank line, not inside a list item) is printed
+as written; a link or code span that runs across lines of a paragraph joins those lines into one.
+A backslash before a punctuation mark is an escape: the mark is printed and starts nothing. A
+link's destination, inline or in a definition, is read as Pandoc reads it (third review): a
+backslash escape gives its mark, and a character reference ("&amp;", "&#38;") written with its
+semicolon gives its character. test_md2docx.py checks that one document with no link converts byte
+for byte as plugin 1.6.43's converter did; that does not hold for every document (lines a code
+span runs across are now joined, for one).
 Usage: python3 md2docx.py input.md output.docx ["Document Title"]
 """
 import sys, re, zipfile, html
@@ -41,6 +46,21 @@ BARE = re.compile(r'(^|[\s*_~(])((?:https?://|www\.)[^\s<]+)')
 HTML_A = re.compile(r'<a(?:\s(?:"[^"]*"|\'[^\']*\'|[^<>"\'])*)?>(.*?)</a\s*>', re.I | re.S)
 HTML_IMG = re.compile(r'<img(\s(?:"[^"]*"|\'[^\']*\'|[^<>"\'])*)/?>', re.I)
 ESCAPE = re.compile(r'\\([!-/:-@\[-`{-~])')
+# A destination's backslash escapes and character references, read in one pass (third review).
+DEST_DECODE = re.compile(r'\\([!-/:-@\[-`{-~])|&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});')
+# Image alt text is wrapped in these while links are found, so nothing in it is read as a link.
+ALT_OPEN, ALT_CLOSE = '\ue002', '\ue003'
+
+def decode_dest(d):
+    """A link destination as Pandoc reads it: an escaped mark is the mark; "&name;", "&#n;" and
+    "&#xh;" are their characters when they name one; anything else is left as it stands."""
+    def one(m):
+        if m.group(1) is not None:
+            return m.group(1)
+        ent = m.group(0)
+        out = html.unescape(ent)
+        return out if out != ent else ent
+    return DEST_DECODE.sub(one, d)
 
 def ref_label(s):
     return re.sub(r'\s+', ' ', s.strip()).lower()
@@ -80,7 +100,7 @@ def plain_images(text):
         out, at = [], 0
         for m in LINK.finditer(t):
             if m.group(0).startswith('!') and not escaped(t, m.start()):
-                out.append(t[at:m.start()] + m.group(1))
+                out.append(t[at:m.start()] + ALT_OPEN + m.group(1) + ALT_CLOSE)
                 at = m.end()
         return ''.join(out) + t[at:]
     prev = None
@@ -92,7 +112,7 @@ def plain_html(text):
     """An HTML anchor becomes its words and an img its alt text (outside code spans)."""
     def alt(m):
         a = re.search(r'\salt\s*=\s*("([^"]*)"|\'([^\']*)\'|([^\s"\'=<>`]+))', m.group(1) or '', re.I)
-        return html.unescape(next(g for g in a.groups()[1:] if g is not None)) if a else ''
+        return ALT_OPEN + html.unescape(next(g for g in a.groups()[1:] if g is not None)) + ALT_CLOSE if a else ''
     return outside_code(text, lambda t: HTML_IMG.sub(alt, HTML_A.sub(lambda m: m.group(1), t)))
 
 def web_address(u):
@@ -143,7 +163,10 @@ def runs(text, nolink=False):
         text = plain_images(plain_html(text))
         code = code_spans(text)
         busy = list(code)
-        free = lambda a, b: not any(a < y and x < b for x, y in busy)
+        alts = [(m.start(), m.end()) for m in re.finditer(ALT_OPEN + '[^' + ALT_CLOSE + ']*' + ALT_CLOSE, text)]
+        # Free: overlapping no code span or link already found, and no image's alt text unless it
+        # holds the whole of it (a link around an image).
+        free = lambda a, b: not any(a < y and x < b for x, y in busy) and not any(a < y and x < b and not (a <= x and y <= b) for x, y in alts)
         for m in LINK.finditer(text):
             img = m.group(0).startswith('!')
             if not free(m.start(), m.end()) or escaped(text, m.start() + (1 if img else 0)):
@@ -151,6 +174,7 @@ def runs(text, nolink=False):
             dest = m.group(2).strip()
             if dest.startswith('<') and dest.endswith('>'):
                 dest = dest[1:-1].strip()
+            dest = decode_dest(dest)
             if img:  # an image is its alt text, never a hyperlink (1.6.44, second review)
                 found.append((m.start(), m.end(), m.group(1), None))
             elif LINK_DEST.match(dest):
@@ -228,6 +252,7 @@ def _runs(text, link=False, extra=(), links=None):
         if c: props.append('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>')
         if link: props.append('<w:color w:val="0563C1"/><w:u w:val="single"/>')
         rpr = f'<w:rPr>{"".join(props)}</w:rPr>' if props else ''
+        t = t.replace(ALT_OPEN, '').replace(ALT_CLOSE, '')
         if not c:
             t = ESCAPE.sub(r'\1', t)  # an escaped mark is printed without its backslash
         out.append(f'<w:r>{rpr}<w:t xml:space="preserve">{esc(t)}</w:t></w:r>')
@@ -244,16 +269,56 @@ def para(text, style=None, ind=False, nolink=False):
 
 BLOCK_START = re.compile(r'^(?:#{1,6}\s|>\s?|[-*+]\s|\d+[.)]\s|(?:\*\*\*|---|___)\s*$|`{3,}|~{3,}|\[\^[^\]]*\]:)')
 
-def joins_link(s, nxt):
-    """Whether a link or a code span starts on line s and ends on the next line nxt, which continues
-    the paragraph (not blank, not a heading, list item, quotation, rule, fence or footnote)."""
+def continues(s, nxt):
+    """Whether line nxt continues the paragraph line s is in (not blank, not a heading, list item,
+    quotation, rule, fence or footnote)."""
     t = nxt.strip()
-    if not t or BLOCK_START.match(t) or not s.strip():
-        return False
-    joined = s + ' ' + t
-    return any(m.start() < len(s) < m.end() for m in LINK.finditer(joined)) or any(a < len(s) < b for a, b in code_spans(joined))
+    return bool(t and s.strip() and not BLOCK_START.match(t))
 
-def read_defs(lines):
+def join_lines(lines, i, s):
+    """The lines a link or code span starting at line i (read as s) runs across, joined by spaces,
+    and the index of the last line taken (third review: a code span may run across any number of
+    lines). Lines no link or code span crosses into are left as they are."""
+    parts, j = [s], i
+    while j + 1 < len(lines) and continues(parts[-1], lines[j + 1]):
+        parts.append(lines[j + 1].strip())
+        j += 1
+    joined = ' '.join(parts)
+    spans = code_spans(joined) + [(m.start(), m.end()) for m in LINK.finditer(joined)]
+    k, off = 0, len(parts[0])
+    while k + 1 < len(parts) and any(a < off < b for a, b in spans):
+        k += 1
+        off += 1 + len(parts[k])
+    return ' '.join(parts[:k + 1]), i + k
+
+INDENTED = re.compile(r'^(?: {4}|\t| {1,3}\t)')
+
+def indented_code(lines):
+    """The lines of indented code blocks (third review): a line indented four spaces or a tab that
+    follows a blank line or starts the document, outside a fenced block and not continuing a list
+    item, and the indented or blank lines after it."""
+    out, fence, prev_blank, in_list, code = set(), None, True, False, False
+    for i, line in enumerate(lines):
+        s = line.strip()
+        f = re.match(r'^(`{3,}|~{3,})(.*)$', s)
+        if code and (not s or INDENTED.match(line)):
+            out.add(i)
+            continue
+        code = False
+        if fence is None and f and not INDENTED.match(line) and not (f.group(1)[0] == '`' and '`' in f.group(2)):
+            fence = f.group(1)
+        elif fence is not None:
+            if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
+                fence = None
+        elif s and INDENTED.match(line) and prev_blank and not in_list:
+            out.add(i)
+            code = True
+        elif s and not INDENTED.match(line):
+            in_list = bool(re.match(r'^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)', line)) or (in_list and not prev_blank and not BLOCK_START.match(s))
+        prev_blank = not s
+    return out
+
+def read_defs(lines, skip=frozenset()):
     """The reference definitions (1.6.44, second review): a line "[label]: address" (or with the
     address alone on the next line, and a title after it) outside fenced blocks, where a paragraph
     starts: after a blank line, a heading, a rule, a fence or another definition, or first in the
@@ -265,7 +330,9 @@ def read_defs(lines):
     while i < len(lines):
         s = lines[i].strip()
         f = re.match(r'^(`{3,}|~{3,})(.*)$', s)
-        if fence is None and f and not (f.group(1)[0] == '`' and '`' in f.group(2)):
+        if i in skip:  # indented code defines nothing
+            prev = 'block'
+        elif fence is None and f and not (f.group(1)[0] == '`' and '`' in f.group(2)):
             fence, prev = f.group(1), 'block'
         elif fence is not None:
             if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
@@ -283,7 +350,7 @@ def read_defs(lines):
                     take, dest = 2, n.group(1)
             if take:
                 dest = dest[1:-1] if dest.startswith('<') and dest.endswith('>') else dest
-                refs.setdefault(ref_label(m.group(1)), ESCAPE.sub(r'\1', dest))
+                refs.setdefault(ref_label(m.group(1)), decode_dest(dest))
                 used.update(range(i, i + take))
                 i += take
                 prev = 'def'
@@ -295,7 +362,8 @@ def read_defs(lines):
 def convert(md):
     body = []
     lines = md.split('\n')
-    refs, def_lines = read_defs(lines)
+    icode = indented_code(lines)
+    refs, def_lines = read_defs(lines, icode)
     REFS.clear()
     REFS.update(refs)
     i = 0
@@ -308,18 +376,19 @@ def convert(md):
             continue
         # A line of a fenced code block is laid out as before, but a link in it is never a hyperlink.
         f = re.match(r'^(`{3,}|~{3,})(.*)$', s)
-        if fence is None and f and not (f.group(1)[0] == '`' and '`' in f.group(2)):
+        if i in icode:  # indented code: laid out as before, but no hyperlink (third review)
+            nl = True
+        elif fence is None and f and not (f.group(1)[0] == '`' and '`' in f.group(2)):
             fence, nl = f.group(1), False
         elif fence is not None and f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
             fence, nl = None, False
         else:
             nl = fence is not None
-        # A link whose words run onto the next line of the paragraph (1.6.44 review): the two lines
-        # are read as one, joined by a space, so the link becomes a hyperlink. Only then; any other
-        # line break is laid out as before.
-        while not nl and fence is None and i + 1 < len(lines) and joins_link(s, lines[i + 1]):
-            s = s + ' ' + lines[i + 1].strip()
-            i += 1
+        # A link or code span that runs onto later lines of the paragraph (1.6.44 review; any number
+        # of lines, third review): those lines are read as one, joined by spaces, so the link is a
+        # hyperlink and the code span code. Only then; any other line break is laid out as before.
+        if not nl and fence is None:
+            s, i = join_lines(lines, i, s)
         if s.startswith('### '):
             body.append(para(s[4:], 'Heading3', nolink=nl))
         elif s.startswith('## '):

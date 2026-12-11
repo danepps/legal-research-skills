@@ -443,12 +443,12 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   run reported it) or `other-source` (the link's words name a listed source the run does not hold
   the address for: it holds it for another source, or only because the question gave it). An
   inline link or an HTML tag kept its words; any other form became '[address removed: not from this
-  run's sources]'. `links.untied` lists links that were kept but that code could not tie to a
+  run's sources]'. An HTML comment renders nothing and was taken out. `links.untied` lists links that were kept but that code could not tie to a
   listed source: its words and the citation after them name no listed authority, or leave a doubt
   which one (a short form, Id., ordinary words, a party name two listed cases share, a caption or
   cite or edition that differs from the listed one), or the run holds its address for no source.
-  `links.html` lists links written as an HTML anchor that were kept because the run holds their
-  address; they are never counted as linking an authority, and the Word export prints their words.
+  `links.html` lists links written as an HTML anchor to an address the run holds; each was
+  rewritten as a Markdown link and judged like any other (third review of 1.6.44).
   `links.unlinked` entries with `reason` `not-used` give an address the run holds for that source
   that the text did not use (for a confirmed U.S. Reports cite with no other address, its Caselaw
   Access Project page).
@@ -457,18 +457,24 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   in the delivery message, list the `not-used` addresses (and any page you found for a removed
   link with one bounded lookup) for the user to add if they want them, and name any untied link
   whose words it does not match. Unapplied edits (above) are applied as written.
-  **Recount after a hand edit that adds or removes a citation or a link (second review of
-  1.6.44).** Run
-  `node ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/recount_links.mjs "<output-file>" "<working dir>/<Title>.md"`.
-  It runs the workflow's own link check on the saved memo, with the authorities and addresses the
-  run held (from the output file), and prints JSON; it writes nothing. Replace the memo's
-  `oldBlock` with `block` using Edit, and use its `counts` in the delivery message. If
-  `bodyChanged` is true, the check also changed the memo's text (a link the run does not hold, or a
-  link form that would render and is not kept, was taken out or made inert): save the JSON's
-  `memo` field as the memo with Write instead, and say what changed. If it exits with status 2
-  (an output file from before this change), add a line under the block: 'The counts in this block
-  predate a change made by hand after the workflow ran.' Never deliver a memo whose block
-  describes text that is no longer there.
+  **Recount after a hand edit that adds or removes a citation or a link (second and third reviews
+  of 1.6.44).** Run
+  `node ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/recount_links.mjs "<output-file>" "<working dir>/<Title>.md" --edited`.
+  `--edited` says the memo is this run's memo changed by hand; without it, a memo whose text
+  differs from the memo the run saved is refused. It runs the workflow's own link check on the
+  saved memo, with the authorities and addresses the run held (from the output file), and prints
+  JSON; it writes nothing. Everything after the block (a section you added, the footer) is checked
+  and counted as memo text. Replace the memo's `oldBlock` with `block` using Edit, and use its
+  `counts` in the delivery message. If `bodyChanged` is true, the check also changed the memo's
+  text (a link the run does not hold was taken out, or a character that could start a link was
+  escaped): save the JSON's `memo` field as the memo with Write instead, and say what changed.
+  After a hand edit the new block does not list what the run's own check took out (that list
+  described the memo before the edit); it says how many there were. Exit status 3 means the memo
+  is not this run's (another memo, its block changed, or a changed memo without `--edited`): find
+  the right memo, never force it through. If it exits with status 2 (an output file from before
+  this change), add a line under the block: 'The counts in this block predate a change made by
+  hand after the workflow ran.' Never deliver a memo whose block describes text that is no longer
+  there.
   What code checks: it reads the memo as a GitHub-flavored Markdown renderer does (Pandoc's GFM
   reader was used to test it), and every decision comes from that one reading: inline links;
   reference-style links, judged and counted by each use a reader clicks (a definition nothing uses
@@ -476,20 +482,30 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   paragraph are prose and kept as written), with definitions in block quotes and list items too;
   autolinks of any scheme; bare `http(s)://`, `www.` and `scheme://` addresses as GFM ends them;
   bare email addresses (made inert, never listed); and HTML tags, whose destination is the `href`
-  attribute alone. Code spans (including one that begins on an earlier line), fenced and indented
-  code blocks, and an unclosed fence are code, left as written. A relative destination (a path, or
-  a schemeless `example.org/page` or `www.` destination, which a browser reads as a path) becomes
-  its words and is counted in `linksRelative`. An image is never counted as linking its source.
-  A link is credited to an authority only when its words and the citation right after them name
-  that authority alone and the run holds the address for it: a cite or short form that fits one
-  listed authority, a full caption equal to a listed one (a longer caption that contains it is
-  another case), or a title with the edition agreeing where the text gives one ('2nd ed.' is
-  '2d ed.'); anything doubtful is kept untied. When the words give a cite the address's own source
-  lacks, or name a listed source the address is not held for, the link is taken out
-  (`other-source`). An HTML anchor is kept if its address is held and is never credited. Last,
-  anything in the finished memo that would still render as a link and is not one of the kept links
-  is made inert by escaping its syntax, never by deleting words. It does not establish that a kept
-  page is the right one.
+  attribute alone, decoded once. Code spans (including one that begins on an earlier line), fenced
+  and indented code blocks, and an unclosed fence are code, left as written. An ATX heading holds
+  no definition; a line with no '|' ends a table. A relative destination (a path, or a schemeless
+  `example.org/page` or `www.` destination, which a browser reads as a path) becomes its words and
+  is counted in `linksRelative`. An image is never counted as linking its source. What renders
+  nothing earns nothing and counts nothing: a footnote no rendered text refers to, a table cell
+  beyond the header's width, an HTML comment (taken out). A footnote the body refers to counts
+  wherever its definition stands. Every kept link is rewritten in one form, an inline Markdown
+  link: reference-style links, autolinks and bare addresses (on their host name) and HTML anchors
+  to a held address all become one. A link is credited to an authority only when it is positively
+  established (third review): its words, read without emphasis and signals, equal in full a listed
+  authority's caption, a party name that is its short form, its title, or its citation (words that
+  contain one or are contained in one name nothing), the citation counted with them starts
+  directly after the link with nothing but a comma or space between, and the run holds the address
+  for that authority. A statute keys on its whole section, subsections included; editions are read
+  inside or outside parentheses ('2nd ed.' is '2d ed.'), and two records that differ only by
+  edition are two works. Anything doubtful is kept untied. When the words give a cite the
+  address's own source lacks, or name a listed source the address is not held for, the link is
+  taken out (`other-source`). Last, a pass that does not depend on that reading: outside code, and
+  outside the kept links' own brackets and addresses, every ']' before '(', '[' or ':' (a ']:' only
+  where its '[' starts a line, and not a footnote's), '<' before a letter, '/', '!' or '?', the ':'
+  of 'scheme://', the '.' of 'www.' and an '@' inside an email address is escaped with a
+  backslash, in headings, tables and footnotes alike. Nothing is deleted. It does not establish
+  that a kept page is the right one.
 - **Say how Finalize ran** in `Production details`: the Finalize model, and whether the
   session-model call-in ran, was not needed, or failed (`finalize.callIn`). If it reads `failed`
   or `skipped (budget)` while `finalize.callInAuthorities` is not empty, the cheaper model made

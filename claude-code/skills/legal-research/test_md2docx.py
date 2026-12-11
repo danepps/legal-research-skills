@@ -14,6 +14,9 @@
     style links, with their definitions not printed; autolinks and bare addresses; an HTML anchor
     is its words and an image its alt text, never a hyperlink; an escaped bracket starts nothing;
     a code span that begins on an earlier line is code.
+  * (third review) indented code, and a code span across any number of lines, are code; an image's
+    alt text is never read as an address; a destination's character references are decoded once,
+    as Pandoc decodes them, inline and in a definition.
 """
 from __future__ import annotations
 
@@ -154,6 +157,29 @@ check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://archi
 doc, rels, err = convert("The form is `see\n[*Fern v. Pines*](https://archive.example/fern), 412 F.3d 50` here.\n")
 check(doc is not None and links_of(doc, rels) == [] and "[*Fern v. Pines*](https://archive.example/fern)" in text_of(doc),
       "(11) a code span that begins on the line before is code: printed as written, no hyperlink (%s)" % links_of(doc, rels))
+
+print("third review: code, alt text and character references")
+doc, rels, err = convert("Para.\n\n    [Record](https://archive.example/record)\n")
+check(doc is not None and links_of(doc, rels) == [] and "[Record](https://archive.example/record)" in text_of(doc),
+      "(10) a link in an indented code block is printed as written, no hyperlink (%s)" % (links_of(doc, rels) if doc else err))
+doc, rels, err = convert("- item\n\n    [Record](https://archive.example/record) continues the item\n")
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://archive.example/record"],
+      "(10) an indented line that continues a list item is not code: its link is a hyperlink (%s)" % (links_of(doc, rels) if doc else err))
+doc, rels, err = convert("One `a\n[Record](https://archive.example/record)\nb` two.\n")
+check(doc is not None and links_of(doc, rels) == [] and "[Record](https://archive.example/record)" in text_of(doc),
+      "(10) a code span across three lines is code: the link on its middle line is no hyperlink (%s)" % (links_of(doc, rels) if doc else err))
+doc, rels, err = convert("One `a\nb\nc\nd` and [Fern](https://archive.example/fern).\n")
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://archive.example/fern"],
+      "(10) a link after a code span across four lines is still a hyperlink (%s)" % (links_of(doc, rels) if doc else err))
+doc, rels, err = convert("See ![www.harbor.example](https://archive.example/i.png) and ![x https://harbor.example/y](https://archive.example/j.png) here.\n")
+check(doc is not None and links_of(doc, rels) == [] and "www.harbor.example" in text_of(doc) and "\ue002" not in text_of(doc) and "\ue003" not in text_of(doc),
+      "(10) an image's alt text is printed and never made a hyperlink, whatever it holds (%s | %s)" % ((links_of(doc, rels), ascii(text_of(doc))) if doc else err))
+doc, rels, err = convert("See [Fern v. Pines][f].\n\n[f]: https://archive.example/f?a=1&amp;b=2\n")
+check(doc is not None and links_of(doc, rels) == [("Fern v. Pines", "https://archive.example/f?a=1&b=2", "External")],
+      "(11) a character reference in a definition's destination is decoded as Pandoc decodes it (%s)" % (links_of(doc, rels) if doc else err))
+doc, rels, err = convert("See [F](https://archive.example/f?a=1\\&amp;b=2), [G](https://archive.example/g?a=1&amp;b=2) and [H](https://archive.example/h?a=1&ampx=2).\n")
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://archive.example/f?a=1&amp;b=2", "https://archive.example/g?a=1&b=2", "https://archive.example/h?a=1&ampx=2"],
+      "(11) inline too, once: an escaped ampersand stays literal, a reference without its semicolon is left (%s)" % (links_of(doc, rels) if doc else err))
 
 print("a document with no link is unchanged")
 MD = "# Venue for Claims\n\nThe rule is **settled** in *Alpha v. Beta*, 500 U.S. 1 (1991).[^1]\n\n- a `code` item\n1. numbered\n\n> quoted\n\n---\n\n[^1]: *Id.* at 2; see snake_case_word and a [bracket] (paren) and [sic](1990).\n"

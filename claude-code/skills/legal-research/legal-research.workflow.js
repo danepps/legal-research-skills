@@ -895,8 +895,14 @@ function applyEdits(text, edits) {
     // A find that covers a whole link (1.6.44, second review): the replacement may keep the link or
     // drop it, but may not put its address on other words or its words on another address.
     const pairsOf = (t) => [...String(t).matchAll(new RegExp(MD_LINK.source, 'g'))].filter((m) => !m[1]).map((m) => ({ words: m[2].trim(), key: addrKey(decodeMd(destOf(m[3]))) || decodeMd(destOf(m[3])) }))
-    if (spans.some(([a, b], k) => { const news = pairsOf(reps[k]); return pairsOf(out.slice(a, b)).some((o) => news.some((n) => (n.key === o.key) !== (n.words === o.words))) })) {
-      fail("the replacement puts a link's address on other words, or its words on another address: keep each link's words and address together")
+    // Every link in the passage the find covers must come out of the replacement with the same
+    // words on the same address (third review: compared against the find's links, so a
+    // replacement with no link at all is refused too).
+    const lost = spans.map(([a, b], k) => { const news = pairsOf(reps[k]); return pairsOf(out.slice(a, b)).filter((o) => !news.some((n) => n.key === o.key && n.words === o.words)).map((o) => ({ o, news })) }).flat()
+    if (lost.length) {
+      fail(lost.some(({ o, news }) => news.some((n) => n.key === o.key || n.words === o.words))
+        ? "the replacement puts a link's address on other words, or its words on another address: keep each link's words and address together"
+        : "the replacement drops a link the passage holds: keep each link, with its words and its address, as it is")
       continue
     }
     for (let k = spans.length - 1; k >= 0; k--) out = out.slice(0, spans[k][0]) + reps[k] + out.slice(spans[k][1])
@@ -2646,7 +2652,7 @@ const STATE_ABBR = { 'new hampshire': 'nh', 'new jersey': 'nj', 'new mexico': 'n
 const CODE_WORD = { statutes: 'stat', statute: 'stat', revised: 'rev', general: 'gen', consolidated: 'consol', compiled: 'comp', annotated: '', ann: '' }
 const statKeys = (s) => {
   const out = []
-  for (const m of String(s || '').matchAll(/(?:§+|\bsec(?:tion|s?\.)\s)\s*(\d[\w.:-]*)/gi)) {
+  for (const m of String(s || '').matchAll(/(?:§+|\bsec(?:tion|s?\.)\s)\s*(\d[\w.:-]*(?:\([A-Za-z0-9]{1,4}\))*)/gi)) {
     const words = []
     for (const tok of String(s).slice(Math.max(0, m.index - 80), m.index).trim().split(/\s+/).reverse()) {
       if (!tok || words.length >= 6 || /[,;:]$/.test(tok) || !/^[A-Z&]/.test(tok)) break
@@ -2656,7 +2662,8 @@ const statKeys = (s) => {
     for (const [full, ab] of Object.entries(STATE_ABBR)) name = name.replace(new RegExp(`\\b${full}\\b`, 'g'), ab)
     const code = name.split(/\s+/).map((w) => (w in CODE_WORD ? CODE_WORD[w] : w)).filter(Boolean).slice(-3)
     if (!code.length || code.some((w) => /^(?:usc|usca|uscs|cfr)$/.test(w))) continue
-    out.push(`stat ${code.join(' ')} ${m[1].replace(/\(.*$/, '').replace(/[.:-]+$/, '').toLowerCase()}`)
+    // The whole section, subsections included (third review: § 7(a) is not § 7(b)).
+    out.push(`stat ${code.join(' ')} ${m[1].replace(/[.:-]+(?=\(|$)/, '').toLowerCase()}`)
   }
   return out
 }
@@ -2665,18 +2672,23 @@ const statKeys = (s) => {
 const textKeys = (s) => {
   const t = delinkText(s)
   const ks = new Set([...citeKeys(t), ...TRIPLE_KEYS(t), ...statKeys(t)])
-  for (const m of t.matchAll(/\b(\d{1,3})\s+(U\.?\s?S\.?\s?C|C\.?\s?F\.?\s?R)\.?\s*(?:A\.?\s*)?§+\s*([0-9][\w.-]*)/g)) ks.add(`${m[2].replace(/[^A-Za-z]/g, '').toLowerCase()} ${m[1]} ${m[3].replace(/[.-]+$/, '')}`)
+  for (const m of t.matchAll(/\b(\d{1,3})\s+(U\.?\s?S\.?\s?C|C\.?\s?F\.?\s?R)\.?\s*(?:A\.?\s*)?§+\s*([0-9][\w.-]*(?:\([A-Za-z0-9]{1,4}\))*)/g)) ks.add(`${m[2].replace(/[^A-Za-z]/g, '').toLowerCase()} ${m[1]} ${m[3].replace(/[.-]+(?=\(|$)/, '').toLowerCase()}`)
   return [...ks]
 }
 // The keys of a citation: those of its own part only.
 const srcKeys = (c) => textKeys(ownCite(c))
+// A work cited without italics (third review: "Lena Arbor, The Law of River Records, 1st ed.
+// (2000)"): an author of two to four capitalised words, a comma, and a title of twelve characters or
+// more with no digit, ending at a comma, a parenthesis or the end.
+const PLAIN_TITLE = /^([A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*){1,3}(?:\s+(?:&|and)\s+[A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*){1,3})?),\s+([^,()\d*]{12,200}?)\s*(?:,|\(|$)/
+const plainTitle = (s) => { const m = s.indexOf('*') < 0 ? s.match(PLAIN_TITLE) : null; return m && !/\bv\.\s/.test(m[2]) ? m : null }
 const titleKey = (c) => {
   const s = ownCite(c)
-  const t = (s.match(/\*([^*\n]{12,200})\*/) || [])[1] || ''
+  const t = (s.match(/\*([^*\n]{12,200})\*/) || [])[1] || (plainTitle(s) || [])[2] || ''
   return t && !/\bv\.\s/.test(t) ? norm(t) : ''
 }
-// The author of a work cited by title: what stands before the italic title.
-const authorOf = (c) => { const s = ownCite(c); const i = s.indexOf('*'); return i > 0 ? norm(s.slice(0, i)) : '' }
+// The author of a work cited by title: what stands before the title.
+const authorOf = (c) => { const s = ownCite(c); const i = s.indexOf('*'); if (i > 0) return norm(s.slice(0, i)); const p = plainTitle(s); return p ? norm(p[1]) : '' }
 // The names of a source, for words that name it without its cite: what its citation gives before
 // the first comma, if two words or more, and for a case each party with at least four letters that
 // is not a word every caption shares.
@@ -2697,8 +2709,9 @@ const editionOf = (c) => {
   const s = ownCite(c)
   const tail = s.slice(s.lastIndexOf('*') + 1)
   const parens = [...tail.matchAll(/\(([^()]*)\)/g)].map((m) => m[1]).join(' ')
-  // The edition as a number (second review: "2nd ed." and "2d ed." are one edition).
-  const ed = (parens.match(/\b(\d+)\s*(?:st|nd|rd|th|d)\s+ed\b/i) || [])[1]
+  // The edition as a number (second review: "2nd ed." and "2d ed." are one edition), read wherever
+  // it stands after the title, inside or outside parentheses (third review).
+  const ed = (tail.match(/\b(\d+)\s*(?:st|nd|rd|th|d)\s+ed\b/i) || [])[1]
   return { ed: ed ? String(Number(ed)) : '', years: parens.match(/\b(?:1[5-9]|20)\d\d\b/g) || [] }
 }
 const sameEdition = (a, b) => {
@@ -3122,7 +3135,7 @@ if (unapplied.length) coverageGaps.push(`${unapplied.length} edit${unapplied.len
 // What the link check took out of the memo in an earlier pass over it: nothing in the workflow.
 // recount_links.mjs, which runs the check again on a memo the session changed by hand, passes the
 // run's own removals here so the new block still discloses them (they are no longer in the text).
-const LINKS_PRIOR = { removed: [], other: [], relative: [] }
+const LINKS_PRIOR = { removed: [], other: [], relative: [], html: [] }
 // <recount-links: check>
 // One model of what a reader sees (1.6.44, second review). gfmScan reads the memo as a GitHub-
 // flavoured Markdown renderer does, and every decision below is made on what it returns:
@@ -3186,8 +3199,9 @@ const heldAddress = (u) => {
 }
 // What a destination is to a browser: 'anchor' (#... or empty), 'address' (a scheme, or //host,
 // read as https), or 'relative' (anything else, "example.org/page" and "www.x.org" included).
-const rdest = (raw, html) => {
-  const d = (html ? decodeEnt(raw) : decodeMd(raw)).trim()
+const rdestDecoded = (d0) => rdestOf(String(d0).trim())
+const rdest = (raw, html) => rdestOf((html ? decodeEnt(raw) : decodeMd(raw)).trim())
+const rdestOf = (d) => {
   if (!d || d.startsWith('#')) return { kind: 'anchor', d }
   if (/^[a-z][a-z0-9+.-]*:/i.test(d)) return { kind: 'address', d, url: d }
   if (/^[\\/][\\/]/.test(d)) return { kind: 'address', d, url: 'https:' + d.replace(/^[\\/]+/, '//') }
@@ -3339,11 +3353,14 @@ const gfmScan = (text) => {
   const footnotes = new Set() // footnote labels with a definition
   let stack = []
   let leaf = null
-  const unitOf = (kind, ls, extra) => units.push({ kind, lines: ls, ...(extra || {}) })
+  // The footnote definition a line stands in (its label), if any: a unit in a footnote that no
+  // rendered text refers to renders nothing (third review).
+  const fnNow = () => { for (let k = stack.length - 1; k >= 0; k--) if (stack[k].type === 'fn') return stack[k].label; return null }
+  const unitOf = (kind, ls, extra) => units.push({ kind, lines: ls, fn: fnNow(), ...(extra || {}) })
   const closeLeaf = (endAt) => {
     if (!leaf) return
-    if (leaf.type === 'para') unitOf(leaf.heading ? 'heading' : 'para', leaf.lines)
-    else if (leaf.type === 'html') unitOf('html', leaf.lines)
+    if (leaf.type === 'para') unitOf(leaf.heading ? 'heading' : 'para', leaf.lines, { fn: leaf.fn })
+    else if (leaf.type === 'html') unitOf('html', leaf.lines, { fn: leaf.fn })
     else if (leaf.type === 'fence' || leaf.type === 'icode') code.push([leaf.start, leaf.type === 'icode' ? leaf.last : endAt])
     leaf = null
   }
@@ -3376,7 +3393,7 @@ const gfmScan = (text) => {
       let m = t.match(/^ {0,3}>[ \t]?/)
       let c = null
       if (m) c = { type: 'bq' }
-      else if ((m = t.match(/^( {0,3})\[\^([^\]\s]+)\]:[ \t]?/))) { c = { type: 'fn', col: m[1].length + 4 }; footnotes.add(m[2].toLowerCase()) }
+      else if ((m = t.match(/^( {0,3})\[\^([^\]\s]+)\]:[ \t]?/))) { c = { type: 'fn', col: m[1].length + 4, label: m[2].toLowerCase() }; footnotes.add(m[2].toLowerCase()) }
       else if (!THEMATIC.test(t) && (m = t.match(/^( {0,3})([-+*]|\d{1,9}[.)])([ \t]+|$)/))) {
         const rest = t.slice(m[0].length)
         const empty = !rest.trim()
@@ -3410,8 +3427,11 @@ const gfmScan = (text) => {
       closeLeaf()
     }
     if (leaf && leaf.type === 'table') {
-      if (!t.trim() || startsLeaf(t)) closeLeaf()
-      else { for (const [a, b] of splitCells(t)) unitOf('cell', [{ s: off + a, t: t.slice(a, b) }]); continue }
+      // A line with no unescaped "|" ends the table and starts a paragraph, as Pandoc reads it
+      // (third review; cmark-gfm would make it a row, whose cell the paragraph scan covers too).
+      if (!t.trim() || startsLeaf(t) || !/(?:^|[^\\])(?:\\\\)*\|/.test(t)) closeLeaf()
+      // A cell beyond the header's width renders nothing (third review).
+      else { splitCells(t).forEach(([a, b], k) => unitOf('cell', [{ s: off + a, t: t.slice(a, b) }], { fn: leaf.fn, dead: k >= leaf.width })); continue }
     }
     if (leaf && leaf.type === 'para') {
       if (!t.trim()) { closeLeaf(); continue }
@@ -3421,8 +3441,8 @@ const gfmScan = (text) => {
         if (splitCells(last.t).length === splitCells(t).length) {
           leaf.lines.pop()
           if (leaf.lines.length) closeLeaf(); else leaf = null
-          for (const [a, b] of splitCells(last.t)) unitOf('cell', [{ s: last.s + a, t: last.t.slice(a, b) }])
-          leaf = { type: 'table', depth }
+          for (const [a, b] of splitCells(last.t)) unitOf('cell', [{ s: last.s + a, t: last.t.slice(a, b) }], { fn: leaf ? leaf.fn : fnNow() })
+          leaf = { type: 'table', depth, width: splitCells(t).length, fn: fnNow() }
           continue
         }
       }
@@ -3436,14 +3456,14 @@ const gfmScan = (text) => {
     if ((m = t.match(ATX))) {
       const k = m[0].length
       const body = t.slice(k).replace(/(?:^|[ \t]+)#+[ \t]*$/, '').replace(/[ \t]+$/, '')
-      unitOf('heading', [{ s: off + k, t: body }])
+      unitOf('heading', [{ s: off + k, t: body }], { atx: true }) // an ATX heading holds no definition (third review)
       continue
     }
     if (THEMATIC.test(t)) continue
     const he = htmlStart(t, false)
-    if (he) { leaf = { type: 'html', depth, end: he, lines: [{ s: off, t }] }; if (he !== 'blank' && he.test(t)) closeLeaf(); continue }
+    if (he) { leaf = { type: 'html', depth, end: he, lines: [{ s: off, t }], fn: fnNow() }; if (he !== 'blank' && he.test(t)) closeLeaf(); continue }
     const k = t.match(/^[ \t]*/)[0].length
-    leaf = { type: 'para', depth, lines: [{ s: off + k, t: t.slice(k) }] }
+    leaf = { type: 'para', depth, lines: [{ s: off + k, t: t.slice(k) }], fn: fnNow() }
   }
   closeLeaf(src.length)
   // Reference definitions (the first of a label counts), then each unit's inline content.
@@ -3456,19 +3476,29 @@ const gfmScan = (text) => {
     for (const l of u.lines) { u.base.push(b); b += l.t.length + 1 }
     u.at = (i) => { let k = u.base.length - 1; while (k > 0 && u.base[k] > i) k--; return u.lines[k].s + (i - u.base[k]) }
     u.from = 0
-    if (u.kind === 'para' || u.kind === 'heading') {
+    if (u.kind === 'para' || (u.kind === 'heading' && !u.atx)) {
       const pd = parseDefs(u.c)
       for (const d of pd.defs) { d.u = u; defList.push(d); if (!defs.has(d.label)) defs.set(d.label, d) }
       u.from = pd.rest
     }
   }
   const tokens = []
-  for (const u of units) tokens.push(...(u.kind === 'html' ? htmlTokens(u) : inlineScan(u, defs, footnotes, code)))
+  const fnRefs = [] // { label, u }: the footnote markers that have a definition
+  for (const u of units) tokens.push(...(u.kind === 'html' ? htmlTokens(u) : inlineScan(u, defs, footnotes, code, fnRefs)))
+  // Which units render: not a cell beyond the header's width, and not in a footnote that nothing
+  // rendered refers to (Pandoc drops such a footnote). Worked out to a fixed point, since a
+  // footnote may be referred to only from another footnote.
+  const liveFns = new Set()
+  for (let grew = true; grew;) {
+    grew = false
+    for (const r of fnRefs) if (!liveFns.has(r.label) && !r.u.dead && (!r.u.fn || liveFns.has(r.u.fn))) { liveFns.add(r.label); grew = true }
+  }
+  for (const u of units) u.renders = !u.dead && (!u.fn || liveFns.has(u.fn))
   for (const d of defList) tokens.push({ kind: 'def', u: d.u, a: d.a, b: d.b, def: d, used: false })
   for (const tk of tokens) if (tk.form === 'ref' && tk.ref) tk.ref.used = true
   for (const tk of tokens) if (tk.kind === 'def') tk.used = !!tk.def.used
   tokens.sort((x, y) => x.u.at(x.a) - y.u.at(y.a))
-  return { tokens, units, code, defs }
+  return { tokens, units, code, defs, fnRefs, liveFns, footnotes }
 }
 // The tags in an HTML block (its Markdown is not read): comments skipped.
 const htmlTokens = (u) => {
@@ -3478,7 +3508,7 @@ const htmlTokens = (u) => {
     if (c[i] !== '<') continue
     const rest = c.slice(i)
     const o = rest.match(HTML_OTHER)
-    if (o) { i += o[0].length - 1; continue }
+    if (o) { if (o[0].startsWith('<!--')) out.push({ kind: 'comment', u, a: i, b: i + o[0].length }); i += o[0].length - 1; continue }
     const m = rest.match(OPEN_TAG)
     if (m) { out.push({ kind: 'tag', u, a: i, b: i + m[0].length, name: m[1].toLowerCase(), attrs: attrsOf(m[2]) }); i += m[0].length - 1; continue }
     const cm = rest.match(CLOSE_TAG)
@@ -3541,7 +3571,7 @@ const linkLabelAt = (c, i) => { // "[label]" at i: its end, or -1
   }
   return -1
 }
-const inlineScan = (u, defs, footnotes, code) => {
+const inlineScan = (u, defs, footnotes, code, fnRefs) => {
   const c = u.c
   const out = []
   const mask = new Uint8Array(c.length + 1) // 1: not plain text (for extended autolinks)
@@ -3572,7 +3602,7 @@ const inlineScan = (u, defs, footnotes, code) => {
       m = rest.match(/^<([A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)>/)
       if (m) { out.push({ kind: 'autolink', u, a: pos, b: pos + m[0].length, email: m[1] }); mask.fill(1, pos, pos + m[0].length); pos += m[0].length; continue }
       m = rest.match(HTML_OTHER)
-      if (m) { mask.fill(1, pos, pos + m[0].length); pos += m[0].length; continue }
+      if (m) { if (m[0].startsWith('<!--')) out.push({ kind: 'comment', u, a: pos, b: pos + m[0].length }); mask.fill(1, pos, pos + m[0].length); pos += m[0].length; continue }
       m = rest.match(OPEN_TAG)
       if (m) { out.push({ kind: 'tag', u, a: pos, b: pos + m[0].length, name: m[1].toLowerCase(), attrs: attrsOf(m[2]) }); mask.fill(1, pos, pos + m[0].length); pos += m[0].length; continue }
       m = rest.match(CLOSE_TAG)
@@ -3590,7 +3620,7 @@ const inlineScan = (u, defs, footnotes, code) => {
       const le = pos
       const labelText = c.slice(ls, le)
       // A footnote marker with a definition is not a link (its "(...)" stays text).
-      if (!op.image && /^\^\S+$/.test(labelText) && footnotes.has(labelText.slice(1).toLowerCase())) { pos++; continue }
+      if (!op.image && /^\^\S+$/.test(labelText) && footnotes.has(labelText.slice(1).toLowerCase())) { if (fnRefs) fnRefs.push({ label: labelText.slice(1).toLowerCase(), u }); pos++; continue }
       let tok = null
       if (c[pos + 1] === '(') {
         const r = parseInlineDest(c, pos + 2)
@@ -3703,45 +3733,66 @@ const captionIn = (w) => {
 const titleIn = (w) => norm(delinkText(w).replace(/[*_]/g, '').replace(SIGNAL_WORDS, '').split(/,\s|\s\(/)[0])
 // One source per group of listed duplicates.
 const distinctAuths = (set) => { const out = []; for (const i of set) if (!out.some((j) => sameAuthority(tagged[i].citation, tagged[j].citation))) out.push(i); return out }
+// Which listed authority a link names (third review: withheld unless positively established).
+// The link's words, read without emphasis and signals, must be in full a listed authority's
+// caption, a party name that is its short form, its title, or its citation; words that contain
+// one of those or are contained in one name nothing ('Fern Creek Water District', 'Lark v. Reed'
+// with only Fern listed). The citation read with the words is the one that starts directly after
+// the link, with nothing but a comma or spaces between, or an edition parenthetical right after a
+// title; a parenthetical or other words in between mean no citation is read. Editions are read
+// wherever they stand. Returns { x }, { doubt } or { none, ks } (ks: the keys of the citation
+// after the words, for telling an address held for another source).
 const identify = (label, after0) => {
-  // Only a citation that follows the words directly counts with them (second review): a comma or
-  // a space, then a volume, a section sign or a parenthetical. Other words after the link ("holds
-  // it, and Fern v. Pines, 412 F.3d 50") are not about the link.
-  const after = /^\s*,?\s*[\d(§]/.test(after0 || '') ? after0 : ''
   const w = noAddr(label)
-  const text = `${w} ${after || ''}`
-  const ks = textKeys(text)
+  const L = norm(w.replace(/[*_]/g, '').replace(SIGNAL_WORDS, ''))
+  const a0 = String(after0 || '')
+  const lead = a0.match(/^[ ,]*/)[0]
+  const rest = a0.slice(lead.length)
+  const after = /^(?:\d|§)/.test(rest) ? rest : (/^\([^()]*\bed\b\.?[^()]*\)/i.test(rest) ? rest : '')
+  const ks = textKeys(after)
+  const shorts = [...after.matchAll(SHORT_LOOSE)]
+  const text = `${w} ${after}`
+  if (!L) return { none: true, ks }
+  const eds = edsIn(text)
+  if (eds.length > 1) return { doubt: true }
+  // The words as a citation: their keys (or short form) name the authority.
+  const wKeys = textKeys(w)
+  const byWords = new Set()
+  if (wKeys.length) for (const a of authIdx) if (wKeys.every((k) => a.keys.has(k))) byWords.add(a.i)
+  for (const m of w.matchAll(SHORT_LOOSE)) { const b = shortAuth(m[1], m[2].toLowerCase().replace(/[^a-z0-9]/g, ''), Number(m[3])); if (b !== null) byWords.add(b) }
+  // The words as a caption, a short-form party name or a title, in full.
+  for (const a of authIdx) {
+    if (a.cap && a.cap === L) byWords.add(a.i)
+    else if (!a.title && a.names.includes(L) && !(wKeys.length)) byWords.add(a.i)
+    else if (a.title && a.title === L) byWords.add(a.i)
+  }
+  let cands = distinctAuths(byWords)
+  // Editions and years decide between works that share a title, and rule out a work they contradict.
+  const fit = cands.filter((i) => !authIdx[i].title || edFits(authIdx[i], text) !== false)
+  if (cands.length && !fit.length) return { doubt: true }
+  if (fit.length > 1 && fit.every((i) => authIdx[i].title)) {
+    const sure = fit.filter((i) => edFits(authIdx[i], text) === true)
+    if (distinctAuths(sure).length !== 1) return { doubt: true }
+    cands = distinctAuths(sure)
+  } else cands = fit
+  // The citation after the words: it must name the same authority, if it names one.
   const byCite = new Set()
   for (const a of authIdx) if (ks.some((k) => a.keys.has(k))) byCite.add(a.i)
-  let shorts = 0
-  for (const m of text.matchAll(SHORT_LOOSE)) { shorts++; const b = shortAuth(m[1], m[2].toLowerCase().replace(/[^a-z0-9]/g, ''), Number(m[3])); if (b !== null) byCite.add(b) }
-  const byName = new Set()
-  const ambName = new Set()
-  const cap = captionIn(label)
-  const nw = ` ${norm(w)} `
-  if (cap) { for (const a of authIdx) if (a.cap && a.cap === cap) byName.add(a.i) } else for (const a of authIdx) for (const n of a.names) if (nw.includes(` ${n} `)) (NAME_N(n) > 1 ? ambName : byName).add(a.i)
-  const tl = titleIn(label)
-  const titled = authIdx.filter((a) => a.title && a.title === tl)
-  if (edsIn(text).length > 1) return { doubt: true }
-  if (titled.length) {
-    const fit = titled.filter((a) => edFits(a, text) !== false)
-    const sure = fit.filter((a) => edFits(a, text) === true)
-    if (!fit.length) return { doubt: true }
-    const pick = distinctAuths(fit.map((a) => a.i)).length === 1 ? fit : sure
-    if (distinctAuths(pick.map((a) => a.i)).length === 1) byName.add(pick[0].i); else for (const a of fit) ambName.add(a.i)
+  for (const m of shorts) { const b = shortAuth(m[1], m[2].toLowerCase().replace(/[^a-z0-9]/g, ''), Number(m[3])); if (b !== null) byCite.add(b) }
+  if (!cands.length) return { none: true, ks }
+  // Words that are in full the short form of several listed authorities: the citation after them
+  // may settle which ('Pines, 412 F.3d at 52').
+  if (cands.length > 1) {
+    const by = cands.filter((i) => [...byCite].some((j) => sameAuthority(tagged[i].citation, tagged[j].citation)))
+    if (distinctAuths(by).length !== 1) return { doubt: true }
+    return { x: by[0] }
   }
-  if (ks.length || shorts) {
-    const c = distinctAuths(byCite)
-    if (!c.length) return byName.size || ambName.size ? { doubt: true } : { none: true, ks }
-    if (c.length > 1) return { doubt: true }
-    if (byName.size && ![...byName].some((i) => sameAuthority(tagged[i].citation, tagged[c[0]].citation))) return { doubt: true }
-    if (authIdx[c[0]].title && edFits(authIdx[c[0]], text) === false) return { doubt: true }
-    return { x: c[0] }
-  }
-  const n = distinctAuths(byName)
-  if (n.length === 1) return authIdx[n[0]].title && edFits(authIdx[n[0]], text) === false ? { doubt: true } : { x: n[0] }
-  if (n.length > 1 || ambName.size) return { doubt: true }
-  return { none: true, ks: [] }
+  const x = cands[0]
+  if (byCite.size && ![...byCite].some((i) => sameAuthority(tagged[i].citation, tagged[x].citation))) return { doubt: true }
+  if (ks.length && !byCite.size) return { doubt: true } // a citation after the words that no listed authority gives
+  // A name that is only a party name counts only when no other listed authority shares it.
+  if (!authIdx[x].title && authIdx[x].cap !== L && !wKeys.length && NAME_N(L) > 1) return { doubt: true }
+  return { x }
 }
 // The address keys the run holds for each listed authority, the Caselaw Access Project page included.
 const heldKeysOf = tagged.map((t) => {
@@ -3783,45 +3834,61 @@ const tieAddress = (key, label, after, how) => {
 
 // ---- Judging what the scan found ------------------------------------------------------------------
 // decide(tok, sc, s): { keep, edits: [{ a, b, t }] in the unit's text, rec: [kind, entry] or null,
-// phase (1: links, images, definitions, tags; 2: autolinks, extended autolinks, plain addresses),
-// kept: the entry for the kept list }.
+// phase (1: links, images, definitions, tags, comments; 2: autolinks, extended autolinks, plain
+// addresses), kept: the entry for the kept list }. A kept link is rewritten in one form, an inline
+// Markdown link [words](address) (third review): a reference-style link, an autolink, a bare
+// address and an HTML anchor whose address the run holds become one, so that the last pass, the
+// Word export and a recount all read the same thing.
 const wordsOf = (md) => noAddr(md)
+// An address as the canonical inline link writes it: parentheses, spaces and angle brackets
+// percent-encoded, and an ampersand that would start a character reference escaped, so a reader
+// decodes the destination to the address and nothing else (third review: no second decoding).
+const canonDest = (u) => linkDest(String(u)).replace(/ /g, '%20').replace(/</g, '%3C').replace(/>/g, '%3E').replace(/\\/g, '%5C').replace(/&(?=#?[A-Za-z0-9]{1,32};)/g, '\\&')
 const decide = (tok, sc, s) => {
+  const d = decideRaw(tok, sc, s)
+  // What does not render keeps nothing and earns nothing: a cell beyond the header's width, a
+  // footnote nothing rendered refers to. Its unheld addresses are still taken out; the last pass
+  // escapes the rest.
+  if (!tok.u.renders && d.keep) return { phase: d.phase, keep: false }
+  return d
+}
+const decideRaw = (tok, sc, s) => {
   const u = tok.u
   const c = u.c
   const before = (i) => cleanBefore(noAddr(s.slice(Math.max(0, u.at(i) - 2000), u.at(i))))
   const reduce = () => [{ a: tok.a, b: tok.ls }, { a: tok.le, b: tok.b }]
+  if (tok.kind === 'comment') return { phase: 1, edits: [{ a: tok.a, b: tok.b, t: '' }], rec: ['comment', {}] }
   if (tok.kind === 'link' || tok.kind === 'image') {
     const raw = tok.form === 'ref' ? tok.ref.dest : tok.dest
     const k = rdest(raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw)
     const label = c.slice(tok.ls, tok.le)
-    if (k.kind === 'anchor') return { keep: true, phase: 1, kept: { kind: tok.kind, url: k.d, words: wordsOf(label) } }
+    const canon = (dest) => `${tok.kind === 'image' ? '!' : ''}[${ADDRESS_LABEL(label) && tok.kind === 'link' ? hostOf(dest) : label.replace(/\n/g, ' ')}](${canonDest(dest)})`
+    if (k.kind === 'anchor') {
+      const t = canon(k.d)
+      return { keep: true, phase: 1, kept: { kind: tok.kind, url: k.d, words: wordsOf(label) }, edits: c.slice(tok.a, tok.b) === t ? null : [{ a: tok.a, b: tok.b, t }] }
+    }
     if (k.kind === 'relative') return { phase: 1, edits: reduce(), rec: ['relative', { d: k.d }] }
     const a = heldAddress(k.url)
     if (!a) return { phase: 1, edits: reduce(), rec: ['removed', { url: k.d, before: before(tok.le) }] }
-    if (tok.kind === 'image') return { keep: true, phase: 1, kept: { kind: 'image', url: a.url, words: wordsOf(label) } }
+    if (tok.kind === 'image') {
+      // Kept as written (title included) when inline; a reference-style image is made inline.
+      if (tok.form === 'ref') return { keep: true, phase: 1, kept: { kind: 'image', url: a.url, words: wordsOf(label) }, edits: [{ a: tok.a, b: tok.b, t: canon(a.url) }] }
+      return { keep: true, phase: 1, kept: { kind: 'image', url: a.url, words: wordsOf(label) } }
+    }
     if (u.kind === 'heading') return { phase: 1, edits: reduce(), rec: null } // the app takes the memo's title from its first heading
     const d = tieAddress(a.key, label, ctxAfter(c, tok.b), a.how)
     if (d.other) return { phase: 1, edits: reduce(), rec: ['other', { url: k.d, words: oneLine(wordsOf(label), 80) || before(tok.a) }] }
-    const kept = { kind: 'link', url: a.url, words: wordsOf(label), how: a.how, tie: d.tie || null, key: a.key }
-    // A kept inline link: no title, and a label that is an address becomes the host.
-    const edits = []
-    if (tok.form === 'inline') {
-      if (ADDRESS_LABEL(label)) edits.push({ a: tok.ls, b: tok.le, t: hostOf(a.url) })
-      if (tok.title) edits.push({ a: tok.destB, b: tok.b - 1, t: '' })
-      const d0 = destOf(tok.dest)
-      if (!(decodeMd(d0) === d0 && !/\s/.test(d0))) edits.push({ a: tok.destA, b: tok.destB, t: linkDest(k.d) })
-    }
-    return { keep: true, phase: 1, kept, edits: edits.length ? edits : null }
+    const t = canon(a.url)
+    const kept = { kind: 'link', url: a.url, words: wordsOf(ADDRESS_LABEL(label) ? hostOf(a.url) : label), how: a.how, tie: d.tie || null, key: a.key }
+    return { keep: true, phase: 1, kept, edits: c.slice(tok.a, tok.b) === t ? null : [{ a: tok.a, b: tok.b, t }] }
   }
   if (tok.kind === 'def') {
     const raw = tok.def.dest
     const k = rdest(raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw)
-    if (k.kind === 'anchor') return { keep: true, phase: 1 }
-    if (k.kind === 'address' && heldAddress(k.url)) {
-      const one = `${c.slice(tok.a, tok.a + c.slice(tok.a).indexOf('['))}[${tok.def.raw}]: ${raw}`
-      return { keep: true, phase: 1, edits: c.slice(tok.a, tok.b) === one ? null : [{ a: tok.a, b: tok.b, t: one }] }
-    }
+    if (k.kind === 'anchor') return tok.used ? { keep: true, phase: 1 } : { phase: 1, edits: [{ a: escapeAt(tok), b: escapeAt(tok), t: '\\' }], rec: null }
+    // A held definition stays while a kept link uses it (each use is made inline); then it renders
+    // nothing and is taken out.
+    if (k.kind === 'address' && heldAddress(k.url)) return tok.used ? { keep: true, phase: 1 } : { phase: 1, edits: [{ a: tok.a, b: tok.b, t: '' }], rec: null }
     // An unheld or relative definition renders as nothing: taken out (each use was recorded). One
     // no link uses whose destination is not an address may be prose ("[Motion]:" on a line, then
     // "Denied."): escaped, so it reads as written, and never deleted.
@@ -3833,23 +3900,26 @@ const decide = (tok, sc, s) => {
     const urlAttrs = tok.attrs.filter((x) => (isA ? x.name === 'href' : URL_ATTRS.has(x.name))) // an anchor's destination is its href alone (second review)
     const ks = []
     for (const x of urlAttrs) {
-      const v = decodeEnt(x.value).trim()
-      for (const p of (x.name === 'srcset' ? v.split(',').map((y) => y.trim().split(/\s+/)[0]).filter(Boolean) : [v])) ks.push({ name: x.name, k: rdest(p, true) })
+      const v = decodeEnt(x.value).trim() // decoded once (third review)
+      for (const p of (x.name === 'srcset' ? v.split(',').map((y) => y.trim().split(/\s+/)[0]).filter(Boolean) : [v])) ks.push({ name: x.name, k: rdestDecoded(p) })
     }
     if (isA) { const first = ks.findIndex((x) => x.name === 'href'); if (first >= 0) ks.splice(0, ks.length, ...ks.filter((x, i) => x.name !== 'href' || i === first)) }
     const bad = ks.find((x) => x.k.kind === 'address' && !heldAddress(x.k.url))
     const rel = ks.find((x) => x.k.kind === 'relative')
     const href = isA ? ks.find((x) => x.name === 'href') : null
     const untag = (t) => [{ a: tok.a, b: tok.b, t: t || '' }, ...(tok.close ? [{ a: tok.close.a, b: tok.close.b }] : [])]
-    if (bad || rel) {
-      const alt = tok.name === 'img' ? (tok.attrs.find((x) => x.name === 'alt') || { value: '' }).value : ''
-      return { phase: 1, edits: untag(decodeEnt(alt)), rec: bad ? ['removed', { url: bad.k.d, before: before(tok.a) }] : ['relative', { d: rel.k.d }] }
-    }
+    const alt = tok.name === 'img' ? decodeEnt((tok.attrs.find((x) => x.name === 'alt') || { value: '' }).value) : ''
+    if (bad || rel) return { phase: 1, edits: untag(alt), rec: bad ? ['removed', { url: bad.k.d, before: before(tok.a) }] : ['relative', { d: rel.k.d }] }
     if (isA && href && href.k.kind === 'address') {
-      if (u.kind === 'heading') return { phase: 1, edits: untag(), rec: null }
-      return { keep: true, phase: 1, kept: { kind: 'html', url: heldAddress(href.k.url).url, words: wordsOf(tok.close ? c.slice(tok.b, tok.close.a) : '') } }
+      const words = tok.close ? c.slice(tok.b, tok.close.a) : ''
+      // An anchor whose address the run holds becomes a Markdown link, judged as one in the next
+      // pass (third review). Words that cannot stand in a link's brackets keep no link.
+      if (u.kind === 'heading' || !tok.close || !words.trim() || /[[\]]|\n[ \t]*\n/.test(words)) return { phase: 1, edits: untag(), rec: ['htmlUnlinked', { url: heldAddress(href.k.url).url, words: oneLine(wordsOf(words), 80) }] }
+      return { phase: 1, edits: [{ a: tok.a, b: tok.b, t: '[' }, { a: tok.close.a, b: tok.close.b, t: `](${canonDest(heldAddress(href.k.url).url)})` }], rec: ['html', { url: heldAddress(href.k.url).url, words: oneLine(wordsOf(words), 80) }] }
     }
-    return { keep: true, phase: 1, kept: isA && href ? { kind: 'html', url: href.k.d, words: '' } : null }
+    if (tok.name === 'img') return { phase: 1, edits: untag(alt), rec: null } // an image tag becomes its alt text
+    if (isA) return { phase: 1, edits: untag(), rec: null } // an anchor with no href, or a local one
+    return { keep: true, phase: 1 }
   }
   if (tok.kind === 'close') return { keep: true, phase: 1 }
   if (tok.kind === 'autolink' || tok.kind === 'ext') {
@@ -3857,11 +3927,12 @@ const decide = (tok, sc, s) => {
     const a = url ? heldAddress(url) : null
     const shown = tok.email || tok.raw || tok.url
     // A closing quotation mark GFM reads into an extended autolink is the sentence's, and stays.
-    const tail = tok.kind === 'ext' ? (shown.match(/["'\u201D\u2019]+$/) || [''])[0] : ''
+    const tail = tok.kind === 'ext' ? (shown.match(/["'”’]+$/) || [''])[0] : ''
     if (!a) return { phase: 2, edits: [{ a: tok.a, b: tok.b, t: REMOVED_WORDS + tail }], rec: ['removed', { url: tok.email || (tok.www ? tok.raw : tok.url).slice(0, (tok.www ? tok.raw : tok.url).length - tail.length), before: before(tok.a) }] }
     const d = tieAddress(a.key, '', ctxAfter(c, tok.b), a.how)
     if (d.other) return { phase: 2, edits: [{ a: tok.a, b: tok.b, t: REMOVED_WORDS + tail }], rec: ['other', { url: shown, words: before(tok.a) }] }
-    return { keep: true, phase: 2, kept: { kind: tok.kind, url: a.url, words: shown, how: a.how, tie: d.tie || null, key: a.key } }
+    // Kept: written as an inline link on its host, judged as a link in the next pass.
+    return { phase: 2, edits: [{ a: tok.a, b: tok.b, t: `[${hostOf(a.url)}](${canonDest(a.url)})${tail}` }], rec: null }
   }
   if (tok.kind === 'email') return { phase: 2, edits: [{ a: tok.at, b: tok.at, t: '\\' }], rec: ['email', {}] }
   return { keep: true, phase: 2 }
@@ -3921,7 +3992,7 @@ const applyUnitEdits = (s, edits) => {
 // links of the last scan.
 const runLinkCheck = (text) => {
   let s = String(text).replace(PUA, '')
-  const recs = { removed: [], other: [], relative: [], email: 0, defDropped: 0 }
+  const recs = { removed: [], other: [], relative: [], html: [], htmlUnlinked: [], email: 0, defDropped: 0, comment: 0 }
   let sc = null
   let decisions = []
   for (let pass = 0; pass < 40; pass++) {
@@ -3950,47 +4021,89 @@ const runLinkCheck = (text) => {
     for (const x of chosen) {
       if (!x.rec) continue
       const [kind, entry] = x.rec
-      if (kind === 'email' || kind === 'defDropped') recs[kind]++
+      if (kind === 'email' || kind === 'defDropped' || kind === 'comment') recs[kind]++
       else recs[kind].push(entry)
     }
   }
-  const kept = decisions.filter((x) => x.d.keep && x.d.kept).map((x) => ({ ...x.d.kept, at: x.tok.u.at(x.tok.a) }))
+  const kept = decisions.filter((x) => x.d.keep && x.d.kept).map((x) => ({ ...x.d.kept, at: x.tok.u.at(x.tok.a), u: x.tok.u }))
   return { text: s, recs, kept, scan: sc }
 }
-// The last pass (neutralise): every token in the text that the check would not keep is escaped. In
-// the block (from blockAt on) only the links code wrote are kept: an inline link to a held address
-// whose words are its host. Returns the text, how many were escaped, and the links kept.
+// The last pass (third review: conservative by construction, so the guarantee does not rest on
+// the scan reading every corner of GFM as a renderer does). Each kept link is rewritten in the
+// canonical inline form at its place; then, outside code (code spans, fenced and indented blocks,
+// as the scan finds them) and outside the kept links' own brackets and destinations, every
+// character that could start a link is escaped with a backslash: a "]" followed by "(", "[" or
+// ":" (not a footnote's "[^n]:"), a "<" followed by a letter, "/", "!" or "?", the ":" of
+// "scheme://", the "." of "www.", and an "@" between the characters of an email address. Nothing
+// is deleted. In the block (from blockAt on) only the links code wrote are kept: an inline link to
+// a held address whose words are its host. Returns the text, how many characters were escaped,
+// and the links kept.
 const neutralise = (text, withBlock) => {
   let s = String(text)
-  let n = 0
-  let kept = []
-  for (let pass = 0; pass < 40; pass++) {
-    const sc = gfmScan(s)
+  // 1. The kept links, in canonical form.
+  const keptOf = (sc) => {
     const blockAt = withBlock ? blockStartOf(s) : -1
-    const ins = []
-    kept = []
+    const out = []
     for (const tok of sc.tokens) {
+      if (tok.kind !== 'link' && tok.kind !== 'image') continue
       const at = tok.u.at(tok.a)
-      let ok
-      let entry = null
       if (blockAt >= 0 && at >= blockAt) {
         const a = tok.kind === 'link' && tok.form === 'inline' ? heldAddress(rdest(destOf(tok.dest)).url || '') : null
-        ok = tok.kind === 'close' || (!!a && !tok.title && tok.u.c.slice(tok.ls, tok.le) === hostOf(a.url))
-        if (ok && a) entry = { kind: 'link', url: a.url, words: hostOf(a.url), generated: true }
-      } else {
-        const d = decide(tok, sc, s)
-        ok = !!d.keep
-        entry = d.kept || null
+        if (a && !tok.title && tok.u.c.slice(tok.ls, tok.le) === hostOf(a.url)) out.push({ tok, entry: { kind: 'link', url: a.url, words: hostOf(a.url), generated: true }, t: `[${hostOf(a.url)}](${canonDest(a.url)})` })
+        continue
       }
-      if (ok) { if (entry) kept.push(entry); continue }
-      const i = escapeAt(tok)
-      if (i >= 0) ins.push({ u: tok.u, a: i, b: i, t: '\\' })
+      const d = decide(tok, sc, s)
+      if (!d.keep || !d.kept) continue
+      const label = tok.u.c.slice(tok.ls, tok.le).replace(/\n/g, ' ')
+      const t = tok.kind === 'image' && tok.form === 'inline' ? tok.u.c.slice(tok.a, tok.b).replace(/\n/g, ' ') : `${tok.kind === 'image' ? '!' : ''}[${tok.kind === 'link' && ADDRESS_LABEL(label) ? hostOf(d.kept.url) : label}](${canonDest(d.kept.url)})`
+      out.push({ tok, entry: d.kept, t })
     }
-    if (!ins.length) break
-    n += ins.length
-    s = applyUnitEdits(s, ins)
+    return out
   }
-  return { text: s, n, kept }
+  let sc = gfmScan(s)
+  let kept = keptOf(sc)
+  const rewrite = kept.filter((k) => k.tok.u.c.slice(k.tok.a, k.tok.b) !== k.t).map((k) => ({ u: k.tok.u, a: k.tok.a, b: k.tok.b, t: k.t }))
+  if (rewrite.length) { s = applyUnitEdits(s, rewrite); sc = gfmScan(s); kept = keptOf(sc) }
+  // 2. Where escaping may not go: code, and each kept link's "[" (or "!["), and its "](...)".
+  const shield = new Uint8Array(s.length + 1)
+  for (const [a, b] of sc.code) shield.fill(1, a, b)
+  for (const k of kept) {
+    const tk = k.tok
+    for (let i = tk.a; i < tk.ls; i++) shield[tk.u.at(i)] = 1
+    for (let i = tk.le; i < tk.b; i++) shield[tk.u.at(i)] = 1
+  }
+  // 3. Escape what could start a link anywhere else.
+  const escaped = (i) => { let n = 0; for (let k = i - 1; k >= 0 && s[k] === '\\'; k--) n++; return n % 2 === 1 }
+  const at = new Set()
+  const mark = (i) => { if (i >= 0 && i < s.length && !shield[i] && !escaped(i)) at.add(i) }
+  // The "[" that a "]" closes (no unescaped bracket between), or -1.
+  const openOf = (i) => { for (let k = i - 1; k >= 0 && i - k <= 1000; k--) { if ((s[k] === '[' || s[k] === ']') && !escaped(k)) return s[k] === '[' ? k : -1 } return -1 }
+  // A line's start: after indentation, quotation marks, list markers and a heading's marks (no
+  // container is a special case; a heading cannot hold a definition, but it is escaped all the same).
+  const LINE_START = /^(?:[ \t]{0,3}(?:>|[-+*]|\d{1,9}[.)]|#{1,6}(?=[ \t]))?[ \t]*)*$/
+  const atLineStart = (k) => LINE_START.test(s.slice(s.lastIndexOf('\n', k - 1) + 1, k))
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]
+    if (ch === ']' && /[([:]/.test(s[i + 1] || '')) {
+      const open = openOf(i)
+      const fn = open >= 0 && /^\[\^[^\]\s]+$/.test(s.slice(open, i)) ? s.slice(open + 2, i).toLowerCase() : null
+      // A footnote marker with a definition is a footnote whatever follows it, and a footnote's
+      // definition is one; a "]:" makes a definition only where its "[" starts a line.
+      if (fn && sc.footnotes.has(fn) && s[i + 1] !== '[') continue
+      if (s[i + 1] === ':' && (fn || open < 0 || !atLineStart(open))) continue
+      mark(i)
+    } else if (ch === '<' && /[A-Za-z/!?]/.test(s[i + 1] || '')) mark(i)
+    else if (ch === '@' && /[A-Za-z0-9._+-]/.test(s[i - 1] || '') && /[A-Za-z0-9]/.test(s[i + 1] || '')) mark(i)
+  }
+  for (const m of s.matchAll(/[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\//g)) mark(m.index + m[0].indexOf(':'))
+  for (const m of s.matchAll(/(^|[^A-Za-z0-9_])(www)\./gi)) mark(m.index + m[1].length + 3)
+  let out = s
+  for (const i of [...at].sort((x, y) => y - x)) out = out.slice(0, i) + '\\' + out.slice(i)
+  // The kept list, read from the escaped text, so it is what a reader of the finished memo gets.
+  const fin = gfmScan(out)
+  s = out
+  const keptFinal = keptOf(fin).map((k) => k.entry)
+  return { text: out, n: at.size, kept: keptFinal }
 }
 // The memo's own text is read in two parts, its body and from a Table of Authorities heading
 // (a Markdown heading or a line in bold) on; then the Table of Authorities, Limits and the notice.
@@ -4003,19 +4116,41 @@ const checked = runLinkCheck(linkDoc)
 const checkedText = checked.text
 const toaAt = checkedText.search(TOA_HEAD)
 const bodyEnd = toaAt >= 0 ? toaAt : checkedText.length
+// The body, for counting (third review): the units the scan found before the Table of
+// Authorities that render, the footnotes the body refers to wherever their definitions stand, and
+// (in a recount) the text a session added after the block, which recount_links.mjs marks with
+// RECOUNT_AFTER. Text that renders nothing (a cell beyond a table's header, a footnote nothing
+// refers to, an HTML comment, which the check takes out) is not the body.
+const RECOUNT_AFTER = 'Recount-text-after-the-block-7f3a2c'
+const afterAt = checkedText.indexOf(RECOUNT_AFTER)
+const bodyUnits = new Set()
+{
+  const sc = checked.scan
+  const inBody = (u) => u.renders && (u.lines[0].s < bodyEnd || (afterAt >= 0 && u.lines[0].s > afterAt))
+  const bodyFns = new Set()
+  for (let grew = true; grew;) {
+    grew = false
+    for (const r of sc.fnRefs) if (!bodyFns.has(r.label) && r.u.renders && ((!r.u.fn && inBody(r.u)) || (r.u.fn && bodyFns.has(r.u.fn)))) { bodyFns.add(r.label); grew = true }
+  }
+  for (const u of sc.units) if (u.renders && (u.fn ? bodyFns.has(u.fn) : inBody(u))) bodyUnits.add(u)
+}
 const linksRemoved = [...LINKS_PRIOR.removed, ...checked.recs.removed] // step 1 and 2: unheld addresses
 const linksOther = [...LINKS_PRIOR.other, ...checked.recs.other] // held for a different source
 const linksRelative = [...LINKS_PRIOR.relative, ...checked.recs.relative] // relative destinations, reduced to their words
-const keptText = checked.kept.filter((x) => x.kind === 'link' || x.kind === 'autolink' || x.kind === 'ext')
-const htmlKept = checked.kept.filter((x) => x.kind === 'html' && /^https?:/i.test(x.url))
+const keptText = checked.kept.filter((x) => x.kind === 'link' && /^https?:/i.test(x.url))
+// HTML anchors whose address the run holds, rewritten as Markdown links and judged as links.
+const htmlKept = [...LINKS_PRIOR.html, ...checked.recs.html]
 const linksUntied = keptText.filter((x) => !x.tie).map((x) => ({ url: x.url, how: x.how, words: oneLine(x.words, 80) }))
-const linksTied = keptText.filter((x) => x.tie && x.at < bodyEnd).map((x) => ({ key: x.key, how: x.how, auths: x.tie }))
-const keptHow = new Set([...keptText, ...htmlKept].map((x) => x.how).filter(Boolean))
+const linksTied = keptText.filter((x) => x.tie && bodyUnits.has(x.u)).map((x) => ({ key: x.key, how: x.how, auths: x.tie }))
+const keptHow = new Set(keptText.map((x) => x.how).filter(Boolean))
+if (checked.recs.comment) log(`Links: ${checked.recs.comment} HTML comment${checked.recs.comment === 1 ? '' : 's'} taken out (${checked.recs.comment === 1 ? 'it renders' : 'they render'} nothing).`)
+if (checked.recs.htmlUnlinked.length) log(`Links: ${checked.recs.htmlUnlinked.length} HTML anchor${checked.recs.htmlUnlinked.length === 1 ? '' : 's'} reduced to ${checked.recs.htmlUnlinked.length === 1 ? 'its' : 'their'} words (words that cannot stand in a Markdown link, or a heading).`)
 if (checked.recs.defDropped) log(`Links: ${checked.recs.defDropped} reference definition${checked.recs.defDropped === 1 ? '' : 's'} with an unheld or relative address and no use taken out.`)
 if (checked.recs.email) log(`Links: ${checked.recs.email} bare email address${checked.recs.email === 1 ? '' : 'es'} made inert.`)
 // Count. The authorities are `tagged` (the cited authorities and the gap-fill finds), less any
 // the finished memo's body no longer names, one entry per source.
-const bodyPlain = noAddr(checkedText.slice(0, bodyEnd))
+// Joined by a line no name runs across (a heading's words are not a statute's name: "Discussion").
+const bodyPlain = noAddr([...bodyUnits].map((u) => u.c).join('\n\n#\n\n'))
 const bodyKeys = new Set(textKeys(bodyPlain))
 const bodyCase = bodyPlain.replace(/[^A-Za-z0-9]+/g, ' ').trim()
 const bodyNorm = ` ${bodyCase.toLowerCase()} `
@@ -4086,6 +4221,11 @@ const unlisted = new Set()
     const k = jKey(m)
     if (!listedJ.has(k) && !listedKeys.has(k)) unlisted.add(k)
   }
+  // Section cites (third review: "Ivy Code § 52"): a code's section, or a U.S.C. or C.F.R.
+  // section, that no listed authority gives. A section after "Id." or with no code named is not
+  // read as a citation.
+  const sectionKeys = textKeys(bodyPlain).filter((k) => /^(?:usc|cfr) /.test(k) || (/^stat /.test(k) && /\b(?:code|stat|laws?|rev|comp|gen|consol|regs?|admin|ordinances?|rules?)\b/.test(k) && !/^stat id\b/.test(k)))
+  for (const k of sectionKeys) if (!listedKeys.has(k)) unlisted.add(k)
 }
 const nUnlisted = unlisted.size
 const localPath = (u) => /^(?:\/|~\/|file:|[A-Za-z]:[\\/])/.test(String(u || '').trim())
@@ -4120,7 +4260,7 @@ const REASON_WORDS = {
 const blockText = (s) => noAddr(s).replace(/([[\]<>])/g, '\\$1')
 const codeOf = (u) => { const s = String(u).replace(/[\s\u0000-\u001f\u007f]+/g, '').slice(0, 300); const run = Math.max(0, ...(s.match(/`+/g) || []).map((x) => x.length)); const f = '`'.repeat(run + 1); return run ? `${f} ${s} ${f}` : `${f}${s}${f}` }
 // Where the addresses of the links kept in the text came from (only what is true of them).
-const keptInText = keptText.length + htmlKept.length
+const keptInText = keptText.length
 const vouch = keptInText ? `Each link kept in the text has an address that an agent of this run reported when it searched for, looked up or opened a source${keptHow.has('cap') ? ", or is the Caselaw Access Project page of a U.S. Reports citation a checker of this run confirmed" : ''}${keptHow.has('question') ? ', or was given in the question' : ''}` : ''
 // What the check does not establish; in every form of the block.
 const LINK_CAVEAT = "A link is counted as linking an authority only where its words and the citation after them name that authority alone and the run holds the link's address for it; the check does not establish that the page at an address is the right one for the source, or that the address still answers."
@@ -4135,7 +4275,7 @@ const linkBlock = (() => {
   const unheldPart = K ? `${K} ${one(K, 'link was', 'links were')} taken out of the memo because ${one(K, 'its address is not one', 'their addresses are not ones')} this run holds. ${one(K, 'It', 'They')} may be right; nothing in the run's record vouches for ${one(K, 'it', 'them')}:\n${linksRemoved.map((r) => `- ${codeOf(r.url)}${r.before ? ` (after: ${blockText(r.before)})` : ''}`).join('\n')}` : ''
   const otherPart = J ? `${J} ${one(J, 'link was', 'links were')} taken out of the memo because ${one(J, 'its words name', 'their words name')} an authority listed for this run and the run does not hold ${one(J, 'its address', 'their addresses')} for that authority: it holds ${one(J, 'it', 'them')} for a different source, or only because the question gave ${one(J, 'it', 'them')}:\n${linksOther.map((r) => `- ${codeOf(r.url)}${r.words ? ` (on: ${blockText(r.words)})` : ''}`).join('\n')}` : ''
   const untiedPart = U ? `${U} ${one(U, 'link was', 'links were')} kept that the check could not tie to a listed source: ${one(U, 'its words and the citation after them name', 'their words and the citations after them name')} no authority listed for this run, or leave a doubt which one, or the run holds ${one(U, 'its address', 'their addresses')} for no source. ${one(U, 'It is', 'They are')} not counted as linking any authority:\n${linksUntied.map((r) => `- ${codeOf(r.url)}${r.words ? ` (on: ${blockText(r.words)})` : ''}`).join('\n')}` : ''
-  const htmlPart = H ? `${H} ${one(H, 'link was', 'links were')} written as an HTML anchor and kept because the run holds ${one(H, 'its address', 'their addresses')}; a link in that form is not counted as linking any authority, and the Word export prints its words only.` : ''
+  const htmlPart = H ? `${H} ${one(H, 'link was', 'links were')} written as an HTML anchor to an address the run holds and ${one(H, 'was', 'were')} rewritten as a Markdown link, judged like any other.` : ''
   const relativePart = R ? `${R} ${one(R, 'link was', 'links were')} reduced to ${one(R, 'its', 'their')} words because ${one(R, 'its destination is a relative path', 'their destinations are relative paths')}, which a published memo has no base address to resolve against. ${one(R, 'It is', 'They are')} not in the lists above.` : ''
   const unlistedWords = M ? `${M} ${one(M, 'citation', 'citations')} in the text ${one(M, 'matches', 'match')} no authority listed for this run's cite-check, so ${one(M, 'it is', 'they are')} not in that count and ${one(M, 'was', 'were')} not checked for a link.` : ''
   if (!nCited && !K && !J && !U && !M && !R && !H) return ''
@@ -4154,6 +4294,37 @@ memo = [checkedText, linkBlock].filter(Boolean).join('\n\n') + '\n'
 // The block's start in a memo (its last "**Links to sources.**" paragraph), for the last pass.
 const blockStartOf = (text) => { const i = text.lastIndexOf('\n**Links to sources.**'); return i >= 0 ? i + 1 : (text.startsWith('**Links to sources.**') ? 0 : -1) }
 // </recount-links: check>
+// <recount-links: hash>
+// The memo's own text, for recount_links.mjs to tell whether a saved memo is this run's (third
+// review): from its first "## " heading (save_memo.py replaces what stands above it) to the start
+// of the "Links to sources" block, trailing spaces dropped. With no "## " heading, from the first
+// line after the "# " title that is neither blank nor a "Label: value" line. memoHashOf gives a hash
+// of that text (FNV-1a in two lanes; no crypto is assumed in the sandbox) and its length; with a
+// length, of that many characters only (a saved memo with no block then also carries the footer).
+const memoBodyOf = (text) => {
+  const t = String(text).replace(/\r\n?/g, '\n')
+  const end = t.lastIndexOf('\n**Links to sources.**')
+  const pre = end >= 0 ? t.slice(0, end) : t
+  let from = pre.search(/^## /m)
+  if (from < 0) {
+    const lines = pre.split('\n')
+    let i = lines.findIndex((l) => l.startsWith('# '))
+    if (i >= 0) { i++; while (i < lines.length && (!lines[i].trim() || /^[A-Z][A-Za-z .'-]{0,40}:\s/.test(lines[i]))) i++ } else i = 0
+    from = lines.slice(0, i).join('\n').length + (i ? 1 : 0)
+  }
+  return pre.slice(Math.min(from, pre.length)).split('\n').map((l) => l.replace(/[ \t]+$/, '')).join('\n').trim()
+}
+const memoHashOf = (text, len) => {
+  const s = len === undefined ? memoBodyOf(text) : memoBodyOf(text).slice(0, len)
+  let h1 = 0x811c9dc5, h2 = 0x4bd1e994
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0
+    h2 = Math.imul(h2 ^ c, 0x01000195) >>> 0
+  }
+  return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0') + ':' + s.length
+}
+// </recount-links: hash>
 
 // Footnotes in order (first live run, 2026-11-30: the memo's notes ran 0, 41, 18, 9, 13, ..., with
 // 3a-3e and 4b-4c beside them, because the Draft labels notes by finding and later passes add
@@ -4330,7 +4501,9 @@ return {
       held: heldList.map((e) => ({ url: e.url, tier: e.tier, citation: noAddr(e.citation) })),
       known: [...surveyed, ...pool, ...readFindings, ...gapFindings].filter((c) => c && c.citation && (localPath(c.url) || c.zoteroKey)).map((c) => ({ citation: noAddr(c.citation), local: localPath(c.url), zotero: !!c.zoteroKey })),
       // What this run's check took out, so a recount still discloses it.
-      prior: { removed: linksRemoved, other: linksOther, relative: linksRelative },
+      prior: { removed: linksRemoved, other: linksOther, relative: linksRelative, html: htmlKept },
+      // The memo as saved, for telling it from another memo or a hand-edited one (third review).
+      memoHash: memoHashOf(memo),
     },
   },
   // What the budget guard saw (1.6.26). Output tokens only: the runtime meters nothing else, and
