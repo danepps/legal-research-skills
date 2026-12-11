@@ -9,7 +9,8 @@ strong presumption that sources in memos are hyperlinked", and "Links are especi
 find cite". No Codex skill changed; the companion Codex version stays **1.7.11**. An independent
 review of the merge by Codex on 2026-12-11 led to the corrections in commits 9398251, b6a8842 and
 fde6e86; a second review by Codex on 2026-12-11, of f66e28e, led to commits 3fe1ad4, d0a27ae,
-0b0672c and f5413cf. No third review has read those.
+0b0672c and f5413cf; Codex's third review read those at 54f7ef2, and its findings led to commits
+bbd3671, 0c9edc7 and the cite-check commit to follow. No fourth review has read those.
 
 What was read before building: the one example memo in the app repository (a resumed run of
 2026-12-04), as counted for the ticket: 54 footnotes, 18 with an address, every one a bare address
@@ -72,45 +73,60 @@ after the citation; no Markdown link; 28 cited authorities in its result.
     inert (`name\@host`), not listed. A definition with an unheld or relative address that a link
     uses is deleted and its uses become their words; one no link uses renders nothing and is not
     counted: deleted when its address is unheld, escaped, never deleted, when its destination is
-    not an address. So lines that only look like a definition ('[Motion]:' then 'Denied.') stay as
-    written: byte for byte inside a paragraph, escaped as a paragraph of their own. Last, the
-    finished memo and block are read again, and anything that would still render as a link and is
-    not a kept, held link is made inert by escaping its syntax, never by deleting words; in the
-    block only the links the code generated are kept. The result's `links.kept` lists every link
-    the finished memo renders. A test renders each test memo with Pandoc's GFM reader (the only
-    GFM renderer at hand) and requires every rendered link to be on that list.
-  - *Credited only when the words leave no doubt.* A held link counts as linking an authority only
-    when its words, with the citation directly after them (a comma or space, then a volume,
-    section sign or parenthetical), name exactly one listed authority: a cite or short form that
-    fits one, a full caption equal to a listed caption ('North Fern v. Pines' is not 'Fern v.
-    Pines'), or a title with the edition agreeing where the text gives one ('(1st ed.)' is not the
-    second edition; '2nd ed.' is '2d ed.'). Party names count only where no caption is written. A
-    caption and a cite that name different authorities, two editions, or a shared name leave a
-    doubt: the link is kept, listed as not tied, and not counted. When the words name a listed
-    authority the address is not held for (held for another source, or only from the question), or
-    give a cite the address's own source does not have, the link is taken out (`other-source`). An
-    HTML anchor's destination is its `href` attribute alone, parsed as an attribute; an anchor with
-    a held address is kept, listed in `links.html` and `counts.linksHtml`, and never counted as
-    linking an authority (the Word export prints its words); one with an unheld or relative address
-    loses its tags and keeps its words. An image whose address the run holds is kept as written,
-    title included, and never counted. A Caselaw Access Project page
-    (`https://static.case.law/us/<vol>/html/<page>-01.html`, lower case) is held only for a listed
-    authority whose U.S. Reports cite a checker confirmed.
-  - *Kept links are rebuilt*: no title; a label that is itself an address becomes the host; a link
-    on a heading line becomes its words. An unheld address: a Markdown link (inline or
+    not an address. An ATX heading holds no definition, and a line with no '|' ends a table. What
+    renders nothing earns nothing and counts nothing: a footnote no rendered text refers to, a
+    table cell beyond the header's width, and an HTML comment, which is taken out; a footnote the
+    body refers to counts wherever its definition stands. Every kept link is rewritten in one
+    form, an inline Markdown link: a reference-style link becomes inline (a held definition left
+    with no use is taken out), an autolink or bare address becomes a link on its host name, and an
+    HTML anchor to a held address becomes a Markdown link judged like any other. Last, a pass that
+    does not depend on that reading (Codex's third review): outside code as the reading finds it,
+    and outside the kept links' own brackets and destinations, every ']' before '(', '[' or ':' (a
+    ']:' only where its '[' starts a line, and not a footnote's), '<' before a letter, '/', '!' or
+    '?', the ':' of 'scheme://', the '.' of 'www.' and an '@' inside an email address is escaped
+    with a backslash, in headings, tables and footnotes alike, so lines that only look like a
+    definition ('[Motion]:' then 'Denied.') read as written; nothing is deleted. In the block only
+    the links the code generated are kept. The result's `links.kept` lists every link the finished
+    memo renders. A test renders each test memo with Pandoc's GFM reader (the only GFM renderer at
+    hand) and requires every rendered link to be on that list and every entry on it to render.
+  - *Credited only when positively established* (Codex's third review). A held link counts as
+    linking an authority only when its words, read without emphasis and signals, equal in full a
+    listed authority's caption, a party name that is its short form, its title, or its citation
+    ('North Fern v. Pines', 'Fern Creek Water District' and 'Lark v. Reed' credit nothing to Fern
+    v. Pines), and the citation read with them starts directly after the link, with nothing but a
+    comma or space between (a parenthetical or other words in between: no citation is read), or
+    is an edition parenthetical after a title. A statute keys on its whole section, subsections
+    included (§ 7(a) is not § 7(b)). Editions are read inside or outside parentheses ('2nd ed.'
+    is '2d ed.'), titles without italics too ('Author, Title, 1st ed. (2000)'), and two records
+    that differ only by edition are two works. A citation after the words that names another
+    authority, two editions, or a name several listed authorities share that the citation after
+    it does not settle leave a doubt: the link is kept, listed as not tied, and not counted. When
+    the words name a listed authority the address is not held for (held for another source, or
+    only from the question), or give a cite the address's own source does not have, the link is
+    taken out (`other-source`). An HTML anchor's destination is its `href` attribute alone,
+    decoded once; one with a held address becomes a Markdown link, judged like any other, and is
+    listed in `links.html` and `counts.linksHtml`; one whose words cannot stand in a link's
+    brackets, or in a heading, becomes its words. One with an unheld or relative address loses
+    its tags and keeps its words. A Markdown image whose address the run holds is kept as
+    written, title included, and never counted; an `<img>` becomes its alt text. A Caselaw Access
+    Project page (`https://static.case.law/us/<vol>/html/<page>-01.html`, lower case) is held
+    only for a listed authority whose U.S. Reports cite a checker confirmed.
+  - *Kept links are rebuilt*: no title; a label that is itself an address becomes the host; a
+    link on a heading line becomes its words. An unheld address: a Markdown link (inline or
     reference-style) or an HTML anchor keeps its words, an autolink or bare address becomes
     "[address removed: not from this run's sources]".
-  - Then each authority the finished memo names in its body is counted linked when a kept link
-    there is tied to it, and otherwise given a reason: no address held, Zotero record only, a local
+  - Then each authority the finished memo's body names is counted linked when a kept link in the
+    body is tied to it, and otherwise given a reason: no address held, Zotero record only, a local
     file, or held and not used (with the link; for a confirmed U.S. Reports cite with no reported
-    address, its Caselaw Access Project page). A citation is cut at a quoting or citing
-    parenthetical or subsequent history before its keys are read, so a parenthetical never merges
-    two authorities; a short form (`101 U.S. at 14`, `411 F.3d at 52`) or a state statute worded
-    differently counts as naming its authority; a case named by its full caption alone counts when
-    no other listed authority shares that caption; two editions or years of one title are two
-    authorities; the Table of Authorities, plain or bold heading, is never the text. Reporter and
-    journal citations in the body that match no listed authority are counted as unlisted (journal
-    cites read with the quotation check's own pattern, so 'Harbor L.J.' and the like count).
+    address, its Caselaw Access Project page). The body is the text before the Table of
+    Authorities (plain or bold heading) that renders, with the footnotes it refers to wherever
+    their definitions stand; text in an HTML comment, an unreferenced footnote or a surplus table
+    cell is not the body. A citation is cut at a quoting or citing parenthetical or subsequent
+    history before its keys are read; a short form (`101 U.S. at 14`, `411 F.3d at 52`) or a
+    state statute worded differently counts as naming its authority; a case named by its full
+    caption alone counts when no other listed authority shares that caption; two editions or
+    years of one title are two authorities. Reporter, journal and section citations in the body
+    that match no listed authority ('Ivy Code § 52', a U.S.C. section) are counted as unlisted.
     Counts are of rendered uses in the finished text, not of definitions.
   - No marker character is ever published (a final guard strips any and logs it); no address or
     link form, HTML included, reaches the block or the result's citations: text the block quotes
@@ -121,8 +137,10 @@ after the citation; no Markdown link; 28 cited authorities in its result.
   words in the replacement, address unchanged. An edit that drops or changes a link's words, or
   begins or ends inside a link, is not applied, whether its find text gives the link's words or
   the link as written (a find that is a link's whole words applies, keeping the link). An edit
-  whose find covers a whole link may not put that link's address on other words or its words on
-  another address; such an edit is refused with that reason.
+  whose find covers a whole link must keep that link, with the same words on the same address,
+  in its replacement (compared against the find's links, so a replacement with no link at all,
+  'the court', is refused); one that moves an address onto other words, or words onto another
+  address, is refused with that reason.
 - **The block.** A 'Links to sources' paragraph, written by code, ends the Limits section (after
   the unapplied-edits note), also when Finalize did not run. It describes the memo as the workflow
   left it. Forms: none when the memo cites nothing and nothing was taken out; the short form ("All
@@ -130,14 +148,17 @@ after the citation; no Markdown link; 28 cited authorities in its result.
   linked and nothing was taken out, untied, unlisted, reduced or kept as an HTML anchor; otherwise
   the general form (the count, the unlisted citations, where the addresses came from, the caveat,
   then the lists: not linked, taken out for another source, taken out as unheld, kept but not
-  tied, kept as HTML anchors and not counted, and the relative links reduced to their words). The
+  tied, written as HTML anchors and rewritten as Markdown links, and the relative links reduced to their words). The
   sentence on where addresses came from appears only when links are kept in the text; a Caselaw
   Access Project link in the block is described as made by the tool from a U.S. Reports cite a
-  checker confirmed. Every form ends its account with "A link is counted as linking an authority
+  checker confirmed. The sentence on where addresses came from names the question when a kept
+  link's address, an HTML anchor's included, came only from the question. Every form ends its account with "A link is counted as linking an authority
   only where its words and the citation after them name that authority alone and the run holds
   the link's address for it; the check does not establish that the page at an address is the
-  right one for the source, or that the address still answers." A removed link, and an unlisted citation, adds a coverage gap, so the run ends
-  `complete_with_limits`; unlinked sources alone do not change the exit state.
+  right one for the source, or that the address still answers." An address taken out as unheld or
+  as another source's, and an unlisted citation, adds a coverage gap, so the run ends
+  `complete_with_limits`; unlinked sources, and relative links reduced to their words, do not
+  change the exit state.
 - **The result** gains `counts.sourcesCited`, `sourcesLinked`, `sourcesUnlinked`, `linksRemoved`,
   `linksUntied`, `citationsUnlisted`, `linksRelative` (numbers) and a top-level `links: {
   unlinked: [{ citation, reason, url }], removed: [{ url, before, reason }], untied: [{ url, words
@@ -145,9 +166,10 @@ after the citation; no Markdown link; 28 cited authorities in its result.
   (its url may be the Caselaw Access Project page of a confirmed U.S. Reports cite) and a removed
   `reason` `unheld` or `other-source` (which covers an address held only from the question); also
   `counts.linksHtml`, `links.html: [{ url, words }]`, `links.kept: [{ kind, url, words }]` (kind
-  link, autolink, ext, html, image or generated), and `links.recheck` (the authorities, every
+  link, image or generated), and `links.recheck` (the authorities, every
   address held, the sources known only as a local file or a Zotero record, and this run's
-  removals) for `recount_links.mjs`.
+  removals, and `memoHash`, a hash of the memo's text from its first "## " heading to
+  the block) for `recount_links.mjs`.
 - **Title (T20 Part B).** The Draft is told that the memo's first line is a level-one heading
   naming its subject, never "Memorandum", with any To/Date/Re block under it, and no link in either.
 - `check_memo_quotes.py` reads a memo with each inline link reduced to its words, and each
@@ -177,23 +199,32 @@ after the citation; no Markdown link; 28 cited authorities in its result.
   written); the `run_linked` fixtures added in this release run once as written.
 - `md2docx.py` writes as a Word hyperlink every form the check can credit: inline links,
   reference-style links (full, collapsed, shortcut; the definition, where a paragraph starts and
-  outside fenced blocks, is not printed), autolinks and bare http(s):// and www. addresses, each
-  to an http or https address on a host with a dot; any other link as its words. An HTML anchor is
-  printed as its words and an image, Markdown or `<img>`, as its alt text, never as a hyperlink (a
-  link around an image keeps its own address). A backslash before punctuation is an escape. A link
-  in a code span (of any number of backticks, beginning on an earlier line of the paragraph too)
-  or a fenced block is printed as written; a link or code span that runs onto the next line joins
-  the two lines. Bold or italic around a link carries into its words and prints no asterisks. A
-  document with no link and no escape converts byte for byte as before.
+  outside fenced and indented code, is not printed), autolinks and bare http(s):// and www.
+  addresses, each to an http or https address on a host with a dot; any other link as its
+  words. A destination, inline or in a definition, is decoded once as Pandoc decodes it: a
+  backslash escape gives its mark, a character reference with its semicolon its character. An
+  HTML anchor is printed as its words and an image, Markdown or `<img>`, as its alt text, never
+  as a hyperlink, and nothing in alt text is read as an address (a link around an image keeps
+  its own address). A backslash before punctuation is an escape. A link in a code span (of any
+  number of backticks, beginning any number of lines earlier in the paragraph), a fenced block
+  or an indented code block (not a list item's continuation) is printed as written; a link or
+  code span that runs across lines joins those lines. Bold or italic around a link carries into
+  its words and prints no asterisks. A test checks that one document with no link converts byte
+  for byte as 1.6.43's converter did; that does not hold for every document (lines a code span
+  runs across are joined, for one).
 - `SKILL.md`: the links rule for hand edits and rescue agents; a delivery step that reports the
   link counts (`linksHtml` included) and offers removed and unused addresses to the user, never
-  adding or removing a link by hand; `recount_links.mjs`, which reruns the workflow's own link
-  check on the saved memo after a hand edit that adds or removes a citation or a link and prints
-  the new block (and the whole memo, if the check changed its text), and, without
-  `links.recheck` (an output file from before this change), a line in the memo saying its counts
-  predate the edit; and the title rule.
-- Tests: `test_workflow_pipeline.py` 374 checks (a Pandoc property check on every links-spec run,
-  skipped without pandoc), `test_md2docx.py` 38, `test_check_memo_quotes.py` 1121.
+  adding or removing a link by hand; `recount_links.mjs <output> <memo> --edited`, which reruns the workflow's own link check on the
+  saved memo after a hand edit that adds or removes a citation or a link and prints the new block
+  (and the whole memo, if the check changed its text). It refuses (exit 3) a memo that is not this
+  run's: one whose text differs from the run's hash without `--edited`, or one that does not carry
+  the run's block word for word, even with `--edited`. Everything after the block is checked and
+  counted as memo text. After a hand edit the block gives the count of what the run's own check
+  took out but does not list it, since that list described the memo before the edit. Without
+  `links.recheck` (exit 2), a line in the memo says its counts predate the edit; and the title rule.
+- Tests: `test_workflow_pipeline.py` 407 checks (a Pandoc property check on every links-spec
+  run in both directions, skipped without pandoc; Codex's third-review inputs; the recount's
+  refusals and text after the block), `test_md2docx.py` 45, `test_check_memo_quotes.py` 1121.
 
 What it does not establish: that an address is the right page for the source it is attached to,
 or that it still answers. It establishes that each kept address was reported by an agent of the
@@ -203,10 +234,12 @@ words and the citation after them name; and it counts the authorities the Draft 
 memo's body still names them, plus the citations it names that the Draft did not declare. Not
 tested against a live run.
 
-Left as they are after Codex's reviews. Memos: a held HTML anchor keeps any address in its other
-attributes (it renders nothing); deleting a definition inside a block quote can leave an empty
-quote line; the Word export prints an image as its alt text, so a kept image's title does not
-reach Word; the rendering was checked with Pandoc's GFM reader only. Find a Cite: a bare host
+Left as they are after Codex's reviews. Memos: deleting a definition inside a block quote can leave
+an empty quote line; the Word export prints an image as its alt text, so a kept image's title does
+not reach Word; an HTML comment is taken out rather than escaped (it renders nothing); a held HTML
+anchor's other attributes go when it is rewritten as a Markdown link; the rendering was checked
+with Pandoc's GFM reader only, and the property test leaves out Pandoc's own footnote links (#fn,
+#fnref). Find a Cite: a bare host
 name in an agent's words, with or without a path, is left as text, because no reader links it;
 the search result's address is refused whenever identity is not shown, including a searched title
 without its leading article, a subtitle on one side only, an edition on one side only, a case name
