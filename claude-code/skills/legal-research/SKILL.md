@@ -425,23 +425,35 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   automatically' note from the end of the Limits section. One of them may be the caveat on an
   authority that failed verification, so do not deliver with any outstanding.
 - **Say how many sources are linked (1.6.44).** Read `counts.sourcesLinked`, `counts.sourcesCited`,
-  `counts.linksRemoved`, `counts.linksUntied` and `counts.citationsUnlisted`, and give the first
-  two in the delivery message ('L of N cited authorities linked'), with the unlisted count if it is
-  not 0. If `links.removed` is not empty, say so first: each entry is an address code took out of
-  the memo, with its `reason`: `unheld` (no agent of the run reported it) or `other-source` (the run
-  holds it for a different source than the one the link's words name). An inline link kept its
-  words; any other form became '[address removed: not from this run's sources]'. For each one,
-  either find the source's real page yourself (one bounded lookup) and link it with Edit, or leave
-  it removed. `links.untied` lists links that were kept but that code could not tie to a listed
-  source (on a short form, Id., or ordinary words); check each points at what its words name. If
-  `links.unlinked` has an entry whose `reason` is `not-used`, the run holds an address for that
-  source and the text did not use it: add the link with Edit on the source's first full citation,
-  using the entry's `url`. The 'Links to sources' block at the end of Limits is written by code and
-  describes the memo as the workflow left it; leave its numbers alone, and if you added or removed
-  links by hand, say so in the delivery message, since the block does not reflect those edits.
-  What code checks: inline links and images, reference definitions, autolinks of any scheme, bare
-  addresses (any `scheme://`, `www.`, `mailto:`, `javascript:` and the like) and HTML `href`/`src`
-  values, outside code spans and fenced blocks. It does not check a schemeless address in plain
+  `counts.linksRemoved`, `counts.linksUntied`, `counts.citationsUnlisted` and
+  `counts.linksRelative`, and give the first two in the delivery message ('L of N cited authorities
+  linked'), with the unlisted count if it is not 0. If `links.removed` is not empty, say so first:
+  each entry is an address code took out of the memo, with its `reason`: `unheld` (no agent of the
+  run reported it) or `other-source` (the link's words name a listed source the run does not hold
+  the address for: it holds it for another source, or only because the question gave it). An
+  inline link or an HTML tag kept its words; any other form became '[address removed: not from this
+  run's sources]'. `links.untied` lists links that were kept but that code could not tie to a
+  listed source (on a short form, Id., ordinary words, or a party name two listed cases share).
+  `links.unlinked` entries with `reason` `not-used` give an address the run holds for that source
+  that the text did not use (for a confirmed U.S. Reports cite with no other address, its Caselaw
+  Access Project page).
+  **Do not add, remove or change links in the saved memo by hand.** The 'Links to sources' block
+  at the end of Limits is written by code and describes the memo as the workflow left it, and no
+  script re-runs that check on an edited file, so a link added or removed by hand leaves the block
+  wrong. Instead, in the delivery message, list the `not-used` addresses (and any page you found
+  for a removed link with one bounded lookup) for the user to add if they want them, and name any
+  untied link whose words it does not match. Unapplied edits (above) are applied as written; if one
+  would change a link, leave it and say so.
+  What code checks, outside code spans (of any number of backticks) and fenced blocks: inline
+  links; reference-style links, each judged by the words a reader clicks, with definitions whose
+  destination or title is on the next line; autolinks of any scheme; bare addresses (any
+  `scheme://`, `www.`, `mailto:`, `javascript:` and the like, ending at a table-cell pipe); and HTML
+  tags with an address attribute, an `<a>` judged by its words, and any tag with an unheld or
+  relative address removed whole (an `img` leaves its alt text). A relative destination (a path
+  with no host) becomes its words and is counted in `linksRelative`, not listed as an address. An
+  image is never counted as linking its source. A link ties to a source by a cite, a short form, a
+  full caption or a title (a title two listed editions share, with the edition or year); a party
+  name two listed cases share decides nothing. It does not check a schemeless address in plain
   text or a bare email address, and it does not establish that a kept page is the right one.
 - **Say how Finalize ran** in `Production details`: the Finalize model, and whether the
   session-model call-in ran, was not needed, or failed (`finalize.callIn`). If it reads `failed`

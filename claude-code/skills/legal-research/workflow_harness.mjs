@@ -104,7 +104,8 @@
 //                  LINKS_SPEC environment variable (1.6.44 review): memo, cites (a citation, or an
 //                  object merged into the entry), readUrls ({ 'v1-0': url }), verdictUrls
 //                  ({ text in the checker's line: url }), unverified ([text in the checker's line]:
-//                  that verdict is 'unverified'), toa, edits, limits
+//                  that verdict is 'unverified'), surveyUrls ({ 'v1-0': url }: what the survey
+//                  agent reports), toa, edits, limits
 import fs from 'node:fs'
 const [,, wfPath, scenario = 'baseline', spent0 = '0', extra = '{}'] = process.argv
 const has = (name) => scenario.split('+').includes(name)
@@ -239,7 +240,8 @@ async function agent(prompt, opts) {
     const v = L.split(':')[1]
     if (has('dead-survey') && v === 'v1') return null
     const extra = has('links-reasons') && v === 'v4' ? [{ kind: 'article', citation: ZOTERO_ITEM, zoteroKey: 'ABCD1234', url: '', why: 'w', authority: 'low' }, { kind: 'other', citation: LOCAL_ITEM, url: '/Users/someone/Research/remedies-notes.md', why: 'w', authority: 'low' }] : []
-    return { candidates: [...Array.from({ length: 10 }, (_, i) => ({ kind: 'case', citation: candidate(v, i), url: 'https://example.org/' + v + i, why: 'w', authority: 'high' })), ...extra] }
+    const surveyUrl = (i) => (SPEC && SPEC.surveyUrls && `${v}-${i}` in SPEC.surveyUrls ? SPEC.surveyUrls[`${v}-${i}`] : 'https://example.org/' + v + i)
+    return { candidates: [...Array.from({ length: 10 }, (_, i) => ({ kind: 'case', citation: candidate(v, i), url: surveyUrl(i), why: 'w', authority: 'high' })), ...extra] }
   }
   if (L === 'triage') {
     triagePrompt = prompt
@@ -321,6 +323,9 @@ async function agent(prompt, opts) {
     repairPrompt = prompt
     if (has('edit-unfixable')) return { edits: [{ find: 'is to the same affect, again.', replace: 'X', why: 'caveat Gamma' }] }
     if (has('edit-ambiguous')) return { edits: [{ find: 'The rule is settled.', replace: 'The rule appears settled in the cases reviewed.', all: true, why: 'quantifier' }] }
+    // links-spec: the repair restates the spec's own edits unchanged, so an edit refused by the
+    // first round is refused again for the same reason and reaches unappliedEdits as written.
+    if (SPEC) return { edits: (SPEC.edits || []).filter((e) => prompt.includes(e.find)) }
     return { edits: [{ find: 'is to the same effect.', replace: 'is reportedly to the same effect.', why: 'caveat Gamma' }] }
   }
   if (L.startsWith('refute')) {

@@ -109,6 +109,19 @@ for addr in ("https://localhost/x", "https://nodot/y", "https://intranet:8080/z"
 doc, rels, err = convert("See [words](https://example.org/w “a curly title”) here.\n")
 check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://example.org/w"] and "curly" not in text_of(doc), "(B9) a title in curly quotation marks is a title")
 
+print("the Codex review of 62ca9cd (18)")
+doc, rels, err = convert("A ``code with a ` tick and [Index](https://archive.example/index)`` here, then [After](https://example.org/after).\n")
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://example.org/after"] and "[Index](https://archive.example/index)" in text_of(doc),
+      "(18) a link in a code span opened by two backticks, holding one, is printed as written; a link after it is a hyperlink (%s)" % links_of(doc, rels))
+doc, rels, err = convert("A \\`[Esc](https://example.org/esc)` x.\n")
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://example.org/esc"], "(18) an escaped backtick opens no code span (%s)" % links_of(doc, rels))
+doc, rels, err = convert("See [the long\nlabel](https://archive.example/two) here.\nA next line.\n\n- an item [split\n  words](https://archive.example/three)\n")
+check(doc is not None and links_of(doc, rels) == [("the long label", "https://archive.example/two", "External"), ("split words", "https://archive.example/three", "External")]
+      and "A next line." in text_of(doc) and len(ET.fromstring(doc).findall(".//" + W + "p")) == 3,
+      "(18) a link whose words wrap onto the next line is a hyperlink, and only those two lines are joined (%s)" % links_of(doc, rels))
+doc, rels, err = convert("See [half\n\nlabel](https://archive.example/no) here.\n")
+check(doc is not None and links_of(doc, rels) == [], "(18) a blank line ends the paragraph: no link across it")
+
 print("a document with no link is unchanged")
 MD = "# Venue for Claims\n\nThe rule is **settled** in *Alpha v. Beta*, 500 U.S. 1 (1991).[^1]\n\n- a `code` item\n1. numbered\n\n> quoted\n\n---\n\n[^1]: *Id.* at 2; see snake_case_word and a [bracket] (paren) and [sic](1990).\n"
 check(hashlib.sha256(md2docx.build(MD, "Title").encode()).hexdigest() == "4d37ce801fb37e26b0bc8a25819052cbbd3e9374675482026d3f18fae80b2365",

@@ -4,8 +4,10 @@ Handles: #/##/### headings, **bold**, *italic*, `code`, bullet & numbered lists,
 blockquotes, horizontal rules, and [^n]-style footnote markers/defs (rendered inline).
 An inline link [text](https://...) becomes a real Word hyperlink when its address is an http or
 https address with a host, no user name or password, and no white space or control character
-(1.6.44); a link with any other address is written as its text alone. A document with no link
-gives the same document.xml and relationships part as before.
+(1.6.44); a link with any other address is written as its text alone. A link in a code span (of
+any number of backticks) or a fenced block is printed as written; a link whose words run onto the
+next line of a paragraph joins the two lines into one. A document with no link gives the same
+document.xml and relationships part as before.
 Usage: python3 md2docx.py input.md output.docx ["Document Title"]
 """
 import sys, re, zipfile, html
@@ -20,7 +22,6 @@ LINK = re.compile(r'!?\[(?!\^)((?:[^\[\]\n]|\[[^\[\]\n]*\](?!\())*)\]\(\s*(<[^<>
 LINK_DEST = re.compile(r'^(?:[A-Za-z][A-Za-z0-9+.\-]*:|/|#|\.\.?/)')
 # A host name with at least one dot, as the workflow requires (1.6.44 review).
 HOST = re.compile(r'^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.?(?::\d{1,5})?$')
-CODE_SPAN = re.compile(r'`[^`]+?`')  # the code spans _runs() writes in code type
 LINK_MARK = re.compile('(\\d+)')
 LINKS = []  # (relationship id, address) of the hyperlinks in the document being built
 
@@ -36,6 +37,32 @@ def web_address(u):
         return None
     return u
 
+def code_spans(text):
+    """The code spans of one line, as CommonMark reads them (1.6.44 review): a run of n backticks
+    opens a span that the next run of exactly n closes, so ``a ` b`` is one span; a backtick after
+    an odd number of backslashes is text, and the rest of its run may open a span. The same rule
+    the workflow's link check uses. [start, end) pairs."""
+    out = []
+    found = [[m.start(), len(m.group())] for m in re.finditer(r'`+', text)]
+    a = 0
+    while a < len(found):
+        i, n = found[a]
+        k = i - 1
+        while k >= 0 and text[k] == '\\':
+            k -= 1
+        if (i - 1 - k) % 2 == 1:
+            i, n = i + 1, n - 1
+        b = a + 1
+        if n:
+            while b < len(found) and found[b][1] != n:
+                b += 1
+            if b < len(found):
+                out.append((i, found[b][0] + n))
+                a = b + 1
+                continue
+        a += 1
+    return out
+
 def runs(text, nolink=False):
     """Convert inline markdown to a list of w:r run XML strings. A link inside a code span, or in
     a line of a fenced code block (nolink), is written as it stands, never as a hyperlink. Each
@@ -43,7 +70,7 @@ def runs(text, nolink=False):
     the link's words and leaves no asterisks."""
     found = []
     if not nolink:
-        code = [m.span() for m in CODE_SPAN.finditer(text)]
+        code = code_spans(text)
         for m in LINK.finditer(text):
             if any(a <= m.start() < b for a, b in code):
                 continue
@@ -117,6 +144,17 @@ def para(text, style=None, ind=False, nolink=False):
     ppr += '</w:pPr>'
     return f'<w:p>{ppr}{runs(text, nolink)}</w:p>'
 
+BLOCK_START = re.compile(r'^(?:#{1,6}\s|>\s?|[-*+]\s|\d+[.)]\s|(?:\*\*\*|---|___)\s*$|`{3,}|~{3,}|\[\^[^\]]*\]:)')
+
+def joins_link(s, nxt):
+    """Whether a link starts on line s and ends on the next line nxt, which continues the paragraph
+    (not blank, not a heading, list item, quotation, rule, fence or footnote)."""
+    t = nxt.strip()
+    if not t or BLOCK_START.match(t) or not s.strip():
+        return False
+    joined = s + ' ' + t
+    return any(m.start() < len(s) < m.end() for m in LINK.finditer(joined))
+
 def convert(md):
     body = []
     lines = md.split('\n')
@@ -136,6 +174,12 @@ def convert(md):
             fence, nl = None, False
         else:
             nl = fence is not None
+        # A link whose words run onto the next line of the paragraph (1.6.44 review): the two lines
+        # are read as one, joined by a space, so the link becomes a hyperlink. Only then; any other
+        # line break is laid out as before.
+        while not nl and fence is None and i + 1 < len(lines) and joins_link(s, lines[i + 1]):
+            s = s + ' ' + lines[i + 1].strip()
+            i += 1
         if s.startswith('### '):
             body.append(para(s[4:], 'Heading3', nolink=nl))
         elif s.startswith('## '):
