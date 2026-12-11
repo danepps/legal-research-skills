@@ -20,7 +20,11 @@ Drives scripts/workflow_harness.mjs and asserts that:
   * the Zotero instruction follows zoteroServer; models follow the legal-research constants,
     except that the scholarship sweep runs on Sonnet;
   * a lane whose sweep finds fewer than two usable candidates gets one wider second sweep, whose
-    repeats are merged and whose failure is a limit; a "nothing found" note is never a candidate.
+    repeats are merged and whose failure is a limit; a "nothing found" note is never a candidate;
+  * every cite has a Source line (T22 Part A): code picks the link (text read, record, DOI, search
+    address) and checks it, refuses what is not a usable web address and says why, escapes it,
+    adds a Record line when both addresses are held, keeps the citation line plain, takes
+    addresses out of agents' own words, and counts linked and unlinked cites.
 Skipped without node.
 """
 from __future__ import annotations
@@ -373,7 +377,320 @@ check(len(r["labels"]) <= 12 and r["calls"].get("widen:cases") == 1 and r["calls
       "both lanes widened and every verifier dying still fits the cap (%d starts)" % len(r["labels"]))
 
 # ---------------------------------------------------------------------------------------
+print("links: code chooses the address, checks it, and says what it is (T22 Part A)")
+TXT = "https://static.case.law/us/485/html/0058-01.html"
+REC = "https://www.courtlistener.com/opinion/111/alpha-v-beta/"
+SRC = "   - Source: "
+NOT_WEB = SRC + "no link. The address returned for this source was not a web address."
+NONE_RET = SRC + "no link. The checking agent returned no web address for this source."
+SEARCH_PAGE = SRC + "no link. The address returned for this source was a page of search results, not the source."
+
+
+def lines_of(out, prefix):
+    return [ln for ln in out["entry"].split("\n") if ln.startswith(prefix)]
+
+
+def one_case(v, url="https://example.org/alpha"):
+    c = cand(cc(A), url=url)
+    return run({"args": args(authorityType="cases"), "search": {"cases": [c]}, "verify": {c["citation"]: v}})["out"]
+
+
+ART = "Avery Cole & Robin Hart, Synthetic Title of the Article, 12 Example L. Rev. 100 (1990)"
+
+
+def one_article(cand_url="", **kw):
+    c = cand(ART, kind="article", url=cand_url)
+    v = varticle("Avery Cole & Robin Hart", "Synthetic Title of the Article", "12", "Example L. Rev.", "100", "1990", **kw)
+    return run({"args": args(authorityType="scholarship"), "search": {"scholarship": [c]}, "verify": {ART: v}})["out"]
+
+
+# 1. text read, with a different record page kept as a second link
+out = one_case(vcase(*A, url="", textUrl=TXT, recordUrl=REC))
+ln = out["entry"].split("\n")
+i = ln.index(SRC + "[static.case.law](%s) (the text this run read)" % TXT) if SRC + "[static.case.law](%s) (the text this run read)" % TXT in ln else -1
+check(i > 0 and ln[i + 1] == "   - Record: [courtlistener.com](%s)" % REC, "text read: Source line with the host as its text, then the Record line")
+lk = out["cites"][0]["link"]
+check(lk["kind"] == "text" and out["cites"][0]["url"] == TXT and lk["url"] == TXT and lk["host"] == "static.case.law" and lk["recordUrl"] == REC,
+      "cites[0].link is {kind text, url, host, recordUrl} and url is the text address (%s)" % lk)
+check(ln[i - 1].startswith("1. *Alpha v. Beta*, 485 U.S. 58, 62 (1988)") and "http" not in ln[i - 1] and "](" not in ln[i - 1],
+      "the citation line above it is plain")
+out = one_case(vcase(*A, url="", textUrl=TXT, recordUrl=TXT.replace("static.case.law", "STATIC.case.law") + "/"))
+check(not lines_of(out, "   - Record:") and out["cites"][0]["link"]["recordUrl"] == "", "a record address that is the text address (host case, final slash) is not repeated")
+
+# 2. record only, DOI only, search address only; and the order of preference
+out = one_case(vcase(*A, opened=False, url="", recordUrl=REC))
+check(lines_of(out, SRC) == [SRC + "[courtlistener.com](%s) (the record that confirmed the citation; this run did not open the text)" % REC]
+      and out["cites"][0]["link"]["kind"] == "record", "not opened, record only: kind record and its words")
+out = one_case(vcase(*A, url="", recordUrl=REC), url="")
+check(lines_of(out, SRC) == [SRC + "[courtlistener.com](%s) (the record that confirmed the citation; no usable address was returned for the text this run read)" % REC],
+      "opened, but no text address: the record, without saying the text was not opened")
+out = one_article(opened=False, url="", doi="10.1234/synthetic")
+check(lines_of(out, SRC) == [SRC + "[doi.org](https://doi.org/10.1234/synthetic) (the article's DOI; this run did not open the text)"]
+      and out["cites"][0]["link"]["kind"] == "doi" and out["cites"][0]["url"] == "https://doi.org/10.1234/synthetic", "DOI only: kind doi, https://doi.org/<DOI>")
+for given in ("doi:10.1234/synthetic", "https://doi.org/10.1234/synthetic", "http://dx.doi.org/10.1234/synthetic"):
+    check(one_article(opened=False, url="", doi=given)["cites"][0]["url"] == "https://doi.org/10.1234/synthetic", "a DOI given as %s is reduced to the DOI" % given)
+out = one_case(vcase(*A, opened=False, url=""), url="https://example.org/alpha")
+check(lines_of(out, SRC) == [SRC + "[example.org](https://example.org/alpha) (the address a search gave; this run did not open it)"]
+      and out["cites"][0]["link"]["kind"] == "search", "nothing from the checking agent: the search candidate's address, kind search")
+out = one_case(vcase(*A, url="https://example.org/u", textUrl=TXT, recordUrl=REC))
+check(out["cites"][0]["link"]["kind"] == "text" and out["cites"][0]["url"] == TXT, "order: textUrl before url, recordUrl and the candidate")
+out = one_case(vcase(*A, opened=False, url="https://example.org/u", recordUrl=REC))
+check(out["cites"][0]["link"]["kind"] == "record" and out["cites"][0]["url"] == REC, "order: recordUrl before url when not opened")
+out = one_article(cand_url="https://repo.example.edu/cand", opened=False, url="", doi="10.1234/synthetic")
+check(out["cites"][0]["link"]["kind"] == "doi", "order: the DOI before the search candidate's address")
+out = one_case(vcase(*A, opened=False, url="", doi="10.1234/case"), url="")
+check(out["cites"][0]["link"]["kind"] == "none", "a DOI is not used for a case")
+out = one_case(vcase("Alpha v. Beta", "486 U.S. 70", "1988", opened=False, url=""), url="https://example.org/alpha")
+check(lines_of(out, SRC) == [SRC + "no link. The only address held is a search result for a citation that does not match the one verified."]
+      and out["cites"][0]["link"]["reason"] == "other_citation" and "example.org/alpha" not in out["entry"],
+      "a search address for a citation the checking agent corrected is not used")
+out = one_case(vcase("Alpha v. Beta", "486 U.S. 70", "1988", opened=False, url="", recordUrl=REC), url="https://example.org/alpha")
+check(out["cites"][0]["link"]["kind"] == "record", "the checking agent's own record address still is")
+
+# 3. no address anywhere
+out = one_case(vcase(*A, url=""), url="")
+check(lines_of(out, SRC) == [NONE_RET] and out["cites"][0]["link"]["kind"] == "none" and out["cites"][0]["url"] == ""
+      and out["counts"]["unlinked"] == 1 and out["counts"]["linked"] == 0, "no address: the 'no link' line, kind none, url empty, unlinked 1")
+check(out["cites"][0]["link"]["reason"] == "none_returned" and one_case(vcase(*A))["cites"][0]["link"]["reason"] == ""
+      and one_case(vcase(*A, url="", textUrl="file:///x"), url="")["cites"][0]["link"]["reason"] == "not_web_address"
+      and one_case(vcase(*A, opened=False, url=""), url="https://www.google.com/search?q=a")["cites"][0]["link"]["reason"] == "search_page"
+      and one_case(vcase(*A, opened=False, url="", textUrl=TXT), url="")["cites"][0]["link"]["reason"] == "unopened_text",
+      "link.reason gives the code for each wording, and is empty for a linked cite")
+
+# 4. an older answer with only url
+out = one_case(vcase(*A))
+check(out["cites"][0]["link"]["kind"] == "text" and out["cites"][0]["url"] == "https://static.case.law/x", "only url, opened: kind text")
+out = one_case(vcase(*A, opened=False))
+check(out["cites"][0]["link"]["kind"] == "record" and "(the record that confirmed the citation; this run did not open the text)" in out["entry"],
+      "only url, not opened: kind record")
+
+# 5. refused addresses
+BAD = ["file:///x", "/Users/x/a.pdf", "C:\\x\\a.pdf", "zotero://select/items/ABC", "javascript:alert(1)", "ftp://example.org/a",
+       "https://user:pw@example.org/a", "https://user@example.org/a", "https://www.courtlistener.com/api/rest/v4/clusters/1/",
+       "https://example.org/a b", "https://example.org/a\u0007b", "https://example.org/a\u200bb", "https://example.org/a\tb",
+       "https://example.org/<b>", 'https://example.org/a"b', "https://example.org/a\\b", "https://example.org/a`b`",
+       "http://localhost/a", "http://127.0.0.1/a", "https://", "https:///a", "https://exa_mple.org/a", "example.org/a",
+       "https://example.org/" + "a" * 2000]
+for bad in BAD:
+    out = one_case(vcase(*A, url="", textUrl=bad), url="")
+    check(lines_of(out, SRC) == [NOT_WEB] and out["cites"][0]["link"]["kind"] == "none" and out["cites"][0]["url"] == ""
+          and bad not in out["entry"] and bad not in json.dumps(out["cites"][0]["link"]), "refused, and not echoed: %r" % bad[:60])
+out = one_article(opened=False, url="", doi="not-a-doi")
+check(lines_of(out, SRC) == [NOT_WEB], "refused: a doi of not-a-doi")
+for bad, why in (("https://user:pw@example.org/a", "a user name or password in the address"), ("/Users/x/a.pdf", "a local file path"),
+                 ("https://example.org/a b", "white space or a control character"), ("zotero://select/items/ABC", "not an http or https address"),
+                 ("https://example.org/<b>", "a character that would break a Markdown link"), ("http://localhost/a", "no valid host name")):
+    got = one_case(vcase(*A, url="", textUrl=bad), url="")["cites"][0]["link"]["refused"]
+    check(got == [{"field": "textUrl", "why": why}], "the refusal names the rule: %s (%s)" % (why, got))
+for page in ("https://www.google.com/search?q=alpha", "https://scholar.google.com/scholar?q=alpha", "https://www.courtlistener.com/?q=alpha",
+             "https://papers.ssrn.com/sol3/results.cfm?txtKey_Words=x", "https://www.bing.com/search?q=x", "https://duckduckgo.com/?q=x",
+             "https://heinonline.org/HOL/LuceneSearch?terms=x"):
+    out = one_case(vcase(*A, opened=False, url=""), url=page)
+    check(lines_of(out, SRC) == [SEARCH_PAGE] and page not in out["entry"], "a search-results page is not presented as the source: %s" % page)
+for fine in ("https://scholar.google.com/scholar_case?case=123", "https://books.google.com/books?id=x",
+             "https://www.courtlistener.com/opinion/1/alpha/", "https://example.org/a?q=1", "http://example.gov:8080/a"):
+    out = one_case(vcase(*A, opened=False, url=""), url=fine)
+    check(out["cites"][0]["link"]["kind"] == "search" and out["cites"][0]["url"] == fine, "not refused: %s" % fine)
+out = one_case(vcase(*A, url="", textUrl="file:///x", recordUrl=REC), url="")
+lk = out["cites"][0]["link"]
+check(lk["kind"] == "record" and lk["refused"] == [{"field": "textUrl", "why": "a local file path"}] and "file:" not in out["entry"],
+      "a refused text address falls through to the record, and the refusal is recorded without the address (%s)" % lk["refused"])
+out = one_case(vcase(*A, opened=False, url="", textUrl=TXT), url="")
+check(lines_of(out, SRC) == [SRC + "no link. The only address returned was for a text the checking agent did not report opening."]
+      and TXT not in out["entry"], "a text address for a text not opened is not shown as the text read")
+
+# 6. escaping
+P = "https://example.org/wiki/Alpha_(case)[1]"
+out = one_case(vcase(*A, url="", textUrl=P), url="")
+src = lines_of(out, SRC)[0]
+check(src == SRC + "[example.org](https://example.org/wiki/Alpha_%28case%29%5B1%5D) (the text this run read)", "( ) [ ] in the address are percent-encoded (%s)" % src)
+EVIL = "https://example.org/a)[click](https://evil.example/)"
+out = one_case(vcase(*A, url="", textUrl=EVIL), url="")
+src = lines_of(out, SRC)[0]
+check(src.count("](") == 1 and re.fullmatch(r"   - Source: \[example\.org\]\([^()\[\]\s]+\) \(the text this run read\)", src) is not None,
+      "a crafted address stays one link and cannot open another (%s)" % src)
+out = one_case(vcase(*A, url="", textUrl="HTTPS://WWW.Example.ORG/A"), url="")
+check(lines_of(out, SRC)[0] == SRC + "[example.org](HTTPS://WWW.Example.ORG/A) (the text this run read)", "the link text is the host, lower-cased, without www.")
+
+# 7. addresses in an agent's free text and in citation fields do not reach the entry
+v = vcase(*A, fit="Canonical cite; see https://evil.example/x for more.", treatment="No negative treatment (www.evil.example/y).",
+          paraphrase="holding that [the rule](https://evil.example/z) applies", basis="opened <https://evil.example/w>",
+          caseName="Alpha v. Beta https://evil.example/c")
+out = one_case(v)
+e = out["entry"]
+check("evil.example" not in e and "](" not in e.replace(lines_of(out, SRC)[0], ""), "no address or Markdown link from fit, treatment, paraphrase, basis or caseName")
+check("Fit: Canonical cite; see for more." in e and "Treatment: No negative treatment." in e and "(holding that the rule applies)." in e,
+      "the words around a removed address stay (%s)" % [ln for ln in e.split("\n") if "Fit:" in ln or "Treatment:" in ln])
+check(out["cites"][0]["citation"] == "*Alpha v. Beta*, 485 U.S. 58, 62 (1988)", "an address in caseName is taken out of the citation")
+QW = "the rule is stated at https://evil.example/q in full"
+out = one_case(vcase(*A, quote=QW, rc=receipt(QW)))
+check(out["cites"][0]["support"]["type"] == "paraphrase" and "web address" in out["cites"][0]["quotationCheck"] and "evil.example" not in out["entry"],
+      "a quotation with an address in it is not shipped")
+OTHER = "Example Agency, Synthetic Report"
+r = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(OTHER, kind="other", url="")]},
+         "verify": {OTHER: {"exists": True, "kind": "other", "citationText": "Example Agency, Synthetic Report 4 (2020), https://example.gov/report",
+                            "opened": True, "textUrl": "https://example.gov/report", "pincite": "4", "pinciteSeen": True,
+                            "supports": "squarely", "paraphrase": "reporting the rule", "fit": "agency report", "basis": "opened the report",
+                            "opinionPart": "n/a"}}})
+c0 = r["out"]["cites"][0]
+check(c0["citation"] == "Example Agency, Synthetic Report 4 (2020)" and lines_of(r["out"], SRC) == [SRC + "[example.gov](https://example.gov/report) (the text this run read)"],
+      "a web source's citationText loses its URL; the link is on the Source line (%s)" % c0["citation"])
+r = run({"args": args(), "scope": {"authorityType": "cases", "reason": "doctrine, as at https://evil.example/s shows"}, "search": {"cases": []}})
+check("evil.example" not in r["out"]["authorityTypeBasis"] and "evil.example" not in r["out"]["entry"], "an address in the classifier's reason is taken out")
+
+# 8. counts and the Checked line
+plan = {"args": args(authorityType="cases"), "search": {"cases": [cand(cc(A)), cand(cc(B), url="")]},
+        "verify": {cc(A): vcase(*A), cc(B): vcase(*B, url="", pin="5")}}
+out = run(plan)["out"]
+check(out["counts"]["linked"] == 1 and out["counts"]["unlinked"] == 1 and out["counts"]["delivered"] == 2, "counts: linked 1, unlinked 1 (%s)" % out["counts"])
+check("dropped. 1 of 2 cites carry a link to the source. Open-web sources only" in out["entry"], "the Checked line gives the same numbers")
+check("0 dropped. 1 of 1 cite carries a link to the source." in one_case(vcase(*A))["entry"], "one cite: singular")
+r = run({"args": args(authorityType="cases"), "search": {"cases": []}})
+check("carry a link" not in r["out"]["entry"] and "carries a link" not in r["out"]["entry"] and r["out"]["counts"]["linked"] == 0
+      and r["out"]["counts"]["unlinked"] == 0, "no cites: no link clause, counts 0")
+check(all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in out["counts"].values()), "every count is a number (the app requires it)")
+
+# ---------------------------------------------------------------------------------------
+print("review of T22 Part A: every printed field, reassembled addresses, markup, hosts, the API (A1-A5)")
+# The entry prints these agent fields (the audit is in the workflow beside CITATION_FIELDS).
+# Each payload goes into all of them at once, in a case, an article, a book and an 'other'
+# source; nothing from a payload may reach the entry as an address, a link or a line of its own.
+PAYLOADS = ["https://evil.example/p1", "[x](https://evil.example/p2)", "see https www.a.example ://evil.example/p3",
+            "www www.a.example .evil.example/p4", '<a href="https://evil.example/p5">here</a>', "write clerk@evil.example now",
+            "see //evil.example/p7 now", "see [r][1] now\n[1]: https://evil.example/p8", "x\n\n# Heading\n[y](https://evil.example/p9)",
+            "<img src=//evil.example/p10>", "HTTPS://EVIL.EXAMPLE/P11", "see https:\\/\\/evil.example/p12", "see \\[z\\](https://evil.example/p13)",
+            "see [w] [w2][3]\r\n[3]: <https://evil.example/p14>", "hthttps://a.example/tps://evil.example/p15"]
+ALLOWED = re.compile(r"^(?:$|\d+\. |   - (?:Source|Record|Student note|Fit|Verification|The parenthetical|Treatment|Signal)|\*\*Gaps:\*\* |"
+                     r"\*\*Limits of this run:\*\* |\*Authority type: |\*Breadth: |\*Checked: |No authority could be verified)")
+
+
+def fed(payload):
+    p = " " + payload
+    outs = []
+    cv = vcase("Alpha v. Beta" + p, "485 U.S. 58" + p, "1988" + p, pin="62" + p, supports="partially", opinionPart="dissent",
+               opinionAuthor="Smith" + p, subsequentHistory="aff'd" + p, paraphrase="holding that" + p, fit="canonical" + p,
+               basis="opened" + p, treatment="none found" + p, shortfall="narrower" + p, quote="the rule" + p, rc=receipt("the rule" + p),
+               url="", textUrl="https://good.example/t")
+    r = run({"args": args(), "scope": {"authorityType": "cases", "reason": "doctrine" + p}, "search": {"cases": [cand(cc(A))]},
+             "verify": {cc(A): cv}})
+    outs.append(r["out"])
+    sv = dict(varticle("Avery Cole" + p, "Synthetic Title" + p, "12" + p, "Example L. Rev." + p, "100" + p, "1990" + p, pin="104" + p,
+                       paraphrase="arguing that" + p, fit="leading" + p, basis="opened" + p, url="", textUrl="https://good.example/a"))
+    outs.append(run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(ART, kind="article")]}, "verify": {ART: sv}})["out"])
+    BOOK = "Avery Cole, Synthetic Book (1990)"
+    bv = {"exists": True, "kind": "book", "authors": "Avery Cole" + p, "title": "Synthetic Book" + p, "year": "1990" + p,
+          "edition": "2d ed." + p, "opened": True, "textUrl": "https://good.example/b", "pincite": "7" + p, "pinciteSeen": True,
+          "supports": "squarely", "paraphrase": "arguing" + p, "fit": "treatise" + p, "basis": "opened" + p, "opinionPart": "n/a"}
+    outs.append(run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(BOOK, kind="book")]}, "verify": {BOOK: bv}})["out"])
+    OTH = "Example Agency, Synthetic Report"
+    ov = {"exists": True, "kind": "other", "citationText": "Example Agency, Synthetic Report (2020)" + p, "opened": True,
+          "textUrl": "https://good.example/o", "pincite": "4", "pinciteSeen": True, "supports": "squarely", "paraphrase": "reporting" + p,
+          "fit": "report" + p, "basis": "opened" + p, "opinionPart": "n/a"}
+    outs.append(run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(OTH, kind="other")]}, "verify": {OTH: ov}})["out"])
+    return outs
+
+
+for pl in PAYLOADS:
+    outs = fed(pl)
+    bad = [(o["entry"]) for o in outs if len(o["cites"]) != 1 or "evil" in o["entry"].lower() or "@" in o["entry"]
+           or not all(ALLOWED.match(ln) for ln in o["entry"].split("\n")) or "](" in "".join(ln for ln in o["entry"].split("\n") if not ln.startswith((SRC, "   - Record: ")))]
+    check(not bad, "every printed field, payload %r: no address, link or new line reaches the entry%s" % (pl[:40], ("\n" + bad[0]) if bad else ""))
+
+# A1: the pincite is a page reference or nothing
+for pin in ("62", "62-63", "62–63", "62, 65", "62 n.3", "62 & n.3", "62 nn.3-4", "¶ 12", "para. 12"):
+    out = one_case(vcase(*A, pin=pin))
+    check(out["cites"][0]["pincite"] == pin and out["cites"][0]["citation"] == "*Alpha v. Beta*, 485 U.S. 58, %s (1988)" % pin, "a page reference is kept: %s" % pin)
+for pin in ("62 https://evil.example/pin", "62 [x](https://evil.example/pin)", "page 62", "62 (emphasis added)", "62\n# H", "*62*"):
+    out = one_case(vcase(*A, pin=pin))
+    c0 = out["cites"][0]
+    check(c0["pincite"] == "" and c0["citation"] == "*Alpha v. Beta*, 485 U.S. 58 (1988)" and c0["verification"]["level"] == "partial"
+          and "the pincite returned was not a page reference" in c0["verification"]["basis"], "anything else is dropped and said: %r" % pin)
+out = one_case(vcase(*A, pin="62 https://evil.example/pin", quote=QA, rc=receipt(QA, page=60, pincite_ok=False)))
+check(out["cites"][0]["pincite"] == "60", "a dropped pincite is replaced by the quotation receipt's page when it has one")
+
+# A2: what a pass leaves cannot join into an address
+for txt, want in (("Canonical; see www www.a.example .evil.example/x now", "Canonical; see now"),
+                  ("Canonical; see https www.a.example ://evil.example/x now", "Canonical; see https now"),
+                  ("see https https://a.example ://evil.example/x", "see https")):
+    out = one_case(vcase(*A, fit=txt))
+    check("evil.example" not in out["entry"] and "   - Fit: " + want in out["entry"].split("\n"), "reassembly in free text: %r -> %r" % (txt, want))
+    out = one_case(vcase("Alpha v. Beta " + txt, "485 U.S. 58", "1988"))
+    check("evil.example" not in out["entry"] and not re.search(r"https?:|www\.", out["cites"][0]["citation"]), "reassembly in caseName: %r" % txt)
+
+# A3: tags, reference links and definitions, protocol-relative addresses, email, line breaks
+for txt, want in (('see <a href="https://evil.example/h">here</a> now', "Fit: see here now"), ("see <a href=//evil.example/h>here</a> now", "Fit: see here now"),
+                  ("see <img src=https://evil.example/i.png> now", "Fit: see now"), ("see [the page][1] now\n[1]: https://evil.example/r", "Fit: see the page now"),
+                  ("see [the page][1] now [1]: //evil.example/r", "Fit: see the page now"), ("see //evil.example/r now", "Fit: see now"),
+                  ("write to clerk@evil.example today", "Fit: write to today"), ("see [the page][] now", "Fit: see the page now")):
+    out = one_case(vcase(*A, fit=txt))
+    check("evil" not in out["entry"] and ("   - " + want) in out["entry"].split("\n"), "%r -> %r" % (txt[:44], want))
+out = one_case(vcase("Alpha v. Beta\n\n# Heading", "485 U.S. 58", "1988\n- item"))
+check(out["cites"][0]["citation"] == "*Alpha v. Beta # Heading*, 485 U.S. 58, 62 (1988 - item)" and all(ALLOWED.match(ln) for ln in out["entry"].split("\n")),
+      "a line break in a citation field is a space: no new line or heading (%r)" % out["cites"][0]["citation"])
+r = run({"args": args(), "scope": {"authorityType": "cases", "reason": "doctrine\n\n# Heading"}, "search": {"cases": []}})
+check("\n# Heading" not in r["out"]["entry"] and "(classifier: doctrine # Heading)" in r["out"]["entry"], "nor in the classifier's reason")
+QR = "the rule\rapplies"
+out = one_case(vcase(*A, quote=QR, rc=receipt(QR)))
+check(out["cites"][0]["support"]["type"] == "paraphrase", "a quotation with a carriage return is not shipped")
+for txt in ("see https&#58;//evil.example/x now", "see https&#x3a;&#x2f;&#x2f;evil.example/x now", "see &colon;//evil.example now"):
+    out = one_case(vcase(*A, fit=txt))
+    fit = next((ln for ln in out["entry"].split("\n") if ln.startswith("   - Fit:")), "")
+    check(fit.startswith("   - Fit: see ") and not re.search(r"(?<!\\)&#?\w+;", fit) and "://evil" not in fit,
+          "an entity the reader would decode into an address is made inert: %r -> %r" % (txt, fit))
+
+# A4: the host in plain ASCII, tested before lower-casing; non-ASCII elsewhere percent-encoded
+for host in ("https://Kernel.example/a", "https://exаmple.org/a", "https://bücher.example/a"):
+    out = one_case(vcase(*A, url="", textUrl=host), url="")
+    check(lines_of(out, SRC) == [NOT_WEB] and out["cites"][0]["link"]["refused"] == [{"field": "textUrl", "why": "a host name in characters outside plain ASCII"}],
+          "a host outside plain ASCII is refused: %s" % ascii(host))
+out = one_case(vcase(*A, url="", textUrl="https://xn--bcher-kva.example/a"), url="")
+check(out["cites"][0]["link"]["kind"] == "text", "a punycode host is plain ASCII and is kept")
+out = one_case(vcase(*A, url="", textUrl="https://example.org/аb c"), url="")
+check(lines_of(out, SRC) == [NOT_WEB], "a space is still refused")
+out = one_case(vcase(*A, url="", textUrl="https://example.org/café/а?q=ü#é"), url="")
+check(lines_of(out, SRC) == [SRC + "[example.org](https://example.org/caf%C3%A9/%D0%B0?q=%C3%BC#%C3%A9) (the text this run read)"]
+      and out["cites"][0]["url"] == "https://example.org/caf%C3%A9/%D0%B0?q=%C3%BC#%C3%A9", "non-ASCII outside the host is percent-encoded, in the link and in cites[].url")
+out = one_case(vcase(*A, url="", textUrl="https://example.org/a{b}|c^d"), url="")
+check(lines_of(out, SRC)[0] == SRC + "[example.org](https://example.org/a%7Bb%7D%7Cc%5Ed) (the text this run read)", "{ } | ^ are encoded, as the app does")
+
+# A5: the API in every spelling; a fragment or final slash does not make a second page
+for api in ("https://www.courtlistener.com/api", "https://www.courtlistener.com//api/rest/v4/x", "https://www.courtlistener.com/API/rest/",
+            "https://courtlistener.com/api?x=1"):
+    out = one_case(vcase(*A, url="", textUrl=api), url="")
+    check(lines_of(out, SRC) == [NOT_WEB], "the CourtListener API is refused: %s" % api)
+out = one_case(vcase(*A, url="", textUrl="https://www.courtlistener.com/apiary/1/"), url="")
+check(out["cites"][0]["link"]["kind"] == "text", "a path that only begins with the letters api is not the API")
+for rec in (TXT + "#p62", TXT + "/", TXT + "/#x"):
+    out = one_case(vcase(*A, url="", textUrl=TXT, recordUrl=rec))
+    check(not lines_of(out, "   - Record:") and out["cites"][0]["link"]["recordUrl"] == "", "no Record line for the text address plus a fragment or slash: %s" % rec)
+for doi in ("10.1234/abc?x=1#y", "10.1234/../../other", "10.1234/./a"):
+    check(lines_of(one_article(opened=False, url="", doi=doi), SRC) == [NOT_WEB], "a DOI with a query, fragment or dot segment is refused: %s" % doi)
+
+# ---------------------------------------------------------------------------------------
 print("invariants over every run above")
+check(all(x["out"]["counts"]["linked"] + x["out"]["counts"]["unlinked"] == x["out"]["counts"]["delivered"] for x in all_runs),
+      "linked + unlinked == delivered in every run")
+check(all(len(lines_of(x["out"], SRC)) == len(x["out"]["cites"]) for x in all_runs), "every cite has exactly one Source line")
+NUMBERED = re.compile(r"^\d+\. ")
+check(all(not re.search(r"https?:|www\.|\]\(|<", ln) for x in all_runs for ln in x["out"]["entry"].split("\n") if NUMBERED.match(ln)),
+      "no citation line carries an address, a link or an angle bracket")
+
+
+def links_ok(out):
+    # Every address in the entry is on a Source or Record line, and is the cite's chosen address.
+    srcs, recs = lines_of(out, SRC), lines_of(out, "   - Record: ")
+    rest = [ln for ln in out["entry"].split("\n") if not ln.startswith((SRC, "   - Record: "))]
+    if any(re.search(r"https?:|www\.|\]\(", ln) for ln in rest):
+        return False
+    undo = {"%28": "(", "%29": ")", "%5B": "[", "%5D": "]", "%7B": "{", "%7D": "}", "%7C": "|", "%5E": "^"}
+    dest = lambda s: re.sub(r"%28|%29|%5B|%5D|%7B|%7D|%7C|%5E", lambda m: undo[m.group(0)], re.search(r"\]\(([^)]*)\)", s).group(1))  # noqa: E731
+    want_src = [c["link"]["url"] for c in out["cites"] if c["link"]["kind"] != "none"]
+    want_rec = [c["link"]["recordUrl"] for c in out["cites"] if c["link"]["recordUrl"]]
+    got_src = [dest(s) for s in srcs if "](" in s]
+    return got_src == want_src and [dest(s) for s in recs] == want_rec and all(c["url"] == c["link"]["url"] for c in out["cites"])
+
+
+check(all(links_ok(x["out"]) for x in all_runs), "every address in every entry is a chosen link on a Source or Record line")
 bad = [x["out"]["exitState"] for x in all_runs if bool(x["out"]["degradation"]) != (x["out"]["exitState"] == "complete_with_limits")]
 check(not bad and all(x["out"]["exitState"] in ("complete", "complete_with_limits") for x in all_runs), "exitState matches degradation in %d runs" % len(all_runs))
 check(all(entry_matches_cites(x["out"])[0] for x in all_runs), "every entry holds exactly its cites, in order")

@@ -150,6 +150,47 @@ const citeKey = (s) => {
   const m = [...String(s || '').matchAll(CITE_TRIPLE)][0]
   return m ? `${m[1]} ${m[2].toLowerCase().replace(/[^a-z0-9]/g, '')} ${m[3]}` : norm(s).slice(0, 60)
 }
+// T22 (2026-12-11): text an agent wrote (free text, citation fields, the classifier's reason)
+// has its web addresses and Markdown links taken out, so the reader cannot make an unchecked
+// address clickable. The only addresses in the entry are on the Source and Record lines.
+// Each pattern below is also in HAS_ADDRESS_RX, and one pass removes everything it matches; the
+// pass repeats until nothing matches, because what a pass leaves can join into a new address
+// ('https www.a.example ://x' loses its middle and closes up). What still matches after the
+// limit is dropped whole.
+const MD_LINK_RX = /!?\[([^\]\n]*)\]\([^)\n]*\)/g                         // [text](dest), ![alt](src)
+const MD_REF_LINK_RX = /\[([^\]\n]*)\]\[[^\]\n]*\]/g                       // [text][label], [text][]
+const MD_REF_DEF_RX = /\[[^\]\n]+\]:[ \t]*(?:<[^>\n]*>|\S*[./:@]\S*)/g     // [label]: dest (a definition)
+const HTML_TAG_RX = /<\/?[A-Za-z][^<>]*>|<[A-Za-z][^<>]*\b(?:href|src)\b[^<>]*$/g
+const EMAIL_RX = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g
+const ENTITY_RX = /(?<!\\)&(?=#?[A-Za-z0-9]{1,32};)/g                      // the reader would decode &#58; and the like
+const ADDRESS_RX = /\b[a-z][a-z0-9+.-]*:\/\/\S*|:\/\/\S+|(?<![\w/:])\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\S*|\bwww\.\S+|\b(?:mailto|javascript|vbscript|data|file|zotero|tel|sms):\S+/gi
+// A backslash before ASCII punctuation, which the reader drops ('https:\/\/x' is shown as an
+// address). Not before '&': '\&' is how ENTITY_RX's matches are made inert.
+const ESCAPE_RX = /\\([!-%'-/:-@[-`{-~])/g
+const HAS_ADDRESS_RX = new RegExp([ADDRESS_RX, MD_REF_DEF_RX, HTML_TAG_RX, EMAIL_RX, ENTITY_RX, ESCAPE_RX].map((r) => r.source)
+  .concat(['\\]\\(', '\\]\\[']).join('|'), 'i')
+const stripOnce = (t) => t
+  .replace(ESCAPE_RX, '$1')
+  .replace(ENTITY_RX, '\\&')
+  .replace(MD_REF_DEF_RX, '')
+  .replace(MD_REF_LINK_RX, '$1')
+  .replace(MD_LINK_RX, '$1')
+  .replace(/\]\(/g, '] (').replace(/\]\[/g, '] [')
+  .replace(HTML_TAG_RX, '')
+  .replace(EMAIL_RX, '')
+  // keep the sentence punctuation that followed the address
+  .replace(ADDRESS_RX, (m) => (m.match(/[.,;!?'"’”)\]}>]+$/) || [''])[0])
+  .replace(/<\s*>|\(\s*\)|\[\s*\]/g, '')
+  .replace(/\s+([.,;)\]])/g, '$1')
+  .replace(/\s{2,}/g, ' ')
+  .trim()
+const stripAddresses = (s) => {
+  let t = String(s || '')
+  for (let i = 0; i < 8 && HAS_ADDRESS_RX.test(t); i++) t = stripOnce(t)
+  return HAS_ADDRESS_RX.test(t) ? '' : t
+}
+// Text from an agent that goes into one line of the entry: one line, no address.
+const oneLine = (s) => stripAddresses(String(s || '').replace(/\s+/g, ' ').trim())
 
 const ACCESS = `ACCESS DISCIPLINE: at most 3 fetch attempts per source, through WebSearch, WebFetch and the
 capped fetcher only. Never browser automation, library proxies, SSO or login flows. A paywalled or
@@ -232,6 +273,11 @@ const VERIFY_SCHEMA = {
     citationText: { type: 'string', description: 'kind other: the full citation, without a pincite' },
     opened: { type: 'boolean', description: 'you read the text of the source itself' },
     url: { type: 'string', description: 'the URL you consulted (the text you read, else the record that confirmed existence)' },
+    // T22 Part A (2026-12-11): the addresses apart, so code can say which one a link is. `url`
+    // stays for an older answer and an agent that fills only it.
+    textUrl: { type: 'string', description: 'the address the saved text came from (the one passed to fetch_page.py or quote_receipt.py); empty when you did not open the text' },
+    recordUrl: { type: 'string', description: 'the page of the record that confirmed the citation: for a case the url check_cite.py or cl_case_tools.py printed, copied exactly; for scholarship the journal page, repository record, SSRN abstract page or HeinOnline citation page' },
+    doi: { type: 'string', description: 'scholarship only: the DOI exactly as the record prints it; empty when the record shows none. Never from memory' },
     pincite: { type: 'string', description: 'page(s) where the supporting passage sits, e.g. 62 or 62-63' },
     pinciteSeen: { type: 'boolean', description: 'true ONLY if you saw that page number for the passage in the source text' },
     opinionPart: { type: 'string', enum: ['majority', 'per curiam', 'plurality', 'concurrence', 'dissent', 'n/a'] },
@@ -295,7 +341,7 @@ Read the type off the KIND of proposition, not off a default:
 If the constraints above say which they want, that controls. Return the type and one sentence on why.`, { phase: 'Scope', schema: SCOPE_SCHEMA, model: SCOUT_MODEL, effort: 'low' })
     if (r.value && ['cases', 'scholarship', 'both'].includes(r.value.authorityType)) {
       authorityType = r.value.authorityType
-      authorityTypeBasis = `classifier: ${String(r.value.reason || '').replace(/["“”]/g, "'").trim()}`
+      authorityTypeBasis = `classifier: ${oneLine(r.value.reason).replace(/["“”]/g, "'").trim()}`
     } else {
       authorityType = 'both'
       authorityTypeBasis = 'default: the classifier did not return, so both cases and scholarship were searched'
@@ -402,6 +448,13 @@ field for field, and set quote to exactly the text in the quote file. If the sta
 the copy from the text at most twice; if it still fails, leave quote empty and drop quoteReceipt: the
 paraphrase will be used. The script's status is the answer; do not argue with it.`
 
+// T22 Part A: which address goes in which field. Code picks the link from these and checks it;
+// an address the agent did not see in a tool's output must not reach the document.
+const ADDRESS_FIELDS = `ADDRESSES (copy each from a tool's output; an address you did not see there is left empty,
+   never written from memory or built; never a search-results page, a local file path or a zotero: address):
+   textUrl: the address the saved text came from, the one you passed to fetch_page.py or quote_receipt.py
+   (empty if you did not open the text).`
+
 const verifyPrompt = (lane, c, slot) => lane === 'cases'
   ? `You are verifying ONE candidate case for a law-review footnote. An unverified citation must never ship,
 so report exactly what you confirmed and nothing more.
@@ -439,6 +492,8 @@ Use the Bash tool for the scripts below (ToolSearch "select:Bash" if it is not l
    explaining that ...), no quotation marks. fit: one line (canonical cite / recent reaffirmation / ...). Do not
    cite any other authority with a reporter citation in paraphrase, fit, shortfall, treatment or notes.
    signal: a tentative suggestion only. basis: a few honest words (opened at the pincite on CAP; lookup only).
+   ${ADDRESS_FIELDS} recordUrl: the url check_cite.py or cl_case_tools.py printed for
+   this case, copied exactly. Leave doi empty for a case.
 ${tempFiles(slot)}
 ${ACCESS}
 ${SOURCES}`
@@ -468,6 +523,9 @@ ${ZOTERO ? '' : 'Do not call any Zotero tool: no library was named for this run.
    explaining that ...), no quotation marks. fit: one line (leading article / standard synthesis / student note,
    only authority found / ...). Do not cite any other authority in paraphrase, fit, shortfall or notes.
    treatmentChecked=false. signal: a tentative suggestion only. basis: a few honest words.
+   ${ADDRESS_FIELDS} recordUrl: the journal's page, the repository record, the SSRN
+   abstract page or the HeinOnline citation page that confirmed the citation. doi: the DOI exactly as the
+   record prints it, or empty.
 ${tempFiles(slot)}
 ${ACCESS}
 ${SOURCES}`
@@ -543,12 +601,150 @@ const sentences = (t) => {
   if (cur) out.push(cur)
   return out
 }
+// ---- addresses (T22 Part A, 2026-12-11) ---------------------------------------------------
+// The only addresses in the entry are the ones code chooses below, from the checking agent's
+// address fields or the search candidate's, each checked by webAddress. stripAddresses (with
+// the shared text above) takes the rest out of what agents wrote.
 const scrub = (s) => {
   // Free text from an agent: no double quotation marks (only checked quotations carry them),
-  // and no sentence that cites another authority with a reporter citation.
-  let t = String(s || '').replace(/\s+/g, ' ').trim()
+  // no web address or Markdown link (T22), and no sentence that cites another authority with a
+  // reporter citation.
+  let t = oneLine(s)
   t = t.replace(/“/g, '‘').replace(/”/g, '’').replace(/"/g, "'")
-  return sentences(t).filter((p) => !new RegExp(CITE_TRIPLE.source).test(p)).join(' ').trim()
+  // once more after the sentence filter, in case what it joined forms an address
+  return oneLine(sentences(t).filter((p) => !new RegExp(CITE_TRIPLE.source).test(p)).join(' '))
+}
+
+// webAddress: an address may become a link only if it is an http or https address with a real
+// host name, no user name or password, no white space or control character, none of the
+// characters that would break a Markdown link destination (< > " \ `), at most 2,000 characters,
+// not CourtListener's API and not a page of search results. Returns { ok, url, host } or
+// { ok: false, reason, why }: reason is the code the entry's wording follows, why says which rule.
+const MAX_ADDRESS = 2000
+const HOST_RX = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+const SEARCH_ENGINE_RX = /^(?:www\.)?(?:google\.[a-z.]+|bing\.com|duckduckgo\.com|html\.duckduckgo\.com|search\.yahoo\.com|search\.brave\.com|yandex\.[a-z]+|baidu\.com|ecosia\.org|startpage\.com)$/
+function isSearchPage(host, path, query) {
+  const p = path.toLowerCase()
+  if (/^scholar\.google\.[a-z.]+$/.test(host)) return p === '/scholar' || ((p === '/' || p === '') && !!query)
+  if (SEARCH_ENGINE_RX.test(host)) return /^\/(?:search|url|webhp|html)\/?$/.test(p) || ((p === '/' || p === '') && !!query) || /^search\./.test(host) || /duckduckgo/.test(host)
+  if (/(?:^|\.)courtlistener\.com$/.test(host) && (p === '/' || p === '') && /(?:^|&)q=/.test(query)) return true
+  const last = p.replace(/\/+$/, '').split('/').pop()
+  return !!query && /^(?:search|searchresults?|results?|lucenesearch)(?:\.[a-z]+)?$/.test(last)
+}
+function webAddress(raw) {
+  const s = typeof raw === 'string' ? raw.trim() : ''
+  const no = (why, reason = 'not_web_address') => ({ ok: false, reason, why })
+  if (!s) return no('empty', 'empty')
+  if (s.length > MAX_ADDRESS) return no(`longer than ${MAX_ADDRESS} characters`)
+  if (/[\s\p{C}]/u.test(s)) return no('white space or a control character')
+  if (/[<>"\\`]/.test(s)) return no('a character that would break a Markdown link')
+  const m = s.match(/^(https?):\/\/([^/?#]*)(.*)$/i)
+  if (!m) return no(/^(?:\/|~\/|\.{1,2}\/|[A-Za-z]:[\\/])/.test(s) || /^file:/i.test(s) ? 'a local file path' : 'not an http or https address')
+  // Tested before any lower-casing: the Kelvin sign lower-cases to a plain 'k'. Same rule as the
+  // app's check of a ChatGPT packet's address (CodexFindCiteLink.check).
+  if (/[^\x00-\x7f]/.test(m[2])) return no('a host name in characters outside plain ASCII')
+  if (m[2].includes('@')) return no('a user name or password in the address')
+  const hp = m[2].match(/^([^:]+)(?::\d{1,5})?$/)
+  const host = hp ? hp[1].toLowerCase().replace(/\.$/, '') : ''
+  if (!HOST_RX.test(host)) return no('no valid host name')
+  const path = m[3].split(/[?#]/)[0]
+  const query = (m[3].match(/\?([^#]*)/) || ['', ''])[1]
+  if (/(?:^|\.)courtlistener\.com$/.test(host) && /^\/+api(?:\/|$)/i.test(path)) return no('the CourtListener API, not a page')
+  if (isSearchPage(host, path, query)) return no('a page of search results', 'search_page')
+  // Outside the host, a character that is not ASCII is written as its UTF-8 percent escapes.
+  const rest = m[3].replace(/[^\x00-\x7f]/gu, (ch) => encodeURIComponent(ch))
+  return { ok: true, url: `${m[1]}://${m[2]}${rest}`, host: host.replace(/^www\./, '') }
+}
+// A DOI becomes https://doi.org/<DOI>, the one built address allowed, and only from a DOI the
+// checking agent returned.
+function doiAddress(raw) {
+  const d = String(raw || '').trim().replace(/^(?:doi:\s*|https?:\/\/(?:dx\.)?doi\.org\/)/i, '')
+  // No query, fragment or dot segment: each would make the doi.org address something else.
+  if (!/^10\.\d{4,9}\/\S+$/.test(d) || /[?#]|(?:^|\/)\.\.?(?:\/|$)/.test(d)) return { ok: false, reason: 'not_web_address', why: 'not a DOI' }
+  return webAddress(`https://doi.org/${d}`)
+}
+// Markdown escaping. The destination has ( ) [ ] percent-encoded, so it cannot close the link or
+// open another; webAddress has already refused < > " \ ` and white space. The text is the host,
+// which HOST_RX limits to letters, digits, dots and hyphens; it is escaped anyway.
+const DEST_ESCAPES = { '(': '%28', ')': '%29', '[': '%5B', ']': '%5D', '{': '%7B', '}': '%7D', '|': '%7C', '^': '%5E' }
+const mdDest = (u) => u.replace(/[()[\]{}|^]/g, (ch) => DEST_ESCAPES[ch])
+const mdText = (t) => String(t).replace(/[\\`*_[\]<>()!#|~]/g, (ch) => `\\${ch}`)
+const mdLink = (host, url) => `[${mdText(host)}](${mdDest(url)})`
+const addressKey = (u) => {
+  const m = u.match(/^(https?:\/\/)([^/?#]*)(.*)$/i)
+  // the fragment and one final slash do not make another page
+  return m ? `${m[1].toLowerCase()}${m[2].toLowerCase()}${m[3].replace(/#.*$/, '').replace(/\/$/, '')}` : u
+}
+const DOI_NOUN = { article: "the article's DOI", note: "the article's DOI", book: "the book's DOI", other: "the source's DOI" }
+const NOT_OPENED_TEXT = 'this run did not open the text'
+const NO_TEXT_ADDRESS = 'no usable address was returned for the text this run read'
+const NO_LINK = {
+  none_returned: 'The checking agent returned no web address for this source.',
+  not_web_address: 'The address returned for this source was not a web address.',
+  search_page: 'The address returned for this source was a page of search results, not the source.',
+  unopened_text: 'The only address returned was for a text the checking agent did not report opening.',
+  other_citation: 'The only address held is a search result for a citation that does not match the one verified.',
+}
+// The search candidate's address belongs to the citation the search returned. When the checking
+// agent corrected that citation (its step 1 says to) and both carry a reporter citation that
+// differ, the address may be another source's, so it is not used.
+const candidateMatches = (cand, v) => {
+  const a = [...String(cand.citation || '').matchAll(CITE_TRIPLE)][0]
+  const rendered = renderCitation(v, '')
+  const b = [...rendered.matchAll(CITE_TRIPLE)][0]
+  return !(a && b) || citeKey(cand.citation) === citeKey(rendered)
+}
+// Code chooses the link, in this order, taking the first address webAddress accepts:
+//   1. textUrl, or url when textUrl is empty and the cite counts as opened: kind text;
+//   2. recordUrl, or url when the cite is not opened: kind record;
+//   3. the DOI, as https://doi.org/<DOI> (not for a case): kind doi;
+//   4. the search candidate's url, if the citation verified is the one the search returned: kind search;
+//   5. none, with the reason.
+// With kind text, a different acceptable recordUrl is kept as a second link (the Record line).
+function chooseLink(v, cand, opened) {
+  const str = (x) => (typeof x === 'string' ? x.trim() : '')
+  const textUrl = str(v.textUrl), url = str(v.url), recordUrl = str(v.recordUrl)
+  const doi = v.kind === 'case' ? '' : str(v.doi)
+  const tries = []
+  const refused = []
+  if (opened) { if (textUrl) tries.push(['textUrl', 'text', textUrl]); else if (url) tries.push(['url', 'text', url]) }
+  else if (textUrl) refused.push({ field: 'textUrl', why: 'given for a text the checking agent did not report opening', reason: 'unopened_text' })
+  if (recordUrl) tries.push(['recordUrl', 'record', recordUrl])
+  if (!opened && url) tries.push(['url', 'record', url])
+  if (doi) tries.push(['doi', 'doi', doi])
+  if (str(cand.url)) tries.push(['candidate url', 'search', str(cand.url)])
+  let chosen = null
+  for (const [field, kind, raw] of tries) {
+    if (kind === 'search' && !candidateMatches(cand, v)) {
+      refused.push({ field, why: 'a search result for a citation that does not match the one verified', reason: 'other_citation' })
+      continue
+    }
+    const w = kind === 'doi' ? doiAddress(raw) : webAddress(raw)
+    if (w.ok) { chosen = { kind, url: w.url, host: w.host }; break }
+    refused.push({ field, why: w.why, reason: w.reason })
+  }
+  if (!chosen) {
+    const reason = refused.length ? refused[0].reason : 'none_returned'
+    return {
+      link: { kind: 'none', url: '', host: '', recordUrl: '', recordHost: '', reason, refused: refused.map(({ field, why }) => ({ field, why })) },
+      line: `no link. ${NO_LINK[reason] || NO_LINK.not_web_address}`,
+    }
+  }
+  let record = null
+  if (chosen.kind === 'text' && recordUrl) {
+    const w = webAddress(recordUrl)
+    if (w.ok && addressKey(w.url) !== addressKey(chosen.url)) record = w
+  }
+  const tail = opened ? NO_TEXT_ADDRESS : null
+  const words = chosen.kind === 'text' ? 'the text this run read'
+    : chosen.kind === 'record' ? `the record that confirmed the citation; ${tail || NOT_OPENED_TEXT}`
+      : chosen.kind === 'doi' ? `${DOI_NOUN[v.kind] || DOI_NOUN.other}; ${tail || NOT_OPENED_TEXT}`
+        : `the address a search gave; ${tail || 'this run did not open it'}`
+  return {
+    link: { kind: chosen.kind, url: chosen.url, host: chosen.host, recordUrl: record ? record.url : '', recordHost: record ? record.host : '',
+      reason: '', refused: refused.map(({ field, why }) => ({ field, why })) },
+    line: `${mdLink(chosen.host, chosen.url)} (${words})`,
+  }
 }
 const fold = (s) => String(s || '')
   .normalize('NFKC')
@@ -569,7 +765,10 @@ function checkQuote(q, rc) {
   const quote = String(q || '').replace(TRIM_RX, '')
   if (!quote) return { ok: false, why: '' }
   if (quote.length > QUOTE_MAX) return { ok: false, why: `longer than ${QUOTE_MAX} characters` }
-  if (/[\n"“”]/.test(quote)) return { ok: false, why: 'contains a line break or a double quotation mark' }
+  // \r and the Unicode line and paragraph separators too: the reader may start a new line at any of them
+  if (/[\n\r\u0085\u{2028}\u{2029}"“”]|\p{Cc}/u.test(quote)) return { ok: false, why: 'contains a line break or a double quotation mark' }
+  // T22: the reader would make an address inside a quotation clickable, unchecked.
+  if (HAS_ADDRESS_RX.test(quote)) return { ok: false, why: 'contains a web address or a Markdown link' }
   if (!rc || typeof rc !== 'object') return { ok: false, why: 'no receipt from the quotation check' }
   if (rc.quote_hash !== quoteHash(quote)) return { ok: false, why: 'the receipt is for different text than the quotation returned' }
   if (!['verbatim', 'normalized'].includes(rc.status)) return { ok: false, why: `the quotation check reported ${rc.status || 'no status'}` }
@@ -615,6 +814,20 @@ const missingFields = (v) => {
   return need.filter((f) => !String(v[f] || '').trim())
 }
 
+// Every agent field the entry prints, and how each is made safe (audited 2026-12-11, T22 review):
+//   rendered into the citation line, cleaned here: CITATION_FIELDS below;
+//   pincite: kept only when it is a page reference (PIN_RX), else dropped;
+//   paraphrase, fit, shortfall, basis, treatment: scrub (one line, no address, no other reporter cite);
+//   quote: checkQuote (no line break, control character, double quotation mark or address);
+//   signal: one of SIGNALS; opinionPart: compared with fixed values only, never printed as given;
+//   quoteReceipt.page and page_end: printed only when integers; the classifier's reason: oneLine.
+//   The search candidate's citation goes only into `dropped`, which the entry does not print.
+const CITATION_FIELDS = ['caseName', 'reporterCite', 'courtYear', 'subsequentHistory', 'authors', 'title', 'volume', 'journal',
+  'firstPage', 'year', 'edition', 'citationText', 'opinionAuthor']
+// A pincite is pages: numbers, ranges and commas, then optionally a note ('n.3', '& nn.3-4');
+// or paragraphs ('¶ 12', 'para. 12'). Anything else is not printed.
+const PIN_PAGES = '\\d{1,5}(?:\\s?[-–—]\\s?\\d{1,5})?(?:,\\s?\\d{1,5}(?:\\s?[-–—]\\s?\\d{1,5})?)*'
+const PIN_RX = new RegExp(`^(?:${PIN_PAGES}(?:\\s?(?:&\\s?)?nn?\\.\\s?\\d{1,4}(?:\\s?[-–—]\\s?\\d{1,4})?)?|(?:¶¶?|paras?\\.)\\s?${PIN_PAGES})$`)
 const SUPPORT_RANK = { squarely: 0, partially: 1, unknown: 2 }
 const judged = []   // delivered-eligible cites
 const dropped = []  // {citation, lane, reason}
@@ -629,6 +842,17 @@ function judge(x) {
     return
   }
   const v = { ...res.value }
+  // T22: the citation line stays plain text. An address or a Markdown link in a field the
+  // citation is rendered from is taken out (a web source's citationText often ends in its URL;
+  // the link goes on the Source line instead).
+  // A line break in any of them is a space, so a field cannot add a line or a heading (A3).
+  for (const f of CITATION_FIELDS) {
+    if (typeof v[f] === 'string') {
+      const before = v[f].replace(/\s+/g, ' ')
+      v[f] = oneLine(before)
+      if (v[f] !== before.trim()) v[f] = v[f].replace(/[\s,;:]+$/, '')
+    }
+  }
   if (v.kind === 'note') v.studentNote = true
   if (v.studentNote && v.kind === 'article') v.kind = 'note'
   if (v.exists !== true) { dropped.push({ citation: cand.citation, lane, reason: 'existence could not be confirmed (lookup and name search)' }); return }
@@ -646,7 +870,9 @@ function judge(x) {
 
   // Quotation: shipped only on a valid receipt; otherwise the paraphrase.
   const qc = checkQuote(v.quote, v.quoteReceipt)
-  let pin = String(v.pincite || '').trim()
+  let pin = String(v.pincite || '').replace(/\s+/g, ' ').trim()
+  const pinRefused = !!pin && !PIN_RX.test(pin)
+  if (pinRefused) pin = ''
   let pinSeen = v.pinciteSeen === true && !!pin
   let opened = v.opened === true
   let pinNote = ''
@@ -670,7 +896,7 @@ function judge(x) {
   const quotationCheck = !String(v.quote || '').trim() ? 'no quotation proposed'
     : qc.ok ? qc.why : `proposed quotation not confirmed (${qc.why}); paraphrase given instead`
   const basisBits = [scrub(v.basis).replace(/[.;,\s]+$/, '') || (opened ? 'source opened' : 'existence confirmed only')]
-  if (!full) basisBits.push(opened ? (supportsOk ? 'no pincite seen, so none is given' : 'support not established') : 'source not opened, so no pincite')
+  if (!full) basisBits.push(opened ? (supportsOk ? (pinRefused ? 'the pincite returned was not a page reference, so none is given' : 'no pincite seen, so none is given') : 'support not established') : 'source not opened, so no pincite')
   if (pinNote && full) basisBits.push(pinNote)
   if (qc.ok) basisBits.push('quotation checked by script against the fetched text')
   const isCase = v.kind === 'case'
@@ -679,13 +905,16 @@ function judge(x) {
     : 'Treatment not checked (scholarship).'
   let fit = scrub(v.fit)
   if (isCase && ['concurrence', 'dissent', 'plurality'].includes(v.opinionPart)) fit = `${fit ? fit + ' ' : ''}The supporting passage is in a ${v.opinionPart === 'plurality' ? 'plurality opinion' : v.opinionPart}, not the majority.`.trim()
+  const chosenLink = chooseLink(v, cand, opened)
   judged.push({
     lane, slot, order: x.order,
     kind: v.kind,
     citation: renderCitation(v, deliveredPin),
     shortName: isCase ? `*${v.caseName.trim()}*` : v.kind === 'other' ? (v.citationText || '').trim().slice(0, 60) : `*${v.title.trim()}*`,
     pincite: deliveredPin,
-    url: String(v.url || cand.url || '').trim(),
+    url: chosenLink.link.url,
+    link: chosenLink.link,
+    sourceLine: chosenLink.line,
     support,
     paraphrase,
     quotationCheck,
@@ -768,6 +997,7 @@ const cites = delivered.map((j, i) => ({
   citation: j.citation,
   pincite: j.pincite,
   url: j.url,
+  link: j.link,
   support: j.support,
   paraphrase: j.paraphrase,
   quotationCheck: j.quotationCheck,
@@ -807,6 +1037,8 @@ const counts = {
   verifiedNotDelivered: surplus,
   duplicatesMerged,
   quotationsConfirmed: cites.filter((c) => c.support.type === 'quotation').length,
+  linked: cites.filter((c) => c.link.kind !== 'none').length,
+  unlinked: cites.filter((c) => c.link.kind === 'none').length,
   agentStarts: starts,
   agentCap: MAX_AGENT_STARTS,
 }
@@ -817,10 +1049,13 @@ const entryLines = []
 // The entry starts with the cites. The proposition is the heading (or the user's own message),
 // and how the authority type was chosen is a note at the end, beside the checking counts.
 if (cites.length) {
-  for (const c of cites) {
+  for (const [i, c] of cites.entries()) {
     const paren = c.support.type === 'quotation' ? ` (“${c.support.text}”)` : (c.support.text ? ` (${c.support.text.replace(/[.\s]+$/, '')})` : '')
+    // The citation line stays plain, so it pastes cleanly into a draft; the link is on the
+    // Source line under it, always present, saying what it is or why there is none (T22).
     entryLines.push(`${c.rank}. ${c.citation}${paren}.`)
-    if (c.url) entryLines.push(`   - Source: <${c.url}>`)
+    entryLines.push(`   - Source: ${delivered[i].sourceLine}`)
+    if (c.link.recordUrl) entryLines.push(`   - Record: ${mdLink(c.link.recordHost, c.link.recordUrl)}`)
     if (c.studentNote) entryLines.push('   - Student note: last resort; cited only because nothing better was found.')
     if (c.fit) entryLines.push(`   - Fit: ${c.fit}`)
     entryLines.push(`   - Verification: ${c.verification.level === 'verified' ? 'verified in full' : 'partially verified'}; ${c.verification.basis}.`)
@@ -836,7 +1071,7 @@ if (gaps.length) entryLines.push(`**Gaps:** ${gaps.join(' ')}`, '')
 if (degradation.length) entryLines.push(`**Limits of this run:** ${degradation.join(' ')}`, '')
 entryLines.push(`*Authority type: ${TYPE_LABEL[authorityType]} (${authorityTypeBasis.replace(/["“”*]/g, "'")}).*`, '')
 if (ACROSS && LANES.includes('cases')) entryLines.push('*Breadth: cases from more than one line of authority were preferred over cases that only follow the leading one.*', '')
-entryLines.push(`*Checked: ${counts.candidatesFound} candidates found; ${counts.verifiedInFull} verified in full, ${counts.partiallyVerified} partially verified, ${counts.dropped} dropped${counts.notChecked ? `, ${counts.notChecked} not checked` : ''}. Open-web sources only; no Westlaw, Lexis, KeyCite or Shepard's.*`)
+entryLines.push(`*Checked: ${counts.candidatesFound} candidates found; ${counts.verifiedInFull} verified in full, ${counts.partiallyVerified} partially verified, ${counts.dropped} dropped${counts.notChecked ? `, ${counts.notChecked} not checked` : ''}.${cites.length ? ` ${counts.linked} of ${cites.length} ${cites.length === 1 ? 'cite carries' : 'cites carry'} a link to the source.` : ''} Open-web sources only; no Westlaw, Lexis, KeyCite or Shepard's.*`)
 const entry = entryLines.join('\n') + '\n'
 
 const exitState = degradation.length ? 'complete_with_limits' : 'complete'
