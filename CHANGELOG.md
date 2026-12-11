@@ -6,7 +6,9 @@ Releases of the `legal-research` plugin for Claude Code and the companion Codex 
 
 Links to sources (T22), and the memo's title (T20 Part B). Dan, 2026-12-11: "Can we also have a
 strong presumption that sources in memos are hyperlinked", and "Links are especially important for
-find cite". No Codex skill changed; the companion Codex version stays **1.7.11**.
+find cite". No Codex skill changed; the companion Codex version stays **1.7.11**. An independent
+review of the merge by Codex on 2026-12-11 led to the corrections in commits 9398251, b6a8842 and
+fde6e86.
 
 What was read before building: the one example memo in the app repository (a resumed run of
 2026-12-04), as counted for the ticket: 54 footnotes, 18 with an address, every one a bare address
@@ -15,14 +17,14 @@ after the citation; no Markdown link; 28 cited authorities in its result.
 `find-cite`: every cite in a Find a Cite entry has a Source line with a checked link, or says there is no link and why (T22 Part A). Why: Dan, 2026-12-11, said links are especially important for find cite. The entry printed `Source: <address>` only when a cite had one, taken from the checking agent's single `url` field or else the search result's, so it could be the page read, a record page or a search result nobody opened, and the entry did not say which. Nothing checked it, and addresses in the agents' own words reached the entry unchecked.
 
 - The checking agent reports `textUrl` (the text it read), `recordUrl` (the record that confirmed the citation; for a case, the address the lookup script printed) and, for scholarship, `doi`, each copied from a tool's output. `url` is kept for older answers.
-- Code picks the link: the text read, else the record, else `https://doi.org/<DOI>`, else the search result's address (not when the checking agent corrected the citation). An address is a link only if it is http or https whose host name is plain ASCII (tested before lower-casing) and has no user name or password, white space, control character or `< > " \` backtick, and is not a local file, CourtListener's API (at `/api`, `//api/` or below) or a page of search results. `( ) [ ] { } | ^` and any non-ASCII character outside the host are percent-encoded; the link's text is the host.
+- Code picks the link: the text read, else the record, else `https://doi.org/<DOI>`, else the search result's address, only when the work verified is shown to be the work searched: the same volume, reporter and first page when both citations have them; when neither has them, the case name, or the title and every author's surname, or the citation text, found as whole words in the searched citation, with no disagreeing year or edition. When the two cannot be compared, there is no link. An address is a link only if it is http or https whose host name is plain ASCII (tested before lower-casing) and has no user name or password, white space, control character or `< > " \` backtick, has no port outside 1 to 65535, and is not a local file, CourtListener's API (at `/api`, `//api/` or below) or a page of search results. `( ) [ ] { } | ^` and any non-ASCII character outside the host are percent-encoded; the link's text is the host.
 - A record address that differs from the text address only by a fragment or final slash gives no Record line. A DOI with a query, fragment or dot segment is refused.
 - Every cite has `Source:` with words saying which kind of link it is and whether the run opened the text, or `no link.` and why; a `Record:` line follows when the text read and a different record page are both held. The citation line carries no link, so it pastes cleanly.
-- Everything an agent wrote that the entry prints (citation fields, parenthetical, fit, basis, treatment, gap, the classifier's reason) is put on one line, and its web addresses, Markdown and HTML links, reference-style links and definitions, protocol-relative addresses and email addresses are removed, repeatedly until none is left (the pass undoes backslash escapes and makes HTML entities inert first). A pincite is printed only if it is a page reference. A quotation containing an address or a line break is given as a paraphrase.
+- Everything an agent wrote that the entry prints (citation fields, parenthetical, fit, basis, treatment, gap, the classifier's reason) is put on one line, and its web addresses (a bare host name followed by a path, such as `archive.example/folio`, included), Markdown and HTML links, reference-style links and definitions, protocol-relative addresses and email addresses are removed, repeatedly until none is left (the pass undoes backslash escapes and makes HTML entities inert first). A pincite is printed only if it is a page reference, and a page range from a quotation receipt only if both ends are whole numbers within the work's pages, the second not before the first; a receipt's other fields are not printed. Each pattern looks a bounded distance ahead (an email's local part 64 characters, a scheme 32, a link's words 256), so the pass takes linear time on a long unbroken token. A quotation containing an address or a line break is given as a paraphrase.
 - Result: `cites[].link` {kind, url, host, recordUrl, recordHost, reason, refused}; `cites[].url` is the chosen address or empty; `counts.linked` and `counts.unlinked`; the Checked line says how many cites carry a link.
 - What it establishes: each address was reported for that source by an agent of this run (or is doi.org plus a DOI one reported). Not tested: that it is the right page or still answers. No link to the pin page.
 - Dubitante publishes `entry` as written, so its Claude Find a Cite documents show the new lines with no app change; the new fields are additive and the new counts are numbers.
-- `test_workflow.py`: 110 checks to 263.
+- `test_workflow.py`: 110 checks to 321.
 
 `legal-research`, research memos:
 
@@ -48,27 +50,38 @@ after the citation; no Markdown link; 28 cited authorities in its result.
   question); the Draft's own `citedAuthorities[].url` is not one, and a verdict url equal to it
   is held only if another agent reported it or it is a CourtListener opinion page (the lookup
   script's form). Two addresses are the same page when they differ only in scheme, a leading www,
-  case of the host, a final slash or punctuation, a fragment, `%28`/`%29`; a CourtListener opinion
+  case of the host, the scheme's own default port (80 for http, 443 for https; https on port 80
+  is another page), a final slash or punctuation, a fragment, `%28`/`%29`; a CourtListener opinion
   page is its cluster id (only in the plain form `/opinion/<id>/<slug>/`: no dot segments, no
   query) and a doi.org address its DOI.
   - *The address forms checked*, outside code spans and fenced code blocks: inline links and
     images (label over at most one line break, one level of nested brackets, destination with
     backslash escapes and character references decoded first, title dropped); reference
-    definitions (`[a]: address "title"`); autolinks with any scheme, and email autolinks; bare
+    definitions (`[a]: address "title"`, the address or title on the next line too), each use of
+    one judged by the words a reader clicks; autolinks with any scheme, and email autolinks; bare
     addresses with any `scheme://`, `www.` (not after a dot or slash) or `mailto:`, `javascript:`,
-    `vbscript:`, `data:`, `file:`, `tel:` or `sms:`, taken whole (an apostrophe included); `href`,
-    `src` and the like in HTML tags, protocol-relative values included. A destination with no
-    scheme that starts with `//` or looks like a host is an address; any other (a destination of
-    `/she` or `a`) is relative and left as written. A code span opened by an escaped backtick, and
+    `vbscript:`, `data:`, `file:`, `tel:` or `sms:`, taken whole (an apostrophe included) up to a
+    table-cell pipe; `href`, `src` and the like in HTML tags (a quoted value may hold '>'),
+    protocol-relative values included; a tag with an unheld or relative address goes whole (an
+    `img` leaves its alt text, an `<a>` its words). A destination with no scheme that starts with
+    `//` or looks like a host is an address; any other (a path with no host) is relative: a
+    published memo has no base address it resolves against, so the link becomes its words and is
+    counted in `counts.linksRelative` and in the block, not listed as an address. A code span opened
+    by an escaped backtick, and
     a line that looks like a fence but is not one (a backtick in a backtick fence's info string; a
     fence never closed), are text. Not checked: an address with no scheme and no `www.` in plain
     text (`evil.example/path`), and a bare email address.
-  - *Held for the source its words name.* A link the run holds is kept only if its label, or the
-    citation around it up to the next semicolon or sentence end, shares a citation or title key
-    with an authority the address is held for. If its words name a different authority, it is
-    taken out (it becomes its words) and listed with the reason 'its address is one this run holds
-    for a different source'. If its words name no listed authority (a short form, Id., ordinary
-    words), it is kept, listed as not tied, and not counted. A Caselaw Access Project page
+  - *Held for the source its words name.* A link the run holds is kept only if its words, or the
+    citation around it up to the next semicolon or sentence end, name an authority the address is
+    held for: by a cite, a short form, a full caption, or a title (a title two listed editions or
+    years share, with its edition or year); a party name or title several listed authorities share
+    decides nothing by itself. If its words name a listed authority the run does not hold the
+    address for (it holds it for another source, or only because the question gave it), it is
+    taken out (it becomes its words) and listed with that reason. If its words name no listed
+    authority (a short form, Id., ordinary words), or could name more than one and the address is
+    held for one of them, it is kept, listed as not tied, and not counted. A reference-style link
+    is judged by the words a reader clicks, an HTML `<a>` by its words; an image whose address the
+    run holds is kept as written and never counted as linking. A Caselaw Access Project page
     (`https://static.case.law/us/<vol>/html/<page>-01.html`, lower case) is held only for a listed
     authority whose U.S. Reports cite a checker confirmed.
   - *Kept links are rebuilt*: no title; a label that is itself an address becomes the host; a link
@@ -76,33 +89,41 @@ after the citation; no Markdown link; 28 cited authorities in its result.
     other form becomes "[address removed: not from this run's sources]".
   - Then each authority the finished memo names in its body is counted linked when a kept link
     there is tied to it, and otherwise given a reason: no address held, Zotero record only, a local
-    file, or held and not used (with the link). A citation is cut at a quoting or citing
+    file, or held and not used (with the link; for a confirmed U.S. Reports cite with no reported
+    address, its Caselaw Access Project page). A citation is cut at a quoting or citing
     parenthetical or subsequent history before its keys are read, so a parenthetical never merges
-    two authorities; a short form (`101 U.S. at 14`) or a state statute worded differently counts as
-    naming its authority; the Table of Authorities, plain or bold heading, is never the text.
-    Reporter citations in the body that match no listed authority are counted as unlisted.
-  - No marker character is ever published (a final guard strips any and logs it); no address
-    reaches the block or the result's citations.
+    two authorities; a short form (`101 U.S. at 14`, `411 F.3d at 52`) or a state statute worded
+    differently counts as naming its authority; a case named by its full caption alone counts when
+    no other listed authority shares that caption; two editions or years of one title are two
+    authorities; the Table of Authorities, plain or bold heading, is never the text. Reporter and
+    journal citations in the body that match no listed authority are counted as unlisted.
+  - No marker character is ever published (a final guard strips any and logs it); no address or
+    link form, HTML included, reaches the block or the result's citations: text the block quotes
+    has its brackets escaped, and the assembled block is run through the same scan as a final
+    guard.
 - **Edits keep links.** A Finalize or repair edit whose find gives a link's words without its
   address is located in the memo read as its words; each link inside it is put back around its
   words in the replacement, address unchanged. An edit that drops or changes a link's words, or
-  begins or ends inside a link, is not applied.
+  begins or ends inside a link, is not applied, whether its find text gives the link's words or
+  the link as written (a find that is a link's whole words applies, keeping the link).
 - **The block.** A 'Links to sources' paragraph, written by code, ends the Limits section (after
   the unapplied-edits note), also when Finalize did not run. It describes the memo as the workflow
   left it. Forms: none when the memo cites nothing and nothing was taken out; the short form ("All
   N authorities this memo cites are linked in its text. ...") only when every listed authority is
-  linked and nothing was taken out, untied or unlisted; otherwise the general form (the count, the
-  unlisted citations, where the addresses came from, the caveat, then the lists: not linked, taken
-  out for another source, taken out as unheld, kept but not tied). Every form ends its account with
+  linked and nothing was taken out, untied, unlisted or reduced; otherwise the general form (the
+  count, the unlisted citations, where the addresses came from, the caveat, then the lists: not
+  linked, taken out for another source, taken out as unheld, kept but not tied, and the relative
+  links reduced to their words). Every form ends its account with
   "The check ties each link to an address the run holds for the source its words name; it does not
   establish that the page at that address is the right one for the source, or that the address
   still answers." A removed link, and an unlisted citation, adds a coverage gap, so the run ends
   `complete_with_limits`; unlinked sources alone do not change the exit state.
 - **The result** gains `counts.sourcesCited`, `sourcesLinked`, `sourcesUnlinked`, `linksRemoved`,
-  `linksUntied`, `citationsUnlisted` (numbers) and a top-level `links: { unlinked: [{ citation,
-  reason, url }], removed: [{ url, before, reason }], untied: [{ url, words }] }`, with an unlinked
-  `reason` one of `no-address`, `zotero-only`, `local-file`, `not-used` and a removed `reason`
-  `unheld` or `other-source`.
+  `linksUntied`, `citationsUnlisted`, `linksRelative` (numbers) and a top-level `links: {
+  unlinked: [{ citation, reason, url }], removed: [{ url, before, reason }], untied: [{ url, words
+  }] }`, with an unlinked `reason` one of `no-address`, `zotero-only`, `local-file`, `not-used`
+  (its url may be the Caselaw Access Project page of a confirmed U.S. Reports cite) and a removed
+  `reason` `unheld` or `other-source` (which covers an address held only from the question).
 - **Title (T20 Part B).** The Draft is told that the memo's first line is a level-one heading
   naming its subject, never "Memorandum", with any To/Date/Re block under it, and no link in either.
 - `check_memo_quotes.py` reads a memo with each inline link reduced to its words, and each
@@ -128,18 +149,33 @@ after the citation; no Markdown link; 28 cited authorities in its result.
   memo as written when the part has no cite of its own or the address names a run copy that
   shares a cite with the part, and with the memo whose address is gone otherwise).
 - `md2docx.py` writes a link to an http or https address on a host with a dot as a Word
-  hyperlink; any other link as its words. A link in a code span or a fenced block is printed as
-  written; bold or italic around a link carries into the link's words and prints no asterisks. A
+  hyperlink; any other link as its words. A link in a code span (of any number of backticks, as
+  CommonMark reads them) or a fenced block is printed as written; a link whose words run onto the
+  next line of a paragraph joins the two lines and becomes a hyperlink; bold or italic around a link carries into the link's words and prints no asterisks. A
   document with no link converts byte for byte as before.
 - `SKILL.md`: the links rule for hand edits and rescue agents, a delivery step that reports the
-  link counts and acts on removed and unused addresses, and the title rule.
+  link counts and offers removed and unused addresses to the user, never adding or removing a
+  link by hand (no script re-runs the check, so the block would no longer describe the memo), and
+  the title rule.
+- Tests: `test_workflow_pipeline.py` 339 checks, `test_md2docx.py` 30, `test_check_memo_quotes.py`
+  875.
 
 What it does not establish: that an address is the right page for the source it is attached to,
 or that it still answers. It establishes that each kept address was reported by an agent of the
-run for the source its words name (or is the Caselaw Access Project page of a U.S. Reports cite a
-checker confirmed), and it counts the authorities the Draft declared it cited, as the finished
+run, given in the question, or is the Caselaw Access Project page of a U.S. Reports cite a checker
+confirmed, and that each link counted as linking an authority is held for the authority its words
+name; and it counts the authorities the Draft declared it cited, as the finished
 memo's body still names them, plus the citations it names that the Draft did not declare. Not
 tested against a live run.
+
+Left as they are after Codex's review. Memos: a link whose destination has no scheme but whose
+first segment looks like a host name (`appendix.html`) is treated as an unheld address, taken out
+and listed as an address, not counted as relative; an image in the memo is left as written and
+not counted as linking; `md2docx.py` still makes an image a Word hyperlink. Find a Cite: a bare
+domain with no path in an agent's words is not removed; the search result's address is refused in
+some cases that are probably the same work; a candidate with the same volume, reporter and first
+page but a different case name still counts as the same work; redirector hosts are accepted as
+link hosts.
 
 ## 1.6.43 (2026-12-11)
 
