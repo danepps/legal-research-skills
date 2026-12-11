@@ -151,41 +151,39 @@ const citeKey = (s) => {
   return m ? `${m[1]} ${m[2].toLowerCase().replace(/[^a-z0-9]/g, '')} ${m[3]}` : norm(s).slice(0, 60)
 }
 // T22 (2026-12-11): text an agent wrote (free text, citation fields, the classifier's reason)
-// has its web addresses and Markdown links taken out, so the reader cannot make an unchecked
-// address clickable. The only addresses in the entry are on the Source and Record lines.
-// Each pattern below is also in HAS_ADDRESS_RX, and one pass removes everything it matches; the
-// pass repeats until nothing matches, because what a pass leaves can join into a new address
-// ('https www.a.example ://x' loses its middle and closes up). What still matches after the
-// limit is dropped whole.
-// The words in brackets are bounded (256) so a run of '[' costs linear time. Longer words are not
-// matched here, but the '](' or '][' after them is still split below, so they are not a link.
-const MD_LINK_RX = /!?\[([^\]\n]{0,256})\]\([^)\n]*\)/g                    // [text](dest), ![alt](src)
-const MD_REF_LINK_RX = /\[([^\]\n]{0,256})\]\[[^\]\n]{0,256}\]/g           // [text][label], [text][]
-const MD_REF_DEF_RX = /\[[^\]\n]{1,256}\]:[ \t]*(?:<[^>\n]*>|\S*[./:@]\S*)/g // [label]: dest (a definition)
+// is printed as text, so the only risk is a reader turning part of it into a link. What a
+// CommonMark or GitHub (GFM) reader links is taken out: an address with a scheme ('https://',
+// and any 'name://'), 'www.', an email address, 'mailto:' and the other named schemes, a
+// protocol-relative '//host', HTML, and Markdown link syntax whose destination is one of those
+// (the words stay). Nothing else is deleted (Codex review 2, 2026-12-11): a bare host name with
+// a path ('archive.example/folio') or without one is not linked by those readers, nor by the
+// app's ('MarkdownAutolinks.swift' links bare http:// and https:// only), and removing it
+// deleted legal text ('N.D.Cal/D.Mass', 'trial.pdf/appeal.pdf'). Link syntax around anything
+// else is made inert by one inserted space ('] (' and '] ['), so its words and its destination
+// stay as text. (A definition, '[label]: dest', can only begin a line: see LINE_START_FIELDS.)
+// Each pattern below is also in HAS_ADDRESS_RX. A pass repeats until nothing matches, because
+// what a pass leaves can join into a new address ('https www.a.example ://x' loses its middle
+// and closes up). What still matches after the limit is dropped whole.
+// Every scan is bounded so that no input costs more than linear time: a link's words 256
+// characters, its destination 2,048, an email's local part 64, a scheme 32.
+const MD_LINK_RX = /!?\[([^\]\n]{0,256})\]\(([^)\n]{0,2048})\)/g          // [text](dest), ![alt](src)
 const HTML_TAG_RX = /<\/?[A-Za-z][^<>]*>|<[A-Za-z][^<>]*\b(?:href|src)\b[^<>]*$/g
-// The local part is bounded (64, the most an address allows) so that a long run of letters with
-// no '@' costs linear time, not quadratic: each start looks at most 64 characters ahead.
 const EMAIL_RX = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g
 const ENTITY_RX = /(?<!\\)&(?=#?[A-Za-z0-9]{1,32};)/g                      // the reader would decode &#58; and the like
-// Addresses: scheme:// (the scheme bounded to 32 characters for the same reason as the email's
-// local part; a longer run is still caught by '://' on its own), protocol-relative //host, www.,
-// the named schemes without //, and a bare host name followed by a path or a port
-// ('archive.example/folio', Codex review finding 9). That last one needs a dot, a final label of
-// two or more letters, then '/' or ':port/', so 'U.S.', 'e.g.', 'No. 12', 'Inc.', 'F.3d',
-// 'L. Rev.' and '3.5' are not addresses. It starts only where no letter, digit, dot or hyphen
-// comes before, so each run of host characters is scanned once (linear time).
-const ADDRESS_RX = /\b[a-z][a-z0-9+.-]{0,31}:\/\/\S*|:\/\/\S+|(?<![\w/:])\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\S*|\bwww\.\S+|\b(?:mailto|javascript|vbscript|data|file|zotero|tel|sms):\S+|(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}(?::\d{1,5})?\/\S*/gi
+// Addresses: scheme:// (a longer scheme run is still caught by '://' on its own), protocol-
+// relative //host, www., and the named schemes without //.
+const ADDRESS_RX = /\b[a-z][a-z0-9+.-]{0,31}:\/\/\S*|:\/\/\S+|(?<![\w/:])\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\S*|\bwww\.\S+|\b(?:mailto|xmpp|javascript|vbscript|data|file|zotero|tel|sms):\S+/gi
+const LINKED_DEST_RX = new RegExp([ADDRESS_RX, EMAIL_RX].map((r) => r.source).join('|'), 'i')
 // A backslash before ASCII punctuation, which the reader drops ('https:\/\/x' is shown as an
 // address). Not before '&': '\&' is how ENTITY_RX's matches are made inert.
 const ESCAPE_RX = /\\([!-%'-/:-@[-`{-~])/g
-const HAS_ADDRESS_RX = new RegExp([ADDRESS_RX, MD_REF_DEF_RX, HTML_TAG_RX, EMAIL_RX, ENTITY_RX, ESCAPE_RX].map((r) => r.source)
+const HAS_ADDRESS_RX = new RegExp([ADDRESS_RX, HTML_TAG_RX, EMAIL_RX, ENTITY_RX, ESCAPE_RX].map((r) => r.source)
   .concat(['\\]\\(', '\\]\\[']).join('|'), 'i')
 const stripOnce = (t) => t
   .replace(ESCAPE_RX, '$1')
   .replace(ENTITY_RX, '\\&')
-  .replace(MD_REF_DEF_RX, '')
-  .replace(MD_REF_LINK_RX, '$1')
-  .replace(MD_LINK_RX, '$1')
+  // a link to an address keeps its words; any other link is made inert just below
+  .replace(MD_LINK_RX, (m, words, dest) => (LINKED_DEST_RX.test(dest) ? words : m))
   .replace(/\]\(/g, '] (').replace(/\]\[/g, '] [')
   .replace(HTML_TAG_RX, '')
   .replace(EMAIL_RX, '')
@@ -701,46 +699,77 @@ const NO_LINK = {
 }
 // The search candidate's address belongs to the citation the search returned. The checking agent
 // may have corrected that citation (its step 1 says to), so the address is used only when the
-// work verified is shown to be the work searched (Codex review, finding 8):
-//   - both citations carry a reporter or journal citation (volume, reporter, first page): they
-//     must be the same;
-//   - only one carries one: they cannot be compared, so no;
-//   - neither: the verified work's names must all appear, as whole words, in the searched
-//     citation: a case's name; an article's, note's or book's title (before any subtitle) and
-//     the surname of every author; an 'other' source's citation text without its parenthetical.
-//     A work with no author, or a name that normalises to nothing, cannot be compared, so no.
-//     Where both show a year, or both an edition, they must agree.
-const idText = (s) => ` ${String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-  .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim()} `
-const hasWords = (hay, words) => { const w = idText(words); return w.trim().length > 0 && hay.includes(w) }
+// searched work is shown to be the verified work in full (Codex reviews 1 and 2). Anything not
+// positively equal gives no link:
+//   - a case: the searched citation's own cite (the part before any subsequent history, such as
+//     aff'd or cert. denied) has the same volume, reporter and first page as the verified
+//     reporter citation, or, when neither has them, the same docket number and court; and the
+//     case name before that cite is the verified case name;
+//   - an article or note: the same volume, journal and first page when both have them (when only
+//     one has them, no); a book has none;
+//   - an article, note or book: the verified title, subtitle included, is the searched citation's
+//     whole title (after a comma, and followed by a comma, a parenthesis or the end); every
+//     author's surname appears before it; the editions are the same (none on both counts);
+//   - an 'other' source: the same citation text;
+//   - where both show a year, the same year.
+// Names and titles are compared after normalising accents, case, '&' for 'and', and punctuation
+// other than commas and parentheses (so '*' and '_' of italics are ignored).
+const idTokens = (s) => ` ${String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+  .replace(/&/g, ' and ').replace(/([,()])/g, ' $1 ').replace(/[^a-z0-9,()]+/g, ' ').replace(/\s+/g, ' ').trim()} `
+const nameOf = (s) => idTokens(s).replace(/[,()]/g, ' ').replace(/\s+/g, ' ').trim()
 const yearsIn = (s) => [...String(s || '').matchAll(/\b(1[5-9]\d\d|20\d\d)\b/g)].map((m) => m[1])
+const sameWhenBoth = (a, b) => !a.length || !b.length || a.some((y) => b.includes(y))
 const EDITION_RX = /\b(\d{1,2})(?:st|nd|rd|th|d)\s*ed\b/i
 const NAME_SUFFIX_RX = /^(?:jr|sr|ii|iii|iv|et al|eds?|editors?)$/
 const surnames = (authors) => String(authors || '').split(/\s*(?:,|;|&|\band\b)\s*/i)
-  .map((p) => idText(p).trim()).filter((p) => p && !NAME_SUFFIX_RX.test(p)).map((p) => p.split(' ').pop())
-const candidateMatches = (cand, v) => {
-  const cited = String(cand.citation || '')
-  const rendered = renderCitation(v, '')
-  const a = [...cited.matchAll(CITE_TRIPLE)][0]
-  const b = [...rendered.matchAll(CITE_TRIPLE)][0]
-  if (a && b) return citeKey(cited) === citeKey(rendered)
-  if (a || b) return false
-  const hay = idText(cited)
-  let names
-  if (v.kind === 'case') names = [v.caseName]
-  else if (v.kind === 'other') names = [String(v.citationText || '').replace(/\([^()]*\)\s*$/, '')]
-  else {
-    const people = surnames(v.authors)
-    if (!people.length) return false
-    names = [String(v.title || '').split(/:\s/)[0].replace(/^\s*(?:the|a|an)\s+/i, ''), ...people]
+  .map(nameOf).filter((p) => p && !NAME_SUFFIX_RX.test(p)).map((p) => p.split(' ').pop())
+const SUBSEQUENT_RX = /[,;]\s*(?:aff[’']?d|affirmed|rev[’']?d|reversed|vacated|cert\.|reh[’']?g|modified|overruled|abrogated|superseded|remanded|dismissed|appeal|on remand|withdrawn|amended|enforced|petition|mandamus|stay)(?![a-z])/i
+const ownPart = (s) => { const t = String(s || ''); const m = t.match(SUBSEQUENT_RX); return m ? t.slice(0, m.index) : t }
+const firstTriple = (s) => [...String(s || '').matchAll(CITE_TRIPLE)][0]
+const tripleKey = (m) => `${m[1]} ${m[2].toLowerCase().replace(/[^a-z0-9]/g, '')} ${m[3]}`
+const lastParen = (s) => (String(s || '').match(/\(([^()]*)\)\s*$/) || ['', ''])[1]
+const DOCKET_RX = /\bNos?\.\s*([A-Za-z0-9][A-Za-z0-9:.\-–]*[A-Za-z0-9])/
+const docketKey = (s) => (String(s || '').match(DOCKET_RX) || ['', ''])[1].toLowerCase().replace(/[^a-z0-9]/g, '')
+const courtKey = (s) => nameOf(String(s || '').replace(/\b(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.?\s*\d{1,2},?/gi, ' ')
+  .replace(/\b(?:1[5-9]\d\d|20\d\d)\b/g, ' '))
+function candidateMatches(cand, v) {
+  // Subsequent history is a case's; a book or article title may well say 'Appeal' after a comma.
+  const cited = v.kind === 'case' ? ownPart(cand.citation) : String(cand.citation || '')
+  const citedYears = yearsIn(lastParen(cited))
+  if (v.kind === 'case') {
+    const a = firstTriple(cited), b = firstTriple(v.reporterCite)
+    let at
+    if (a && b) {
+      if (tripleKey(a) !== tripleKey(b)) return false
+      at = a.index
+    } else if (a || b) return false
+    else {
+      const dc = docketKey(cited), cc = courtKey(lastParen(cited))
+      if (!dc || dc !== docketKey(v.reporterCite) || !cc || cc !== courtKey(v.courtYear)) return false
+      at = cited.search(DOCKET_RX)
+    }
+    const name = nameOf(v.caseName)
+    return !!name && nameOf(cited.slice(0, at)) === name && sameWhenBoth(citedYears, yearsIn(v.courtYear))
   }
-  if (!names.every((n) => hasWords(hay, n))) return false
-  const yc = yearsIn((cited.match(/\(([^()]*)\)\s*$/) || ['', cited])[1])
-  const yv = yearsIn(v.kind === 'case' ? v.courtYear : v.kind === 'other' ? v.citationText : v.year)
-  if (yc.length && yv.length && !yc.some((y) => yv.includes(y))) return false
-  const ec = (cited.match(EDITION_RX) || [])[1]
-  const ev = (String(v.kind === 'other' ? v.citationText : v.edition || '').match(EDITION_RX) || [])[1]
-  return !(ec && ev && ec !== ev)
+  if (v.kind === 'other') {
+    const core = (s) => nameOf(String(s || '').replace(/\([^()]*\)\s*$/, ''))
+    return !!core(v.citationText) && core(cited) === core(v.citationText) && sameWhenBoth(citedYears, yearsIn(lastParen(v.citationText)))
+  }
+  const a = firstTriple(cited)
+  const b = v.kind === 'book' ? null : firstTriple(`${v.volume || ''} ${v.journal || ''} ${v.firstPage || ''}`)
+  if (a && b ? tripleKey(a) !== tripleKey(b) : (a || b)) return false
+  const people = surnames(v.authors)
+  const title = idTokens(v.title).trim()
+  if (!people.length || !title) return false
+  const hay = idTokens(cited)
+  const at = hay.indexOf(` , ${title} `)
+  if (at < 0) return false
+  const after = hay.slice(at + title.length + 4)
+  if (after && !/^[,(]/.test(after)) return false
+  const before = hay.slice(0, at + 1)
+  if (!people.every((p) => before.includes(` ${p} `))) return false
+  if ((lastParen(cited).match(EDITION_RX) || [])[1] !== (String(v.edition || '').match(EDITION_RX) || [])[1]) return false
+  return sameWhenBoth(citedYears, yearsIn(v.year))
 }
 // Code chooses the link, in this order, taking the first address webAddress accepts:
 //   1. textUrl, or url when textUrl is empty and the cite counts as opened: kind text;
@@ -825,12 +854,6 @@ function checkQuote(q, rc) {
   return { ok: true, why: `confirmed by verify_quotes.py (${rc.status})` }
 }
 
-const pageRange = (p, e) => {
-  if (e == null || e === p) return String(p)
-  const a = String(p), b = String(e)
-  if (a.length === b.length && a.length > 2 && a.slice(0, -2) === b.slice(0, -2)) return `${a}–${b.slice(-2)}`
-  return `${a}–${b}`
-}
 const firstPageOf = (v) => {
   const m = String(v.kind === 'case' ? v.reporterCite || '' : v.firstPage || '').match(/(\d+)\s*$/)
   return m ? Number(m[1]) : null
@@ -870,9 +893,9 @@ const missingFields = (v) => {
 //   quote: checkQuote (no line break, control character, double quotation mark or address);
 //   signal: one of SIGNALS; opinionPart: compared with fixed values only, never printed as given;
 //   the classifier's reason: oneLine.
-//   The quotation receipt (audited 2026-12-11, Codex review finding 9): page is printed only as an
-//   integer inside the work's page range; page_end only as an integer from page to that range's
-//   end, else dropped; the range they make must pass PIN_RX. pincite_ok is only compared with
+//   The quotation receipt (audited 2026-12-11, Codex reviews 1 and 2): page is printed only as a
+//   whole number from the work's first page to 399 pages after it, and only as a single page;
+//   page_end is not read, because the run holds no last page to check it against. pincite_ok is only compared with
 //   false; quote_hash only compared with the hash of the quotation; match_excerpt only searched
 //   for the quotation; status only compared with verbatim and normalized, and named in
 //   cites[].quotationCheck only when it is one plain word. id, text_from, source and
@@ -880,6 +903,7 @@ const missingFields = (v) => {
 //   The search candidate's citation goes only into `dropped`, which the entry does not print.
 const CITATION_FIELDS = ['caseName', 'reporterCite', 'courtYear', 'subsequentHistory', 'authors', 'title', 'volume', 'journal',
   'firstPage', 'year', 'edition', 'citationText', 'opinionAuthor']
+const LINE_START_FIELDS = ['authors', 'citationText']
 // A pincite is pages: numbers, ranges and commas, then optionally a note ('n.3', '& nn.3-4');
 // or paragraphs ('¶ 12', 'para. 12'). Anything else is not printed.
 const PIN_PAGES = '\\d{1,5}(?:\\s?[-–—]\\s?\\d{1,5})?(?:,\\s?\\d{1,5}(?:\\s?[-–—]\\s?\\d{1,5})?)*'
@@ -909,6 +933,11 @@ function judge(x) {
       if (v[f] !== before.trim()) v[f] = v[f].replace(/[\s,;:]+$/, '')
     }
   }
+  // These fields begin a citation line, where '[label]: dest' would be a Markdown definition
+  // (it would vanish, and make every '[label]' a link). One space makes it ordinary text.
+  for (const f of LINE_START_FIELDS) {
+    if (typeof v[f] === 'string') v[f] = v[f].replace(/^(\[[^\]\n]{1,256}\]):/, '$1 :')
+  }
   if (v.kind === 'note') v.studentNote = true
   if (v.studentNote && v.kind === 'article') v.kind = 'note'
   if (v.exists !== true) { dropped.push({ citation: cand.citation, lane, reason: 'existence could not be confirmed (lookup and name search)' }); return }
@@ -936,16 +965,13 @@ function judge(x) {
     opened = true
     const rc = v.quoteReceipt
     const fp = firstPageOf(v)
-    // The verifier reads printed pages off the text's own page markers. Use them when they fall
-    // in the work's page range (a parallel reporter's star pages would not) and the agent's pin
-    // is missing or outside them.
-    // page_end gets the same check as page and must not come before it; one that fails is
-    // dropped and the pincite is the single page (Codex review, finding 9). What is printed must
-    // also pass PIN_RX, like an agent's pincite.
-    const end = Number.isInteger(rc.page_end) && rc.page_end >= rc.page && rc.page_end < fp + 400 ? rc.page_end : null
-    const fromMarkers = Number.isInteger(rc.page) ? pageRange(rc.page, end) : ''
-    if (Number.isInteger(rc.page) && fp != null && rc.page >= fp && rc.page < fp + 400 && (!pinSeen || rc.pincite_ok === false) && PIN_RX.test(fromMarkers)) {
-      pin = fromMarkers; pinSeen = true; pinNote = 'pincite read from the source text\'s page markers'
+    // The verifier reads printed pages off the text's own page markers. Use the page where the
+    // quotation starts when it falls within 400 pages of the work's first page (a parallel
+    // reporter's star pages would not) and the agent's pin is missing or outside it. Only that
+    // single page: the run holds no last page for the work, so a receipt's page_end cannot be
+    // checked against one and is not used (Codex review 2).
+    if (Number.isInteger(rc.page) && fp != null && rc.page >= fp && rc.page < fp + 400 && (!pinSeen || rc.pincite_ok === false)) {
+      pin = String(rc.page); pinSeen = true; pinNote = 'pincite read from the source text\'s page markers'
     }
   }
   const supportsOk = v.supports === 'squarely' || v.supports === 'partially'

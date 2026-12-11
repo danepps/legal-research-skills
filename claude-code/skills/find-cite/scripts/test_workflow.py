@@ -619,9 +619,9 @@ for txt, want in (("Canonical; see www www.a.example .evil.example/x now", "Cano
 
 # A3: tags, reference links and definitions, protocol-relative addresses, email, line breaks
 for txt, want in (('see <a href="https://evil.example/h">here</a> now', "Fit: see here now"), ("see <a href=//evil.example/h>here</a> now", "Fit: see here now"),
-                  ("see <img src=https://evil.example/i.png> now", "Fit: see now"), ("see [the page][1] now\n[1]: https://evil.example/r", "Fit: see the page now"),
-                  ("see [the page][1] now [1]: //evil.example/r", "Fit: see the page now"), ("see //evil.example/r now", "Fit: see now"),
-                  ("write to clerk@evil.example today", "Fit: write to today"), ("see [the page][] now", "Fit: see the page now")):
+                  ("see <img src=https://evil.example/i.png> now", "Fit: see now"), ("see [the page][1] now\n[1]: https://evil.example/r", "Fit: see [the page] [1] now [1]:"),
+                  ("see [the page][1] now [1]: //evil.example/r", "Fit: see [the page] [1] now [1]:"), ("see //evil.example/r now", "Fit: see now"),
+                  ("write to clerk@evil.example today", "Fit: write to today"), ("see [the page][] now", "Fit: see [the page] now")):
     out = one_case(vcase(*A, fit=txt))
     check("evil" not in out["entry"] and ("   - " + want) in out["entry"].split("\n"), "%r -> %r" % (txt[:44], want))
 out = one_case(vcase("Alpha v. Beta\n\n# Heading", "485 U.S. 58", "1988\n- item"))
@@ -667,7 +667,7 @@ for doi in ("10.1234/abc?x=1#y", "10.1234/../../other", "10.1234/./a"):
     check(lines_of(one_article(opened=False, url="", doi=doi), SRC) == [NOT_WEB], "a DOI with a query, fragment or dot segment is refused: %s" % doi)
 
 # ---------------------------------------------------------------------------------------
-print("Codex review of 62ca9cd: the search address only for the work searched (8), receipt pages (9), bare hosts (9), ports (14), linear time")
+print("Codex reviews of 62ca9cd and f66e28e: the search address only for the work verified in full, receipt pages, legal text kept, ports, linear time")
 OTHER_CIT = SRC + "no link. The only address held is a search result for a citation that does not match the one verified."
 SALT = "https://library.example/salt"
 
@@ -680,7 +680,8 @@ def one_book(cand_cit, authors, title, year, edition="", lane_kind="book"):
     return run({"args": args(authorityType="scholarship"), "search": {"scholarship": [c]}, "verify": {cand_cit: v}})["out"]
 
 
-# 8: a corrected book does not inherit another book's search address
+# A corrected book or article does not inherit another work's search address: the whole title,
+# subtitle included, every author's surname before the title, the year and the edition.
 out = one_book("Lena Arbor, The Salt Ledger (2001)", "Mira Vale", "The Freshwater Ledger", "2004")
 check(lines_of(out, SRC) == [OTHER_CIT] and out["cites"][0]["link"]["reason"] == "other_citation" and "library.example" not in out["entry"],
       "8: Arbor's Salt Ledger searched, Vale's Freshwater Ledger verified: no link, other_citation (%s)" % lines_of(out, SRC))
@@ -689,59 +690,91 @@ for cit, au, ti, yr, ed, why in (
         ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Freshwater Ledger", "2001", "", "same author, another title"),
         ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2009", "", "same work, another year"),
         ("Lena Arbor, The Salt Ledger (2d ed. 2001)", "Lena Arbor", "The Salt Ledger", "2001", "3d ed.", "same work, another edition"),
+        ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2001", "3d ed.", "an edition on one side only"),
         ("Lena Arbor & Tomas Reed, The Salt Ledger (2001)", "Lena Arbor & Mira Vale", "The Salt Ledger", "2001", "", "a co-author not in the search"),
-        ("Lena Harbor, The Salt Ledgers (2001)", "Lena Arbor", "The Salt Ledger", "2001", "", "names only inside longer words")):
+        ("Lena Harbor, The Salt Ledgers (2001)", "Lena Arbor", "The Salt Ledger", "2001", "", "names only inside longer words"),
+        ("Lena Arbor, River Rights: Fishing (2001)", "Lena Arbor", "River Rights: Navigation", "2001", "", "same main title, another subtitle"),
+        ("Mira Vale, The Lena Arbor Guide to River Rights (2001)", "Lena Arbor", "River Rights", "2001", "", "the surname only inside another work's title"),
+        ("Lena Arbor, River Rights: Fishing and Navigation (2001)", "Lena Arbor", "River Rights: Fishing", "2001", "", "the verified title is only the start of the searched one"),
+        ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger: A Coastal History", "2001", "", "the verified title adds a subtitle"),
+        ("Lena Arbor, Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2001", "", "the searched title lacks the leading article"),
+        ("Mira Vale, River Rights, with a foreword by Lena Arbor (2001)", "Lena Arbor", "River Rights", "2001", "", "the surname only after the title"),
+        ("Lena Harbor, River Rights (2001)", "Lena Arbor", "River Rights", "2001", "", "the surname only inside a longer name")):
     out = one_book(cit, au, ti, yr, ed)
-    check(lines_of(out, SRC) == [OTHER_CIT], "8: not the work searched (%s): no link" % why)
+    check(lines_of(out, SRC) == [OTHER_CIT], "8: not shown to be the work searched (%s): no link" % why)
 for cit, au, ti, yr, ed, why in (
         ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2001", "", "the same"),
-        ("Lena Arbor, Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2001", "", "without the leading article"),
-        ("Lena Arbor, The Salt Ledger: A Coastal History", "Lena Arbor", "The Salt Ledger: A Coastal History", "2001", "", "no year searched; subtitle"),
-        ("Léna Árbor and Tomas Reed, THE SALT LEDGER (3d ed. 2001)", "Lena Arbor & Tomas Reed", "The Salt Ledger", "2001", "3d ed.", "case, accents, and/&, edition"),
+        ("Lena Arbor, The Salt Ledger: A Coastal History", "Lena Arbor", "The Salt Ledger: A Coastal History", "2001", "", "no year searched; subtitle on both"),
+        ("Léna Árbor and Tomas Reed, *THE SALT LEDGER* (3d ed. 2001)", "Lena Arbor & Tomas Reed", "The Salt Ledger", "2001", "3d ed.", "case, accents, italics, and/&, edition"),
         ("Arbor, Lena, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2001", "", "surname first"),
-        ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger: A Coastal History", "2001", "", "the verified title adds a subtitle"),
-        ("Lena Arbor, Ledgers and Debts (2001)", "Lena Arbor", "Ledgers & Debts", "2001", "", "'&' for 'and' in the title")):
+        ("Lena Arbor, Ledgers and Debts (2001)", "Lena Arbor", "Ledgers & Debts", "2001", "", "'&' for 'and' in the title"),
+        ("Lena Arbor, Appeal and Error (2001)", "Lena Arbor", "Appeal and Error", "2001", "", "a title that begins with a history word")):
     out = one_book(cit, au, ti, yr, ed)
     check(out["cites"][0]["link"]["kind"] == "search" and out["cites"][0]["url"] == SALT, "8: the work searched (%s): the search address" % why)
 JLS = "Avery Cole, Budget Rules, 50 J. Legal Stud. 7 (1995)"   # a journal the reporter pattern does not know
-for title, kind in (("Budget Rules", "search"), ("Budget Limits", "none")):
+for title, kind in (("Budget Rules", "search"), ("Budget Limits", "none"), ("Budget Rules: A Reply", "none")):
     c = cand(JLS, kind="article", url="https://repo.example.edu/cand")
     v = varticle("Avery Cole", title, "50", "J. Legal Stud.", "7", "1995", opened=False, url="")
     out = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [c]}, "verify": {JLS: v}})["out"]
     check(out["cites"][0]["link"]["kind"] == kind, "8: an article without a recognised journal citation is compared by author and title (%s -> %s)" % (title, kind))
+for title, vol, kind, why in (("Synthetic Title of the Article", "12", "search", "same journal cite, title and authors"),
+                              ("Another Title Entirely", "12", "none", "same journal cite, another title"),
+                              ("Synthetic Title of the Article", "13", "none", "same title, another journal cite")):
+    c = cand(ART, kind="article", url="https://repo.example.edu/cand")
+    v = varticle("Avery Cole & Robin Hart", title, vol, "Example L. Rev.", "100", "1990", opened=False, url="")
+    out = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [c]}, "verify": {ART: v}})["out"]
+    check(out["cites"][0]["link"]["kind"] == kind, "8: an article with a journal cite (%s) -> %s" % (why, kind))
 NOTE_JLS = "Note, Budget Rules, 50 J. Legal Stud. 7 (1995)"
 c = cand(NOTE_JLS, kind="note", url="https://repo.example.edu/cand")
 v = varticle("", "Budget Rules", "50", "J. Legal Stud.", "7", "1995", kind="note", opened=False, url="")
 out = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [c]}, "verify": {NOTE_JLS: v}})["out"]
 check(out["cites"][0]["link"]["kind"] == "none" and out["cites"][0]["link"]["reason"] == "other_citation",
       "8: a note with no author and no recognised journal citation cannot be compared: no link")
+
+# A case: its own cite (not one in subsequent history), or its docket number and court, and its name.
 DKT = "Alder v. Birch, No. 22-66 (9th Cir. 2023)"
-for name, rep, yr, cit, kind, why in (
-        ("Alder v. Birch", "No. 22-66", "9th Cir. 2023", DKT, "search", "no reporter on either side, same name"),
-        ("Alder v. Cedar", "No. 22-66", "9th Cir. 2023", DKT, "none", "no reporter on either side, another name"),
-        ("Alder v. Birch", "No. 22-66", "9th Cir. 2019", DKT, "none", "same name, another year"),
-        ("Alder v. Birch", "No. 22-66", "9th Cir. 2023", "Alder v. Birch, 485 U.S. 58 (1988)", "none", "a reporter on one side only")):
+for cit, name, rep, yr, kind, why in (
+        (DKT, "Alder v. Birch", "No. 22-66", "9th Cir. 2023", "search", "same docket, court, name and year"),
+        (DKT, "Alder v. Cedar", "No. 22-66", "9th Cir. 2023", "none", "same docket, another name"),
+        (DKT, "Alder v. Birch", "No. 22-66", "9th Cir. 2019", "none", "same docket, another year"),
+        (DKT, "Alder v. Birch", "No. 22-99", "9th Cir. 2023", "none", "another docket, same court"),
+        (DKT, "Alder v. Birch", "No. 22-66", "2d Cir. 2023", "none", "same docket, another court"),
+        ("Birch v. Hazel, No. 22-66 (9th Cir. 2023)", "Birch v. Hazel", "No. 22-99", "2d Cir. 2023", "none", "another docket and court"),
+        ("Alder v. Birch, No. 22-66 (2023)", "Alder v. Birch", "No. 22-66", "2023", "none", "no court on either side"),
+        (DKT, "Alder v. Birch", "485 U.S. 58", "1988", "none", "a reporter on one side only"),
+        ("Alder v. Birch, 485 U.S. 58 (1988)", "Alder v. Birch", "No. 22-66", "1988", "none", "a reporter on the searched side only"),
+        ("Birch v. Hazel, No. 3:20-cv-1 (D. Or. 2021), aff'd, 411 F.3d 40 (9th Cir. 2022)", "Birch v. Hazel", "411 F.3d 40", "9th Cir. 2022", "none",
+         "the verified cite only in the searched citation's subsequent history"),
+        ("Birch v. Hazel, No. 3:20-cv-1 (D. Or. 2021), aff’d, 411 F.3d 40 (9th Cir. 2022)", "Birch v. Hazel", "No. 3:20-cv-1", "D. Or. 2021", "search",
+         "the searched decision itself, with its history after it"),
+        ("Alpha v. Beta, 485 U.S. 58 (1988)", "Birch v. Vale", "485 U.S. 58", "1988", "none", "same cite, another caption"),
+        ("*Alpha v. Beta*, 485 U.S. 58, 62 (1988), cert. denied, 490 U.S. 1 (1989)", "Alpha v. Beta", "485 U.S. 58", "1988", "search",
+         "same cite and caption, italics, pincite and history"),
+        ("485 U.S. 58 (1988)", "Alpha v. Beta", "485 U.S. 58", "1988", "none", "no caption searched")):
     c = cand(cit, url="https://example.org/dkt")
     out = run({"args": args(authorityType="cases"), "search": {"cases": [c]},
                "verify": {cit: vcase(name, rep, yr, opened=False, url="")}})["out"]
     check(out["cites"][0]["link"]["kind"] == kind, "8: a case (%s) -> %s" % (why, kind))
 REP = "Example Agency, Synthetic Report"
-for text, kind in (("Example Agency, Synthetic Report (2020)", "search"), ("Example Agency, Another Report (2020)", "none")):
+for text, kind in (("Example Agency, Synthetic Report (2020)", "search"), ("Example Agency, Another Report (2020)", "none"),
+                   ("Example Agency, Synthetic Report Appendix (2020)", "none"), ("Example Agency, Synthetic (2020)", "none")):
     ov = {"exists": True, "kind": "other", "citationText": text, "opened": True, "pincite": "4", "pinciteSeen": True,
           "supports": "squarely", "paraphrase": "reporting the rule", "fit": "agency report", "basis": "opened", "opinionPart": "n/a"}
     out = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(REP, kind="other", url="https://agency.example/r")]},
                "verify": {REP: ov}})["out"]
     check(out["cites"][0]["link"]["kind"] == kind, "8: an 'other' source is compared by its citation text (%s -> %s)" % (text, kind))
 
-# 9: the receipt's page_end gets the same check as page; nothing else from the receipt is printed
-for end, want in (("see https://archive.example/chart", "82"), (84, "82–84"), (82, "82"), (80, "82"), (83.5, "82"), ("84", "82"),
-                  (True, "82"), (None, "82"), (900, "82")):
+# The receipt's page is used as a single page; page_end is not used, since the run holds no last
+# page for the work to check it against. Nothing else from the receipt is printed.
+for end in ("see https://archive.example/chart", 84, 82, 80, 83.5, "84", True, None, 450, 900):
     out = one_case(vcase(*A, pin="", seen=False, quote=QA, rc=receipt(QA, page=82, page_end=end, pincite_ok=False)))
     c0 = out["cites"][0]
-    check(c0["pincite"] == want and c0["citation"] == "*Alpha v. Beta*, 485 U.S. 58, %s (1988)" % want and "archive" not in out["entry"]
-          and c0["verification"]["level"] == "verified", "9: receipt page 82, page_end %r -> pincite %s (%s)" % (end, want, c0["citation"]))
+    check(c0["pincite"] == "82" and c0["citation"] == "*Alpha v. Beta*, 485 U.S. 58, 82 (1988)" and "archive" not in out["entry"]
+          and c0["verification"]["level"] == "verified", "receipt page 82, page_end %r -> pincite 82 (%s)" % (end, c0["citation"]))
 out = one_case(vcase(*A, pin="", seen=False, quote=QA, rc=receipt(QA, page="82", pincite_ok=False)))
 check(out["cites"][0]["pincite"] == "" and out["cites"][0]["verification"]["level"] == "partial", "9: a page that is not a whole number is not used")
+out = one_case(vcase(*A, pin="", seen=False, quote=QA, rc=receipt(QA, page=458, pincite_ok=False)))
+check(out["cites"][0]["pincite"] == "", "a receipt page 400 or more pages after the first page is not used")
 for status, said in (("see https://evil.example/s", "a status it does not use"), ("not_found", "not_found"), ("", "no status")):
     out = one_case(vcase(*A, quote=QA, rc=receipt(QA, status=status)))
     qc = out["cites"][0]["quotationCheck"]
@@ -752,21 +785,38 @@ def fit_of(out):
     return next((ln[len("   - Fit: "):] for ln in out["entry"].split("\n") if ln.startswith("   - Fit: ")), None)
 
 
-for txt, want in (("Available at archive.example/folio.", "Available at."), ("see archive.example:8080/folio now", "see now"),
-                  ("(copy at sub.archive.example/a/b?c=1)", "(copy at)"), ("mirrors: Archive.Example/x, other.example/y.", "mirrors:,."),
-                  ("see_archive.example/folio now", "see_ now"), ("see %41archive.example/folio now", "see % now")):
-    check(fit_of(one_case(vcase(*A, fit=txt))) == want, "9: a bare host with a path is taken out of free text: %r -> %r" % (txt, want))
+# Ordinary words are never deleted. A bare host name, with or without a path, is not linked by a
+# CommonMark or GFM reader or by the app's (it links http:// and https:// only), so it is left as
+# written; so is legal text that looks like one.
+LEGAL = ("Limited to N.D.Cal/D.Mass disputes.", "Compare trial.pdf/appeal.pdf before relying on either.")
+for txt in LEGAL + ("Available at archive.example/folio.", "see archive.example:8080/folio now", "(copy at sub.archive.example/a/b?c=1)",
+                    "see archive.example now", "see_archive.example/folio now"):
+    out = one_case(vcase(*A, fit=txt))
+    check(fit_of(out) == txt and ("   - Fit: " + txt) in out["entry"].split("\n"), "left byte for byte on the Fit line: %r (%r)" % (txt, fit_of(out)))
+for txt in LEGAL:
+    oth = {"exists": True, "kind": "other", "citationText": "Example Agency, Synthetic Report (2020). " + txt, "opened": True,
+           "pincite": "4", "pinciteSeen": True, "supports": "squarely", "paraphrase": "reporting the rule", "fit": "agency report",
+           "basis": "opened", "opinionPart": "n/a"}
+    r = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(REP, kind="other", url="")]}, "verify": {REP: oth}})
+    check(r["out"]["cites"][0]["citation"] == "Example Agency, Synthetic Report (2020). " + txt, "and in a citation field: %r" % txt)
+    out = one_case(vcase(*A, quote=txt, rc=receipt(txt)))
+    check(out["cites"][0]["support"] == {"type": "quotation", "text": txt}, "and a quotation holding it ships as written: %r" % txt)
 PLAIN = "Cited by U.S. courts, e.g. No. 12 and Acme Inc.; see the F.3d and L. Rev. series; a 3.5 rate; and/or; i.e./e.g.; Ph.D./J.D.; 1990/1991; S.Ct./L.Ed.; the U.S/Canada line."
-check(fit_of(one_case(vcase(*A, fit=PLAIN))) == PLAIN, "9: ordinary abbreviations, numbers and slashes are left alone (%r)" % fit_of(one_case(vcase(*A, fit=PLAIN))))
-r = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(REP, kind="other", url="")]},
-         "verify": {REP: {"exists": True, "kind": "other", "citationText": "Example Agency, Synthetic Report 4 (2020), agency.example/report",
-                          "opened": True, "textUrl": "https://agency.example/report", "pincite": "4", "pinciteSeen": True, "supports": "squarely",
-                          "paraphrase": "reporting the rule", "fit": "agency report", "basis": "opened", "opinionPart": "n/a"}}})
-check(r["out"]["cites"][0]["citation"] == "Example Agency, Synthetic Report 4 (2020)", "9: and out of a citation field (%s)" % r["out"]["cites"][0]["citation"])
-out = one_case(vcase(*A, quote="see archive.example/folio here", rc=receipt("see archive.example/folio here")))
-check(out["cites"][0]["support"]["type"] == "paraphrase", "9: a quotation holding a bare host with a path is not shipped")
+check(fit_of(one_case(vcase(*A, fit=PLAIN))) == PLAIN, "ordinary abbreviations, numbers and slashes are left alone (%r)" % fit_of(one_case(vcase(*A, fit=PLAIN))))
+# Link syntax that holds no address is made inert with one space; its words and destination stay.
+for txt, want in (("alteration [sic](emphasis added) here", "alteration [sic] (emphasis added) here"),
+                  ("see [exhibit](appendices/record.pdf) now", "see [exhibit] (appendices/record.pdf) now"),
+                  ("see [the Act][Pub. L. No. 111] now", "see [the Act] [Pub. L. No. 111] now"),
+                  ("[Holding]: U.S. law applies", "[Holding]: U.S. law applies"),
+                  ("holding that [the rule](https://evil.example/z) applies", "holding that the rule applies")):
+    check(fit_of(one_case(vcase(*A, fit=txt))) == want, "link syntax: %r -> %r" % (txt, want))
+oth = {"exists": True, "kind": "other", "citationText": "[x]: /record.pdf", "opened": True, "pincite": "4", "pinciteSeen": True,
+       "supports": "squarely", "paraphrase": "", "fit": "f", "basis": "opened", "opinionPart": "n/a"}
+r = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(REP, kind="other", url="")]}, "verify": {REP: oth}})
+check(r["out"]["cites"][0]["citation"] == "[x] : /record.pdf" and "1. [x] : /record.pdf" in r["out"]["entry"],
+      "a field that begins the citation line cannot begin a Markdown definition (%r)" % r["out"]["cites"][0]["citation"])
 out = one_case(vcase(*A, quote="as e.g. the U.S. Inc. said", rc=receipt("as e.g. the U.S. Inc. said")))
-check(out["cites"][0]["support"]["type"] == "quotation", "9: a quotation with ordinary abbreviations still is")
+check(out["cites"][0]["support"]["type"] == "quotation", "a quotation with ordinary abbreviations ships")
 
 # 14: a port is 1 to 65535
 for port in ("0", "65536", "70000", "99999"):
@@ -785,10 +835,10 @@ check(fit_of(one_case(vcase(*A, fit="a" * 40 + "https://evil.example/x"))) == "a
       "a scheme is bounded at 32 characters: a longer run keeps its letters and loses '://' and what follows")
 check(fit_of(one_case(vcase(*A, fit="[" + "w" * 300 + "](https://evil.example/x)"))) == "[" + "w" * 300 + "]",
       "link words are bounded at 256 characters: longer words keep their brackets, and the link is still broken")
-check(fit_of(one_case(vcase(*A, fit="[" + "w" * 300 + "][r]"))) == "[" + "w" * 300 + "] [r]",
-      "reference-link words are bounded at 256 characters: the '][' is still split")
-check(fit_of(one_case(vcase(*A, fit="[" + "w" * 300 + "]: https://evil.example/x"))) == "[" + "w" * 300 + "]:",
-      "a definition's label is bounded at 256 characters: the address after it is still taken out")
+check(fit_of(one_case(vcase(*A, fit="[w](https://evil.example/" + "a" * 2100 + ")"))) == "[w]",
+      "a link's destination is bounded at 2,048 characters: a longer one is not read as a link, and its address is still taken out")
+check(fit_of(one_case(vcase(*A, fit="[w](https://evil.example/" + "a" * 2000 + ")"))) == "w",
+      "within the bound, a link to an address keeps only its words")
 
 # ---------------------------------------------------------------------------------------
 print("invariants over every run above")
