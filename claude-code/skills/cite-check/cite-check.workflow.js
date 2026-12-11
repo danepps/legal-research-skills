@@ -2958,22 +2958,28 @@ const verifyMetaWhere = (v) => {
   if (!rs.length) return {}
   const r = rs.reduce((a, b) => (Number(b.footnote) < Number(a.footnote) ? b : a))
   const note = Number(r.footnote)
+  // ledgerKey (1.6.43) goes back to metaRowItem as the item's sourceKey and is not exported itself.
+  const lk = r.ledgerKey ? { ledgerKey: r.ledgerKey } : {}
   if (r.ledgerKey) {
     const byKey = LEDGER_ALL.filter((x) => substantive(x) && x.key === r.ledgerKey)
     const x = byKey.find((y) => y.n === note) || byKey.filter((y) => y.n <= note).sort((a, b) => b.n - a.n)[0]
     if (x) {
       const find = metaFind(x.c)
-      return { footnote: x.n, ...(find ? { find } : {}) }
+      return { footnote: x.n, ...(find ? { find } : {}), ...lk }
     }
   }
-  return { footnote: note }
+  return { footnote: note, ...lk }
 }
+// sourceKey and pass (1.6.43): findings_diff.py keys a metadata item on the cited source it is
+// about (the existence row's source key, or the verify row's ledger key), not on the agent's
+// wording, and resolves an existence-pass item whose source the secondary pass checked again.
 const metaRowItem = (kind, row) => {
-  const where = row.sec ? secMetaWhere(row.sec) : verifyMetaWhere(row.verify)
+  const { ledgerKey, ...where } = row.sec ? secMetaWhere(row.sec) : verifyMetaWhere(row.verify)
   const tag = row.line.match(SOURCE_TAG)
   const described = String((row.sec ? row.sec.identified : row.verify.sourceIdentified) || '').trim()
   const source = tag ? tag[1].trim() : described
-  return { kind, label: metaLabel(row.line), ...where, ...(source ? { source } : {}) }
+  const sourceKey = row.sec ? row.sec.key : ledgerKey
+  return { kind, label: metaLabel(row.line), ...where, ...(source ? { source } : {}), ...(sourceKey ? { sourceKey } : {}), pass: row.sec ? 'existence' : 'verify' }
 }
 const urlFindings = verifyResults.map((v) => v.urlFinding).filter(Boolean)
 const supraReport = SUPRA_PROBLEMS.map((s) => `- n.${s.footnote}: "${s.claims}, supra note ${s.supra_note}" — target note ${s.supra_note} does not name ${s.claims} (holds: "${(s.target_excerpt || '').slice(0, 90)}…")`).join('\n')

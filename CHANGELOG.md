@@ -2,6 +2,71 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.43 (2026-12-11)
+
+`cite-check`: a citation-metadata finding keeps its identity in 'Since the last report' when the
+checking agent words it differently, and an item to confirm on the same source counts as the
+earlier finding. No Codex skill changed; the companion Codex version stays **1.7.11**. The Codex
+cite-check package has its own `codex/cite-check/scripts/findings_diff.py`, a different program
+whose `key_of` builds an unnamed kind's key from kind, source, quote, find-string, verdict and
+problem rather than from a label; whether a Codex cite-check's metadata findings change identity
+between runs has not been traced, and a handoff for Codex is needed to ask.
+
+Why: `findings_diff.py` keyed a `metadata` item on the first 160 normalised characters of its
+label, the agent's own sentence. In a partial re-run of 2026-12-10 (notes 8 and 10), the earlier
+and the later run each had one metadata finding about the same article's year, opening with the
+same bracketed source key and worded differently after it; the comparison listed it under 'New
+since last report' and its earlier self under 'Not rechecked', and said '1 new, 0 still open, 0
+resolved.' In a third run the same point came back as a `metadata-confirm` item (no `[source:
+...]` tag), which `load` skips, so the earlier finding was again 'not rechecked' while the report
+still raised it. (Figures as the reviewer who wrote the ticket read them from the runs' files.)
+
+- `findings_diff.py`: a `metadata` or `metadata-confirm` item is keyed on the cited source it is
+  about, `metadata|<source>`, the same for both kinds: its `sourceKey`, else the source key its
+  label opens with in brackets (`[<key>] ...`, not a `[source: ...]` tag; every existence-pass
+  label has had it, so files already written are covered), else its `find`. An item with none of
+  these keeps the label rule. An explicit `key` still wins.
+- `findings_diff.py`: `load(path, confirm)` puts the current file's items to confirm, by key, in
+  `confirm`; `diff(..., cur_confirm)` lists an earlier `metadata` finding absent from the current
+  findings but present as an item to confirm under 'Still open', shown by the current item. An
+  item to confirm with no earlier finding of its key is still not compared, and a current finding
+  whose source was only an item to confirm last time is new.
+- `findings_diff.py`, `covered`: an absent existence-pass metadata finding (its `pass` is
+  'existence', or it has no `pass` and its label has the bracketed prefix) is resolved when
+  `coverage.secondary.checked` holds its source key, so a partial re-run can say 'resolved' for a
+  metadata error the author fixed. A verify-pass finding keeps the `all` rule alone.
+- `cite-check.workflow.js`, `metaRowItem`: each exported `metadata` and `metadata-confirm` item
+  gains `sourceKey` (the existence row's source key, or the ledger key of the resolution
+  `verifyMetaWhere` chooses, left out when there is none) and `pass` ('existence' or 'verify').
+  No other field and nothing in the report changes.
+- Limit (Dan's choice, as recommended): all metadata findings about one source are one finding
+  for the comparison, so if a source has two metadata errors and the author fixes one, the
+  comparison says 'still open', not 'one resolved'; the report still lists what remains.
+- Upgrade: existence-pass findings in older files keep their identity, through the bracketed
+  prefix. A previous-file metadata finding with no `sourceKey` and no bracketed prefix (a
+  verify-pass finding written before 1.6.43) is a legacy item, identified only by its label: when
+  its key matches nothing in the current run, `diff` compares it again with each current
+  `metadata` finding and item to confirm that no earlier finding matched, by the key the old code
+  gave (`legacy_key`: the label cut at 200 characters, normalised, cut at 160). A match is one
+  finding, still open; each current item is claimed by one legacy item at most; a legacy item
+  that matches nothing is treated as any unmatched earlier finding. The fallback is never used
+  for an earlier item that names its source, and never across kinds. If the agent worded the
+  finding differently, the legacy item does not match, which is no worse than before 1.6.43.
+  `covered` needed no change for legacy items: they are verify-pass findings, which resolve only
+  on `metadata.all` (a complete whole-draft run), as before.
+- Tests: `test_findings_diff.py` gains the rewording, `sourceKey`, `find`, `[source: ...]` and
+  explicit-key rules, the re-run that showed the fault, the finding back as an item to confirm
+  (through `load`, `diff` and the command line), an item to confirm alone, a fixed finding
+  resolved by the secondary list, a verify-pass finding that is not, and the legacy fallback (a
+  match by label, by an item to confirm, and across the 200-character cut; no match when the
+  wording differs, across kinds, for an earlier item with a prefix, or between two items with
+  different `sourceKey`s and one label; two legacy items and one current item).
+  `test_workflow_metadata_items.py` checks `pass` and `sourceKey` on the exported items and that
+  no other field is added. `test_workflow_case_metadata.py`: its 'findings diff keys stay
+  compatible' check now asserts, through `diff`, that an old report's label-only item and the
+  newly exported item are one still-open finding with nothing new or not rechecked, and asserts
+  key equality only for existence-pass items, where it still holds.
+
 ## 1.6.42 (2026-12-11)
 
 `legal-research`: the memo quotation check (`check_memo_quotes.py`) keys a run copy by its own

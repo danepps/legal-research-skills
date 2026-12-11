@@ -178,6 +178,21 @@ with tempfile.TemporaryDirectory() as td:
           and v.get("source") == "https://reporter.example/mcculloch",
           "4: it has note 1, a find-string in note 1 and the tag as source (%s)" % v)
 
+    # 9 (T19, 1.6.43). Each item names its pass and, where known, the cited source's key; no other
+    # field is added. An existence-pass item's sourceKey is its source's key; the verify-pass
+    # item's is the ledger key of its note's cite.
+    mc = meta + confirm
+    check(all(i.get("pass") in ("existence", "verify") for i in mc), "9: every metadata and metadata-confirm item has a pass (%s)" % [i.get("pass") for i in mc])
+    check(all(set(i) - {"sourceKey", "pass"} <= {"kind", "label", "footnote", "find", "source"} for i in mc),
+          "9: no field other than sourceKey and pass is added (%s)" % sorted({k for i in mc for k in i}))
+    ex_items = [i for i in mc if i.get("pass") == "existence"]
+    check(len(ex_items) == 3 and all(i.get("sourceKey") and i["label"].startswith("[%s] " % i["sourceKey"]) for i in ex_items)
+          and {i["sourceKey"] for i in ex_items} == {harv, fed, cal},
+          "9: each existence-pass item's sourceKey is its source's key (%s)" % [i.get("sourceKey") for i in ex_items])
+    note1_keys = {x["key"] for x in ledger["instances"] if int(x["n"]) == 1}
+    check(v.get("pass") == "verify" and v.get("sourceKey") in note1_keys,
+          "9: the verify-pass item's sourceKey is the ledger key of note 1's cite (%r in %s)" % (v.get("sourceKey"), sorted(note1_keys)))
+
     # 6. The report prompt is unchanged: the lines are today's strings.
     sec_all = [(s["key"], m) for s in r["secondaryExistence"] for m in s.get("metadataFindings") or []]
     sec_lines = ["[%s] %s" % km for km in sec_all]

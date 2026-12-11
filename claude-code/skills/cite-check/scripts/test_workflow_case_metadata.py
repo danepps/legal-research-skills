@@ -564,7 +564,15 @@ with tempfile.TemporaryDirectory() as td:
             check(all((text in r[ev_key]) == (text in evidenced) and
                       (text in r[soft_key]) == (text in unevidenced) for text in texts),
                   "%s: %s report evidence and confirm sections" % (label, path))
-        check(all(findings_diff.key_of(item) == findings_diff.key_of({"kind": "metadata", "label": text[:200]})
+        # An old report's label-only item and the newly exported item are one still-open finding
+        # (1.6.43: by the key where the label opens with the source key, by the legacy label key
+        # otherwise), on a partial pass that would list an unmatched one as not rechecked.
+        old_cov = {"coverage": {"partial": True, "footnotes": [1], "metadata": {"all": False}, "secondary": {"all": False, "checked": []}}}
+        one = lambda old, item: findings_diff.diff({findings_diff.key_of(old): dict(old, key=findings_diff.key_of(old))},
+                                                   {findings_diff.key_of(item): dict(item, key=findings_diff.key_of(item))}, {}, old_cov)
+        check(all((lambda d: len(d["still_open"]) == 1 and not d["new"] and not d["not_rechecked"] and not d["resolved"])(
+                      one({"kind": "metadata", "label": text[:200]}, item))
+                  and (item.get("pass") != "existence" or findings_diff.key_of(item) == findings_diff.key_of({"kind": "metadata", "label": text[:200]}))
                   for item, text in zip(exported, expected)), "%s: findings diff keys stay compatible" % label)
 
     for path in ("secondary", "verify"):

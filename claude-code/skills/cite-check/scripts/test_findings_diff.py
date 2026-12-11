@@ -157,5 +157,116 @@ check("render says an old current file records no coverage", "written before 1.6
 check("support and history keep their own rules beside coverage",
       fd.diff({fd.key_of(sp): sp}, {}, {}, {"coverage": WHOLE, "support": {"ran": True, "read": []}})["not_rechecked"] == [sp])
 
+print("metadata identity by the cited source (1.6.43)")
+SK = "avery cole a synthetic title"
+M1 = {"kind": "metadata", "label": "[%s] Draft gives (1990); the first page consulted says 1991. [source: https://example.org/a]" % SK}
+M2 = {"kind": "metadata", "label": "[%s] The draft's year (1990) differs from the year the journal's own page shows, 1991. [source: https://example.org/b]" % SK}
+M3 = {"kind": "metadata", "label": "[robin hart another title] Draft gives (1990); the first page consulted says 1991. [source: https://example.org/a]"}
+check("1: rewording after the same bracketed source key does not change the key", fd.key_of(M1) == fd.key_of(M2))
+check("1: another source key gives another key", fd.key_of(M1) != fd.key_of(M3))
+A = {"kind": "metadata", "sourceKey": SK, "label": "Volume given as 12; the record shows 13."}
+B = {"kind": "metadata", "sourceKey": SK, "label": "The record lists volume 13, not 12."}
+check("2: two items with the same sourceKey and unbracketed labels have the same key", fd.key_of(A) == fd.key_of(B))
+check("2: sourceKey and the bracketed prefix give the same key", fd.key_of(A) == fd.key_of(M1))
+check("2: sourceKey wins over a bracketed prefix that names something else",
+      fd.key_of(dict(A, label="[robin hart another title] Volume 13.")) == fd.key_of(A))
+FA = {"kind": "metadata", "find": "Cole & Hart, Synthetic Title, 12 Example L. Rev. 100", "label": A["label"]}
+FB = {"kind": "metadata", "find": "Cole & Hart, Synthetic Title, 12 Example L. Rev. 100", "label": B["label"]}
+check("2: without sourceKey, the same find gives the same key", fd.key_of(FA) == fd.key_of(FB))
+NA, NB = {"kind": "metadata", "label": A["label"]}, {"kind": "metadata", "label": B["label"]}
+check("2: with neither, different labels give different keys (the label rule)", fd.key_of(NA) != fd.key_of(NB)
+      and fd.key_of(NA) == fd.key_of(dict(NA, label=NA["label"].upper())))
+T1 = {"kind": "metadata", "label": "[source: https://example.org/a] Draft gives (1990); the record says 1991."}
+T2 = {"kind": "metadata", "label": "[source: https://example.org/a] The year should be 1991."}
+check("3: a label that opens with a [source: ...] tag is not a source key: keyed by the label",
+      fd.label_prefix(T1) == "" and fd.key_of(T1) != fd.key_of(T2))
+check("9: an explicit key still wins", fd.key_of(dict(M1, key="abc")) == "abc")
+check("the key is the same for metadata-confirm on the same source", fd.key_of(dict(M2, kind="metadata-confirm")) == fd.key_of(M1))
+
+
+def run_files(prev_items, cur_items, coverage=None):
+    pp, cp = os.path.join(tmp, "prev_m.json"), os.path.join(tmp, "cur_m.json")
+    json.dump({"date": "2026-12-10", "items": prev_items}, open(pp, "w"))
+    cur_obj = {"date": "2026-12-11", "items": cur_items}
+    if coverage is not None:
+        cur_obj["coverage"] = coverage
+    json.dump(cur_obj, open(cp, "w"))
+    pm_, p_ = fd.load(pp)
+    conf = {}
+    cm_, c_ = fd.load(cp, conf)
+    return pm_, cm_, fd.diff(p_, c_, pm_, cm_, conf)
+
+
+PART_M = {"partial": True, "footnotes": [8, 10], "secondary": {"all": False, "checked": []}, "metadata": {"all": False}}
+_, _, d4 = run_files([M1], [M2], PART_M)
+check("4: the reworded finding on a partial pass is one finding, still open (%s)" % {k: len(v) for k, v in d4.items()},
+      len(d4["still_open"]) == 1 and not d4["new"] and not d4["resolved"] and not d4["not_rechecked"])
+pm5, cm5, d5 = run_files([M1], [dict(M2, kind="metadata-confirm")], PART_M)
+check("5: the finding back as an item to confirm is still open, shown by the item to confirm (%s)" % {k: len(v) for k, v in d5.items()},
+      [i["kind"] for i in d5["still_open"]] == ["metadata-confirm"] and d5["still_open"][0].get("key") == fd.key_of(M1)
+      and not d5["new"] and not d5["resolved"] and not d5["not_rechecked"])
+md5 = fd.render(pm5, cm5, d5)
+still_block = md5.split("### Still open", 1)[1].split("###", 1)[0]
+check("5: the rendered block lists it under Still open", "[metadata-confirm]" in still_block and "0 new, 1 still open, 0 resolved" in md5)
+import subprocess  # noqa: E402
+cli = subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), os.path.join(tmp, "prev_m.json"), os.path.join(tmp, "cur_m.json"), "--json"],
+                     capture_output=True, text=True)
+check("5: main passes the current file's items to confirm to diff (%s)" % cli.stdout[:120],
+      cli.returncode == 0 and json.loads(cli.stdout)["counts"] == {"new": 0, "still_open": 1, "resolved": 0, "not_rechecked": 0, "renumbered": 0})
+_, _, d6 = run_files([], [dict(M2, kind="metadata-confirm")], PART_M)
+check("6: an item to confirm alone is still not compared", not any(d6[k] for k in ("new", "still_open", "resolved", "not_rechecked")))
+_, _, d6b = run_files([dict(M1, kind="metadata-confirm")], [M2], PART_M)
+check("6: a finding whose source was only an item to confirm last time is new", len(d6b["new"]) == 1 and not d6b["still_open"])
+PART_SEC = {"partial": True, "footnotes": [8], "secondary": {"all": False, "checked": ["Avery Cole, A Synthetic Title"]}, "metadata": {"all": False}}
+_, _, d7 = run_files([M1], [], PART_SEC)
+check("7: fixed, and its source checked again on a partial pass: resolved (%s)" % {k: len(v) for k, v in d7.items()},
+      len(d7["resolved"]) == 1 and not d7["not_rechecked"])
+_, _, d7b = run_files([M1], [], PART_M)
+check("7: with the secondary list empty: not rechecked", len(d7b["not_rechecked"]) == 1 and not d7b["resolved"])
+check("7: an existence-pass item with pass and sourceKey and no prefix is resolved the same way",
+      fd.covered(PART_SEC, {"kind": "metadata", "pass": "existence", "sourceKey": SK, "label": "Volume 13."}))
+V8 = dict(M1, **{"pass": "verify", "sourceKey": SK})
+_, _, d8 = run_files([V8], [], PART_SEC)
+check("8: a verify-pass finding is not resolved by the secondary list", len(d8["not_rechecked"]) == 1 and not d8["resolved"])
+check("8: an unbracketed label with no pass is not taken for an existence-pass item",
+      not fd.covered(PART_SEC, {"kind": "metadata", "sourceKey": SK, "label": "Volume 13."}))
+
+print("a finding from an older report, identified only by its label (1.6.43)")
+VTXT = "The draft gives volume 12; the record shows volume 13 and first page 101. [source: https://example.org/record]"
+LEG = {"kind": "metadata", "label": VTXT[:200]}                       # written before 1.6.43: no sourceKey, no prefix
+NEW = {"kind": "metadata", "label": VTXT, "footnote": 4, "find": "Cole & Hart, 12 Example L. Rev. 100", "sourceKey": "12 example l rev 100", "pass": "verify"}
+check("legacy: the older item and the new one have different keys", fd.key_of(LEG) != fd.key_of(NEW) and fd.is_legacy(LEG) and not fd.is_legacy(NEW))
+_, _, dl = run_files([LEG], [NEW], PART_M)
+check("legacy: matched by its label, one finding still open (%s)" % {k: len(v) for k, v in dl.items()},
+      dl["still_open"] == [dict(NEW, key=fd.key_of(NEW))] and not dl["new"] and not dl["resolved"] and not dl["not_rechecked"])
+_, _, dlw = run_files([LEG], [dict(NEW, label="The record lists volume 13, not 12. [source: https://example.org/record]")], PART_M)
+check("legacy: different wording does not match, as before 1.6.43 (%s)" % {k: len(v) for k, v in dlw.items()},
+      len(dlw["new"]) == 1 and len(dlw["not_rechecked"]) == 1 and not dlw["still_open"])
+# the same label in two notes of a 1.6.40-1.6.42 file, keyed apart by their find-strings
+LA, LB = dict(LEG, footnote=4, find="Cole & Hart, 12 Example L. Rev. 100"), dict(LEG, footnote=9, find="Cole & Hart, supra note 4")
+_, _, dl2 = run_files([LA, LB], [NEW], PART_M)
+check("legacy: two older items and one current item: only one claims it (%s)" % {k: len(v) for k, v in dl2.items()},
+      len(dl2["still_open"]) == 1 and [i.get("footnote") for i in dl2["not_rechecked"]] == [9] and not dl2["new"])
+PUNCT = "Volume " + ". " * 100 + "the record shows 13. [source: https://example.org/record]"  # the cut falls in the dots
+_, _, dlp = run_files([{"kind": "metadata", "label": PUNCT[:200]}], [dict(NEW, label=PUNCT)], PART_M)
+check("legacy: a label the older export cut at 200 characters still matches the whole label", len(dlp["still_open"]) == 1 and not dlp["new"])
+_, _, dlk = run_files([LEG], [{"kind": "form", "label": VTXT, "find": "Cole & Hart", "problem": "volume"}], PART_M)
+check("legacy: never matches across kinds (%s)" % {k: len(v) for k, v in dlk.items()},
+      [i["kind"] for i in dlk["new"]] == ["form"] and [i["kind"] for i in dlk["not_rechecked"]] == ["metadata"] and not dlk["still_open"])
+_, _, dlc = run_files([LEG], [dict(NEW, kind="metadata-confirm")], PART_M)
+check("legacy: matched by an item to confirm with its label, still open", [i["kind"] for i in dlc["still_open"]] == ["metadata-confirm"] and not dlc["not_rechecked"])
+MA = {"kind": "metadata", "label": VTXT, "sourceKey": "12 example l rev 100", "pass": "verify"}
+MB = {"kind": "metadata", "label": VTXT, "sourceKey": "34 other l j 7", "pass": "verify"}
+_, _, dmm = run_files([MA], [MB], PART_M)
+check("legacy: no fallback between two modern items with different sourceKeys and the same label (%s)" % {k: len(v) for k, v in dmm.items()},
+      len(dmm["new"]) == 1 and len(dmm["not_rechecked"]) == 1 and not dmm["still_open"])
+MP = {"kind": "metadata", "label": "[avery cole a synthetic title] " + VTXT}
+_, _, dmp = run_files([MP], [dict(MB, label=MP["label"])], PART_M)
+check("legacy: no fallback for an earlier item with a bracketed prefix", len(dmp["new"]) == 1 and not dmp["still_open"])
+_, _, dlr = run_files([LEG], [], {"partial": False, "metadata": {"all": True}})
+_, _, dln = run_files([LEG], [], PART_SEC)
+check("legacy: unmatched, it is resolved on a complete whole-draft run and not rechecked on a partial one, as before",
+      len(dlr["resolved"]) == 1 and len(dln["not_rechecked"]) == 1)
+
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)
