@@ -341,6 +341,45 @@ FD1 = {"kind": "form", "find": "Id. at 5", "problem": "Id. after a string cite",
 _, _, dfm = run_files([dict(FD1, location="p. 3"), dict(FD1, location="p. 9")], [], WHOLE)
 check("dup: two form findings with one key at two locations are two items (%s)" % {k: len(v) for k, v in dfm.items()}, len(dfm["resolved"]) == 2)
 
+print("a partial re-run reports one of two findings with one key (1.6.43, third review)")
+V10, V20 = dict(VF, footnote=10), dict(VF, footnote=20)
+PQ = {"partial": True, "footnotes": [3, 10], "metadata": {"all": False, "checked": []}, "secondary": {"all": False, "checked": []},
+      "quote": {"all": False, "checked": [{"quote": QD["quote"], "source": QD["source"]}]}, "form": {"all": False}}
+_, _, dr1 = run_files([V10, V20], [V10], PQ)
+check("partial: a verify finding in notes 10 and 20, the run reads note 10 and reports it again: note 20's is not rechecked (%s)" % {k: len(v) for k, v in dr1.items()},
+      [i["footnote"] for i in dr1["still_open"]] == [10] and [i["footnote"] for i in dr1["not_rechecked"]] == [20] and not dr1["resolved"] and not dr1["new"])
+_, _, dr2 = run_files([QD, dict(QD, footnote=9)], [QD], PQ)
+check("partial: a quotation finding in notes 3 and 9, the run reads note 3 only: note 9's is not rechecked, though the words are on the quote list (%s)"
+      % {k: len(v) for k, v in dr2.items()}, [i["footnote"] for i in dr2["still_open"]] == [3] and [i["footnote"] for i in dr2["not_rechecked"]] == [9])
+_, _, dr3 = run_files([dict(FD1, location="p. 3", footnote=3), dict(FD1, location="p. 9", footnote=9)], [dict(FD1, location="p. 3", footnote=3)], PQ)
+check("partial: two form findings at two places, the run reports one: the other is not rechecked (%s)" % {k: len(v) for k, v in dr3.items()},
+      [i["location"] for i in dr3["still_open"]] == ["p. 3"] and [i["location"] for i in dr3["not_rechecked"]] == ["p. 9"])
+_, _, dr3b = run_files([dict(FD1, location="p. 3", footnote=3), dict(FD1, location="p. 4", footnote=3)], [dict(FD1, location="p. 3", footnote=3)], PQ)
+check("partial: two form findings in one note at two places, the run reports one: the place is the location too (%s)" % {k: len(v) for k, v in dr3b.items()},
+      [i["location"] for i in dr3b["not_rechecked"]] == ["p. 4"])
+PR = dict(PQ, footnotes=[11, 21])
+_, _, dr4 = run_files([V10, V20], [dict(VF, footnote=11), dict(VF, footnote=21)], PR)
+check("renumbered: both findings reported again under new numbers: nothing carried (%s)" % {k: len(v) for k, v in dr4.items()},
+      len(dr4["still_open"]) == 2 and not dr4["not_rechecked"] and not dr4["resolved"])
+_, _, dr5 = run_files([V10, V20], [dict(VF, footnote=11)], dict(PQ, footnotes=[11]))
+check("renumbered: one reported again under a new number, the other not read: one carried, not two (%s)" % {k: len(v) for k, v in dr5.items()},
+      len(dr5["still_open"]) == 1 and len(dr5["not_rechecked"]) == 1)
+_, _, dr6 = run_files([V10, V20], [V10], WHOLE)
+check("whole draft: one of the two reported again, the other fixed: nothing carried, as before (%s)" % {k: len(v) for k, v in dr6.items()},
+      [i["footnote"] for i in dr6["still_open"]] == [10] and not dr6["not_rechecked"] and not dr6["resolved"] and not dr6["new"])
+_, _, dr7 = run_files([V10, V20], [V10], dict(PQ, footnotes=[10, 20], metadata={"all": True}))
+check("partial: the other note read too and its finding not reported: dropped as fixed, not carried (%s)" % {k: len(v) for k, v in dr7.items()},
+      not dr7["not_rechecked"])
+_, _, dr9 = run_files([EX, EX2], [EX2], PART_M)
+check("partial: an earlier item at the place where the run reports one of its key again is not carried (%s)" % {k: len(v) for k, v in dr9.items()},
+      [i["label"] for i in dr9["still_open"]] == [EX2["label"]] and not dr9["not_rechecked"])
+# the carry round trip: the app strips `key` from the not-rechecked items and writes them into the
+# next file beside the run's own items; on re-load, and with the carried item there twice, each is once
+carried19 = [{k: v for k, v in i.items() if k != "key"} for i in dr1["not_rechecked"]]
+_, _, dr8 = run_files([V10] + carried19 + carried19, [V10], PQ)
+check("carry: re-loaded with the carried item (twice), the note-20 finding is counted once and still not rechecked (%s)" % {k: len(v) for k, v in dr8.items()},
+      [i["footnote"] for i in dr8["still_open"]] == [10] and [i["footnote"] for i in dr8["not_rechecked"]] == [20])
+
 print("a finding whose sourceKey is missing from one run (1.6.43, after review)")
 VNS = {k: v for k, v in VF.items() if k not in ("sourceKey",)}
 VNF = {k: v for k, v in VF.items() if k not in ("sourceKey", "find")}

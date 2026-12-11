@@ -38,7 +38,14 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   is listed with its own text, and they take the key's outcome together: if the current run
   reports the key, every current item of it is listed under 'Still open', so a second problem on
   a source that already had one shows there with its own text; if not, the earlier ones are all
-  'Resolved' only when each was rechecked, else all 'Not rechecked'. The lists, the counts and
+  'Resolved' only when each was rechecked, else all 'Not rechecked'. When the current run reports
+  the key but fewer of its findings than the earlier file held (a partial re-run reads note 10 and
+  reports again a finding that the earlier file had in notes 10 and 20), an earlier item with no
+  current item of the key at its footnote and location goes to 'Not rechecked' when it was not
+  checked again, which on a partial pass includes any item whose footnote the run did not read
+  (a quotation's coverage names the words and source, not the footnote); at most as many go as
+  the earlier file has over the current one, so a finding reported again under a new footnote
+  number is not carried as a second one. The lists, the counts and
   `--json` hold every item. This holds for every kind of finding, not only metadata, so counts
   change for any kind whose findings can share a key: a quotation finding with one key in two
   footnotes (the same words, source and verdict) is now two items where 1.6.41 counted one, and
@@ -88,9 +95,18 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   again.
 - Limit (Dan's choice, as recommended): the findings from one pass about one source share a key,
   so if a source has two such errors and the author fixes one, the comparison lists the one the
-  current run still reports under 'still open' and does not list the fixed one as resolved. The
-  same holds for any kind whose findings share a key (two form findings with one find-string and
-  problem at different locations: fixing one leaves the key reported, so it is not resolved).
+  current run still reports under 'still open' and does not list the fixed one as resolved: an
+  earlier item of a key the current run reports, checked again and not reported, appears in no
+  list. The same holds for any kind whose findings share a key (two form findings with one
+  find-string and problem at different locations: fixing one leaves the key reported, so it is
+  not resolved). Before the fix after the third review, such an earlier item was dropped from
+  every list even when the run had not read its place (a partial re-run of note 10 only, with
+  the same finding in note 20); it is now listed as not rechecked. Two limits remain there: an
+  earlier item at the same footnote and location as a current item of its key is taken to be
+  shown by it (two problems on one source in one note, one reported again: the other is in no
+  list, rechecked or not); and when more earlier items qualify than the count difference, the
+  first ones in file order are carried, so after a renumbering the carried item can show its old
+  footnote number.
 - Upgrade: existence-pass findings in older files keep their identity, through the bracketed
   prefix. A metadata finding that one side gives without naming its source (no `sourceKey` and
   no bracketed prefix: a verify-pass finding written before 1.6.43, or one whose ledger match
@@ -114,11 +130,18 @@ still raised it. (Figures as the reviewer who wrote the ticket read them from th
   hidden or resolved by an existence finding or item to confirm on the same source, the
   existence key equal to the older prefix key, the pass inferred for older items, the legacy
   fallback and the item-to-confirm rule under the new key), several findings with one key (a
-  second problem shown with its own text, none dropped, the outcome shared, `--json` counts,
-  carried items counted once on re-load), `sourceKey` present in one run and absent in the
-  other, the legacy pool leaving out items already matched by key, and coverage (another
-  source's key in the list, an older export without the list, the list on a whole-draft run, a
-  verify finding on `all`). `test_workflow_metadata_items.py` checks `pass` and `sourceKey` on
+  second problem shown with its own text, two earlier findings of a key the current run does not
+  report both listed, the outcome shared, `--json` counts, carried items counted once on
+  re-load), `sourceKey` present in one run and absent in the other, the legacy pool leaving out
+  items already matched by key, and coverage (another source's key in the list, an older export
+  without the list, the list on a whole-draft run, a verify finding on `all`); and, after the
+  third review, a partial re-run that reports one of two findings with one key (a verify finding
+  in notes 10 and 20, a quotation finding in notes 3 and 9, form findings at two places in two
+  notes and in one note: the other is not rechecked), the renumbered case (both reported again
+  under new numbers: nothing carried; one reported again and one not read: one carried, not
+  two), the whole-draft case (unchanged: nothing carried), the other note read and its finding
+  not reported (dropped, as before), an earlier item at the place of a current one (not
+  carried), and the carry round trip (`key` stripped, re-loaded twice over, counted once). `test_workflow_metadata_items.py` checks `pass` and `sourceKey` on
   the exported items and that no other field is added, and, through a new harness scenario,
   that `coverage.metadata.checked` holds the source found on the web and not the one not found,
   the local-copy match or the Zotero match, and that the diff on that coverage resolves the one
