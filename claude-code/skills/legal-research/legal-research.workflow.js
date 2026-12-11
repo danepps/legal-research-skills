@@ -404,8 +404,8 @@ const doiOf = (d) => {
 }
 // addrKey: what makes two addresses the same page. Scheme and host lower-cased, a leading www.
 // dropped, http and https alike, the fragment dropped, a final slash and final .,;: dropped, %28
-// and %29 read as parentheses. A CourtListener opinion page is its cluster id; a doi.org address
-// is its DOI in lower case.
+// and %29 read as parentheses. A CourtListener opinion page in its plain form is its cluster id; a
+// doi.org address is its DOI in lower case.
 const addrKey = (u) => {
   const s = webAddress(u)
   if (!s) return ''
@@ -413,19 +413,45 @@ const addrKey = (u) => {
   const host = m[1].toLowerCase().replace(/\.$/, '').replace(/^www\./, '').replace(/:(?:80|443)$/, '')
   const rest = m[2].replace(/%28/gi, '(').replace(/%29/gi, ')')
   if (/^(?:dx\.)?doi\.org$/.test(host)) { const d = doiOf(rest.replace(/^\/+/, '')); if (d) return 'doi:' + d.toLowerCase() }
-  if (host === 'courtlistener.com') { const c = rest.match(/^\/opinion\/(\d+)(?:[/?]|$)/); if (c) return 'cl:opinion:' + c[1] }
+  // A CourtListener opinion page is its cluster id only in the plain form the lookup script prints,
+  // /opinion/<id>/<slug>/: no dot segment, no query, nothing after the slug.
+  if (host === 'courtlistener.com') { const c = rest.match(/^\/opinion\/(\d+)(?:\/[a-z0-9-]*)?\/?$/); if (c) return 'cl:opinion:' + c[1] }
   return host + rest.replace(/[/.,;:]+$/, '')
 }
 // An address as it is written into a Markdown link: parentheses escaped, so the link cannot end early.
 const linkDest = (u) => String(u).replace(/\(/g, '%28').replace(/\)/g, '%29')
 const hostOf = (u) => ((String(u).match(/^https?:\/\/([^/?#:]*)/i) || [])[1] || '').toLowerCase().replace(/^www\./, '')
 // An inline Markdown link: [label](destination) or [label](destination "title"), not a footnote
-// marker; the same shape check_memo_quotes.py and md2docx.py read.
-const MD_LINK = /(!?)\[(?!\^)((?:[^[\]\n]|\[[^[\]\n]*\](?!\())*)\]\(\s*(<[^<>\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)/
-const LINK_DEST = /^(?:[A-Za-z][A-Za-z0-9+.-]*:|\/|#|\.\.?\/)/
+// marker; the same shape check_memo_quotes.py and md2docx.py read. A label may run onto a second
+// line and hold one level of brackets, and label and destination may hold backslash escapes; a
+// title may be in straight or curly quotation marks or in parentheses.
+const MD_LINK = /(!?)\[(?!\^)((?:\\.|[^\\[\]\n]|\n(?![ \t]*\n)|\[(?:\\.|[^\\[\]\n])*\](?!\())*)\]\(\s*(<(?:\\.|[^\\<>\n])*>|(?:\\.|[^\\\s()<>]|\((?:\\.|[^\\\s()<>])*\))+)(?:\s+(?:"(?:\\.|[^\\"\n])*"|'(?:\\.|[^\\'\n])*'|\((?:\\.|[^\\()\n])*\)|“[^”\n]*”|‘[^’\n]*’))?\s*\)/
 const destOf = (raw) => { const d = raw.trim(); return d.startsWith('<') && d.endsWith('>') ? d.slice(1, -1).trim() : d }
+// Backslash escapes and character references decoded, as a Markdown reader decodes a destination
+// before following it: "https\://x" and "https&#58;//x" are the address https://x.
+const ENTITY = { colon: ':', sol: '/', period: '.', lpar: '(', rpar: ')', amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', num: '#', percnt: '%', commat: '@', lsqb: '[', rsqb: ']', lbrack: '[', rbrack: ']', excl: '!', quest: '?', equals: '=', plus: '+', hyphen: '-', dash: '-', bsol: '\\', comma: ',', semi: ';', ast: '*', lowbar: '_', grave: '`', tilde: '~', dollar: '$', verbar: '|', lcub: '{', rcub: '}', nbsp: ' ', Tab: '\t', NewLine: '\n' }
+const decodeMd = (s) => String(s || '')
+  .replace(/\\([!-/:-@[-`{-~])/g, '$1')
+  .replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,31}));/g, (m, d, h, n) => {
+    if (d || h) { const c = parseInt(d || h, d ? 10 : 16); return c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : '�' }
+    return Object.prototype.hasOwnProperty.call(ENTITY, n) ? ENTITY[n] : m
+  })
+// What a link destination is. 'anchor': a place in the memo (#...). 'address': anything a reader
+// would take for an address elsewhere: a scheme (https:, ftp:, mailto:, javascript:, file:, ...),
+// a protocol-relative //host, a leading www., or a first segment that is a host name
+// (example.org/page); url is the address to test, with a scheme. 'relative': a path with no host
+// ("/she", "a", "x"), which no reader takes for an address and is left as written.
+const HOSTLIKE = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}\.?(?::\d{1,5})?(?:[/?#]|$)/i
+const destKind = (raw) => {
+  const d = decodeMd(destOf(raw)).trim()
+  if (!d || d.startsWith('#')) return { kind: 'anchor', d }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(d)) return { kind: 'address', d, url: d }
+  if (/^[\\/][\\/]/.test(d)) return { kind: 'address', d, url: 'https:' + d }
+  if (/^www\./i.test(d) || HOSTLIKE.test(d)) return { kind: 'address', d, url: 'http://' + d }
+  return { kind: 'relative', d }
+}
 // A citation with any Markdown link reduced to its words.
-const delinkText = (s) => String(s || '').replace(new RegExp(MD_LINK.source, 'g'), (m, bang, label, dest) => (LINK_DEST.test(destOf(dest)) ? label : m))
+const delinkText = (s) => String(s || '').replace(new RegExp(MD_LINK.source, 'g'), (m, bang, label) => label)
 
 // ---------------------------------------------------------------------------
 const PLAN_SCHEMA = {
@@ -767,6 +793,52 @@ const tolerantPattern = (find) => {
   }).join('')).join('\\s+')
   return (/^\s/.test(find) ? '\\s+' : '') + body + (/\s$/.test(find) ? '\\s+' : '')
 }
+// The memo read with each inline link as its words: the text, the links ({ start, end, words, md }
+// in the memo), and span(a, b), which maps a passage of that text back to the memo, or null when
+// the passage begins or ends inside a link's words.
+function linkView(memo) {
+  const links = []
+  let text = ''
+  let at = 0
+  for (const m of memo.matchAll(new RegExp(MD_LINK.source, 'g'))) {
+    if (m[1]) continue // an image is left as written
+    text += memo.slice(at, m.index)
+    const l = { start: m.index, end: m.index + m[0].length, words: m[2], md: m[0], vs: text.length }
+    text += m[2]
+    l.ve = text.length
+    links.push(l)
+    at = l.end
+  }
+  text += memo.slice(at)
+  const toMemo = (v) => { // a view index outside any link's words
+    let shift = 0
+    for (const l of links) { if (l.ve <= v) shift += (l.end - l.start) - (l.ve - l.vs); else break }
+    return v + shift
+  }
+  const span = (a, b) => {
+    for (const l of links) if ((a > l.vs && a < l.ve) || (b > l.vs && b < l.ve)) return null
+    const s = links.find((l) => l.vs === a && l.ve > a)
+    const e = [...links].reverse().find((l) => l.ve === b && l.vs < b)
+    return [s ? s.start : toMemo(a), e ? e.end : toMemo(b)]
+  }
+  return { text, links, span }
+}
+// The replacement with each link of the passage put back around its words, in order; null if a
+// link's words are not in the replacement. A link the replacement already writes out with the same
+// address is left as the replacement has it.
+function withLinks(replace, links) {
+  let out = replace
+  let from = 0
+  for (const l of links) {
+    const dest = (l.md.match(new RegExp(MD_LINK.source)) || [])[3]
+    if (dest && out.includes(`](${dest}`)) continue
+    const i = out.indexOf(l.words, from)
+    if (i < 0) return null
+    out = out.slice(0, i) + l.md + out.slice(i + l.words.length)
+    from = i + l.md.length
+  }
+  return out
+}
 // Apply edits in order. Returns the new text, how many applied, and every edit that did not
 // (with the reason, which goes back to the repair round and, failing that, into the result).
 function applyEdits(text, edits) {
@@ -791,9 +863,24 @@ function applyEdits(text, edits) {
         for (const m of out.matchAll(new RegExp(tolerantPattern(find), 'g'))) if (m[0].length) spans.push([m.index, m.index + m[0].length])
       } catch { spans = [] }
     }
+    // A find that gives a link's words without its address (1.6.44 review): located in the memo
+    // read with each link as its words. The links inside a passage found that way are kept: each
+    // is put back around its words in the replacement, with its address as it was. An edit that
+    // drops or changes a link's words, or begins or ends inside a link, is not applied.
+    let relink = null
+    if (!spans.length) {
+      const view = linkView(out)
+      try {
+        for (const m of view.text.matchAll(new RegExp(tolerantPattern(find), 'g'))) if (m[0].length) spans.push(view.span(m.index, m.index + m[0].length))
+      } catch { spans = [] }
+      if (spans.some((x) => !x)) { fail('the find text begins or ends inside a link: quote the whole link, or none of it'); continue }
+      if (spans.length) relink = view.links
+    }
     if (!spans.length) { fail('the find text does not occur in the memo (it must be copied character for character)'); continue }
     if (spans.length > 1 && !e.all) { fail(`the find text occurs ${spans.length} times in the memo: quote more of the sentence so it is unique, or set all:true if every occurrence should change`); continue }
-    for (let k = spans.length - 1; k >= 0; k--) out = out.slice(0, spans[k][0]) + replace + out.slice(spans[k][1])
+    const reps = spans.map(([a, b]) => (relink ? withLinks(replace, relink.filter((l) => l.start >= a && l.end <= b)) : replace))
+    if (reps.some((x) => x === null)) { fail("the replacement drops or changes the words of a link in the passage: keep each link's words as they are"); continue }
+    for (let k = spans.length - 1; k >= 0; k--) out = out.slice(0, spans[k][0]) + reps[k] + out.slice(spans[k][1])
     applied++
   }
   return { text: out, applied, failed }
@@ -1767,6 +1854,17 @@ const toVerify = [
 
 // Per-run, per-chunk, per-authority scratch path for source dumps (CLAUDE-07). `idx` is the
 // authority's global index, or the literal "<index>" placeholder the agent substitutes.
+// The address a checker is shown (1.6.44, T22): one a research agent of this run reported (the
+// gap-fill reader's, the post-draft reader's, or an opened reader finding on the same reporter
+// cite), never the Draft's own citedAuthorities url. Shown the Draft's url, a checker could copy it
+// into its verdict's url field, and the workflow would then hold an address only the Draft gave.
+const checkerUrl = (c) => {
+  if (c.gapFill) return webAddress(c.url)
+  if (c.citedRead && webAddress(c.citedRead.url) && sameSource(c.citation, c.citedRead.citation)) return webAddress(c.citedRead.url)
+  const ks = citeKeys(c.citation)
+  const f = readFindings.find((r) => r && r.opened && webAddress(r.url) && (norm(r.citation) === norm(c.citation) || (ks.length && citeKeys(r.citation).some((k) => ks.includes(k)))))
+  return f ? webAddress(f.url) : ''
+}
 const srcFile = (ch, idx) => scratch(`c${ch[0].gi}`, `-src-${idx}.txt`)
 const refuteFile = (c, k) => scratch(`refute-${c.gi}-v${k}`, '.txt')
 
@@ -1845,7 +1943,7 @@ check you ran.
 
 AUTHORITIES:
 ${ch
-  .map((c) => `[${c.gi}]${c.wasRead ? ' [READ IN FULL THIS RUN]' : ''} ${c.citation}\n    URL: ${c.url || ''}\n    Proposition: ${c.proposition || ''}\n    Quote: ${c.quote || '(none)'}`)
+  .map((c) => `[${c.gi}]${c.wasRead ? ' [READ IN FULL THIS RUN]' : ''} ${c.citation}\n    URL: ${checkerUrl(c) || '(none given: find the source yourself)'}\n    Proposition: ${c.proposition || ''}\n    Quote: ${c.quote || '(none)'}`)
   .join('\n')}
 ${SOURCES}`
 
@@ -2047,7 +2145,7 @@ and its notes above for that date), not today's. An amendment, repeal, overrulin
 that date is reported in currentTreatment as a disclosure — it is a refutation only if the memo
 presents the earlier text or holding as current law.` : ''}
 AUTHORITY: ${c.citation}
-URL: ${c.url || '(locate it yourself)'}
+URL: ${checkerUrl(c) || '(locate it yourself)'}
 Proposition: ${c.proposition || ''}
 Quote: ${c.quote || '(none)'} ${c.pincite ? '@ ' + c.pincite : ''}
 ${tempFiles(`refute-${c.gi}-v${k}`)}
@@ -2490,30 +2588,91 @@ for (const f of [...readFindings, ...gapFindings, ...citedReads.values()]) {
   holdDoi(f.doi, f.citation)
 }
 for (const h of historyReads) hold(h.read.url, h.read.opened ? 'opened' : 'search', h.read.citation)
-for (const v of verdicts) for (const u of [v.url, ...(Array.isArray(v.urls) ? v.urls : [])]) hold(u, 'lookup', v.citation)
+// A checker's url that is the Draft's own url for that authority is held only if another agent of
+// the run reported it too, or it is in the form the lookup script prints (a CourtListener opinion
+// page, /opinion/<id>/<slug>/): otherwise the checker may only have copied the Draft.
+const heldBeforeVerdicts = new Set(held.keys())
+for (const v of verdicts) {
+  const c = toVerify.find((x) => x.gi === v.index) || toVerify.find((x) => v.citation && norm(x.citation) === norm(v.citation))
+  const draftKey = c && !c.gapFill ? addrKey(c.url) : ''
+  for (const u of [v.url, ...(Array.isArray(v.urls) ? v.urls : [])]) {
+    const k = addrKey(u)
+    if (k && k === draftKey && !heldBeforeVerdicts.has(k) && !k.startsWith('cl:opinion:')) continue
+    hold(u, 'lookup', v.citation)
+  }
+}
 for (const m of `${QUESTION || ''}\n${NOTES || ''}`.matchAll(/https?:\/\/[^\s<>()"'`[\]]+/gi)) hold(m[0].replace(/[.,;:!?]+$/, ''), 'question', '')
 // Which source a citation names, for matching an authority to the addresses held for it: its
 // reporter cites, its volume-journal-page triples and its U.S.C. or C.F.R. sections. With none of
 // those, the whole citation and the italic title of anything that is not a case. Matching on these
 // and not on sameSource, which treats a citation with no reporter cite as matching everything.
-const srcKeys = (c) => {
-  const s = delinkText(c)
-  const ks = new Set([...citeKeys(s), ...TRIPLE_KEYS(s)])
-  for (const m of s.matchAll(/\b(\d{1,3})\s+(U\.?\s?S\.?\s?C|C\.?\s?F\.?\s?R)\.?\s*(?:A\.?\s*)?§+\s*([0-9][\w.-]*)/g)) ks.add(`${m[2].replace(/[^A-Za-z]/g, '').toLowerCase()} ${m[1]} ${m[3].replace(/[.-]+$/, '')}`)
+// A citation's own part (1.6.44 review): the text before a "(quoting ...)" or "(citing ...)"
+// parenthetical, before subsequent history ("aff'd", "rev'd", ...) and before a second citation
+// after a semicolon. "Alpha, 1 U.S. 2 (quoting Beta, 3 U.S. 4)" is Alpha alone.
+const OWN_CUT = /\s*[([]\s*(?:quoting|citing|quoted in|cited in|in turn quoting|internal quotation)\b|,?\s*\b(?:aff'?d|rev'?d|vacated|cert\.\s*(?:denied|granted|dismissed)|overruled|abrogated|superseded|aff'?g|rev'?g)\b|;/i
+const ownCite = (c) => { const s = delinkText(c); const m = s.search(OWN_CUT); return m > 0 ? s.slice(0, m) : s }
+// A statute's code and section, for a citation worded another way: "Cal. Penal Code § 187(a)" and
+// "California Penal Code section 187" are both "cal penal code 187". The last three words of the
+// code's name before the section sign (or "section"), state names shortened as in citations,
+// "Annotated" dropped; the section without its subsections. Not for U.S.C. and C.F.R., which have
+// their own key with the title number.
+const STATE_ABBR = { 'new hampshire': 'nh', 'new jersey': 'nj', 'new mexico': 'nm', 'new york': 'ny', 'north carolina': 'nc', 'north dakota': 'nd', 'rhode island': 'ri', 'south carolina': 'sc', 'south dakota': 'sd', 'west virginia': 'wva', 'district of columbia': 'dc', alabama: 'ala', arizona: 'ariz', arkansas: 'ark', california: 'cal', colorado: 'colo', connecticut: 'conn', delaware: 'del', florida: 'fla', georgia: 'ga', hawaii: 'haw', illinois: 'ill', indiana: 'ind', kansas: 'kan', kentucky: 'ky', louisiana: 'la', maine: 'me', maryland: 'md', massachusetts: 'mass', michigan: 'mich', minnesota: 'minn', mississippi: 'miss', missouri: 'mo', montana: 'mont', nebraska: 'neb', nevada: 'nev', oklahoma: 'okla', oregon: 'or', pennsylvania: 'pa', tennessee: 'tenn', texas: 'tex', vermont: 'vt', virginia: 'va', washington: 'wash', wisconsin: 'wis', wyoming: 'wyo' }
+const CODE_WORD = { statutes: 'stat', statute: 'stat', revised: 'rev', general: 'gen', consolidated: 'consol', compiled: 'comp', annotated: '', ann: '' }
+const statKeys = (s) => {
+  const out = []
+  for (const m of String(s || '').matchAll(/(?:§+|\bsec(?:tion|s?\.)\s)\s*(\d[\w.:-]*)/gi)) {
+    const words = []
+    for (const tok of String(s).slice(Math.max(0, m.index - 80), m.index).trim().split(/\s+/).reverse()) {
+      if (!tok || words.length >= 6 || /[,;:]$/.test(tok) || !/^[A-Z&]/.test(tok)) break
+      words.unshift(tok)
+    }
+    let name = words.join(' ').toLowerCase().replace(/[.'’]/g, '')
+    for (const [full, ab] of Object.entries(STATE_ABBR)) name = name.replace(new RegExp(`\\b${full}\\b`, 'g'), ab)
+    const code = name.split(/\s+/).map((w) => (w in CODE_WORD ? CODE_WORD[w] : w)).filter(Boolean).slice(-3)
+    if (!code.length || code.some((w) => /^(?:usc|usca|uscs|cfr)$/.test(w))) continue
+    out.push(`stat ${code.join(' ')} ${m[1].replace(/\(.*$/, '').replace(/[.:-]+$/, '').toLowerCase()}`)
+  }
+  return out
+}
+// Every key a text gives: reporter cites, volume-publication-page triples, U.S.C. and C.F.R.
+// sections and other codes' sections.
+const textKeys = (s) => {
+  const t = delinkText(s)
+  const ks = new Set([...citeKeys(t), ...TRIPLE_KEYS(t), ...statKeys(t)])
+  for (const m of t.matchAll(/\b(\d{1,3})\s+(U\.?\s?S\.?\s?C|C\.?\s?F\.?\s?R)\.?\s*(?:A\.?\s*)?§+\s*([0-9][\w.-]*)/g)) ks.add(`${m[2].replace(/[^A-Za-z]/g, '').toLowerCase()} ${m[1]} ${m[3].replace(/[.-]+$/, '')}`)
   return [...ks]
 }
+// The keys of a citation: those of its own part only.
+const srcKeys = (c) => textKeys(ownCite(c))
 const titleKey = (c) => {
-  const s = delinkText(c)
+  const s = ownCite(c)
   const t = (s.match(/\*([^*\n]{12,200})\*/) || [])[1] || ''
   return t && !/\bv\.\s/.test(t) ? norm(t) : ''
+}
+// The author of a work cited by title: what stands before the italic title.
+const authorOf = (c) => { const s = ownCite(c); const i = s.indexOf('*'); return i > 0 ? norm(s.slice(0, i)) : '' }
+// The names of a source, for words that name it without its cite: what its citation gives before
+// the first comma, if two words or more, and for a case each party with at least four letters that
+// is not a word every caption shares.
+const GENERIC_PARTY = new Set(['united states', 'state', 'people', 'commonwealth', 'the state', 'united states of america', 'in re', 'ex parte', 'unknown', 'doe', 'john doe', 'jane doe'])
+const nameKeys = (c) => {
+  const lead = ownCite(c).split(/,\s*(?=\d|No\.)|\s+\(/)[0].replace(/[*_]/g, '')
+  const first = norm(lead.split(',')[0])
+  const whole = first.includes(' ') && first.replace(/\s/g, '').length >= 6 && !GENERIC_PARTY.has(first) ? [first] : []
+  if (!/\sv\.?\s/.test(lead)) return whole
+  const out = [norm(lead), ...whole]
+  for (const p of lead.split(/\s+v\.?\s+/)) { const n = norm(p); if (n.replace(/\s/g, '').length >= 4 && !GENERIC_PARTY.has(n)) out.push(n) }
+  return [...new Set(out)].filter(Boolean)
 }
 const sameAuthority = (a, b) => {
   const ka = srcKeys(a), kb = srcKeys(b)
   if (ka.length && kb.length) return ka.some((k) => kb.includes(k))
-  const na = norm(delinkText(a)), nb = norm(delinkText(b))
+  const na = norm(ownCite(a)), nb = norm(ownCite(b))
   if (na && na === nb) return true
+  // Two works with one title are one only if neither names a different author.
   const ta = titleKey(a), tb = titleKey(b)
-  return !!ta && ta === tb
+  const aa = authorOf(a), ab = authorOf(b)
+  return !!ta && ta === tb && (!aa || !ab || aa === ab)
 }
 // The entries held for one authority of `tagged`: those whose citation names the same source, and
 // the url its own verdict reported.
@@ -2915,17 +3074,115 @@ const unappliedNotice = unapplied.length
 if (unapplied.length) coverageGaps.push(`${unapplied.length} edit${unapplied.length === 1 ? '' : 's'} could not be placed in the memo text — listed at the end of its Limits section and returned in finalize.unappliedEdits to be applied by hand`)
 
 // ---- Links (1.6.44, T22) ------------------------------------------------------------------------
-// Every address in the memo is compared with `held`. One the run holds is kept; so is the Caselaw
-// Access Project page of a U.S. Reports cite the memo gives (static.case.law/us/V/html/PPPP-01.html,
-// documented as stable and the address check_memo_quotes.py builds). Anything else is taken out:
-// an inline link keeps its words, a bare or angle-bracket address becomes REMOVED_WORDS, and each
-// is listed. Code spans and fenced blocks are left alone. Then each authority the memo cites is
-// counted linked or not, by code, and a block saying so ends the Limits section.
+// Three steps over the memo's text, then a count, then a block that ends the Limits section.
+//  1. Every address in the memo is compared with `held` (scrubAddresses). One the run does not hold
+//     is taken out: an inline link or an image keeps its words; a bare address, an autolink, or
+//     the address of a reference definition or an HTML attribute becomes REMOVED_WORDS. Each is
+//     listed. A destination is decoded first (backslash escapes, character references). Any scheme
+//     is an address (https:, ftp:, mailto:, javascript:, file:, ...), and so are //host, a leading
+//     www. and a destination whose first segment is a host name (example.org/page); a path with no
+//     host ("/she", "a") and an anchor in the memo ("#x") are left as written. The Caselaw Access
+//     Project page of a U.S. Reports cite (https://static.case.law/us/V/html/PPPP-01.html, lower
+//     case) counts as held for that authority only, and only if a checker of this run confirmed it.
+//     A link on a heading line is reduced to its words; a kept link loses its title, and a label
+//     that is itself an address becomes the destination's host.
+//  2. Every link left is tied to a source (tieLinks): its words (the label, else the citation after
+//     it up to the next semicolon or sentence end, else the citation before it) are matched with the
+//     listed authorities. A link whose words name a source other than any the run holds its
+//     address for is taken out and listed. One whose words name no listed authority is kept and
+//     listed. Only a link tied to an authority counts as linking it.
+//  3. Each authority the memo's text names is counted linked or not; citations in the text that
+//     match no listed authority are counted too, and the block never then says all are linked.
+// Code spans and fenced code blocks are left alone, as CommonMark reads them; an unclosed fence, an
+// indented block and a code span that runs over a line end are read as text, so the check errs
+// toward reading an address.
 const REMOVED_WORDS = "[address removed: not from this run's sources]"
-const CAP_US = /^https?:\/\/static\.case\.law\/us\/(\d{1,3})\/html\/(\d{4})-01\.html$/i
-const capCite = (u, text) => {
-  const m = String(u).match(CAP_US)
-  return !!m && new RegExp(`\\b${Number(m[1])}\\s+U\\.\\s?S\\.\\s+${Number(m[2])}\\b`).test(text)
+const PUA = /[-]/g // the marks scrubAddresses and tieLinks use; never left in the memo
+const LINK_G = new RegExp(MD_LINK.source, 'g')
+// Caselaw Access Project pages, by address key: for each authority a checker confirmed (verdict
+// verified after a check of its own), the page of each U.S. Reports cite of its own.
+const CAP_US = /^https:\/\/static\.case\.law\/us\/([1-9]\d{0,2})\/html\/(\d{4})-01\.html$/
+const capHeld = new Map()
+for (const t of tagged) {
+  if (!t.v || t.v.verdict !== 'verified' || t.v.examined === false) continue
+  for (const k of citeKeys(ownCite(t.citation))) {
+    const m = k.match(/^(\d+) us (\d+)$/)
+    if (!m || Number(m[2]) > 9999) continue
+    const key = addrKey(`https://static.case.law/us/${Number(m[1])}/html/${String(Number(m[2])).padStart(4, '0')}-01.html`)
+    if (!capHeld.has(key)) capHeld.set(key, [])
+    capHeld.get(key).push(t)
+  }
+}
+const capAddress = (u) => { const m = String(u).match(/^([A-Za-z]+:\/\/[^/?#]+)(.*)$/); return !!m && CAP_US.test(m[1].toLowerCase() + m[2]) }
+// The run's entry for an address: { url, key, how } (how: its tier, or 'cap'), or null.
+const heldAddress = (u) => {
+  const w = webAddress(u)
+  if (!w) return null
+  const k = addrKey(w)
+  if (held.has(k)) return { url: w, key: k, how: held.get(k).tier }
+  if (capHeld.has(k) && capAddress(w)) return { url: w, key: k, how: 'cap' }
+  return null
+}
+// Bare addresses in text: a scheme with //, a leading www. (not after a dot, slash or letter), or a
+// mailto:, javascript:, data:, file:, tel: or sms: address. Autolinks: <scheme:...> and <email>.
+const ADDR_SRC = String.raw`(^|[^A-Za-z0-9+.\-/@\\])((?:[A-Za-z][A-Za-z0-9+.\-]{0,31}:\/\/|www\.)[^\s<>"\x60\]-]+|(?:mailto|javascript|vbscript|data|file|tel|sms):[^\s<>"\x60\]-]+)`
+const AUTOLINK_G = /<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*)>|<([A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+)>/g
+const REF_DEF_G = /^( {0,3})\[(?!\^)((?:\\.|[^\\\]\n])+)\]:[ \t]*(<(?:\\.|[^\\<>\n])*>|\S+)([ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$/gm
+const HTML_TAG_G = /<[A-Za-z][A-Za-z0-9:-]*\s[^<>]*>/g
+const URL_ATTR_G = /(\s(?:href|src|srcset|action|formaction|poster|cite|background|longdesc|data|xlink:href|ping|manifest|codebase|lowsrc|dynsrc|icon|usemap)\s*=\s*)("([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi
+// A label that is itself an address.
+const ADDRESS_LABEL = (label) => { const s = delinkText(label).replace(/[*_<>]/g, '').trim(); return !/\s/.test(s) && (/^(?:[a-z][a-z0-9+.-]*:\S+|\/\/\S+|www\.\S+)$/i.test(s) || /^(?:[a-z0-9-]+\.)+[a-z]{2,63}(?:\/\S*)?$/i.test(s)) }
+// Text with every address in it taken out, for what code writes into the block and the result: a
+// link becomes its words, an autolink or bare address goes, and the punctuation it leaves is tidied.
+const noAddr = (s) => delinkText(String(s || ''))
+  .replace(AUTOLINK_G, '')
+  .replace(new RegExp(ADDR_SRC, 'gi'), '$1')
+  .replace(PUA, '')
+  .replace(/\(\s*\)/g, '')
+  .replace(/\s+([,.;:)])/g, '$1')
+  .replace(/(?:,\s*)+(?=[,.;)]|$)/g, '')
+  .replace(/\s{2,}/g, ' ')
+  .trim()
+const escapedAt = (s, i) => { let n = 0; for (let k = i - 1; k >= 0 && s[k] === '\\'; k--) n++; return n % 2 === 1 }
+const onHeading = (s, i) => { const ls = s.lastIndexOf('\n', i - 1) + 1; return /^ {0,3}#{1,6}(?:[ \t]|$)/.test(s.slice(ls, ls + 12)) }
+// Code regions (see above): [start, end) pairs.
+const codeRanges = (text) => {
+  const out = []
+  let pos = 0
+  let open = null
+  for (const line of text.split('\n')) {
+    const end = pos + line.length
+    if (!open) {
+      const m = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
+      if (m && !(m[1][0] === '`' && m[2].includes('`'))) open = { ch: m[1][0], n: m[1].length, start: pos }
+    } else {
+      const m = line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/)
+      if (m && m[1][0] === open.ch && m[1].length >= open.n) { out.push([open.start, end]); open = null }
+    }
+    pos = end + 1
+  }
+  const inFence = (i) => out.some(([a, b]) => i >= a && i < b)
+  const runs = [...text.matchAll(/`+/g)].map((m) => ({ i: m.index, n: m[0].length })).filter((r) => !inFence(r.i))
+  for (let a = 0; a < runs.length; a++) {
+    let { i, n } = runs[a]
+    if (escapedAt(text, i)) { i++; n-- } // an escaped backtick is text; the rest of its run may open a span
+    if (!n) continue
+    const nl = text.indexOf('\n', i)
+    const le = nl < 0 ? text.length : nl
+    let b = a + 1
+    while (b < runs.length && runs[b].i < le && runs[b].n !== n) b++
+    if (b < runs.length && runs[b].i < le) { out.push([i, runs[b].i + n]); a = b }
+  }
+  return out.sort((x, y) => x[0] - y[0])
+}
+// Run fn over each piece of text outside code; join the text and the lists fn returns.
+const outsideCode = (text, fn) => {
+  const acc = { text: '', removed: [], tied: [], untied: [] }
+  let at = 0
+  const take = (seg) => { const r = fn(seg); acc.text += r.text; for (const k of ['removed', 'tied', 'untied']) acc[k].push(...(r[k] || [])) }
+  for (const [a, b] of codeRanges(text)) { if (a < at) continue; take(text.slice(at, a)); acc.text += text.slice(a, b); at = b }
+  take(text.slice(at))
+  return acc
 }
 // The words before a removed address, for the list: footnote markers and Markdown marks taken out,
 // at most 40 characters, starting at a word.
@@ -2935,105 +3192,267 @@ const cleanBefore = (s) => {
   const t = c.slice(-40)
   return /\S/.test(c[c.length - 41]) && /^\S/.test(t) ? t.replace(/^\S*\s*/, '') : t.trim()
 }
-// One piece of the memo: returns its new text, the links kept (with their keys) and the addresses
-// taken out. `whole` is the memo's full text, for the Caselaw Access Project test.
-const scrubLinks = (text, whole) => {
-  const kept = [], removed = []
-  const ok = (u) => { const w = webAddress(u); if (!w) return null; const k = addrKey(w); if (held.has(k)) return { url: w, key: k, how: held.get(k).tier }; if (capCite(w, whole)) return { url: w, key: k, how: 'cap' }; return null }
-  // Inline links first, innermost first, until none is left: a link the run holds is set aside
-  // whole, one it does not hold becomes its words. Then angle-bracket and bare addresses. A mark
-  // (private-use characters) stands where each address was taken out, so the list is in the
-  // memo's order and each entry's words-before are what the reader will see.
-  const LINK_G = new RegExp(MD_LINK.source, 'g')
-  const BARE = /<(https?:\/\/[^<>\s]*)>|\b((?:https?:\/\/|www\.)[^\s<>"'`\]\uE000-\uE003]+)/gi
-  const scrubPlain = (seg) => {
-    const aside = [] // { md, words }
-    const out = [] // { url } per removal, by mark number
-    let s = seg
-    for (let guard = 0; guard < 50; guard++) {
-      let found = false
-      s = s.replace(LINK_G, (m0, bang, label, rawDest) => {
-        found = true
-        const dest = destOf(rawDest)
-        const a = LINK_DEST.test(dest) && !dest.startsWith('#') ? ok(dest) : null
-        if (!LINK_DEST.test(dest) || dest.startsWith('#') || a) { // not a link, a link inside the memo, or one the run holds
-          if (a) kept.push(a)
-          aside.push({ md: m0, words: label })
-          return `\uE000${aside.length - 1}\uE001`
-        }
-        out.push({ url: dest })
-        return `${label}\uE002${out.length - 1}\uE003`
-      })
-      if (!found) break
-    }
-    s = s.replace(BARE, (m0, angle, bare) => {
-      let u = angle !== undefined ? angle : bare
+// Step 1, on one piece of text outside code: returns its new text and the addresses taken out.
+// Marks (private-use characters) stand in for what is set aside and for each removal while the
+// piece is worked on: links innermost first, so a link inside a kept link's words is checked too;
+// then everything set aside is restored, and only then are the removals listed and their marks
+// stripped, so no mark can be left behind and every removal is listed, at any depth.
+const scrubAddresses = (seg) => {
+  const aside = [] // { md, words } by mark number
+  const out = [] // { url } by mark number
+  const setAside = (md, words) => { aside.push({ md, words }); return `\uE000${aside.length - 1}\uE001` }
+  const markOut = (url) => { out.push({ url }); return `\uE002${out.length - 1}\uE003` }
+  const wordsOf = (s) => s.replace(/\uE000(\d+)\uE001/g, (m, i) => wordsOf(aside[i] ? aside[i].words : ''))
+  // An address hidden by a character reference or an escape ("&#104;ttps://", "https\://") is
+  // decoded where it stands, so the steps below see it.
+  const ADDR_1 = new RegExp(ADDR_SRC, 'i')
+  let s = String(seg).replace(PUA, '').replace(/[^\s<>]+/g, (tok) => {
+    if (!/[&\\]/.test(tok)) return tok
+    const dec = decodeMd(tok)
+    const was = (tok.match(ADDR_1) || [])[2]
+    const is = (dec.match(ADDR_1) || [])[2]
+    return is && is !== was ? dec : tok
+  })
+  // Autolinks, HTML attributes and bare addresses, in that order (also run on a kept link's words).
+  const loose = (t) => t
+    .replace(AUTOLINK_G, (m0, uri, email) => (uri && heldAddress(uri) ? setAside(m0, m0) : `${markOut(uri || email)}${REMOVED_WORDS}`))
+    .replace(HTML_TAG_G, (tag) => tag.replace(URL_ATTR_G, (m0, pre, whole, dq, sq, uq) => {
+      const v = decodeMd(dq !== undefined ? dq : sq !== undefined ? sq : uq).trim()
+      const parts = /srcset/i.test(pre) ? v.split(',').map((x) => x.trim().split(/\s+/)[0]).filter(Boolean) : [v]
+      const bad = parts.map(destKind).find((k) => k.kind === 'address' && !heldAddress(k.url))
+      return bad ? `${pre}"${markOut(bad.d)}${REMOVED_WORDS}"` : m0
+    }))
+    .replace(new RegExp(ADDR_SRC, 'gi'), (m0, pre, u0) => {
+      let u = u0
       let tail = ''
-      if (bare !== undefined) { // trailing punctuation and an unmatched ) belong to the sentence
-        while (/[.,;:!?]$/.test(u) || (u.endsWith(')') && (u.match(/\(/g) || []).length < (u.match(/\)/g) || []).length)) { tail = u.slice(-1) + tail; u = u.slice(0, -1) }
-      }
-      const a = ok(/^www\./i.test(u) ? `http://${u}` : u)
-      if (a) { kept.push(a); return m0 }
-      out.push({ url: u })
-      return `\uE002${out.length - 1}\uE003${REMOVED_WORDS}${tail}`
+      // Trailing punctuation, quotation marks, emphasis marks and an unmatched ) belong to the sentence.
+      while (u && (/[.,;:!?'"*_~\u201D\u2019]$/.test(u) || (u.endsWith(')') && (u.match(/\(/g) || []).length < (u.match(/\)/g) || []).length))) { tail = u.slice(-1) + tail; u = u.slice(0, -1) }
+      if (!u || heldAddress(/^www\./i.test(u) ? `http://${u}` : u)) return m0
+      return `${pre}${markOut(u)}${REMOVED_WORDS}${tail}`
     })
-    // Words before each removal, in order, as the reader will see them.
-    const shown = (t) => t.replace(/\uE000(\d+)\uE001/g, (m, i) => (aside[i] ? aside[i].words : '')).replace(/\uE002\d+\uE003/g, '')
-    for (const m of s.matchAll(/\uE002(\d+)\uE003/g)) removed.push({ url: out[m[1]].url, before: cleanBefore(shown(s.slice(0, m.index))) })
-    // Restore what was set aside; a label set aside inside another is restored with it.
-    let r = s.replace(/\uE002\d+\uE003/g, '')
-    for (let guard = 0; guard < 50 && /\uE000\d+\uE001/.test(r); guard++) r = r.replace(/\uE000(\d+)\uE001/g, (m, i) => (aside[i] ? aside[i].md : ''))
-    return r
+  // Reference definitions: each is a destination.
+  s = s.replace(REF_DEF_G, (m0, lead, label, rawDest) => {
+    const k = destKind(rawDest)
+    if (k.kind !== 'address') return m0
+    const a = heldAddress(k.url)
+    return a ? setAside(`${lead}[${label}]: ${rawDest}`, '') : `${lead}[${label}]: ${markOut(k.d)}${REMOVED_WORDS}`
+  })
+  // Inline links and images, innermost first.
+  for (let guard = 0; guard < 50; guard++) {
+    let changed = false
+    s = s.replace(LINK_G, (m0, bang, label, rawDest, offset, str) => {
+      if (escapedAt(str, offset + bang.length)) return m0 // "\[x](y)" is text
+      changed = true
+      const k = destKind(rawDest)
+      const heading = onHeading(str, offset)
+      if (k.kind !== 'address') return heading ? label : setAside(`${bang}[${loose(label)}${loose(m0.slice(bang.length + 1 + label.length))}`, label)
+      const a = heldAddress(k.url)
+      if (!a) return `${label}${markOut(k.d)}`
+      if (heading) return label // the app takes the memo's title from its first heading
+      // Kept: no title, a label that is an address becomes the host, and a link inside the label
+      // becomes its words (links do not nest).
+      const lab = ADDRESS_LABEL(wordsOf(label)) ? hostOf(a.url) : loose(label.replace(/\uE000(\d+)\uE001/g, (m, i) => wordsOf(aside[i] ? aside[i].words : '')))
+      const d0 = destOf(rawDest)
+      return setAside(`${bang}[${lab}](${decodeMd(d0) === d0 && !/\s/.test(d0) ? rawDest.trim() : linkDest(k.d)})`, lab)
+    })
+    if (!changed) break
   }
-  // Code: fenced blocks (``` or ~~~, to their closing fence or the end) and code spans stay as written.
-  const CODE = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1[^\n]*$|(?![\s\S]))|``[^\n]*?``|`[^`\n]+`/gm
-  let out = ''
-  let at = 0
-  for (const m of text.matchAll(CODE)) { out += scrubPlain(text.slice(at, m.index)) + m[0]; at = m.index + m[0].length }
-  out += scrubPlain(text.slice(at))
-  return { text: out, kept, removed }
+  s = loose(s)
+  for (let guard = 0; guard < 50 && /\uE000\d+\uE001/.test(s); guard++) s = s.replace(/\uE000(\d+)\uE001/g, (m, i) => (aside[i] ? aside[i].md : ''))
+  const removed = []
+  const unmark = (t) => t.replace(/\uE002\d+\uE003/g, '').replace(PUA, '')
+  for (const m of s.matchAll(/\uE002(\d+)\uE003/g)) removed.push({ url: out[m[1]].url, before: cleanBefore(noAddr(unmark(s.slice(0, m.index)))) })
+  return { text: unmark(s), removed }
 }
-const linkParts = [memo.replace(/\s+$/, ''), String(final.tableOfAuthorities || '').trim(), String(final.limits || '').trim(), unappliedNotice]
-const wholeText = linkParts.join('\n\n')
-const linksKept = [] // in the memo's text before its Table of Authorities
-const linksRemoved = []
+// Step 2. Which listed authorities words name: by a reporter cite, a volume-publication-page
+// triple, a code section, a short form ("501 U.S. at 14": the authority in that volume whose
+// first page is the nearest at or before the pin), a work's title, or a case's caption or party.
+const authIdx = tagged.map((t, i) => ({ i, keys: new Set(srcKeys(t.citation)), names: nameKeys(t.citation), title: titleKey(t.citation) }))
+const SHORT_LOOSE = /\b(\d{1,3})\s+([A-Z][A-Za-z.' ]{0,18}?)\s*,?\s+at\s+(\d{1,5})\b/g
+const shortAuth = (vol, rep, page) => {
+  let best = null
+  let bestF = -1
+  for (const a of authIdx) for (const k of a.keys) {
+    const m = k.match(/^(\d+) (\S+) (\d+)$/)
+    if (m && m[1] === vol && m[2] === rep && Number(m[3]) <= page && Number(m[3]) > bestF) { best = a.i; bestF = Number(m[3]) }
+  }
+  return best
+}
+const matchAuths = (words) => {
+  const out = new Set()
+  const w = delinkText(words || '').replace(PUA, '')
+  if (!w.trim()) return out
+  const ks = textKeys(w)
+  const nw = ` ${norm(w)} `
+  for (const a of authIdx) {
+    if (ks.some((k) => a.keys.has(k)) || (a.title && nw.includes(` ${a.title} `)) || a.names.some((n) => nw.includes(` ${n} `))) out.add(a.i)
+  }
+  for (const m of w.matchAll(SHORT_LOOSE)) { const b = shortAuth(m[1], m[2].toLowerCase().replace(/[^a-z0-9]/g, ''), Number(m[3])); if (b !== null) out.add(b) }
+  return out
+}
+// The address keys the run holds for each listed authority, the Caselaw Access Project page included.
+const heldKeysOf = tagged.map((t) => {
+  const ks = new Set(heldFor(t).map((e) => e.key))
+  for (const [k, ts] of capHeld) if (ts.includes(t)) ks.add(k)
+  return ks
+})
+// Sentence ends for the words around a link: a period, question or exclamation mark after a word of
+// two or more lower-case letters, a digit or a closing parenthesis, then space and a capital.
+const sentenceEnds = (s) => [...s.matchAll(/[.!?]["\u201D\u2019)\]*_]*\s+(?=[[*_\u201C"\u2018'(]*[A-Z])/g)]
+  .filter((m) => /(?:[a-z]{2}|[)\d"\u201D\u2019])$/.test(s.slice(Math.max(0, m.index - 3), m.index)) && !/\b(?:al|ed|eds|cf|ch|no|op|pt|at|ct|cir)$/i.test(s.slice(Math.max(0, m.index - 4), m.index)))
+  .map((m) => [m.index, m.index + m[0].length])
+const ctxAfter = (str, end) => {
+  let s = str.slice(end)
+  const nl = s.indexOf('\n')
+  if (nl >= 0) s = s.slice(0, nl)
+  const cuts = [s.search(/[;|[]/), s.search(/[([]\s*(?:quoting|citing)\b/i)].filter((i) => i >= 0)
+  const se = sentenceEnds(s)[0]
+  if (se) cuts.push(se[0] + 1)
+  return s.slice(0, Math.min(s.length, ...cuts))
+}
+const ctxBefore = (str, start) => {
+  let s = str.slice(0, start)
+  s = s.slice(s.lastIndexOf('\n') + 1)
+  let from = Math.max(s.lastIndexOf(';'), s.lastIndexOf('|')) + 1
+  const fd = s.match(/^\s*\[\^[^\]]*\]:\s*/)
+  if (fd) from = Math.max(from, fd[0].length)
+  for (const m of s.matchAll(/[([]\s*(?:quoting|citing)\s/gi)) from = Math.max(from, m.index + m[0].length)
+  // A sentence end just before the link is seen with the link's first characters after it.
+  const ses = sentenceEnds(s + str.slice(start, start + 12)).filter(([a]) => a < s.length)
+  if (ses.length) from = Math.max(from, Math.min(s.length, ses[ses.length - 1][1]))
+  return s.slice(from)
+}
+// How one kept address stands: tied to authorities, 'other' (its words name a source other than
+// any the run holds it for), or untied (its words name no listed authority, or the run holds it for
+// no source, as with an address given in the question).
+const tieAddress = (key, label, after, before) => {
+  const heldAuths = new Set(authIdx.filter((a) => heldKeysOf[a.i].has(key)).map((a) => a.i))
+  let ctx = matchAuths(label)
+  if (!ctx.size) ctx = matchAuths(after)
+  if (!ctx.size) ctx = matchAuths(before)
+  const tie = [...ctx].filter((i) => heldAuths.has(i))
+  if (tie.length) return { tie }
+  const entries = heldList.filter((e) => e.key === key && e.citation)
+  const heldForSome = entries.length > 0 || heldAuths.size > 0
+  if (ctx.size) return heldForSome ? { other: true } : { untied: true }
+  const ks = [label, after, before].map((x) => textKeys(delinkText(x || '').replace(PUA, ''))).find((x) => x.length) || []
+  if (ks.length && heldForSome) {
+    const own = new Set([...entries.flatMap((e) => srcKeys(e.citation)), ...[...heldAuths].flatMap((i) => [...authIdx[i].keys])])
+    if (!ks.some((k) => own.has(k))) return { other: true }
+  }
+  return { untied: true }
+}
+const tieLinks = (seg) => {
+  const removed = [], tied = [], untied = []
+  const aside = [] // { md, words } of each kept link, by mark number
+  const words = (t) => delinkText(t.replace(/\uE000(\d+)\uE001/g, (m, i) => (aside[i] ? aside[i].words : ''))).replace(PUA, '')
+  const record = (a, d, url, said, beforeText) => {
+    if (d.other) { removed.push({ url, words: oneLine(noAddr(said), 80) || cleanBefore(noAddr(beforeText)), reason: 'other-source' }); return false }
+    if (d.tie) tied.push({ key: a.key, how: a.how, auths: d.tie })
+    else untied.push({ url: a.url, how: a.how, words: oneLine(noAddr(said), 80) || cleanBefore(noAddr(beforeText)) })
+    return true
+  }
+  let s = seg.replace(LINK_G, (m0, bang, label, rawDest, offset, str) => {
+    if (escapedAt(str, offset + bang.length)) return m0
+    const k = destKind(rawDest)
+    const a = k.kind === 'address' ? heldAddress(k.url) : null
+    if (!a) return m0
+    const before = ctxBefore(str, offset)
+    if (!record(a, tieAddress(a.key, label, ctxAfter(str, offset + m0.length), before), k.d, delinkText(label), before)) return label
+    aside.push({ md: m0, words: delinkText(label) })
+    return `\uE000${aside.length - 1}\uE001`
+  })
+  // A kept link stands as a mark while autolinks and bare addresses (all held, after step 1) are tied.
+  const loose = (t) => t.replace(AUTOLINK_G, (m0, uri, email, offset, str) => {
+    const a = uri ? heldAddress(uri) : null
+    if (!a) return m0
+    const before = words(ctxBefore(str, offset))
+    return record(a, tieAddress(a.key, '', words(ctxAfter(str, offset + m0.length)), before), uri, '', before) ? m0 : REMOVED_WORDS
+  }).replace(new RegExp(ADDR_SRC, 'gi'), (m0, pre, u0, offset, str) => {
+    let u = u0
+    let tail = ''
+    while (u && (/[.,;:!?'"*_~\u201D\u2019]$/.test(u) || (u.endsWith(')') && (u.match(/\(/g) || []).length < (u.match(/\)/g) || []).length))) { tail = u.slice(-1) + tail; u = u.slice(0, -1) }
+    const a = u ? heldAddress(/^www\./i.test(u) ? `http://${u}` : u) : null
+    if (!a) return m0
+    const at = offset + pre.length
+    const before = words(ctxBefore(str, at))
+    return record(a, tieAddress(a.key, '', words(ctxAfter(str, at + u.length)), before), u, '', before) ? m0 : `${pre}${REMOVED_WORDS}${tail}`
+  })
+  s = loose(s).replace(/\uE000(\d+)\uE001/g, (m, i) => (aside[i] ? aside[i].md : ''))
+  return { text: s.replace(PUA, ''), removed, tied, untied }
+}
+// The memo's own text is read in two parts, its body and from a Table of Authorities heading
+// (a Markdown heading or a line in bold) on; then the Table of Authorities, Limits and the notice.
+const memoText = memo.replace(/\s+$/, '')
+const TOA_HEAD = /^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?[ \t]*Table of Authorities\b/im
+const toaAt = memoText.search(TOA_HEAD)
+const linkParts = [toaAt >= 0 ? memoText.slice(0, toaAt) : memoText, toaAt >= 0 ? memoText.slice(toaAt) : '', String(final.tableOfAuthorities || '').trim(), String(final.limits || '').trim(), unappliedNotice]
+const linksRemoved = [] // step 1: unheld addresses
+const linksOther = [] // step 2: held for a different source
+const linksUntied = [] // step 2: kept, tied to no listed authority
+let linksTied = [] // step 2: in the memo's body only
+const keptHow = new Set()
 linkParts.forEach((part, i) => {
   let cur = part
-  for (let pass = 0; pass < 4; pass++) { // until nothing changes, so a second run of the check is a no-op
-    const r = scrubLinks(cur, wholeText)
-    linksRemoved.push(...r.removed)
-    if (pass === 0 && i === 0) {
-      const toa = cur.search(/^#{1,6}\s*\**\s*Table of Authorities\b/im)
-      linksKept.push(...scrubLinks(toa >= 0 ? cur.slice(0, toa) : cur, wholeText).kept)
-    }
-    if (r.text === cur) break
-    cur = r.text
+  let last = { tied: [], untied: [] }
+  for (let pass = 0; pass < 5; pass++) { // until nothing changes, so a second run of the check is a no-op
+    const a = outsideCode(cur, scrubAddresses)
+    const b = outsideCode(a.text, tieLinks)
+    linksRemoved.push(...a.removed)
+    linksOther.push(...b.removed)
+    last = b
+    if (b.text === cur) break
+    cur = b.text
   }
   linkParts[i] = cur
+  linksUntied.push(...last.untied)
+  for (const x of [...last.tied, ...last.untied]) keptHow.add(x.how)
+  if (i === 0) linksTied = last.tied
 })
 // Count. The authorities are `tagged` (the cited authorities and the gap-fill finds), less any
-// the finished memo no longer names, one entry per source.
-const bodyPlain = delinkText(linkParts.slice(0, 2).join('\n\n'))
-const bodyKeys = new Set(srcKeys(bodyPlain))
+// the finished memo's body no longer names, one entry per source.
+const bodyPlain = delinkText(linkParts[0])
+const bodyKeys = new Set(textKeys(bodyPlain))
 const bodyNorm = ` ${norm(bodyPlain)} `
-const named = (t) => {
+const bodyShortAuths = new Set([...bodyPlain.matchAll(SHORT_LOOSE)].map((m) => shortAuth(m[1], m[2].toLowerCase().replace(/[^a-z0-9]/g, ''), Number(m[3]))).filter((x) => x !== null))
+const named = (t, i) => {
   const ks = srcKeys(t.citation)
-  if (ks.length) return ks.some((k) => bodyKeys.has(k))
+  if (ks.some((k) => bodyKeys.has(k)) || bodyShortAuths.has(i)) return true
+  if (ks.length) return false
   const tk = titleKey(t.citation)
   if (tk && bodyNorm.includes(` ${tk} `)) return true
-  const lead = norm(delinkText(t.citation).split(',')[0])
-  return !!lead && bodyNorm.includes(` ${lead} `)
+  const lead = norm(ownCite(t.citation).split(',')[0])
+  return lead.includes(' ') && bodyNorm.includes(` ${lead} `)
 }
 const linkAuthorities = []
-for (const t of tagged) if (named(t) && !linkAuthorities.some((x) => sameAuthority(x.citation, t.citation))) linkAuthorities.push(t)
+tagged.forEach((t, i) => { if (named(t, i) && !linkAuthorities.some((x) => sameAuthority(x.citation, t.citation))) linkAuthorities.push(t) })
+// Citations in the body that match no listed authority: reporter cites (parallel cites of one
+// case taken together) none of whose cites is a listed authority's own, and short forms in a
+// volume no listed authority or full cite in the body is in.
+const listedKeys = new Set(tagged.flatMap((t) => srcKeys(t.citation)))
+const SHORT_STRICT = new RegExp(CITE_TRIPLE.source.replace(String.raw`\s+(?:\([^)]{1,20}\)\s+)?(\d{1,5})\b`, String.raw`\s*,?\s+at\s+(\d{1,5})\b`), 'g')
+const unlisted = new Set()
+{
+  const clusters = []
+  let cur = null
+  let prevEnd = -1
+  for (const m of bodyPlain.matchAll(CITE_TRIPLE)) {
+    const k = `${m[1]} ${m[2].toLowerCase().replace(/[^a-z0-9]/g, '')} ${m[3]}`
+    if (cur && /^,\s*(?:\d{1,5}(?:[-\u2013]\d{1,5})?,\s*)?$/.test(bodyPlain.slice(prevEnd, m.index))) cur.push(k)
+    else { cur = [k]; clusters.push(cur) }
+    prevEnd = m.index + m[0].length
+  }
+  for (const c of clusters) if (!c.some((k) => listedKeys.has(k))) unlisted.add(c[0])
+  const vols = new Set([...listedKeys, ...clusters.flat()].map((k) => k.split(' ').slice(0, 2).join(' ')))
+  for (const m of bodyPlain.matchAll(SHORT_STRICT)) { const v = `${m[1]} ${m[2].toLowerCase().replace(/[^a-z0-9]/g, '')}`; if (!vols.has(v)) unlisted.add(`${v} at`) }
+}
+const nUnlisted = unlisted.size
 const localPath = (u) => /^(?:\/|~\/|file:|[A-Za-z]:[\\/])/.test(String(u || '').trim())
 const linkRows = linkAuthorities.map((t) => {
   const hs = heldFor(t)
-  const keys = new Set(hs.map((e) => e.key))
-  const usK = citeKeys(t.citation).filter((k) => / us /.test(k))
-  const linked = linksKept.some((l) => keys.has(l.key) || (l.how === 'cap' && usK.some((k) => { const m = l.url.match(CAP_US); return k === `${Number(m[1])} us ${Number(m[2])}` })))
+  const linked = linksTied.some((l) => l.auths.some((i) => tagged[i] === t || sameAuthority(tagged[i].citation, t.citation)))
   if (linked) return { t, linked: true }
-  const citation = oneLine(delinkText(t.citation), 300)
+  const citation = noAddr(oneLine(delinkText(t.citation), 300))
   if (hs.length) return { t, linked: false, citation, reason: 'not-used', url: hs.sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier])[0].url }
   const known = [...surveyed, ...pool, ...readFindings, ...gapFindings].filter((c) => c && c.citation && sameAuthority(c.citation, t.citation))
   if (known.some((c) => localPath(c.url)) || localPath(t.url)) return { t, linked: false, citation, reason: 'local-file', url: '' }
@@ -3050,22 +3469,35 @@ const REASON_WORDS = {
   'not-used': (r) => `not linked in the text; the run's address for it is [${hostOf(r.url)}](${linkDest(r.url)}).`,
 }
 const codeOf = (u) => { const s = String(u).replace(/[\s\u0000-\u001f\u007f]+/g, '').slice(0, 300); const run = Math.max(0, ...(s.match(/`+/g) || []).map((x) => x.length)); const f = '`'.repeat(run + 1); return run ? `${f} ${s} ${f}` : `${f}${s}${f}` }
-const usedCap = linksKept.some((l) => l.how === 'cap')
-const usedQuestion = linksKept.some((l) => l.how === 'question')
-const vouch = `Each link's address was reported by an agent of this run that searched for, looked up or opened the source${usedCap ? ', or is the Caselaw Access Project page of a U.S. Reports citation the memo gives' : ''}${usedQuestion ? ', or was given in the question' : ''}`
+const vouch = `Each link's address was reported by an agent of this run that searched for, looked up or opened the source${keptHow.has('cap') ? ", or is the Caselaw Access Project page of a U.S. Reports citation a checker of this run confirmed" : ''}${keptHow.has('question') ? ', or was given in the question' : ''}`
+// What the check does not establish; in every form of the block.
+const LINK_CAVEAT = 'The check ties each link to an address the run holds for the source its words name; it does not establish that the page at that address is the right one for the source, or that the address still answers.'
 const linkBlock = (() => {
   const K = linksRemoved.length
-  const removedPart = K ? `${K} ${K === 1 ? 'link was' : 'links were'} taken out of the memo because ${K === 1 ? 'its address is' : 'their address is'} not one this run holds. ${K === 1 ? 'It' : 'They'} may be right; nothing in the run's record vouches for ${K === 1 ? 'it' : 'them'}:\n${linksRemoved.map((r) => `- ${codeOf(r.url)}${r.before ? ` (after: ${r.before})` : ''}`).join('\n')}` : ''
-  if (!nCited) return K ? `**Links to sources.** ${removedPart}` : ''
-  if (nLinked === nCited && !K) {
-    return `**Links to sources.** ${nCited === 1 ? 'The one authority this memo cites is' : `All ${nCited} authorities this memo cites are`} linked in its text. ${vouch}; a script compared every address in the memo with those and found none that the run does not hold. Whether an address still answers was not tested.`
+  const J = linksOther.length
+  const U = linksUntied.length
+  const M = nUnlisted
+  const one = (n, a, b) => (n === 1 ? a : b)
+  const unheldPart = K ? `${K} ${one(K, 'link was', 'links were')} taken out of the memo because ${one(K, 'its address is not one', 'their addresses are not ones')} this run holds. ${one(K, 'It', 'They')} may be right; nothing in the run's record vouches for ${one(K, 'it', 'them')}:\n${linksRemoved.map((r) => `- ${codeOf(r.url)}${r.before ? ` (after: ${r.before})` : ''}`).join('\n')}` : ''
+  const otherPart = J ? `${J} ${one(J, 'link was', 'links were')} taken out of the memo because ${one(J, 'its address is one this run holds for a different source than the one its words name', 'their addresses are ones this run holds for different sources than the ones their words name')}:\n${linksOther.map((r) => `- ${codeOf(r.url)}${r.words ? ` (on: ${r.words})` : ''}`).join('\n')}` : ''
+  const untiedPart = U ? `${U} ${one(U, 'link was', 'links were')} kept that the check could not tie to a listed source: ${one(U, 'its words name', 'their words name')} no authority listed for this run, or the run holds ${one(U, 'its address', 'their addresses')} for no source. ${one(U, 'It is', 'They are')} not counted as linking any authority:\n${linksUntied.map((r) => `- ${codeOf(r.url)}${r.words ? ` (on: ${r.words})` : ''}`).join('\n')}` : ''
+  const unlistedWords = M ? `${M} ${one(M, 'citation', 'citations')} in the text ${one(M, 'matches', 'match')} no authority listed for this run's cite-check, so ${one(M, 'it is', 'they are')} not in that count and ${one(M, 'was', 'were')} not checked for a link.` : ''
+  if (!nCited && !K && !J && !U && !M) return ''
+  if (nCited && nLinked === nCited && !K && !J && !U && !M) {
+    return `**Links to sources.** ${nCited === 1 ? 'The one authority this memo cites is' : `All ${nCited} authorities this memo cites are`} linked in its text. ${vouch}; a script compared every address in the memo with those and found none that the run does not hold. ${LINK_CAVEAT}`
   }
-  const head = `**Links to sources.** Of the ${nCited} ${nCited === 1 ? 'authority' : 'authorities'} this memo cites, ${nLinked} ${nLinked === 1 ? 'is' : 'are'} linked in its text. ${vouch}. Whether an address still answers was not tested.${unlinkedRows.length ? ` Not linked:\n${unlinkedRows.map((r) => `- ${r.citation}: ${REASON_WORDS[r.reason](r)}`).join('\n')}` : ''}`
-  return [head, removedPart].filter(Boolean).join('\n\n')
+  const count = nCited ? `Of the ${nCited} ${one(nCited, 'authority', 'authorities')} this memo cites, ${nLinked} ${one(nLinked, 'is', 'are')} linked in its text.` : (M ? 'This memo cites no authority listed for this run\'s cite-check.' : '')
+  const head = `**Links to sources.** ${[count, unlistedWords, nCited ? `${vouch}.` : '', LINK_CAVEAT].filter(Boolean).join(' ')}${unlinkedRows.length ? ` Not linked:\n${unlinkedRows.map((r) => `- ${r.citation}: ${REASON_WORDS[r.reason](r)}`).join('\n')}` : ''}`
+  return [head, otherPart, unheldPart, untiedPart].filter(Boolean).join('\n\n')
 })()
 if (linksRemoved.length) coverageGaps.push(`${linksRemoved.length} link${linksRemoved.length === 1 ? '' : 's'} in the memo had an address this run does not hold and ${linksRemoved.length === 1 ? 'was' : 'were'} taken out — listed at the end of its Limits section`)
-log(`Links: ${nLinked} of ${nCited} cited authorities linked${linksRemoved.length ? `; ${linksRemoved.length} unheld address${linksRemoved.length === 1 ? '' : 'es'} taken out` : ''}.`)
-memo = [...linkParts, linkBlock].filter(Boolean).join('\n\n') + '\n'
+if (linksOther.length) coverageGaps.push(`${linksOther.length} link${linksOther.length === 1 ? '' : 's'} in the memo had an address this run holds for a different source than the one ${linksOther.length === 1 ? 'its words name, and was' : 'their words name, and were'} taken out — listed at the end of its Limits section`)
+if (nUnlisted) coverageGaps.push(`${nUnlisted} citation${nUnlisted === 1 ? '' : 's'} in the memo's text ${nUnlisted === 1 ? 'matches' : 'match'} no authority listed for the cite-check — not checked, and not counted in the links block`)
+log(`Links: ${nLinked} of ${nCited} cited authorities linked${linksRemoved.length ? `; ${linksRemoved.length} unheld address${linksRemoved.length === 1 ? '' : 'es'} taken out` : ''}${linksOther.length ? `; ${linksOther.length} held for another source taken out` : ''}${linksUntied.length ? `; ${linksUntied.length} kept untied` : ''}${nUnlisted ? `; ${nUnlisted} unlisted citation${nUnlisted === 1 ? '' : 's'}` : ''}.`)
+memo = [linkParts[0] + linkParts[1], ...linkParts.slice(2), linkBlock].filter(Boolean).join('\n\n') + '\n'
+// No mark character can be published: whatever made one, it is taken out here and logged.
+const leakedMarks = (memo.match(PUA) || []).length
+if (leakedMarks) { memo = memo.replace(PUA, ''); log(`Links: ${leakedMarks} internal mark character${leakedMarks === 1 ? '' : 's'} removed from the memo.`) }
 
 // Footnotes in order (first live run, 2026-11-30: the memo's notes ran 0, 41, 18, 9, 13, ..., with
 // 3a-3e and 4b-4c beside them, because the Draft labels notes by finding and later passes add
@@ -3200,18 +3632,24 @@ return {
     historyReads: historyReads.length,
     historyReportedUnread: historyUnread.length,
     // Links (1.6.44): of the authorities the finished memo cites (one per source), how many carry a
-    // link in its text to an address the run holds, and how many unheld addresses were taken out.
+    // link in its text tied to an address the run holds for it; how many links were taken out
+    // (unheld, or held for a different source); how many were kept untied to any listed source;
+    // and how many citations in the text match no listed authority.
     sourcesCited: nCited,
     sourcesLinked: nLinked,
     sourcesUnlinked: nCited - nLinked,
-    linksRemoved: linksRemoved.length,
+    linksRemoved: linksRemoved.length + linksOther.length,
+    linksUntied: linksUntied.length,
+    citationsUnlisted: nUnlisted,
   },
   // Links (1.6.44): each cited authority with no link and why (no-address, zotero-only,
-  // local-file, not-used: the run holds an address the text did not use, given in url), and each
-  // address taken out of the memo with the words before it.
+  // local-file, not-used: the run holds an address the text did not use, given in url); each
+  // address taken out of the memo, why (unheld; other-source: held for a different source than its
+  // words name) and the words before it or on it; each link kept but tied to no listed source.
   links: {
     unlinked: unlinkedRows.map((r) => ({ citation: r.citation, reason: r.reason, url: r.url })),
-    removed: linksRemoved.map((r) => ({ url: r.url, before: r.before })),
+    removed: [...linksRemoved.map((r) => ({ url: r.url, before: r.before, reason: 'unheld' })), ...linksOther.map((r) => ({ url: r.url, before: r.words, reason: 'other-source' }))],
+    untied: linksUntied.map((r) => ({ url: r.url, words: r.words })),
   },
   // What the budget guard saw (1.6.26). Output tokens only: the runtime meters nothing else, and
   // input tokens (each agent re-reading its context every turn) are most of what a run costs.

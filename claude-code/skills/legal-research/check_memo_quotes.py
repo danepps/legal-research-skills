@@ -40,8 +40,9 @@ starts on the report's first page. The summary says which for every source.
 
 Links (1.6.44). A memo's inline Markdown links are read with each link reduced to its words: the
 address and any link title are never taken for a quotation, a citation, a pin or a short title, so
-a memo gives the same results with links as without them. A link's address still counts as an
-address of the part of the note it stands in, exactly as a bare address after the citation does.
+a memo gives the same results with links as without them. A link's address names the source of
+the part of the note it stands in only when that part has no reporter or journal cite of its own
+(an order or a memorandum cited by title); in a body paragraph or inside a quotation it names none.
 
 Stdlib only; needs pdftotext for PDFs. Uses fetch_page.py and cl_case_tools.py from this folder
 and ../cite-check/scripts/verify_quotes.py.
@@ -72,17 +73,20 @@ FOOTNOTE_DEF = re.compile(r"^\[\^([^\]]+)\]:\s*(.*)$")
 MARKER_RUN = re.compile(r"(?:\[\^[^\]]+\])+")
 MARKER = re.compile(r"\[\^([^\]]+)\]")
 # A bare address. It stops at a link mark (below), which never occurs in a memo's own text.
-URL = re.compile(r"https?://[^\s)>\]\U000F0000-\U000FFFFD]+")
+URL = re.compile(r"https?://[^\s)>\]\U000F0000-\U000FFFFD]+", re.I)
 # An inline Markdown link, [label](destination) or [label](destination "title"), and an image,
 # ![alt](destination) (1.6.44, T22). A memo's citations are read with each link reduced to its
 # label: the destination and the title are never read as a quotation, a citation, a pin or a short
-# title, so a memo gives the same results with links as without them. The destination is still an
-# address of the note it stands in: delink() puts one mark character where the link was, and the
-# mark stands for the address wherever addresses are collected. Only a destination with a scheme,
+# title, so a memo gives the same results with links as without them. delink() puts one mark
+# character where the link was, and the mark stands for the address where addresses are collected
+# (urls_in in parse_memo, which limits where a link's address may name a source). Only a destination with a scheme,
 # or a path or anchor, is a link; "[sic](1990)" is text. A label may hold one level of brackets
-# ("[hereinafter A]") but not another link.
-LINK = re.compile(r"!?\[(?!\^)((?:[^\[\]\n]|\[[^\[\]\n]*\](?!\())*)\]\(\s*(<[^<>\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)"
-                  r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?\s*\)")
+# ("[hereinafter A]") but not another link, and may run onto a second line; a title may be in
+# straight or curly quotation marks or in parentheses. A reference definition ("[a]: address
+# "title"") is reduced to a mark alone, so its title is not read either.
+LINK = re.compile(r"!?\[(?!\^)((?:[^\[\]\n]|\n(?![ \t]*\n)|\[[^\[\]\n]*\](?!\())*)\]\(\s*(<[^<>\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)"
+                  r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)|“[^”\n]*”|‘[^’\n]*’))?\s*\)")
+LINK_DEF = re.compile(r"^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*(<[^<>\n]*>|\S+)(?:[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$", re.M)
 LINK_DEST = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.\-]*:|/|#|\.\.?/)")
 LINK_MARK0, LINK_MARKS = 0xF0000, 0xFFFD  # plane-15 private use: one character per link
 MARK_RE = re.compile("[\U000F0000-\U000FFFFD]")
@@ -106,7 +110,14 @@ def delink(text):
         dests.append(dest)
         return chr(LINK_MARK0 + len(dests) - 1) + m.group(1)
 
-    return LINK.sub(sub, text), dests
+    def sub_def(m):
+        dest = m.group(1).strip("<>").strip()
+        if len(dests) >= LINK_MARKS:
+            return m.group(0)
+        dests.append(dest)
+        return chr(LINK_MARK0 + len(dests) - 1)
+
+    return LINK.sub(sub, LINK_DEF.sub(sub_def, text)), dests
 
 
 def plain(s):
@@ -296,18 +307,29 @@ def parse_memo(text, by_url=None):
     text, dests = delink(text)
     P = plain
 
-    def urls_in(s):
-        """The addresses in a delinked string, in order: each bare address, and each http or https
-        link destination at its mark."""
+    def urls_in(s, links=True):
+        """The addresses in a delinked string, in order: each bare address, and (links) each http
+        or https link destination at its mark, except a link inside a quotation."""
         out = []
-        for m in re.finditer(r"[\U000F0000-\U000FFFFD]|https?://[^\s)>\]\U000F0000-\U000FFFFD]+", s):
+        quoted = [q.span() for q in re.finditer(r"“[^”]*”|\"[^\"]*\"", s)] if links else []
+        for m in re.finditer(r"[\U000F0000-\U000FFFFD]|https?://[^\s)>\]\U000F0000-\U000FFFFD]+", s, re.I):
             if len(m.group(0)) == 1:
+                if not links or any(a < m.start() < b for a, b in quoted):
+                    continue
                 d = dests[ord(m.group(0)) - LINK_MARK0]
                 if re.match(r"https?://", d, re.I):
                     out.append(d)
             else:
                 out.append(m.group(0))
         return out
+
+    def key_free(s):
+        """A part with no reporter or journal cite of its own (before any "(quoting" or "(citing"):
+        only there may a link's address give the part its source (1.6.44 review). A part that is
+        all parenthetical is read whole."""
+        head = re.split(r"\((?:quoting|citing)\b", s, maxsplit=1, flags=re.I)[0]
+        t = P(head if head.strip(" .;,") else s)
+        return not (CITE.search(t) or SHORT.search(t) or JOURNAL.search(t))
 
     end = END_OF_BODY.search(text)
     body = text[: end.start()] if end else text
@@ -327,14 +349,14 @@ def parse_memo(text, by_url=None):
     for m in CITE.finditer(P(text)):
         full.setdefault((m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower())), set()).add(int(m.group(3)))
 
-    def keys_in(s, fallback):
+    def keys_in(s, fallback, links=True):
         t = P(s)
         keys = [key_of(*m.groups()) for m in CITE.finditer(t)]
         for m in SHORT.finditer(t):
             firsts = [p for p in full.get((m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower())), ()) if p <= int(m.group(3))]
             if firsts:
                 keys.append(key_of(m.group(1), m.group(2), max(firsts)))
-        for u in urls_in(s):
+        for u in (u for p in parts_of(s) for u in urls_in(p, links and key_free(p))):
             k = by_url.get(norm_url(u))
             if k:
                 keys.append(k)
@@ -415,7 +437,7 @@ def parse_memo(text, by_url=None):
                 if is_id(part):
                     own = [previous] if previous else []
                 else:
-                    own = [k for k in (by_url.get(norm_url(u)) for u in urls_in(part)) if k] or by_name(seg)
+                    own = [k for k in (by_url.get(norm_url(u)) for u in urls_in(part, key_free(part))) if k] or by_name(seg)
                 own = list(dict.fromkeys(own))
             links = list(dict.fromkeys(re.sub(r"[.,;:]+$", "", u) for u in urls_in(part)))
             if not own or not links or len({k.split(" ")[1] for k in own}) < len(own):
@@ -463,7 +485,7 @@ def parse_memo(text, by_url=None):
         keys = keys_in(lead, previous)
         if not keys and not is_id(lead):
             # A URL is the note's own source wherever in the note it stands.
-            keys = [k for k in (by_url.get(norm_url(u)) for u in urls_in(n["raw"])) if k] or by_name(lead)
+            keys = [k for k in (by_url.get(norm_url(u)) for p in parts_of(n["raw"]) for u in urls_in(p, key_free(p))) if k] or by_name(lead)
         if is_id(lead) and previous and previous not in keys:
             keys = [previous] + keys
         # A source cited by volume, publication and page, in full or short form, wherever in the lead.
@@ -529,7 +551,7 @@ def parse_memo(text, by_url=None):
             ids = MARKER.findall(after.group(0)) if after else (MARKER.findall(runs_before[-1].group(0)) if runs_before else [])
             if own_note:
                 ids = [own_note]
-            add(q, ids, keys_in(par, None), where, page_ranges(seen))
+            add(q, ids, keys_in(par, None, links=False), where, page_ranges(seen))
 
     paragraphs = re.split(r"\n\s*\n", "\n".join(body_lines))
     last_markers = []

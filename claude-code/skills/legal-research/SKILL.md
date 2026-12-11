@@ -406,7 +406,9 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   - `runSources`: how many source texts the run listed and how many were still on disk. If few
     were usable, say so; the check then covered less than it should have.
   A link on a name, title or cite is read as its words, so a memo with links gets the same
-  results as one without; the link's address still counts as the footnote's address.
+  results as one without. A link's address names the footnote's source only in a part of the
+  note with no reporter or journal cite of its own (an order or a memorandum cited by title),
+  never in the body text and never inside a quotation.
   Paraphrases and their pins are not checked by this. Give the counts in the delivery message.
 - **Apply any unapplied edits before delivering.** If the summary's `unappliedEdits` is not
   empty (`counts.editsUnapplied` > 0), the checking passes called for changes whose target text
@@ -414,16 +416,25 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   the saved file, make each change by hand with Edit, then remove the 'Changes not made
   automatically' note from the end of the Limits section. One of them may be the caveat on an
   authority that failed verification, so do not deliver with any outstanding.
-- **Say how many sources are linked (1.6.44).** Read `counts.sourcesLinked`, `counts.sourcesCited`
-  and `counts.linksRemoved`, and give the first two in the delivery message ('L of N cited
-  authorities linked'). If `links.removed` is not empty, say so first: each entry is an address
-  the memo carried that no agent of the run reported, which code took out (an inline link kept
-  its words; a bare address became '[address removed: not from this run's sources]'). For each
-  one, either find the source's real page yourself (one bounded lookup) and link it with Edit, or
-  leave it removed. If `links.unlinked` has an entry whose `reason` is `not-used`, the run holds
-  an address for that source and the text did not use it: add the link with Edit on the source's
-  first full citation, using the entry's `url`. The 'Links to sources' block at the end of Limits
-  is written by code; after such an edit, change its numbers and list to match, by hand.
+- **Say how many sources are linked (1.6.44).** Read `counts.sourcesLinked`, `counts.sourcesCited`,
+  `counts.linksRemoved`, `counts.linksUntied` and `counts.citationsUnlisted`, and give the first
+  two in the delivery message ('L of N cited authorities linked'), with the unlisted count if it is
+  not 0. If `links.removed` is not empty, say so first: each entry is an address code took out of
+  the memo, with its `reason`: `unheld` (no agent of the run reported it) or `other-source` (the run
+  holds it for a different source than the one the link's words name). An inline link kept its
+  words; any other form became '[address removed: not from this run's sources]'. For each one,
+  either find the source's real page yourself (one bounded lookup) and link it with Edit, or leave
+  it removed. `links.untied` lists links that were kept but that code could not tie to a listed
+  source (on a short form, Id., or ordinary words); check each points at what its words name. If
+  `links.unlinked` has an entry whose `reason` is `not-used`, the run holds an address for that
+  source and the text did not use it: add the link with Edit on the source's first full citation,
+  using the entry's `url`. The 'Links to sources' block at the end of Limits is written by code and
+  describes the memo as the workflow left it; leave its numbers alone, and if you added or removed
+  links by hand, say so in the delivery message, since the block does not reflect those edits.
+  What code checks: inline links and images, reference definitions, autolinks of any scheme, bare
+  addresses (any `scheme://`, `www.`, `mailto:`, `javascript:` and the like) and HTML `href`/`src`
+  values, outside code spans and fenced blocks. It does not check a schemeless address in plain
+  text or a bare email address, and it does not establish that a kept page is the right one.
 - **Say how Finalize ran** in `Production details`: the Finalize model, and whether the
   session-model call-in ran, was not needed, or failed (`finalize.callIn`). If it reads `failed`
   or `skipped (budget)` while `finalize.callInAuthorities` is not empty, the cheaper model made

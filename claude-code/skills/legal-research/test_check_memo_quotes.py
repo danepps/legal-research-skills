@@ -127,19 +127,50 @@ def _comparable(out):
     return {k: v for k, v in out.items() if k not in ("memo", "workdir")}
 
 
+def moved_reference(memo_text):
+    """What name+moved is compared with (1.6.44 review): a link's address gives a note part its
+    source only when the part has no reporter or journal cite of its own. So where name+moved moves
+    a bare address onto a link in such a part, the result must be that of the memo with the address
+    simply gone; in a part with no cite of its own, that of the memo as it is."""
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import check_memo_quotes as cmq
+
+    def do_part(part):
+        bare = _BARE.search(part)
+        if not bare:
+            return part
+        addr = _re.sub(r"[.,;:]+$", "", bare.group(0))
+        gone = part[: bare.start()].rstrip().rstrip(",") + part[bare.start() + len(addr):]
+        head = _re.split(r"\((?:quoting|citing)\b", gone, maxsplit=1, flags=_re.I)[0]
+        t = cmq.plain(cmq.delink(head if head.strip(" .;,") else gone)[0])
+        return gone if (cmq.CITE.search(t) or cmq.SHORT.search(t) or cmq.JOURNAL.search(t)) else part
+
+    out = []
+    for line in memo_text.split("\n"):
+        m = _re.match(r"^(\[\^[^\]]+\]:\s*)(.*)$", line)
+        out.append(m.group(1) + ";".join(do_part(p) for p in _top_parts(m.group(2))) if m else line)
+    return "\n".join(out)
+
+
 def same_with_links(label, memo_text, runner):
     """Run memo_text and each linked form of it through runner (text -> summary) and compare."""
     base = _comparable(runner(memo_text))
+    moved = None
     for form in LINK_FORMS:
         variant = link_variant(memo_text, form)
         if variant == memo_text:
             check(False, "T22 links: %s: the %s form added nothing; the comparison would be empty" % (label, form))
             continue
+        ref = base
+        if form == "name+moved":
+            moved = moved if moved is not None else _comparable(runner(moved_reference(memo_text)))
+            ref = moved
         got = _comparable(runner(variant))
-        diff = sorted(k for k in set(base) | set(got) if base.get(k) != got.get(k))
-        rows_diff = [i for i, (a, b) in enumerate(zip(base.get("rows", []), got.get("rows", []))) if a != b]
+        diff = sorted(k for k in set(ref) | set(got) if ref.get(k) != got.get(k))
+        rows_diff = [i for i, (a, b) in enumerate(zip(ref.get("rows", []), got.get("rows", []))) if a != b]
         check(got.get("ok") and not diff,
-              "T22 links: %s, %s form: same result row for row (%d rows%s)" % (label, form, len(base.get("rows", [])),
+              "T22 links: %s, %s form: same result row for row (%d rows%s)" % (label, form, len(ref.get("rows", [])),
                                                                               "; differs in %s, rows %s" % (diff, rows_diff[:3]) if diff else ""))
 
 
@@ -693,13 +724,47 @@ with tempfile.TemporaryDirectory() as td:
     art_forms = {"title": ART % ("[*Synthetic Title of the Article*](https://example.org/ch)", ""),
                  "cite": "Avery Cole & Robin Hart, *Synthetic Title of the Article*, [12 Example L. Rev. 100](https://example.org/ch), 104 (1990).",
                  "whole": "[%s](https://example.org/ch)." % (ART % ("*Synthetic Title of the Article*", ""))[:-1],
-                 "bare": ART % ("*Synthetic Title of the Article*", ", https://example.org/ch")}
+                 "bare": ART % ("*Synthetic Title of the Article*", ", https://example.org/ch"),
+                 "none": ART % ("*Synthetic Title of the Article*", "")}
     got = {}
     for k, n1 in art_forms.items():
         notes, _ = cmq.parse_memo('A "first words here."[^1] B "second words here."[^2]\n\n[^1]: %s\n[^2]: Cole & Hart, 12 Example L. Rev. 100, at 105.\n' % n1, by_url)
         got[k] = (notes["1"]["keys"], notes["2"]["keys"], notes["1"]["pins"], notes["2"]["pins"])
-    check(got["title"][1] == ["0 doc 1"], "(11) a link on an article's title: the short form in the next note still finds the article (%s)" % (got["title"],))
-    check(len({repr(v) for v in got.values()}) == 1, "(14) the article's four link forms give the same keys and pins, note and short form (%s)" % got)
+    # Changed in review: the note's part has a journal cite of its own, so a link's address gives it
+    # no source; the three link forms read exactly as the note with no address. A bare address
+    # after the citation still does, as before 1.6.44.
+    check(got["title"] == got["none"] and got["bare"][1] == ["0 doc 1"],
+          "(11, changed) a link on an article's title in a part with a journal cite gives no key the note without it lacks; a bare address still does (%s)" % (got,))
+    check(got["title"] == got["cite"] == got["whole"] == got["none"], "(14, changed) the article's three link forms read as the note with no address, note and short form (%s)" % got)
+    notes, _ = cmq.parse_memo('A "first words here."[^1]\n\n[^1]: Avery Cole & Robin Hart, [*Synthetic Title of the Article*](https://example.org/ch) (1990).\n', by_url)
+    check(notes["1"]["keys"] == ["0 doc 1"], "a link in a part with no reporter or journal cite of its own still gives it its source (%s)" % notes["1"]["keys"])
+    notes, qs = cmq.parse_memo('The case said "the first [invented](https://example.org/ch) holding"[^1] and "[more](https://example.org/ch) words"[^1]\n\n'
+                               '[^1]: *Alpha v. Beta*, 12 U.S. 34, 36 (1990).\n', by_url)
+    check(all(q["inlineKeys"] == [] for q in qs) and notes["1"]["keys"] == ["12 us 34"],
+          "a link in a body paragraph, or inside the quotation, gives no source (%s, %s)" % ([q["inlineKeys"] for q in qs], notes["1"]["keys"]))
+    n3 = ('A "words here."[^1]\n\n[^1]: *Alpha v. Beta*, 12 U.S. 34, 36 (1990) (quoting *Gamma*, 1 U.S. 2, 3); see also Avery Cole & Robin Hart, '
+          '*Synthetic %s of the Article*, 12 Example L. Rev. 100, 104 (1990).\n')
+    got = [cmq.parse_memo(n3 % w, by_url)[0]["1"]["keys"] for w in ("Title", "[Title](https://example.org/ch)")]
+    check(got[0] == got[1], "a link in the part after a quoting parenthetical, which has its own journal cite, gives no source (%s)" % got)
+    n4 = 'A "words here."[^1]\n\n[^1]: *Alpha v. Beta*, 12 U.S. 34, 36 (1990) (quoting %s).\n'
+    got = [cmq.parse_memo(n4 % w, by_url)[0]["1"]["keys"] for w in ("*Gamma*, 1 U.S. 2, 3", "[*Gamma*](https://example.org/ch), 1 U.S. 2, 3")]
+    check(got[0] == got[1], "a link in a quoting parenthetical with a cite of its own gives no source (%s)" % got)
+    n5 = 'A "words here."[^1]\n\n[^1]: *Alpha v. Beta*, 12 U.S. 34, 36 (1990) (quoting *Gamma*, 1 U.S. 2, 3); see also Order, *In re Invented Matter*, %s.\n'
+    got = [cmq.parse_memo(n5 % w, by_url)[0]["1"]["keys"] for w in ("No. 1", "[No. 1](https://example.org/ch)")]
+    check("0 doc 1" not in got[0] and "0 doc 1" in got[1], "after a quoting parenthetical, each part is judged alone: a link on an order with no cite of its own gives it its source (%s)" % got)
+    _, qs = cmq.parse_memo('In the [order](https://example.org/ch) the court said "the words here."\n', by_url)
+    check([q["inlineKeys"] for q in qs] == [[]], "a link in a body paragraph, outside the quotation, gives the quotation no source (%s)" % [q["inlineKeys"] for q in qs])
+    notes, _ = cmq.parse_memo('A "words here."[^1]\n\n[^1]: Order, *In re Invented Matter*, No. 1 (D.D.C. 2020) ("the [order](https://example.org/ch) is entered").\n', by_url)
+    check(notes["1"]["keys"] == [], "a link inside a quotation in a note with no cite of its own gives no source (%s)" % notes["1"]["keys"])
+    notes, qs = cmq.parse_memo('A "words here."[^1]\n\n[^1]: [*Alpha v. Beta*][ab], 12 U.S. 34, 36 (1990).\n\n[ab]: https://example.org/ab "Alpha v. Beta, 999 U.S. 1, quoted words"\n', by_url)
+    check([q["quote"] for q in qs] == ["words here."] and notes["1"]["keys"] == ["12 us 34"],
+          "a reference definition's title is not a quotation or a cite (%s, %s)" % ([q["quote"] for q in qs], notes["1"]["keys"]))
+    notes, qs = cmq.parse_memo('A "words here."[^1]\n\n[^1]: [*Alpha v. Beta*](https://example.org/ab “Alpha v. Beta, 999 U.S. 1”), 12 U.S. 34, 36 (1990).\n', by_url)
+    check([q["quote"] for q in qs] == ["words here."] and notes["1"]["keys"] == ["12 us 34"], "a link title in curly quotation marks is neither (%s, %s)" % ([q["quote"] for q in qs], notes["1"]["keys"]))
+    _, qs = cmq.parse_memo('In [*Alpha v.\nBeta*](https://example.org/ab "x 7 U.S. 8, 9"), 12 U.S. 34, 36 (1990), the Court said "the words here."\n', by_url)
+    check([q["quote"] for q in qs] == ["the words here."] and all("7 us 8" not in q["inlineKeys"] for q in qs), "a label split across two lines is a link (%s)" % [(q["quote"], q["inlineKeys"]) for q in qs])
+    notes, _ = cmq.parse_memo('A "words here."[^1]\n\n[^1]: Order, *In re Invented Matter*, No. 1 (D.D.C. 2020), <HTTPS://example.org/ch>.\n', by_url)
+    check(notes["1"]["keys"] == ["0 doc 1"], "an autolink with an upper-case scheme is an address (%s)" % notes["1"]["keys"])
     CASE = {"name": "[*Alpha v. Beta*](https://example.org/ab), 12 U.S. 34, 36 (1990).",
             "cite": "*Alpha v. Beta*, [12 U.S. 34](https://example.org/ab), 36 (1990).",
             "whole": "[*Alpha v. Beta*, 12 U.S. 34, 36 (1990)](https://example.org/ab).",

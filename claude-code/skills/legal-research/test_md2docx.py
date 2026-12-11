@@ -93,6 +93,22 @@ doc, rels, err = convert("# Heading with [a link](https://example.org/h)\n\n- it
 check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://example.org/h", "https://example.org/i"] and "a title" not in text_of(doc),
       "links in a heading and a list item, and a link title is not printed")
 
+print("the 1.6.44 review: code, emphasis, hosts")
+doc, rels, err = convert("In code: `[R](https://code.example/r)` and after.\n\n```\n[T](https://fenced.example/t)\n```\n\n~~~\n- [U](https://fenced.example/u)\n~~~\n\nThen [V](https://example.org/v).\n")
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://example.org/v"] and "[R](https://code.example/r)" in text_of(doc)
+      and "[T](https://fenced.example/t)" in text_of(doc) and "[U](https://fenced.example/u)" in text_of(doc),
+      "(B9) a link in a code span or a fenced block is printed as written, never a hyperlink (%s)" % links_of(doc, rels))
+doc, rels, err = convert("See **[bold words](https://example.org/b)** and *[italic words](https://example.org/i)* and **x [mixed](https://example.org/m) y**.\n")
+runs_ = ET.fromstring(doc).findall(".//" + W + "hyperlink") if doc else []
+check(doc is not None and "*" not in text_of(doc) and len(runs_) == 3
+      and runs_[0].find(".//" + W + "b") is not None and runs_[1].find(".//" + W + "i") is not None and runs_[2].find(".//" + W + "b") is not None,
+      "(B9) bold or italic around a link prints no asterisks and carries into the link's words (%s)" % text_of(doc))
+for addr in ("https://localhost/x", "https://nodot/y", "https://intranet:8080/z"):
+    doc, rels, err = convert("See [words](%s) here.\n" % addr)
+    check(doc is not None and links_of(doc, rels) == [] and text_of(doc) == "See words here.", "(B9) %s: a host with no dot is not linked" % addr)
+doc, rels, err = convert("See [words](https://example.org/w “a curly title”) here.\n")
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://example.org/w"] and "curly" not in text_of(doc), "(B9) a title in curly quotation marks is a title")
+
 print("a document with no link is unchanged")
 MD = "# Venue for Claims\n\nThe rule is **settled** in *Alpha v. Beta*, 500 U.S. 1 (1991).[^1]\n\n- a `code` item\n1. numbered\n\n> quoted\n\n---\n\n[^1]: *Id.* at 2; see snake_case_word and a [bracket] (paren) and [sic](1990).\n"
 check(hashlib.sha256(md2docx.build(MD, "Title").encode()).hexdigest() == "4d37ce801fb37e26b0bc8a25819052cbbd3e9374675482026d3f18fae80b2365",

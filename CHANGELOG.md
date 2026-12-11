@@ -31,41 +31,93 @@ after the citation; no Markdown link; 28 cited authorities in its result.
   doi.org address of its DOI, else nothing: a local path is never shown. The Finalize prompt's
   cite-check results, gap-fill and read-after-drafting blocks show, under each authority, the best
   address the run holds for it (opened, then lookup, then DOI, then search, then the question).
+  A cite-checker and a refutation voter are shown the gap-fill address, else the address the
+  authority's own reader or another reader that opened it reported, else none; never the Draft's.
 - **The check, in code.** `held` is every address an agent of the run reported (survey, readers,
   gap-fill, reads after drafting, later-history reads, verdicts, DOIs, and addresses in the
-  question); the Draft's own `citedAuthorities[].url` is not one. Two addresses are the same page
-  when they differ only in scheme, a leading www, case of the host, a final slash or punctuation,
-  a fragment, `%28`/`%29`; a CourtListener opinion page is its cluster id and a doi.org address its
-  DOI. Every inline link, angle-bracket address and bare address outside code spans and fenced
-  blocks is checked: one the run holds is kept as written, as is the Caselaw Access Project page
-  of a U.S. Reports cite the memo gives; anything else is taken out (an inline link keeps its
-  words, a bare address becomes "[address removed: not from this run's sources]") and listed.
-  Then each authority the finished memo cites is counted linked when a kept link before the
-  Table of Authorities has an address held for it, and otherwise given a reason: no address held,
-  Zotero record only, a local file, or held and not used (with the link).
+  question); the Draft's own `citedAuthorities[].url` is not one, and a verdict url equal to it
+  is held only if another agent reported it or it is a CourtListener opinion page (the lookup
+  script's form). Two addresses are the same page when they differ only in scheme, a leading www,
+  case of the host, a final slash or punctuation, a fragment, `%28`/`%29`; a CourtListener opinion
+  page is its cluster id (only in the plain form `/opinion/<id>/<slug>/`: no dot segments, no
+  query) and a doi.org address its DOI.
+  - *The address forms checked*, outside code spans and fenced code blocks: inline links and
+    images (label over at most one line break, one level of nested brackets, destination with
+    backslash escapes and character references decoded first, title dropped); reference
+    definitions (`[a]: address "title"`); autolinks with any scheme, and email autolinks; bare
+    addresses with any `scheme://`, `www.` (not after a dot or slash) or `mailto:`, `javascript:`,
+    `vbscript:`, `data:`, `file:`, `tel:` or `sms:`, taken whole (an apostrophe included); `href`,
+    `src` and the like in HTML tags, protocol-relative values included. A destination with no
+    scheme that starts with `//` or looks like a host is an address; any other (a destination of
+    `/she` or `a`) is relative and left as written. A code span opened by an escaped backtick, and
+    a line that looks like a fence but is not one (a backtick in a backtick fence's info string; a
+    fence never closed), are text. Not checked: an address with no scheme and no `www.` in plain
+    text (`evil.example/path`), and a bare email address.
+  - *Held for the source its words name.* A link the run holds is kept only if its label, or the
+    citation around it up to the next semicolon or sentence end, shares a citation or title key
+    with an authority the address is held for. If its words name a different authority, it is
+    taken out (it becomes its words) and listed with the reason 'its address is one this run holds
+    for a different source'. If its words name no listed authority (a short form, Id., ordinary
+    words), it is kept, listed as not tied, and not counted. A Caselaw Access Project page
+    (`https://static.case.law/us/<vol>/html/<page>-01.html`, lower case) is held only for a listed
+    authority whose U.S. Reports cite a checker confirmed.
+  - *Kept links are rebuilt*: no title; a label that is itself an address becomes the host; a link
+    on a heading line becomes its words. An unheld address: an inline link keeps its words, any
+    other form becomes "[address removed: not from this run's sources]".
+  - Then each authority the finished memo names in its body is counted linked when a kept link
+    there is tied to it, and otherwise given a reason: no address held, Zotero record only, a local
+    file, or held and not used (with the link). A citation is cut at a quoting or citing
+    parenthetical or subsequent history before its keys are read, so a parenthetical never merges
+    two authorities; a short form (`101 U.S. at 14`) or a state statute worded differently counts as
+    naming its authority; the Table of Authorities, plain or bold heading, is never the text.
+    Reporter citations in the body that match no listed authority are counted as unlisted.
+  - No marker character is ever published (a final guard strips any and logs it); no address
+    reaches the block or the result's citations.
+- **Edits keep links.** A Finalize or repair edit whose find gives a link's words without its
+  address is located in the memo read as its words; each link inside it is put back around its
+  words in the replacement, address unchanged. An edit that drops or changes a link's words, or
+  begins or ends inside a link, is not applied.
 - **The block.** A 'Links to sources' paragraph, written by code, ends the Limits section (after
-  the unapplied-edits note), also when Finalize did not run. A removed link adds a coverage gap,
-  so the run ends `complete_with_limits`; unlinked sources alone do not change the exit state.
-- **The result** gains `counts.sourcesCited`, `sourcesLinked`, `sourcesUnlinked`, `linksRemoved`
-  (numbers) and a top-level `links: { unlinked: [{ citation, reason, url }], removed: [{ url,
-  before }] }`, with `reason` one of `no-address`, `zotero-only`, `local-file`, `not-used`.
+  the unapplied-edits note), also when Finalize did not run. It describes the memo as the workflow
+  left it. Forms: none when the memo cites nothing and nothing was taken out; the short form ("All
+  N authorities this memo cites are linked in its text. ...") only when every listed authority is
+  linked and nothing was taken out, untied or unlisted; otherwise the general form (the count, the
+  unlisted citations, where the addresses came from, the caveat, then the lists: not linked, taken
+  out for another source, taken out as unheld, kept but not tied). Every form ends its account with
+  "The check ties each link to an address the run holds for the source its words name; it does not
+  establish that the page at that address is the right one for the source, or that the address
+  still answers." A removed link, and an unlisted citation, adds a coverage gap, so the run ends
+  `complete_with_limits`; unlinked sources alone do not change the exit state.
+- **The result** gains `counts.sourcesCited`, `sourcesLinked`, `sourcesUnlinked`, `linksRemoved`,
+  `linksUntied`, `citationsUnlisted` (numbers) and a top-level `links: { unlinked: [{ citation,
+  reason, url }], removed: [{ url, before, reason }], untied: [{ url, words }] }`, with an unlinked
+  `reason` one of `no-address`, `zotero-only`, `local-file`, `not-used` and a removed `reason`
+  `unheld` or `other-source`.
 - **Title (T20 Part B).** The Draft is told that the memo's first line is a level-one heading
   naming its subject, never "Memorandum", with any To/Date/Re block under it, and no link in either.
-- `check_memo_quotes.py` reads a memo with each inline link reduced to its words: a link's title
-  or address is never a quotation, citation, pin or short title, and a link on an article's
-  title or a reporter cite no longer hides the citation or the pin after it. Its summary's keys
-  and counts are unchanged. A test runs every memo fixture as written and in six linked forms
-  and requires the same summary, row for row.
-- `md2docx.py` writes a link to an http or https address as a Word hyperlink; any other link as
-  its words. A document with no link converts byte for byte as before.
+- `check_memo_quotes.py` reads a memo with each inline link reduced to its words, and each
+  reference definition to nothing: a link's title (straight or curly quotation marks) or address
+  is never a quotation, citation, pin or short title, a label may run onto a second line, and a
+  link on an article's title or a reporter cite no longer hides the citation or the pin after it.
+  A link's address gives a source only to a note part with no reporter or journal cite of its own
+  (before any quoting or citing parenthetical), never in a body paragraph and never from a link
+  inside a quotation; an upper-case scheme is an address. Its summary's keys and counts are
+  unchanged. A test runs every memo fixture as written and in seven linked forms and requires the
+  same summary, row for row (the form that moves a bare address onto a link is compared with the
+  memo whose address is simply gone where the part has a cite of its own).
+- `md2docx.py` writes a link to an http or https address on a host with a dot as a Word
+  hyperlink; any other link as its words. A link in a code span or a fenced block is printed as
+  written; bold or italic around a link carries into the link's words and prints no asterisks. A
+  document with no link converts byte for byte as before.
 - `SKILL.md`: the links rule for hand edits and rescue agents, a delivery step that reports the
   link counts and acts on removed and unused addresses, and the title rule.
 
 What it does not establish: that an address is the right page for the source it is attached to,
 or that it still answers. It establishes that each kept address was reported by an agent of the
-run (or is the listed Caselaw Access Project pattern for a cite the memo gives), and it counts the
-authorities the Draft declared it cited, as the finished memo still names them. Not tested
-against a live run.
+run for the source its words name (or is the Caselaw Access Project page of a U.S. Reports cite a
+checker confirmed), and it counts the authorities the Draft declared it cited, as the finished
+memo's body still names them, plus the citations it names that the Draft did not declare. Not
+tested against a live run.
 
 ## 1.6.43 (2026-12-11)
 

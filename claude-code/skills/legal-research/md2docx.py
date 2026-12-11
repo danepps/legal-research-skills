@@ -16,9 +16,12 @@ def esc(s):
 # An inline link or image: [label](destination) or [label](destination "title"); not a footnote
 # marker. The same shape check_memo_quotes.py reads.
 LINK = re.compile(r'!?\[(?!\^)((?:[^\[\]\n]|\[[^\[\]\n]*\](?!\())*)\]\(\s*(<[^<>\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)'
-                  r'(?:\s+(?:"[^"\n]*"|\'[^\'\n]*\'|\([^()\n]*\)))?\s*\)')
+                  r'(?:\s+(?:"[^"\n]*"|\'[^\'\n]*\'|\([^()\n]*\)|“[^”\n]*”|‘[^’\n]*’))?\s*\)')
 LINK_DEST = re.compile(r'^(?:[A-Za-z][A-Za-z0-9+.\-]*:|/|#|\.\.?/)')
-HOST = re.compile(r'^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?::\d{1,5})?$')
+# A host name with at least one dot, as the workflow requires (1.6.44 review).
+HOST = re.compile(r'^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.?(?::\d{1,5})?$')
+CODE_SPAN = re.compile(r'`[^`]+?`')  # the code spans _runs() writes in code type
+LINK_MARK = re.compile('(\\d+)')
 LINKS = []  # (relationship id, address) of the hyperlinks in the document being built
 
 def web_address(u):
@@ -33,34 +36,44 @@ def web_address(u):
         return None
     return u
 
-def runs(text, link=False):
-    """Convert inline markdown to a list of w:r run XML strings."""
-    out = []
-    at = 0
-    for m in LINK.finditer(text):
-        dest = m.group(2).strip()
-        if dest.startswith('<') and dest.endswith('>'):
-            dest = dest[1:-1].strip()
-        if not LINK_DEST.match(dest):
-            continue
-        if m.start() > at:
-            out.append(_runs(text[at:m.start()], link))
-        target = None if link else web_address(dest)
-        if target:
-            rid = 'rIdLink%d' % (len(LINKS) + 1)
-            LINKS.append((rid, target))
-            out.append(f'<w:hyperlink r:id="{rid}">{_runs(m.group(1), True)}</w:hyperlink>')
-        else:
-            out.append(_runs(m.group(1), link))
+def runs(text, nolink=False):
+    """Convert inline markdown to a list of w:r run XML strings. A link inside a code span, or in
+    a line of a fenced code block (nolink), is written as it stands, never as a hyperlink. Each
+    link is replaced by a mark while bold and italic are read, so emphasis around a link applies to
+    the link's words and leaves no asterisks."""
+    found = []
+    if not nolink:
+        code = [m.span() for m in CODE_SPAN.finditer(text)]
+        for m in LINK.finditer(text):
+            if any(a <= m.start() < b for a, b in code):
+                continue
+            dest = m.group(2).strip()
+            if dest.startswith('<') and dest.endswith('>'):
+                dest = dest[1:-1].strip()
+            if LINK_DEST.match(dest):
+                found.append((m, dest))
+    if not found:
+        return _runs(text)
+    marked, at = [], 0
+    for n, (m, _) in enumerate(found):
+        marked.append(text[at:m.start()] + '%d' % n)
         at = m.end()
-    if not out:
-        return _runs(text, link)
-    if at < len(text):
-        out.append(_runs(text[at:], link))
-    return ''.join(out)
+    marked.append(text[at:])
 
-def _runs(text, link=False):
-    # tokenize on **bold**, *italic*/_italic_, `code`
+    def link_runs(n, props):
+        m, dest = found[n]
+        target = web_address(dest)
+        if not target:
+            return _runs(m.group(1), extra=props)
+        rid = 'rIdLink%d' % (len(LINKS) + 1)
+        LINKS.append((rid, target))
+        return f'<w:hyperlink r:id="{rid}">{_runs(m.group(1), True, props)}</w:hyperlink>'
+
+    return _runs(''.join(marked), links=link_runs)
+
+def _runs(text, link=False, extra=(), links=None):
+    # tokenize on **bold**, *italic*/_italic_, `code`; extra: properties from emphasis around a
+    # link; links(n, props): the runs for the link at mark n
     pattern = re.compile(r'(\*\*.+?\*\*|\*[^*]+?\*|_[^_]+?_|`[^`]+?`)')
     out = []
     for part in pattern.split(text):
@@ -76,50 +89,69 @@ def _runs(text, link=False):
             i, t = True, part[1:-1]
         elif part.startswith('_') and part.endswith('_') and len(part) > 2:
             i, t = True, part[1:-1]
-        props = []
-        if b: props.append('<w:b/>')
-        if i: props.append('<w:i/>')
+        props = list(extra)
+        if b and '<w:b/>' not in props: props.append('<w:b/>')
+        if i and '<w:i/>' not in props: props.append('<w:i/>')
+        if links and LINK_MARK.search(t):
+            at = 0
+            for m in LINK_MARK.finditer(t):
+                if m.start() > at:
+                    out.append(_runs(t[at:m.start()], link, props))
+                out.append(links(int(m.group(1)), props))
+                at = m.end()
+            if at < len(t):
+                out.append(_runs(t[at:], link, props))
+            continue
         if c: props.append('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>')
         if link: props.append('<w:color w:val="0563C1"/><w:u w:val="single"/>')
         rpr = f'<w:rPr>{"".join(props)}</w:rPr>' if props else ''
         out.append(f'<w:r>{rpr}<w:t xml:space="preserve">{esc(t)}</w:t></w:r>')
     return ''.join(out) or '<w:r><w:t/></w:r>'
 
-def para(text, style=None, ind=False):
+def para(text, style=None, ind=False, nolink=False):
     ppr = '<w:pPr>'
     if style:
         ppr += f'<w:pStyle w:val="{style}"/>'
     if ind:
         ppr += '<w:ind w:left="360" w:hanging="360"/>'
     ppr += '</w:pPr>'
-    return f'<w:p>{ppr}{runs(text)}</w:p>'
+    return f'<w:p>{ppr}{runs(text, nolink)}</w:p>'
 
 def convert(md):
     body = []
     lines = md.split('\n')
     i = 0
+    fence = None  # the opening fence of the code block the line is in, if any
     while i < len(lines):
         line = lines[i].rstrip()
         s = line.strip()
         if not s:
             i += 1
             continue
+        # A line of a fenced code block is laid out as before, but a link in it is never a hyperlink.
+        f = re.match(r'^(`{3,}|~{3,})(.*)$', s)
+        if fence is None and f and not (f.group(1)[0] == '`' and '`' in f.group(2)):
+            fence, nl = f.group(1), False
+        elif fence is not None and f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
+            fence, nl = None, False
+        else:
+            nl = fence is not None
         if s.startswith('### '):
-            body.append(para(s[4:], 'Heading3'))
+            body.append(para(s[4:], 'Heading3', nolink=nl))
         elif s.startswith('## '):
-            body.append(para(s[3:], 'Heading2'))
+            body.append(para(s[3:], 'Heading2', nolink=nl))
         elif s.startswith('# '):
-            body.append(para(s[2:], 'Heading1'))
+            body.append(para(s[2:], 'Heading1', nolink=nl))
         elif re.match(r'^(\*\*\*|---|___)\s*$', s):
             body.append('<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="999999"/></w:pBdr></w:pPr></w:p>')
         elif s.startswith('> '):
-            body.append(para(s[2:], 'Quote'))
+            body.append(para(s[2:], 'Quote', nolink=nl))
         elif re.match(r'^[-*+]\s+', s):
-            body.append(para(re.sub(r'^[-*+]\s+', '', s), 'ListBullet', ind=True))
+            body.append(para(re.sub(r'^[-*+]\s+', '', s), 'ListBullet', ind=True, nolink=nl))
         elif re.match(r'^\d+[.)]\s+', s):
-            body.append(para('• ' + re.sub(r'^\d+[.)]\s+', '', s), 'ListNumber', ind=True))
+            body.append(para('• ' + re.sub(r'^\d+[.)]\s+', '', s), 'ListNumber', ind=True, nolink=nl))
         else:
-            body.append(para(s))
+            body.append(para(s, nolink=nl))
         i += 1
     return '\n'.join(body)
 

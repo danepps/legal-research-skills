@@ -100,6 +100,11 @@
 //   links-dropped  the links-all memo, with a third authority in citedAuthorities that the memo does not name
 //   links-twice    (with links-structure) the workflow runs a second time on the memo the first run
 //                  returned: the check must change nothing more
+//   links-spec     the draft, citedAuthorities and Finalize's answer come from the JSON in the
+//                  LINKS_SPEC environment variable (1.6.44 review): memo, cites (a citation, or an
+//                  object merged into the entry), readUrls ({ 'v1-0': url }), verdictUrls
+//                  ({ text in the checker's line: url }), unverified ([text in the checker's line]:
+//                  that verdict is 'unverified'), toa, edits, limits
 import fs from 'node:fs'
 const [,, wfPath, scenario = 'baseline', spent0 = '0', extra = '{}'] = process.argv
 const has = (name) => scenario.split('+').includes(name)
@@ -120,6 +125,7 @@ let readPrompt = ''
 const readPrompts = []
 const citedReadPrompts = []
 const namedRetryPrompts = []
+const verifyPrompts = []
 const historyPrompts = []
 let triagePrompt = ''
 let revisePrompt = ''
@@ -145,10 +151,12 @@ const BOOK = 'Avery Cole, *A Book of Invented Things* (1990)'
 const ZOTERO_ITEM = 'Robin Hart, *An Invented Treatise on Remedies* (1991)'
 const LOCAL_ITEM = 'Local memo: *Notes on Invented Remedies*'
 let SECOND_DRAFT = null // links-twice: the first run's memo, given back as the draft
+const SPEC = has('links-spec') ? JSON.parse(process.env.LINKS_SPEC || '{}') : null
 // What each reader reports as the address it read, in a links-* scenario.
 const readUrl = (cit) => {
   const id = (cit.match(/^Case (v\d-\d+),/) || [])[1]
   if (!id) return {}
+  if (SPEC && SPEC.readUrls && id in SPEC.readUrls) return { url: SPEC.readUrls[id] }
   if (has('links-keys')) {
     if (id === 'v1-0') return { url: 'https://www.example.org/read/v10' }
     if (id === 'v1-1') return { url: 'https://www.courtlistener.com/opinion/12345/case-v1-1/' }
@@ -213,6 +221,7 @@ LINK_DRAFTS['links-drafturl'] = { ...LINK_DRAFTS['links-verdict'], draftUrl: 'ht
 LINK_DRAFTS['links-bundle'] = LINK_DRAFTS.links
 LINK_DRAFTS['links-toa-body'] = { memo: LINK_DRAFTS['links-plain'].memo + '\n\n## Table of Authorities\n| Authority | Validation |\n|---|---|\n| [*Case v1-1*](https://example.org/read/v11) | held |', cites: LINK_DRAFTS['links-all'].cites }
 LINK_DRAFTS['links-dropped'] = { memo: LINK_DRAFTS['links-all'].memo, cites: [...LINK_DRAFTS['links-all'].cites, 'Omega v. Psi, 999 U.S. 1 (1999)'] }
+if (SPEC) LINK_DRAFTS['links-spec'] = SPEC
 LINK_DRAFTS['links-reasons'] = {
   memo: LINK_DRAFTS.links.memo.replace('agrees.', 'agrees, as do Robin Hart, *An Invented Treatise on Remedies* 4 (1991), and the *Notes on Invented Remedies*.'),
   cites: [...LINK_DRAFTS.links.cites, ZOTERO_ITEM, LOCAL_ITEM],
@@ -296,7 +305,7 @@ async function agent(prompt, opts) {
       : DRAFT
     if (has('footnotes')) return { memoDraft, skeleton: 's', missingAuthorities: [], citedAuthorities }
     const ld = LINK_DRAFTS[scenario.split('+').find((x) => LINK_DRAFTS[x])]
-    if (ld) return { memoDraft: SECOND_DRAFT || ld.memo, skeleton: 's', missingAuthorities: [], citedAuthorities: ld.cites.map((c, i) => ({ citation: c, kind: c === BOOK ? 'book' : 'case', proposition: 'p', loadBearing: i === 0, ...(ld.draftUrl ? { url: ld.draftUrl } : {}) })) }
+    if (ld) return { memoDraft: SECOND_DRAFT || ld.memo, skeleton: 's', missingAuthorities: [], citedAuthorities: ld.cites.map((c, i) => (typeof c === 'object' ? { kind: 'case', proposition: 'p', loadBearing: i === 0, ...c } : { citation: c, kind: c === BOOK ? 'book' : 'case', proposition: 'p', loadBearing: i === 0, ...(ld.draftUrl ? { url: ld.draftUrl } : {}) })) }
     return { memoDraft: DRAFT, skeleton: 's', missingAuthorities: has('gapfill') ? ['Needed v. Case'] : [], citedAuthorities }
   }
   if (L === 'calibrate:thesis') return has('calibrate')
@@ -332,6 +341,9 @@ async function agent(prompt, opts) {
     const verdicts = given.map((index) => ({ index, verdict: 'verified', basis: 'citation-only' }))
     // links-verdict: the lookup script printed Alpha's CourtListener page, and the checker copied it
     if (has('links-verdict')) for (const v of verdicts) if (new RegExp(`^\\[${v.index}\\][^\\n]* Alpha v\\. Beta`, 'm').test(prompt)) v.url = 'https://www.courtlistener.com/opinion/777/alpha-v-beta/'
+    if (SPEC && SPEC.verdictUrls) for (const v of verdicts) for (const [needle, u] of Object.entries(SPEC.verdictUrls)) if (new RegExp(`^\\[${v.index}\\][^\\n]*` + needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'm').test(prompt)) v.url = u
+    if (SPEC && SPEC.unverified) for (const v of verdicts) for (const needle of SPEC.unverified) if (new RegExp(`^\\[${v.index}\\][^\\n]*` + needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'm').test(prompt)) v.verdict = 'unverified'
+    verifyPrompts.push(prompt)
     if (has('later-history') && given.includes(0)) verdicts[0].laterHistory = [
       { event: 'rehearing granted and judgment vacated', citation: 'No. 90-1 (U.S.)', date: 'Oct. 15, 1991', readThisRun: false },
       { event: 'cert. denied', citation: '502 U.S. 900', readThisRun: true }]
@@ -364,8 +376,8 @@ async function agent(prompt, opts) {
     if (has('edit-tolerant')) edits = [{ find: 'held  that\n"the rule applies."', replace: 'held that the rule applies.', why: 'unquote' }]
     if (has('edit-ambiguous')) edits = [{ find: 'The rule is settled.', replace: 'The rule appears settled in the cases reviewed.', why: 'quantifier' }]
     if (has('edit-shrink')) edits = [{ find: DRAFT.slice(DRAFT.indexOf('## Discussion')), replace: '', why: 'oops' }]
-    const toa = has('links-structure') ? TOA + '\n| [*Case v1-0*](https://example.org/read/v10) | checked |\n| [*Case v1-1*](https://invented.example.net/toa) | checked |\n| [*Case v1-1*](https://example.org/read/v11) | held |' : TOA
-    return { edits, tableOfAuthorities: toa, limits: has('no-limits') ? '  ' : LIMITS }
+    const toa = SPEC && SPEC.toa !== undefined ? SPEC.toa : has('links-structure') ? TOA + '\n| [*Case v1-0*](https://example.org/read/v10) | checked |\n| [*Case v1-1*](https://invented.example.net/toa) | checked |\n| [*Case v1-1*](https://example.org/read/v11) | held |' : TOA
+    return { edits: SPEC ? (SPEC.edits || []) : edits, tableOfAuthorities: toa, limits: SPEC && SPEC.limits !== undefined ? SPEC.limits : has('no-limits') ? '  ' : LIMITS }
   }
   throw new Error('unstubbed ' + L)
 }
@@ -442,6 +454,8 @@ try {
     zoteroAsksDoi: /Give the record's URL in url and its DOI in doi/.test((prompts.find((x) => x.label === 'survey:zotero-library') || {}).prompt || ''),
     draftFindings: draftPrompt.slice(draftPrompt.indexOf('=== FINDINGS ===')),
     links: out.links,
+    verifyPrompts,
+    unapplied: out.finalize && out.finalize.unappliedEdits,
     firstMemo,
     finalHasBodyRule: /WHERE THE RESEARCH PROCESS GOES/.test(finalPrompt),
     reviseHasBodyRule: /WHERE THE RESEARCH PROCESS GOES/.test(revisePrompt),
