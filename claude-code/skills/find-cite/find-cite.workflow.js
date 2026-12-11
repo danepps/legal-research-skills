@@ -153,21 +153,44 @@ const citeKey = (s) => {
 // T22 (2026-12-11): text an agent wrote (free text, citation fields, the classifier's reason)
 // has its web addresses and Markdown links taken out, so the reader cannot make an unchecked
 // address clickable. The only addresses in the entry are on the Source and Record lines.
-const MD_LINK_RX = /!?\[([^\]\n]*)\]\([^)\n]*\)/g
-const ADDRESS_RX = /\b[a-z][a-z0-9+.-]*:\/\/\S*|\bwww\.\S+|\b(?:mailto|javascript|vbscript|data|file|zotero):\S+/gi
-const HAS_ADDRESS_RX = new RegExp(`${ADDRESS_RX.source}|\\]\\(`, 'i')
+// Each pattern below is also in HAS_ADDRESS_RX, and one pass removes everything it matches; the
+// pass repeats until nothing matches, because what a pass leaves can join into a new address
+// ('https www.a.example ://x' loses its middle and closes up). What still matches after the
+// limit is dropped whole.
+const MD_LINK_RX = /!?\[([^\]\n]*)\]\([^)\n]*\)/g                         // [text](dest), ![alt](src)
+const MD_REF_LINK_RX = /\[([^\]\n]*)\]\[[^\]\n]*\]/g                       // [text][label], [text][]
+const MD_REF_DEF_RX = /\[[^\]\n]+\]:[ \t]*(?:<[^>\n]*>|\S*[./:@]\S*)/g     // [label]: dest (a definition)
+const HTML_TAG_RX = /<\/?[A-Za-z][^<>]*>|<[A-Za-z][^<>]*\b(?:href|src)\b[^<>]*$/g
+const EMAIL_RX = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g
+const ENTITY_RX = /(?<!\\)&(?=#?[A-Za-z0-9]{1,32};)/g                      // the reader would decode &#58; and the like
+const ADDRESS_RX = /\b[a-z][a-z0-9+.-]*:\/\/\S*|:\/\/\S+|(?<![\w/:])\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\S*|\bwww\.\S+|\b(?:mailto|javascript|vbscript|data|file|zotero|tel|sms):\S+/gi
+// A backslash before ASCII punctuation, which the reader drops ('https:\/\/x' is shown as an
+// address). Not before '&': '\&' is how ENTITY_RX's matches are made inert.
+const ESCAPE_RX = /\\([!-%'-/:-@[-`{-~])/g
+const HAS_ADDRESS_RX = new RegExp([ADDRESS_RX, MD_REF_DEF_RX, HTML_TAG_RX, EMAIL_RX, ENTITY_RX, ESCAPE_RX].map((r) => r.source)
+  .concat(['\\]\\(', '\\]\\[']).join('|'), 'i')
+const stripOnce = (t) => t
+  .replace(ESCAPE_RX, '$1')
+  .replace(ENTITY_RX, '\\&')
+  .replace(MD_REF_DEF_RX, '')
+  .replace(MD_REF_LINK_RX, '$1')
+  .replace(MD_LINK_RX, '$1')
+  .replace(/\]\(/g, '] (').replace(/\]\[/g, '] [')
+  .replace(HTML_TAG_RX, '')
+  .replace(EMAIL_RX, '')
+  // keep the sentence punctuation that followed the address
+  .replace(ADDRESS_RX, (m) => (m.match(/[.,;!?'"’”)\]}>]+$/) || [''])[0])
+  .replace(/<\s*>|\(\s*\)|\[\s*\]/g, '')
+  .replace(/\s+([.,;)\]])/g, '$1')
+  .replace(/\s{2,}/g, ' ')
+  .trim()
 const stripAddresses = (s) => {
-  const t = String(s || '')
-  if (!HAS_ADDRESS_RX.test(t)) return t
-  return t
-    .replace(MD_LINK_RX, '$1')
-    // keep the sentence punctuation that followed the address
-    .replace(ADDRESS_RX, (m) => (m.match(/[.,;:!?'"’”)\]}>]+$/) || [''])[0])
-    .replace(/<\s*>|\(\s*\)|\[\s*\]/g, '')
-    .replace(/\s+([.,;:)\]])/g, '$1')
-    .replace(/\s{2,}/g, ' ')
-    .trim()
+  let t = String(s || '')
+  for (let i = 0; i < 8 && HAS_ADDRESS_RX.test(t); i++) t = stripOnce(t)
+  return HAS_ADDRESS_RX.test(t) ? '' : t
 }
+// Text from an agent that goes into one line of the entry: one line, no address.
+const oneLine = (s) => stripAddresses(String(s || '').replace(/\s+/g, ' ').trim())
 
 const ACCESS = `ACCESS DISCIPLINE: at most 3 fetch attempts per source, through WebSearch, WebFetch and the
 capped fetcher only. Never browser automation, library proxies, SSO or login flows. A paywalled or
@@ -318,7 +341,7 @@ Read the type off the KIND of proposition, not off a default:
 If the constraints above say which they want, that controls. Return the type and one sentence on why.`, { phase: 'Scope', schema: SCOPE_SCHEMA, model: SCOUT_MODEL, effort: 'low' })
     if (r.value && ['cases', 'scholarship', 'both'].includes(r.value.authorityType)) {
       authorityType = r.value.authorityType
-      authorityTypeBasis = `classifier: ${stripAddresses(String(r.value.reason || '')).replace(/["“”]/g, "'").trim()}`
+      authorityTypeBasis = `classifier: ${oneLine(r.value.reason).replace(/["“”]/g, "'").trim()}`
     } else {
       authorityType = 'both'
       authorityTypeBasis = 'default: the classifier did not return, so both cases and scholarship were searched'
@@ -586,9 +609,10 @@ const scrub = (s) => {
   // Free text from an agent: no double quotation marks (only checked quotations carry them),
   // no web address or Markdown link (T22), and no sentence that cites another authority with a
   // reporter citation.
-  let t = stripAddresses(String(s || '').replace(/\s+/g, ' ').trim())
+  let t = oneLine(s)
   t = t.replace(/“/g, '‘').replace(/”/g, '’').replace(/"/g, "'")
-  return sentences(t).filter((p) => !new RegExp(CITE_TRIPLE.source).test(p)).join(' ').trim()
+  // once more after the sentence filter, in case what it joined forms an address
+  return oneLine(sentences(t).filter((p) => !new RegExp(CITE_TRIPLE.source).test(p)).join(' '))
 }
 
 // webAddress: an address may become a link only if it is an http or https address with a real
@@ -616,32 +640,40 @@ function webAddress(raw) {
   if (/[<>"\\`]/.test(s)) return no('a character that would break a Markdown link')
   const m = s.match(/^(https?):\/\/([^/?#]*)(.*)$/i)
   if (!m) return no(/^(?:\/|~\/|\.{1,2}\/|[A-Za-z]:[\\/])/.test(s) || /^file:/i.test(s) ? 'a local file path' : 'not an http or https address')
+  // Tested before any lower-casing: the Kelvin sign lower-cases to a plain 'k'. Same rule as the
+  // app's check of a ChatGPT packet's address (CodexFindCiteLink.check).
+  if (/[^\x00-\x7f]/.test(m[2])) return no('a host name in characters outside plain ASCII')
   if (m[2].includes('@')) return no('a user name or password in the address')
   const hp = m[2].match(/^([^:]+)(?::\d{1,5})?$/)
   const host = hp ? hp[1].toLowerCase().replace(/\.$/, '') : ''
   if (!HOST_RX.test(host)) return no('no valid host name')
   const path = m[3].split(/[?#]/)[0]
   const query = (m[3].match(/\?([^#]*)/) || ['', ''])[1]
-  if (/(?:^|\.)courtlistener\.com$/.test(host) && /^\/api\//i.test(path)) return no('the CourtListener API, not a page')
+  if (/(?:^|\.)courtlistener\.com$/.test(host) && /^\/+api(?:\/|$)/i.test(path)) return no('the CourtListener API, not a page')
   if (isSearchPage(host, path, query)) return no('a page of search results', 'search_page')
-  return { ok: true, url: s, host: host.replace(/^www\./, '') }
+  // Outside the host, a character that is not ASCII is written as its UTF-8 percent escapes.
+  const rest = m[3].replace(/[^\x00-\x7f]/gu, (ch) => encodeURIComponent(ch))
+  return { ok: true, url: `${m[1]}://${m[2]}${rest}`, host: host.replace(/^www\./, '') }
 }
 // A DOI becomes https://doi.org/<DOI>, the one built address allowed, and only from a DOI the
 // checking agent returned.
 function doiAddress(raw) {
   const d = String(raw || '').trim().replace(/^(?:doi:\s*|https?:\/\/(?:dx\.)?doi\.org\/)/i, '')
-  if (!/^10\.\d{4,9}\/\S+$/.test(d)) return { ok: false, reason: 'not_web_address', why: 'not a DOI' }
+  // No query, fragment or dot segment: each would make the doi.org address something else.
+  if (!/^10\.\d{4,9}\/\S+$/.test(d) || /[?#]|(?:^|\/)\.\.?(?:\/|$)/.test(d)) return { ok: false, reason: 'not_web_address', why: 'not a DOI' }
   return webAddress(`https://doi.org/${d}`)
 }
 // Markdown escaping. The destination has ( ) [ ] percent-encoded, so it cannot close the link or
 // open another; webAddress has already refused < > " \ ` and white space. The text is the host,
 // which HOST_RX limits to letters, digits, dots and hyphens; it is escaped anyway.
-const mdDest = (u) => u.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\[/g, '%5B').replace(/\]/g, '%5D')
+const DEST_ESCAPES = { '(': '%28', ')': '%29', '[': '%5B', ']': '%5D', '{': '%7B', '}': '%7D', '|': '%7C', '^': '%5E' }
+const mdDest = (u) => u.replace(/[()[\]{}|^]/g, (ch) => DEST_ESCAPES[ch])
 const mdText = (t) => String(t).replace(/[\\`*_[\]<>()!#|~]/g, (ch) => `\\${ch}`)
 const mdLink = (host, url) => `[${mdText(host)}](${mdDest(url)})`
 const addressKey = (u) => {
   const m = u.match(/^(https?:\/\/)([^/?#]*)(.*)$/i)
-  return m ? `${m[1].toLowerCase()}${m[2].toLowerCase()}${m[3].replace(/\/$/, '')}` : u
+  // the fragment and one final slash do not make another page
+  return m ? `${m[1].toLowerCase()}${m[2].toLowerCase()}${m[3].replace(/#.*$/, '').replace(/\/$/, '')}` : u
 }
 const DOI_NOUN = { article: "the article's DOI", note: "the article's DOI", book: "the book's DOI", other: "the source's DOI" }
 const NOT_OPENED_TEXT = 'this run did not open the text'
@@ -733,7 +765,8 @@ function checkQuote(q, rc) {
   const quote = String(q || '').replace(TRIM_RX, '')
   if (!quote) return { ok: false, why: '' }
   if (quote.length > QUOTE_MAX) return { ok: false, why: `longer than ${QUOTE_MAX} characters` }
-  if (/[\n"“”]/.test(quote)) return { ok: false, why: 'contains a line break or a double quotation mark' }
+  // \r and the Unicode line and paragraph separators too: the reader may start a new line at any of them
+  if (/[\n\r\u0085\u{2028}\u{2029}"“”]|\p{Cc}/u.test(quote)) return { ok: false, why: 'contains a line break or a double quotation mark' }
   // T22: the reader would make an address inside a quotation clickable, unchecked.
   if (HAS_ADDRESS_RX.test(quote)) return { ok: false, why: 'contains a web address or a Markdown link' }
   if (!rc || typeof rc !== 'object') return { ok: false, why: 'no receipt from the quotation check' }
@@ -781,8 +814,20 @@ const missingFields = (v) => {
   return need.filter((f) => !String(v[f] || '').trim())
 }
 
+// Every agent field the entry prints, and how each is made safe (audited 2026-12-11, T22 review):
+//   rendered into the citation line, cleaned here: CITATION_FIELDS below;
+//   pincite: kept only when it is a page reference (PIN_RX), else dropped;
+//   paraphrase, fit, shortfall, basis, treatment: scrub (one line, no address, no other reporter cite);
+//   quote: checkQuote (no line break, control character, double quotation mark or address);
+//   signal: one of SIGNALS; opinionPart: compared with fixed values only, never printed as given;
+//   quoteReceipt.page and page_end: printed only when integers; the classifier's reason: oneLine.
+//   The search candidate's citation goes only into `dropped`, which the entry does not print.
 const CITATION_FIELDS = ['caseName', 'reporterCite', 'courtYear', 'subsequentHistory', 'authors', 'title', 'volume', 'journal',
   'firstPage', 'year', 'edition', 'citationText', 'opinionAuthor']
+// A pincite is pages: numbers, ranges and commas, then optionally a note ('n.3', '& nn.3-4');
+// or paragraphs ('¶ 12', 'para. 12'). Anything else is not printed.
+const PIN_PAGES = '\\d{1,5}(?:\\s?[-–—]\\s?\\d{1,5})?(?:,\\s?\\d{1,5}(?:\\s?[-–—]\\s?\\d{1,5})?)*'
+const PIN_RX = new RegExp(`^(?:${PIN_PAGES}(?:\\s?(?:&\\s?)?nn?\\.\\s?\\d{1,4}(?:\\s?[-–—]\\s?\\d{1,4})?)?|(?:¶¶?|paras?\\.)\\s?${PIN_PAGES})$`)
 const SUPPORT_RANK = { squarely: 0, partially: 1, unknown: 2 }
 const judged = []   // delivered-eligible cites
 const dropped = []  // {citation, lane, reason}
@@ -800,8 +845,13 @@ function judge(x) {
   // T22: the citation line stays plain text. An address or a Markdown link in a field the
   // citation is rendered from is taken out (a web source's citationText often ends in its URL;
   // the link goes on the Source line instead).
+  // A line break in any of them is a space, so a field cannot add a line or a heading (A3).
   for (const f of CITATION_FIELDS) {
-    if (typeof v[f] === 'string' && HAS_ADDRESS_RX.test(v[f])) v[f] = stripAddresses(v[f]).replace(/[\s,;:]+$/, '')
+    if (typeof v[f] === 'string') {
+      const before = v[f].replace(/\s+/g, ' ')
+      v[f] = oneLine(before)
+      if (v[f] !== before.trim()) v[f] = v[f].replace(/[\s,;:]+$/, '')
+    }
   }
   if (v.kind === 'note') v.studentNote = true
   if (v.studentNote && v.kind === 'article') v.kind = 'note'
@@ -820,7 +870,9 @@ function judge(x) {
 
   // Quotation: shipped only on a valid receipt; otherwise the paraphrase.
   const qc = checkQuote(v.quote, v.quoteReceipt)
-  let pin = String(v.pincite || '').trim()
+  let pin = String(v.pincite || '').replace(/\s+/g, ' ').trim()
+  const pinRefused = !!pin && !PIN_RX.test(pin)
+  if (pinRefused) pin = ''
   let pinSeen = v.pinciteSeen === true && !!pin
   let opened = v.opened === true
   let pinNote = ''
@@ -844,7 +896,7 @@ function judge(x) {
   const quotationCheck = !String(v.quote || '').trim() ? 'no quotation proposed'
     : qc.ok ? qc.why : `proposed quotation not confirmed (${qc.why}); paraphrase given instead`
   const basisBits = [scrub(v.basis).replace(/[.;,\s]+$/, '') || (opened ? 'source opened' : 'existence confirmed only')]
-  if (!full) basisBits.push(opened ? (supportsOk ? 'no pincite seen, so none is given' : 'support not established') : 'source not opened, so no pincite')
+  if (!full) basisBits.push(opened ? (supportsOk ? (pinRefused ? 'the pincite returned was not a page reference, so none is given' : 'no pincite seen, so none is given') : 'support not established') : 'source not opened, so no pincite')
   if (pinNote && full) basisBits.push(pinNote)
   if (qc.ok) basisBits.push('quotation checked by script against the fetched text')
   const isCase = v.kind === 'case'
