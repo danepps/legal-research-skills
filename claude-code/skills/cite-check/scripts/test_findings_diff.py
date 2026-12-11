@@ -316,7 +316,8 @@ _, _, ddm = run_files([EX, EXF], [], PART_EX)
 check("dup: resolved only if every finding with the key was rechecked (%s)" % {k: len(v) for k, v in ddm.items()},
       len(ddm["not_rechecked"]) == 2 and not ddm["resolved"])
 _, _, dd4 = run_files([EX, EX2], [EX2], PART_EX)
-check("dup: one fixed, one reported again: the key is still open, shown by the current item", [i["label"] for i in dd4["still_open"]] == [EX2["label"]] and not dd4["resolved"])
+check("dup: one fixed, one reported again, the source compared again: the reported one still open, the fixed one resolved",
+      [i["label"] for i in dd4["still_open"]] == [EX2["label"]] and [i["label"] for i in dd4["resolved"]] == [EX["label"]] and not dd4["not_rechecked"])
 cli2 = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), os.path.join(tmp, "prev_m.json"), os.path.join(tmp, "cur_m.json"), "--json"],
                                  capture_output=True, text=True).stdout)
 check("dup: --json lists and counts every item (%s)" % cli2["counts"], cli2["counts"]["still_open"] == 1 and len(cli2["still_open"]) == 1)
@@ -383,12 +384,28 @@ check("bound: carried and resolved together never exceed the difference (%s)" % 
 _, _, db3 = run_files([V10, V20], [dict(VF, footnote=11), dict(VF, footnote=21)], WHOLE)
 check("bound: both reported again under new numbers, whole draft: nothing resolved (%s)" % {k: len(v) for k, v in db3.items()},
       not db3["resolved"] and not db3["not_rechecked"] and len(db3["still_open"]) == 2)
-_, _, db4 = run_files([EX, EX2], [EX2], PART_EX)
-check("place: an earlier item at the place of a current one is still shown by it, not resolved, though its source was compared (%s)" % {k: len(v) for k, v in db4.items()},
-      not db4["resolved"] and not db4["not_rechecked"] and len(db4["still_open"]) == 1)
-_, _, dr9 = run_files([EX, EX2], [EX2], PART_M)
-check("partial: an earlier item at the place where the run reports one of its key again is not carried (%s)" % {k: len(v) for k, v in dr9.items()},
-      [i["label"] for i in dr9["still_open"]] == [EX2["label"]] and not dr9["not_rechecked"])
+# one place (note 8), several earlier items: each current item there stands for one earlier item
+FULLM = {"partial": False, "metadata": {"all": True, "checked": [SK]}}
+for name, cov in (("whole draft", FULLM), ("partial, the source compared again", PART_EX)):
+    _, _, ds5 = run_files([EX, EX2], [EX], cov)
+    check("place (S5's shape, %s): A and B in one note, A reported again: A still open, B resolved (%s)" % (name, {k: len(v) for k, v in ds5.items()}),
+          [i["label"] for i in ds5["still_open"]] == [EX["label"]] and [i["label"] for i in ds5["resolved"]] == [EX2["label"]] and not ds5["not_rechecked"])
+_, _, dr9 = run_files([EX, EX2], [EX], PART_M)
+check("place: A and B in one note, A reported again, the source not compared: B not rechecked (%s)" % {k: len(v) for k, v in dr9.items()},
+      [i["label"] for i in dr9["still_open"]] == [EX["label"]] and [i["label"] for i in dr9["not_rechecked"]] == [EX2["label"]] and not dr9["resolved"])
+_, _, db4 = run_files([EX, EX2], [EX, EX2], PART_EX)
+check("place: two earlier and two current at one place: nothing extra (%s)" % {k: len(v) for k, v in db4.items()},
+      len(db4["still_open"]) == 2 and not db4["resolved"] and not db4["not_rechecked"])
+EX3 = dict(EX, label="[%s] Draft gives volume 12; the journal's page says 13. [source: https://example.org/a]" % SK)
+_, _, db5 = run_files([EX, EX2, EX3], [EX2], FULLM)
+check("place: three earlier and one current at one place: the same-label one paired, two resolved (%s)" % {k: len(v) for k, v in db5.items()},
+      [i["label"] for i in db5["still_open"]] == [EX2["label"]] and [i["label"] for i in db5["resolved"]] == [EX["label"], EX3["label"]] and not db5["not_rechecked"])
+_, _, db7 = run_files([dict(FD1, location="p. 3", footnote=3), dict(FD1, location="p. 4", footnote=3)], [dict(FD1, location="p. 4", footnote=3)], PQ)
+check("place: the pair is at the current item's location, not only its footnote (%s)" % {k: len(v) for k, v in db7.items()},
+      [i["location"] for i in db7["not_rechecked"]] == ["p. 3"])
+_, _, db6 = run_files([EX, EX2], [dict(EX2, label="[%s] The author is 'Avery Cole', not 'Avery Kole'." % SK)], PART_M)
+check("place: no label match: the first earlier item there in file order is the pair (%s)" % {k: len(v) for k, v in db6.items()},
+      [i["label"] for i in db6["not_rechecked"]] == [EX2["label"]])
 # the carry round trip: the app strips `key` from the not-rechecked items and writes them into the
 # next file beside the run's own items; on re-load, and with the carried item there twice, each is once
 carried19 = [{k: v for k, v in i.items() if k != "key"} for i in dr1["not_rechecked"]]

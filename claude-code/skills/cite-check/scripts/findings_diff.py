@@ -54,10 +54,11 @@ item's is a different one, so a pincite outside an article and a wrong year on t
 are two findings. Several findings can share a key (two problems with one source's year and
 author): every one is kept, each with its own text, and they take the key's outcome together
 (still open if the current run reports the key, resolved only if each was rechecked). When the
-current run reports the key with fewer items than the earlier file had, an earlier item with no
-current item at its footnote and location is listed as resolved if it was checked again and as
-not rechecked if not (on a partial pass, an item whose footnote the run did not read was not),
-the two together at most as many as the difference. A file that holds the same finding twice (the same key, label, footnote and location) counts it
+current run reports the key with fewer items than the earlier file had, each current item stands
+for one earlier item at its footnote and location (the same label first), and every other earlier
+item is listed as resolved if it was checked again and as not rechecked if not (on a partial
+pass, an item whose footnote the run did not read was not), the two together at most as many as
+the difference. A file that holds the same finding twice (the same key, label, footnote and location) counts it
 once.
 
 A metadata finding that one side gives without naming its source (no sourceKey and no bracketed
@@ -323,15 +324,17 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
     resolved, not_rechecked = [], []
     # A key both files give, where the earlier file holds more of its findings than the current one:
     # a partial re-run reads one place (note 10) and reports that finding again, and the same
-    # finding at a place it did not read (note 20) must not vanish. Such an earlier item, when the
-    # current file has no item of the key at its footnote and location, is resolved if it was
-    # checked again (compared again and not reported, on a whole-draft run as on a partial one) and
-    # goes to not_rechecked if not; the two together are at most as many as the earlier file has
-    # over the current one, so a finding the run reports again under a new footnote number is not
-    # carried or resolved as a second one. On a partial pass, an item whose footnote is not among
-    # the footnotes the run read was not checked again, whatever the kind's list says (a
-    # quotation's coverage names the words and the source, not the footnote). An earlier item at
-    # the place of a current item of its key is shown by it (still open) and listed nowhere else.
+    # finding at a place it did not read (note 20) must not vanish. Each current item of the key is
+    # paired with one earlier item at its footnote and location (the same label first, else file
+    # order); that earlier item is shown by it (still open) and listed nowhere else. Every earlier
+    # item left unpaired, at another place or a second one at the same place (two problems on one
+    # source in note 8, one reported again), is resolved if it was checked again (compared again
+    # and not reported, on a whole-draft run as on a partial one) and goes to not_rechecked if not;
+    # the two together are at most as many as the earlier file has over the current one, so a
+    # finding the run reports again under a new footnote number is not carried or resolved as a
+    # second one. On a partial pass, an item whose footnote is not among the footnotes the run read
+    # was not checked again, whatever the kind's list says (a quotation's coverage names the words
+    # and the source, not the footnote).
     where = lambda a: (str(a.get("footnote") or ""), str(a.get("location") or ""))
     read_notes = coverage.get("footnotes") if coverage and coverage.get("partial") else None
     read_notes = {str(n) for n in read_notes} if isinstance(read_notes, list) else None
@@ -339,8 +342,15 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
         surplus = len(P.get(k, ())) - len(C[k])
         if surplus <= 0:
             continue
-        here = {where(c) for c in C[k]}
-        left = [p for p in P[k] if where(p) not in here]
+        # each current item stands for one earlier item at its footnote and location: the one with
+        # the same label if there is one, else the first there in file order
+        paired = set()
+        for c in C[k]:
+            there = [p for p in P[k] if id(p) not in paired and where(p) == where(c)]
+            same = [p for p in there if norm(p.get("label")) == norm(c.get("label"))]
+            if there:
+                paired.add(id((same or there)[0]))
+        left = [p for p in P[k] if id(p) not in paired]
         for p in left[:surplus]:
             seen = rechecked(p) and (read_notes is None or where(p)[0] in read_notes)
             (resolved if seen else not_rechecked).append(p)
