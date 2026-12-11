@@ -268,8 +268,12 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   with that coverage. Coverage is read from the CURRENT file only: a previous file written before
   1.6.38 needs none, so the first re-run after an upgrade diffs as usual. A current file without
   it (one written before 1.6.38, or by another tool) is unknown coverage, and its absent findings
-  are "not rechecked", never resolved. Supra, form and metadata findings have no per-item
-  coverage: a partial pass leaves them "not rechecked". A finding whose draft text was edited
+  are "not rechecked", never resolved. Supra and form findings have no per-item coverage: a
+  partial pass leaves them "not rechecked". Metadata findings (1.6.43) are identified by the
+  cited source and the pass; an existence-pass one is rechecked only when `coverage.metadata.checked`
+  lists its source (the existence pass compared that citation with the source's own record this
+  run, by a web lookup or a local copy), on a whole-draft run as on a partial one, and a
+  verify-pass one only on a run with `metadata.all`. A finding whose draft text was edited
   (a corrected quotation or cite) has no key in common with what a partial pass checked, so only
   a complete whole-draft run (`all`) resolves it.
 

@@ -103,12 +103,12 @@ with tempfile.TemporaryDirectory() as td:
         "unitIds": None, "deep": False, "history": False, "zotero": False, "support": False,
     }
 
-    def run(tag, **extra):
+    def run(tag, scenario="metadata", **extra):
         path = os.path.join(td, "args-%s.json" % tag)
         json.dump(dict(args, **extra), open(path, "w"))
         prompt_out = os.path.join(td, "report-prompt-%s.txt" % tag)
         env = dict(os.environ, REPORT_PROMPT_OUT=prompt_out)
-        p = subprocess.run([node, HARNESS, WORKFLOW, path, "metadata"], capture_output=True, text=True, env=env)
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True, env=env)
         if p.returncode != 0:
             print(p.stderr[-2000:])
             raise SystemExit("harness failed for %s" % tag)
@@ -248,6 +248,31 @@ with tempfile.TemporaryDirectory() as td:
     pi = [i for i in p["allItems"] if i["kind"] in ("metadata", "metadata-confirm")]
     check(len(pi) == 1 and all(i.get("footnote") == 3 for i in pi) and pi[0]["label"].startswith("[%s] " % fed),
           "5: exactly one metadata item, the federalism item, with footnote 3 (%s)" % pi)
+
+    # 10 (1.6.43). coverage.metadata.checked lists only the sources whose citation the existence
+    # pass compared with the source's own record: found on the web or in a local copy; not a
+    # source not found, and not one matched only to a Zotero record. secondary.checked still
+    # lists the source not found (its existence was checked).
+    print("which sources had their metadata compared")
+    rc = run("coverage", scenario="metadata-coverage")
+    mcov, scov = rc["coverage"]["metadata"], rc["coverage"]["secondary"]
+    check(mcov.get("checked") == [harv], "10: metadata.checked is the source found on the web alone (%s)" % mcov.get("checked"))
+    check(fed in scov["checked"] and fed not in mcov["checked"] and cal not in mcov["checked"],
+          "10: the source not found is in secondary.checked but not in metadata.checked, nor is the Zotero match (%s)" % scov["checked"])
+    # metadata.all stays as it was (a source not found does not make it false), so it alone would
+    # resolve the finding on that source; on a whole-draft run the list decides for existence-pass
+    # findings, which the diff below shows.
+    check(mcov.get("all") is True, "10: this whole-draft run still exports metadata.all true (%s)" % mcov.get("all"))
+    ex_item = {"kind": "metadata", "pass": "existence", "sourceKey": fed, "label": "[%s] The edition is the 3d. [source: https://x.example]" % fed}
+    pp, cp = os.path.join(td, "prev10.json"), os.path.join(td, "cur10.json")
+    json.dump({"items": [ex_item, dict(ex_item, sourceKey=harv, label="[%s] First page 851. [source: https://journal.example/doe]" % harv)]}, open(pp, "w"))
+    json.dump({"items": [], "coverage": rc["coverage"]}, open(cp, "w"))
+    pm, prev = findings_diff.load(pp)
+    cm, cur = findings_diff.load(cp)
+    d = findings_diff.diff(prev, cur, pm, cm)
+    check([i["sourceKey"] for i in d["resolved"]] == [harv] and [i["sourceKey"] for i in d["not_rechecked"]] == [fed],
+          "10: on this run's coverage, the earlier finding on the source compared again is resolved; the one on the source not found is not rechecked (%s)"
+          % {k: [i.get("sourceKey") for i in v] for k, v in d.items() if k != "renumbered"})
 
 print("%d failure(s)" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)

@@ -2971,8 +2971,9 @@ const verifyMetaWhere = (v) => {
   return { footnote: note, ...lk }
 }
 // sourceKey and pass (1.6.43): findings_diff.py keys a metadata item on the cited source it is
-// about (the existence row's source key, or the verify row's ledger key), not on the agent's
-// wording, and resolves an existence-pass item whose source the secondary pass checked again.
+// about (the existence row's source key, or the verify row's ledger key) and the pass, not on the
+// agent's wording, and resolves an existence-pass item only when its source is in
+// coverage.metadata.checked (its citation compared again with the source's own record).
 const metaRowItem = (kind, row) => {
   const { ledgerKey, ...where } = row.sec ? secMetaWhere(row.sec) : verifyMetaWhere(row.verify)
   const tag = row.line.match(SOURCE_TAG)
@@ -3274,8 +3275,13 @@ const findingItems = [
 // quotation flagged last time and verbatim now counts as checked) and never by footnote number.
 // `all` is true only when the pass covered the whole draft and everything it was given reached a
 // verdict: then any earlier finding of that kind not reported again is resolved, as before
-// (an edited quotation or a corrected cite has no key in common with the old finding). Kinds with
-// no per-item identity (supra, form, metadata) carry `all` alone.
+// (an edited quotation or a corrected cite has no key in common with the old finding). supra and
+// form have no per-item identity and carry `all` alone. metadata (1.6.43) carries `all` and
+// `checked`: the source keys whose citation the existence pass compared with the source's own
+// record this run (found by a web lookup or a local copy). A source not found, unconfirmed, or
+// matched only to a Zotero record (whose differences go out as items to confirm) is not in it, so
+// an earlier existence-pass metadata finding on it is not rechecked, even on a whole-draft run.
+// A verify-pass metadata finding has no per-source list and follows `all`.
 const quoteCovered = findings.filter((f) => VERIFIED_V.has(f.verdict) || FINDING_V.has(f.verdict))
 const covQuoteAll = !PARTIAL_NOTES && !unresolvedIds.length && !unverifiedUnits.length && !findings.some((f) => !VERIFIED_V.has(f.verdict) && !FINDING_V.has(f.verdict))
 const covCaseAll = !PARTIAL_NOTES && casePassRan && !existMissing.length
@@ -3296,7 +3302,10 @@ const coverage = {
   secondary: { all: covSecondaryAll, checked: [...new Set(secondaryExistence.filter((s) => s.exists === true || (s.exists === false && s.basis !== 'unconfirmed')).map((s) => s.key))] },
   supra: { all: !PARTIAL_NOTES },
   form: { all: !PARTIAL_NOTES && !(FORM_FMT_OK && FORM_CANDIDATES.length && !formAgentRan) },
-  metadata: { all: covQuoteAll && covSecondaryAll },
+  metadata: {
+    all: covQuoteAll && covSecondaryAll,
+    checked: [...new Set(secondaryExistence.filter((s) => s.exists === true && (s.basis === 'web' || s.basis === 'local')).map((s) => s.key))],
+  },
 }
 
 mark('Done')

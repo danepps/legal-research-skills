@@ -167,9 +167,11 @@ check("1: another source key gives another key", fd.key_of(M1) != fd.key_of(M3))
 A = {"kind": "metadata", "sourceKey": SK, "label": "Volume given as 12; the record shows 13."}
 B = {"kind": "metadata", "sourceKey": SK, "label": "The record lists volume 13, not 12."}
 check("2: two items with the same sourceKey and unbracketed labels have the same key", fd.key_of(A) == fd.key_of(B))
-check("2: sourceKey and the bracketed prefix give the same key", fd.key_of(A) == fd.key_of(M1))
+check("2: an existence-pass sourceKey and the bracketed prefix give the same key", fd.key_of(dict(A, **{"pass": "existence"})) == fd.key_of(M1))
 check("2: sourceKey wins over a bracketed prefix that names something else",
-      fd.key_of(dict(A, label="[robin hart another title] Volume 13.")) == fd.key_of(A))
+      fd.key_of(dict(A, label="[robin hart another title] Volume 13.", **{"pass": "verify"})) == fd.key_of(dict(A, **{"pass": "verify"}))
+      and fd.key_of(dict(A, label="[robin hart another title] Volume 13.", **{"pass": "existence"})) == fd.key_of(M1))
+check("2: the bracketed prefix wins over the find-string", fd.key_of(dict(M1, find="Robin Hart, Another Title")) == fd.key_of(M1))
 FA = {"kind": "metadata", "find": "Cole & Hart, Synthetic Title, 12 Example L. Rev. 100", "label": A["label"]}
 FB = {"kind": "metadata", "find": "Cole & Hart, Synthetic Title, 12 Example L. Rev. 100", "label": B["label"]}
 check("2: without sourceKey, the same find gives the same key", fd.key_of(FA) == fd.key_of(FB))
@@ -217,7 +219,8 @@ _, _, d6 = run_files([], [dict(M2, kind="metadata-confirm")], PART_M)
 check("6: an item to confirm alone is still not compared", not any(d6[k] for k in ("new", "still_open", "resolved", "not_rechecked")))
 _, _, d6b = run_files([dict(M1, kind="metadata-confirm")], [M2], PART_M)
 check("6: a finding whose source was only an item to confirm last time is new", len(d6b["new"]) == 1 and not d6b["still_open"])
-PART_SEC = {"partial": True, "footnotes": [8], "secondary": {"all": False, "checked": ["Avery Cole, A Synthetic Title"]}, "metadata": {"all": False}}
+PART_SEC = {"partial": True, "footnotes": [8], "secondary": {"all": False, "checked": ["Avery Cole, A Synthetic Title"]},
+            "metadata": {"all": False, "checked": ["Avery Cole, A Synthetic Title"]}}
 _, _, d7 = run_files([M1], [], PART_SEC)
 check("7: fixed, and its source checked again on a partial pass: resolved (%s)" % {k: len(v) for k, v in d7.items()},
       len(d7["resolved"]) == 1 and not d7["not_rechecked"])
@@ -267,6 +270,99 @@ _, _, dlr = run_files([LEG], [], {"partial": False, "metadata": {"all": True}})
 _, _, dln = run_files([LEG], [], PART_SEC)
 check("legacy: unmatched, it is resolved on a complete whole-draft run and not rechecked on a partial one, as before",
       len(dlr["resolved"]) == 1 and len(dln["not_rechecked"]) == 1)
+
+print("the pass is part of a metadata finding's identity (1.6.43, after review)")
+EX = {"kind": "metadata", "pass": "existence", "sourceKey": SK, "footnote": 8, "label": "[%s] Draft gives (1990); the journal's page says 1991. [source: https://example.org/a]" % SK}
+EX2 = dict(EX, label="[%s] Draft gives author 'Avery Kole'; the journal's page says 'Avery Cole'. [source: https://example.org/a]" % SK)
+VF = {"kind": "metadata", "pass": "verify", "sourceKey": SK, "footnote": 10, "label": "Pincite 205 is outside the article, which ends at 180. [source: https://example.org/a.pdf]"}
+check("pass: a verify-pass finding and an existence-pass finding on one source have different keys", fd.key_of(VF) != fd.key_of(EX))
+check("pass: the existence-pass key is the key an older bracketed-prefix finding had",
+      fd.key_of(EX) == fd.key_of({"kind": "metadata", "label": EX["label"]}) == fd.key_of(dict(M1, find="anything")))
+import hashlib  # noqa: E402
+check("pass: the existence-pass key is metadata|<source>, as 1.6.43 first gave it",
+      fd.key_of(EX) == hashlib.sha256(("metadata|" + SK).encode("utf-8")).hexdigest()[:16])
+check("pass: an older item's pass is inferred: a bracketed prefix is the existence pass, a find-string alone the verify pass",
+      fd.meta_pass({"kind": "metadata", "label": EX["label"]}) == "existence"
+      and fd.meta_pass({"kind": "metadata", "label": VF["label"], "find": "Cole, 12 Example L. Rev. 100"}) == "verify")
+PART_EX = {"partial": True, "footnotes": [8], "secondary": {"all": False, "checked": [SK]}, "metadata": {"all": False, "checked": [SK]}}
+_, _, dp6 = run_files([VF, EX], [EX], PART_EX)
+check("pass: the existence finding raised again does not stand for the verify finding (%s)" % {k: len(v) for k, v in dp6.items()},
+      [i["pass"] for i in dp6["still_open"]] == ["existence"] and [i["pass"] for i in dp6["not_rechecked"]] == ["verify"] and not dp6["resolved"])
+_, _, dp8 = run_files([VF, EX], [], PART_EX)
+check("pass: the source compared again resolves the existence finding, never the verify one (%s)" % {k: len(v) for k, v in dp8.items()},
+      [i["pass"] for i in dp8["resolved"]] == ["existence"] and [i["pass"] for i in dp8["not_rechecked"]] == ["verify"])
+_, _, dpc = run_files([VF], [dict(VF, kind="metadata-confirm", label="Could not confirm the last page.")], PART_M)
+check("pass: a verify finding back as a verify item to confirm is still open", [i["kind"] for i in dpc["still_open"]] == ["metadata-confirm"] and not dpc["not_rechecked"])
+_, _, dpx = run_files([VF], [dict(EX, kind="metadata-confirm", label="[%s] confirm: the issue number." % SK)], PART_M)
+check("pass: an existence item to confirm on the same source does not stand for a verify finding (%s)" % {k: len(v) for k, v in dpx.items()},
+      not dpx["still_open"] and len(dpx["not_rechecked"]) == 1)
+OLDV = {"kind": "metadata", "label": VF["label"], "footnote": 10, "find": "Cole, 12 Example L. Rev. 100"}
+_, _, dpl = run_files([OLDV], [VF], PART_M)
+check("pass: the legacy fallback still matches an older verify finding to the new one", len(dpl["still_open"]) == 1 and not dpl["new"] and not dpl["not_rechecked"])
+
+print("several findings with one key are all kept (1.6.43, after review)")
+_, _, dd1 = run_files([EX], [EX, EX2], PART_EX)
+check("dup: a second problem on a source with one already is listed with its own text (%s)" % [i["label"][len(SK) + 3:][:20] for i in dd1["still_open"]],
+      [i["label"] for i in dd1["still_open"]] == [EX["label"], EX2["label"]] and not dd1["new"])
+_, _, dd2 = run_files([EX, EX2], [], PART_M)
+check("dup: neither of two earlier findings with one key is dropped when not rechecked", [i["label"] for i in dd2["not_rechecked"]] == [EX["label"], EX2["label"]])
+_, _, dd3 = run_files([EX, EX2], [], PART_EX)
+check("dup: both are resolved when the source was compared again", len(dd3["resolved"]) == 2 and not dd3["not_rechecked"])
+# two existence-pass items with one key, one named by sourceKey and one only by its find-string:
+# the list holds the source key, which the second does not carry, so the key is not rechecked
+EXF = {"kind": "metadata", "pass": "existence", "find": "Avery Cole, A Synthetic Title", "label": "Volume given as 12; the record shows 13."}
+check("dup: (fixture) the two share a key", fd.key_of(EXF) == fd.key_of(EX))
+_, _, ddm = run_files([EX, EXF], [], PART_EX)
+check("dup: resolved only if every finding with the key was rechecked (%s)" % {k: len(v) for k, v in ddm.items()},
+      len(ddm["not_rechecked"]) == 2 and not ddm["resolved"])
+_, _, dd4 = run_files([EX, EX2], [EX2], PART_EX)
+check("dup: one fixed, one reported again: the key is still open, shown by the current item", [i["label"] for i in dd4["still_open"]] == [EX2["label"]] and not dd4["resolved"])
+cli2 = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), os.path.join(tmp, "prev_m.json"), os.path.join(tmp, "cur_m.json"), "--json"],
+                                 capture_output=True, text=True).stdout)
+check("dup: --json lists and counts every item (%s)" % cli2["counts"], cli2["counts"]["still_open"] == 1 and len(cli2["still_open"]) == 1)
+run_files([EX, EX2], [], PART_M)
+cli3 = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), os.path.join(tmp, "prev_m.json"), os.path.join(tmp, "cur_m.json"), "--json"],
+                                 capture_output=True, text=True).stdout)
+check("dup: --json counts both not-rechecked findings (%s)" % cli3["counts"], cli3["counts"]["not_rechecked"] == 2 and len(cli3["not_rechecked"]) == 2)
+# what the app does: strip `key` from the not-rechecked items and carry them forward into the
+# next file, here twice over; on re-load each is counted once
+carried = [{k: v for k, v in i.items() if k != "key"} for i in cli3["not_rechecked"]]
+_, _, dd5 = run_files(carried + carried, [], PART_M)
+check("dup: items carried forward (twice) are each counted once on re-load (%s)" % {k: len(v) for k, v in dd5.items()},
+      len(dd5["not_rechecked"]) == 2)
+_, _, dd6 = run_files(carried, [EX], PART_EX)
+check("dup: carried items are matched by key like any other (%s)" % {k: len(v) for k, v in dd6.items()},
+      len(dd6["still_open"]) == 1 and not dd6["new"] and not dd6["not_rechecked"])
+
+print("a finding whose sourceKey is missing from one run (1.6.43, after review)")
+VNS = {k: v for k, v in VF.items() if k not in ("sourceKey",)}
+VNF = {k: v for k, v in VF.items() if k not in ("sourceKey", "find")}
+for name, cur_item in (("no sourceKey, a find-string", dict(VNS, find="Cole, 12 Example L. Rev. 100")), ("no sourceKey, no find-string", VNF)):
+    _, _, ds = run_files([VF], [cur_item], PART_M)
+    check("sk: sourceKey in the earlier run, absent now (%s), same wording: one finding, still open (%s)" % (name, {k: len(v) for k, v in ds.items()}),
+          len(ds["still_open"]) == 1 and not ds["new"] and not ds["not_rechecked"])
+_, _, dsr = run_files([VNF], [VF], PART_M)
+check("sk: and the other way round", len(dsr["still_open"]) == 1 and not dsr["new"] and not dsr["not_rechecked"])
+
+print("the legacy pool holds only items no earlier finding matched by key (1.6.43, after review)")
+VA = {"kind": "metadata", "sourceKey": "12 example l rev 100", "pass": "verify", "label": "Other words about volume 13. [source: https://example.org/record]"}
+_, _, dpool = run_files([VA, LEG], [NEW], PART_M)
+check("pool: the current item matched by key to one earlier finding is not also claimed by a legacy one (%s)" % {k: len(v) for k, v in dpool.items()},
+      dpool["still_open"] == [dict(NEW, key=fd.key_of(NEW))] and [i["label"] for i in dpool["not_rechecked"]] == [LEG["label"]] and not dpool["new"])
+_, _, dpool2 = run_files([VA, LEG], [dict(NEW, kind="metadata-confirm")], PART_M)
+check("pool: nor an item to confirm that already stands for an earlier finding (%s)" % {k: len(v) for k, v in dpool2.items()},
+      len(dpool2["still_open"]) == 1 and [i["label"] for i in dpool2["not_rechecked"]] == [LEG["label"]])
+
+print("coverage of a metadata finding (1.6.43, after review)")
+OTHER = {"partial": True, "footnotes": [8], "secondary": {"all": False, "checked": [SK]}, "metadata": {"all": False, "checked": ["34 other l j 7"]}}
+check("cov: a checked list holding another source's key does not resolve this one, even with this one in secondary.checked", not fd.covered(OTHER, EX))
+OLDCOV = {"partial": True, "footnotes": [8], "secondary": {"all": False, "checked": [SK]}, "metadata": {"all": False}}
+check("cov: an older export without metadata.checked: not rechecked on a partial pass, whatever secondary.checked holds", not fd.covered(OLDCOV, EX))
+check("cov: an older whole-draft export without the list: metadata.all decides, as before", fd.covered({"metadata": {"all": True}}, EX))
+check("cov: a whole-draft export with the list: the list decides for an existence-pass finding",
+      not fd.covered({"metadata": {"all": True, "checked": ["34 other l j 7"]}}, EX) and fd.covered({"metadata": {"all": True, "checked": [SK]}}, EX))
+check("cov: a verify-pass finding follows metadata.all alone",
+      not fd.covered({"metadata": {"all": False, "checked": [SK]}}, VF) and fd.covered({"metadata": {"all": True, "checked": []}}, VF))
 
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)

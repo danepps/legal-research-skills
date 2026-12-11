@@ -35,26 +35,35 @@ thing again: `all` true (the pass covered the whole draft and everything it was 
 verdict) or a `checked` entry with the same identity, independent of the footnote number. The
 entries are, by kind: quote {quote, source} (normalised, as in the key, without the verdict);
 existence and secondary, the cite or source key; case-metadata {cite, name?, year?} (the draft's
-own name or year that was compared). supra, form and metadata carry `all` alone, so on a
-partial pass their absent findings are not rechecked, with one exception (1.6.43): a metadata
-finding from the existence pass (its `pass` is 'existence', or it has no `pass` and its label
-opens with its source key in brackets) is rechecked when `coverage.secondary.checked` holds its
-source key. A current file without `coverage` (every
+own name or year that was compared). supra and form carry `all` alone, so on a partial pass
+their absent findings are not rechecked. metadata (1.6.43) carries `all` and `checked`, the source
+keys whose citation the existence pass compared with the source's own record this run: an
+existence-pass metadata finding (its `pass` is 'existence', or it has no `pass` and its label
+opens with its source key in brackets) is rechecked only when that list holds its source key, on a
+whole-draft run as on a partial one; a file without the list (written before it) falls back to
+`all`. A verify-pass metadata finding follows `all`. A current file without `coverage` (every
 file written before 1.6.38) is unknown coverage: its absent findings of these kinds are listed
 as not rechecked, never resolved. The previous file needs no coverage.
 
-A metadata finding (1.6.43) is identified by the cited source it is about, not by its label,
-which is the agents' own wording and differs from run to run: its `sourceKey`, else the source
-key its label opens with in brackets ("[<key>] ...", not a "[source: ...]" tag), else its `find`;
-an item with none of these keeps the label rule. So all metadata findings about one source are
-one finding for the comparison. A previous file's metadata finding with no sourceKey and no
-bracketed prefix was written before 1.6.43 (a verify-pass finding) and is identified only by its
-label: when its key matches nothing in the current run, it is compared again, by the key the old
-code gave (the label cut at 200 characters, normalised, cut at 160), with each current metadata
-finding and item to confirm that no earlier finding matched by key; a match is one finding, still
-open, and each current item is claimed by one earlier finding at most. If the wording differs it
-does not match, which is no worse than before 1.6.43. The fallback is never used for an earlier
-finding that names its source, so never between two items that both do.
+A metadata finding (1.6.43) is identified by the cited source it is about and the pass that
+reported it, not by its label, which is the agents' own wording and differs from run to run: its
+`sourceKey`, else the source key its label opens with in brackets ("[<key>] ...", not a
+"[source: ...]" tag), else its `find`; an item with none of these keeps the label rule. An
+existence-pass item's key is the one an older bracketed-prefix finding already had; a verify-pass
+item's is a different one, so a pincite outside an article and a wrong year on the same article
+are two findings. Several findings can share a key (two problems with one source's year and
+author): every one is kept and listed, each with its own text, and they take the key's outcome
+together (still open if the current run reports the key, resolved only if each was rechecked).
+A file that holds the same finding twice (the same key, label and footnote) counts it once.
+
+A metadata finding that one side gives without naming its source (no sourceKey and no bracketed
+prefix: a verify-pass finding written before 1.6.43, or one whose ledger match failed in one of
+the two runs) and that matches nothing by its key is compared again by the key the old code gave
+(the label cut at 200 characters, normalised, cut at 160), with each current metadata finding and
+item to confirm that no earlier finding matched by key; a match is one finding, still open, and
+each current item is claimed by one earlier finding at most. If the wording differs it does not
+match, which is no worse than before 1.6.43. The fallback is never used between two items that
+both name their source.
 
 Items to confirm (kind `metadata-confirm`, 1.6.40) are left out of the comparison when a file is
 loaded, so on their own they are never new, still open, resolved or not rechecked. One exception
@@ -91,11 +100,25 @@ def meta_source(item):
     return norm(item.get("sourceKey")) or label_prefix(item) or norm(item.get("find"))
 
 
+def names_source(item):
+    """Does a metadata item name the cited source it is about, by sourceKey or bracketed prefix?"""
+    return bool(norm(item.get("sourceKey")) or label_prefix(item))
+
+
 def is_legacy(item):
     """A metadata finding written before 1.6.43 that names no source: no sourceKey and no
     bracketed prefix (a verify-pass finding; an existence-pass label has always had the prefix).
     Such a finding is identified only by its label."""
-    return item.get("kind") == "metadata" and not norm(item.get("sourceKey")) and not label_prefix(item)
+    return item.get("kind") == "metadata" and not names_source(item)
+
+
+def meta_pass(item):
+    """The pass a metadata item came from: its `pass`, else 'existence' when its label opens with
+    its source key in brackets (every existence-pass label has), else 'verify'."""
+    p = item.get("pass")
+    if p in ("existence", "verify"):
+        return p
+    return "existence" if label_prefix(item) else "verify"
 
 
 def legacy_key(item):
@@ -128,32 +151,52 @@ def key_of(item):
         # a support verdict is about (claim, source, verdict); the footnote number is not identity
         basis = f"{kind}|{norm(item.get('source'))[:80]}|{norm(item.get('claim'))[:160]}|{item.get('verdict') or ''}"
     elif kind in ("metadata", "metadata-confirm") and meta_source(item):
-        # one identity per cited source (1.6.43), the same for a finding and an item to confirm:
-        # the label is the agent's own sentence, which is worded differently on every run
-        basis = f"metadata|{meta_source(item)}"
+        # one identity per cited source and pass (1.6.43), the same for a finding and an item to
+        # confirm: the label is the agent's own sentence, which is worded differently on every run.
+        # An existence-pass item keeps the bare form, which is the key an older existence-pass
+        # finding (bracketed prefix) already had; a verify-pass item (a pincite outside the work,
+        # a caption read from the opinion) is a different finding about the same source.
+        src = meta_source(item)
+        basis = f"metadata|{src}" if meta_pass(item) == "existence" else f"metadata|verify|{src}"
     else:
         basis = f"{kind}|{norm(item.get('label'))[:160]}"
     return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:16]
 
 
+def _add(groups, k, it):
+    """Put an item in its key's list, unless the list already holds the same finding (the same
+    label and footnote): a file that carries an item forward twice counts it once."""
+    same = lambda a: norm(a.get("label")) == norm(it.get("label")) and str(a.get("footnote") or "") == str(it.get("footnote") or "")
+    group = groups.setdefault(k, [])
+    if not any(same(a) for a in group):
+        group.append(it)
+
+
 def load(path, confirm=None):
-    """(the file's object, its findings by key). Items to confirm are left out of the findings;
-    given a dict as `confirm`, they are put there by key, first wins (1.6.43)."""
+    """(the file's object, its findings by key: a list per key). Every item is kept, in file
+    order (1.6.43): several findings can share a key (two problems with one source's metadata),
+    and each is listed with the key's outcome. Items to confirm are left out of the findings; given
+    a dict as `confirm`, they are put there by key, the same way."""
     obj = json.load(open(path, encoding="utf-8"))
     items = obj.get("items") if isinstance(obj, dict) else obj
     out = {}
     for it in items or []:
-        if isinstance(it, dict) and it.get("kind") == "metadata-confirm":
+        if not isinstance(it, dict):
+            continue
+        k = key_of(it)
+        if it.get("kind") == "metadata-confirm":
             # items to confirm are not compared (1.6.40; see the module docstring), except to
             # stand for an earlier metadata finding on the same source (1.6.43)
             if confirm is not None:
-                ck = key_of(it)
-                confirm.setdefault(ck, dict(it, key=ck))
+                _add(confirm, k, dict(it, key=k))
             continue
-        k = key_of(it)
-        it = dict(it, key=k)
-        out.setdefault(k, it)
+        _add(out, k, dict(it, key=k))
     return obj if isinstance(obj, dict) else {}, out
+
+
+def _groups(d):
+    """{key: [items]} from what load gives or from a plain {key: item} (older callers)."""
+    return {k: (list(v) if isinstance(v, list) else [v]) for k, v in (d or {}).items()}
 
 
 SUPPORT_KINDS = ("support", "support-confirm")
@@ -177,18 +220,21 @@ def covered(coverage, item):
     cov = coverage.get(kind)
     if not isinstance(cov, dict):
         return False
+    if kind == "metadata":
+        # An existence-pass finding (1.6.43) is about a secondary source. The workflow lists in
+        # coverage.metadata.checked the sources whose citation the existence pass actually compared
+        # with the source's own record this run (found, by a web lookup or a local copy; not a
+        # source not found, unconfirmed or matched only to a Zotero record): the finding was
+        # checked again only if its source is there, on a whole-draft run as on a partial one.
+        # Without that list (a file written before it), `all` decides, as before. A verify-pass
+        # finding has no per-source list and keeps the `all` rule.
+        checked = cov.get("checked")
+        key = norm(item.get("sourceKey")) or label_prefix(item)
+        if meta_pass(item) == "existence" and isinstance(checked, list):
+            return bool(key) and any(isinstance(c, str) and norm(c) == key for c in checked)
+        return cov.get("all") is True
     if cov.get("all") is True:
         return True
-    if kind == "metadata":
-        # An existence-pass finding (1.6.43) is about a secondary source, and the existence pass
-        # reports every source it checked in coverage.secondary.checked: if its source is there,
-        # the finding was checked again. A verify-pass finding keeps the `all` rule alone.
-        existence_pass = item.get("pass") == "existence" or (not item.get("pass") and bool(label_prefix(item)))
-        sec = coverage.get("secondary")
-        sec_checked = sec.get("checked") if isinstance(sec, dict) else None
-        key = norm(item.get("sourceKey")) or label_prefix(item)
-        return existence_pass and bool(key) and isinstance(sec_checked, list) and any(
-            isinstance(c, str) and norm(c) == key for c in sec_checked)
     checked = cov.get("checked")
     if not isinstance(checked, list):
         return False
@@ -213,7 +259,6 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
     in older exports, so the finding is not rechecked; support retains its legacy scope fallback.
     `cur_confirm` (1.6.43) holds the current file's items to confirm by key: an earlier metadata
     finding that is absent from `cur` but has an item to confirm with its key is still open."""
-    cur_confirm = cur_confirm or {}
     cs = (cur_meta or {}).get("support") or {}
     ps = (prev_meta or {}).get("support") or {}
     read = cs.get("read") if isinstance(cs.get("read"), list) else None
@@ -238,39 +283,51 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
         src, claim = norm(item.get("source"))[:80], norm(item.get("claim"))[:160]
         return any(norm(r.get("source"))[:80] == src and norm(r.get("claim"))[:160] == claim for r in read)
 
+    P, C, CF = _groups(prev), _groups(cur), _groups(cur_confirm)
     # an earlier metadata finding raised again this run only as an item to confirm is the same
     # finding, still open, shown by the current item (1.6.43)
-    as_confirm = [k for k in prev if k not in cur and k in cur_confirm and prev[k].get("kind") == "metadata"]
-    # a legacy metadata finding (written before 1.6.43, label only) that matches nothing by its key
-    # is compared again by the label key the old code gave both sides; each current item is
-    # claimed at most once, and only one that no earlier finding has matched by key (1.6.43)
-    pool = [(k, it) for k, it in cur.items() if k not in prev and it.get("kind") == "metadata"]
-    pool += [(k, it) for k, it in cur_confirm.items() if k not in prev and k not in cur]
-    claimed, by_legacy = set(), []
-    for pk, p in prev.items():
-        if pk in cur or pk in as_confirm or not is_legacy(p):
+    as_confirm = [k for k in P if k not in C and k in CF and any(i.get("kind") == "metadata" for i in P[k])]
+    # A metadata finding that one side gives without naming its source (written before 1.6.43,
+    # or a verify-pass item whose ledger match failed this run) and that matches nothing by its key
+    # is compared again by the label key the old code gave, with each current metadata finding and
+    # item to confirm that no earlier finding matched by key; each current item is claimed at most
+    # once, and the fallback is never used between two items that both name their source (1.6.43).
+    pool = [it for k in C if k not in P for it in C[k] if it.get("kind") == "metadata"]
+    pool += [it for k in CF if k not in P and k not in C for it in CF[k]]
+    claimed, by_legacy, matched = set(), [], set()
+    for pk, group in P.items():
+        if pk in C or pk in as_confirm:
             continue
-        lk = legacy_key(p)
-        hit = next(((k, it) for k, it in pool if k not in claimed and legacy_key(it) == lk), None)
-        if hit:
-            claimed.add(hit[0])
-            by_legacy.append((pk, hit[1]))
-    new = [cur[k] for k in cur if k not in prev and k not in claimed]
-    still = [cur[k] for k in cur if k in prev]
-    still += [cur_confirm[k] for k in as_confirm]
+        for p in group:
+            if p.get("kind") != "metadata":
+                continue
+            lk = legacy_key(p)
+            hit = next((it for it in pool if id(it) not in claimed and legacy_key(it) == lk
+                        and not (names_source(p) and names_source(it))), None)
+            if hit is not None:
+                claimed.add(id(hit))
+                matched.add(id(p))
+                by_legacy.append((p, hit))
+    new = [it for k in C if k not in P for it in C[k] if id(it) not in claimed]
+    # every current item of a key the earlier run had is listed, each with its own text, so a
+    # second problem with a source that already had one shows (under still open)
+    still = [it for k in C if k in P for it in C[k]]
+    still += [it for k in as_confirm for it in CF[k]]
     still += [it for _, it in by_legacy]
-    matched = set(as_confirm) | {pk for pk, _ in by_legacy}
-    absent = [prev[k] for k in prev if k not in cur and k not in matched]
-    resolved = [i for i in absent if rechecked(i)]
-    not_rechecked = [i for i in absent if not rechecked(i)]
+    resolved, not_rechecked = [], []
+    for k in P:
+        if k in C or k in as_confirm:
+            continue
+        rest = [i for i in P[k] if id(i) not in matched]
+        # one outcome per key: resolved only if every finding with the key was checked again
+        if rest:
+            (resolved if all(rechecked(i) for i in rest) else not_rechecked).extend(rest)
     # a finding moved only when both files give it a footnote (1.6.40): a metadata finding written
     # before 1.6.40 has none, and its first footnote is not a move
-    moved = [(prev[k], cur[k]) for k in cur if k in prev
-             and prev[k].get("footnote") not in (None, "") and cur[k].get("footnote") not in (None, "")
-             and prev[k].get("footnote") != cur[k].get("footnote")]
-    moved += [(prev[pk], it) for pk, it in by_legacy
-              if prev[pk].get("footnote") not in (None, "") and it.get("footnote") not in (None, "")
-              and prev[pk].get("footnote") != it.get("footnote")]
+    fn = lambda a: a.get("footnote") not in (None, "")
+    moved = [(P[k][0], C[k][0]) for k in C if k in P
+             and fn(P[k][0]) and fn(C[k][0]) and P[k][0].get("footnote") != C[k][0].get("footnote")]
+    moved += [(p, it) for p, it in by_legacy if fn(p) and fn(it) and p.get("footnote") != it.get("footnote")]
     return {"new": new, "still_open": still, "resolved": resolved, "not_rechecked": not_rechecked, "renumbered": moved}
 
 
