@@ -204,27 +204,34 @@ no copy of it was fetched.
   ...', 'Joint Status Report at 2, ...', 'Judgment at 1, ...', 'Pl.'s Opp. 5, ...', 'Pet. App.
   12a, ...', 'Hr'g Tr. 14:2, ...', 'Report and Recommendation at 6, ...' and 'Jury Instructions
   at 9, ...', each followed by the case and its reporter cite, are documents, and a quotation
-  cited to them is not checked against the opinion. A citation is also a filed document by name:
+  cited to them is not checked against the opinion. A first part that gives a pin ends there,
+  even when the next part opens like the rest of a party's name, so 'Brief for Respondent at 12,
+  Branch v. Rho, ...', 'Brief for Petitioner at 5, Local 28 of the ... v. Rho, ...', 'Tr. of Oral
+  Arg. 30, Lodge 76 v. Rho, ...' and 'Indictment ¶ 12, Co. of Rho v. Sigma, ...' are documents
+  too. A citation is also a filed document by name:
   its first part holds one of the words Brief, Br., Petition, Pet., Reply, Motion, Mot.,
   Memorandum, Mem., Letter, Transcript, Tr., Order, Opinion, Complaint, Compl., Declaration,
   Decl., Affidavit, Aff., Answer, Response, Resp., Opposition, Opp'n, Notice, Stipulation,
   Appendix, J.A., Oral Arg., Application, Appl., Amicus, Amici or Exhibit, and gives a pin there,
   or is known by its number ('Pretrial Order No. 5'), or a case name begins after a later comma
   ('Brief for Respondent, Gamma v. Delta, 603 U.S. 593'; 'Protective Order, Tau v. Upsilon, No.
-  23 Civ. 1234'). These stay what they are: a party name that runs on past a comma ('Motion
+  23 Civ. 1234'; 'Brief for Appellant, State v. Pi, 100 N.J. 5', though N.J. holds 'J.'). These
+  stay what they are: a party name that runs on past a comma from a first part with no pin ('Motion
   Picture Ass'n of Am., Inc. v. Rho', 'Response Oncology, Inc. v. Rho', 'Order of St. Rho, Inc.
   v. Sigma', 'Letter Carriers, Branch 496 v. Austin': cases); a case whose name holds one of the
   words and gives no pin ('Brief v. Jones', 'Order of Railroad Telegraphers v. ...', 'Petition
   of Kinsman Transit Co.'); 'Opinion of the Justices, 300 Mass. 500', a reported advisory opinion
   (it gets a document key only because the script does not know the Mass. reporter, and seeds
   `300 Mass. 500`, so a note citing it finds the copy); an article with a periodical cite and no
-  reporter cite or pin in its first part, whatever its author is called ('Avery Brief, Alpha v.
-  Beta Revisited, 12 Example L. Rev. 100'); a document published at a cite after its number
+  reporter cite or pin in its first part, whatever its author is called, so long as that part
+  does not open with one of the words ('Avery Brief, Alpha v. Beta Revisited, 12 Example L. Rev.
+  100'); a document published at a cite after its number
   ('Exec. Order No. 13,769, 82 Fed. Reg. 8977': a number after 'No.' is not a pin); a part that
   begins `Id.` or holds `supra`; and a sentence before a case, a first part that opens like one
   (The, As, In, When, ...) and ends, pin aside, in a lower-case word ('The Court's Opinion is
-  plain on this, *Alpha v. Beta*, ...', 'As the Reply concedes, ...', 'The Order issued in 2020,
-  ...'). A filed document seeds no volume-publication-page cite at all (every cite in its
+  plain on this, *Alpha v. Beta*, ...', 'As the Reply concedes at 5, ...', 'The Order issued in
+  2020, ...'), unless it ends 'in opposition' or 'in support' ('The United States' Memorandum in
+  opposition at 5, ...' is a document). A filed document seeds no volume-publication-page cite at all (every cite in its
   citation is the case's: 'Brief for Appellant at 12, People v. Pi, 100 N.Y.2d 5' no longer
   makes `100 N.Y.2d 5` the brief's).
 - A memo's note part that is itself a filed-document citation (by the same test) is not a cite
@@ -240,8 +247,9 @@ no copy of it was fetched.
   parenthetical, or one giving only the year, still takes a sole copy. Between two agreeing
   copies, the one with the same first parenthetical; if still more than one, neither. So a
   quotation from a brief cited to the brief is checked against the brief, the `Id.` after it
-  follows the brief, and with no copy of the brief the quotation is reported as having no
-  source, never checked against the opinion.
+  follows the brief, and with no copy of the brief the quotation is never checked against the
+  opinion: it is reported as having no source, or as `found_uncited` when its paragraph names
+  the case and the case's copy holds the words.
 - A source cited by volume, publication and first page (`12 Example L. Rev. 100`,
   `2019 Sup. Ct. Rev. 1`: pattern `JOURNAL`, volume up to four digits; a docket number written
   `No. 23 Civ. 1234` is not one): a run copy with no reporter cite is reached by the cites its
@@ -269,15 +277,17 @@ no copy of it was fetched.
   one part with one source. The second loop searches the lead for `supra` or `infra` with the
   same rule, still only for a note with no source of its own.
 - Cites written into the body paragraph (`check`): a quotation is checked against the reporter
-  cites its paragraph names only when its notes give no source (a table cell, a sentence with no
-  footnote). When the notes give one, those cites are looked in after the notes' sources and
-  after a miss there, fetched if need be, and words found only in one are `found_elsewhere`, not
-  verbatim. Before, 'In Alpha v. Beta, 501 U.S. 11, the Court spoke. Later Beta v. Gamma said
-  "..."' with a footnote to Beta v. Gamma confirmed Alpha's words as the quotation.
+  cites its paragraph names only when it has no footnote (a table cell, a sentence with none).
+  For a quotation with a footnote, those cites are looked in only after a miss, fetched if need
+  be: words found only in one are `found_elsewhere` when the footnote gave a source, and
+  `found_uncited` when the footnote resolved to none (a brief or an article the run has no copy
+  of), never verbatim. Before, 'In Alpha v. Beta, 501 U.S. 11, the Court spoke. Later Beta v.
+  Gamma said "..."' with a footnote to Beta v. Gamma confirmed Alpha's words as the quotation,
+  and so did a footnote citing a brief in Alpha, or an article, that the run kept no copy of.
 - Limits that remain:
   - 'Verbatim' means the quoted words appear, word for word, in the text named in the 'checked
-    against' column, which is one of the sources the script could attach to the quotation's
-    footnote or sentence by pattern. It does not establish that this is the source the memo
+    against' column, which is one of the sources the script could attach by pattern to the
+    quotation's footnote (or, with no footnote, to its paragraph). It does not establish that this is the source the memo
     attributes the words to, or whose words they are within it. One class is not closable by
     rules: a note that cites several sources, and a note whose case quotes or cites another in a
     parenthetical, is confirmed against whichever of those sources holds the words ('Alpha, 501
@@ -293,7 +303,16 @@ no copy of it was fetched.
   - The structure test reads any first part with a pin and a case after it as a paper: a prose
     note part such as 'The respondent's Brief at 12 argues this, *Alpha v. Beta*, 501 U.S. 11'
     loses its case cite. An author whose surname is one of the document words, cited for a book
-    (no periodical cite) before a case name, is read as a paper too.
+    (no periodical cite) before a case name, is read as a paper too, and so is an article whose
+    first part opens with one of the words ('Reply, Alpha v. Beta, 30 Sample L.J. 200').
+  - The other way, a paper read as a case: a pinless title before a party name that runs on past
+    a comma ('Brief for Respondent, Branch v. Rho, 538 U.S. 254', 'Brief for Respondent, Local 28
+    v. Rho, ...') is the case Branch v. Rho; a title that opens like a sentence and ends in a
+    lower-case word other than 'in opposition' or 'in support' ('The Government's Memorandum of
+    law at 5, *Alpha v. Beta*, ...') is prose before the case; and a pinless brief whose title
+    does not open with one of the words, cited by a reporter whose abbreviation holds J., L., Q.
+    or Rev. ('Respondent's Brief, State v. Pi, 100 N.J. 5'), is read as an article and keeps the
+    case cite. A quotation cited to any of these is checked against the case's copy.
   - A name before `supra` that holds a word of the target's parenthetical ('Restatement (Second)
     of Torts, supra note 3'; '*Fisher II*, supra note 3') does not match the text before that
     parenthetical, so the pointer gives no source; before this it took a one-part note's source.
@@ -327,8 +346,12 @@ no copy of it was fetched.
   footnote, but in one its paragraph names or another footnote cites), a new `foundUncited` item,
   and what 'verbatim' establishes and what it does not, also stated in the script's docstring and
   in the addendum the script writes into the memo (which now says each quotation was searched for
-  in a copy of a source the script could attach to its footnote or sentence by pattern, not 'the
-  source its footnote cites').
+  first in a copy of a source the script could attach by pattern to its footnote, or, with no
+  footnote, to its paragraph, not 'the source its footnote cites'). The script's docstring now
+  opens 'Look for every quotation in a saved research memo in the sources the script can attach
+  to it', and `SKILL.md` says the script looks for each quotation first in the run's copy of a
+  source it could attach to the quotation's footnote, and takes the citations in the footnote (or,
+  with no footnote, the paragraph) by pattern.
 - The Dubitante app must follow the new status before its plugin pin moves to this version: its
   quotation summary check accepts the summary as it is, but counts `found_uncited` rows as 'could
   not be checked' in the memo's footer until it knows the status.
@@ -364,17 +387,23 @@ no copy of it was fetched.
   a one-part note naming Hart only in a parenthetical (three forms) with its `Id.`, a bare and a
   named pointer to a one-part note, and two pointers in one note; and a paragraph cite with and
   without a footnote.
+  After a fifth reading: a paper with a pin before a case whose name opens with Branch, Local,
+  Lodge or Co. (four, each run against the opinion), an exhibit number and a docket entry before
+  one, a pinless brief in the N.J. reporter, titles ending 'in opposition' and 'in support',
+  prose with a pin, an article by an author named Brief in an L.J., and a quotation whose footnote
+  cites a brief or an article the run has no copy of while its paragraph names the case.
   How the comparison counts: a run is one call of the script that the test program makes and
   both versions complete; a row is one quotation in such a run. Compared with 1.6.41 (the base
-  commit before this change) over every memo the test program now runs (71 runs, 139 rows,
+  commit before this change) over every memo the test program now runs (77 runs, 145 rows,
   besides one re-run with --append that both versions refuse by design), every row that left
   'verbatim' was a false confirmation (a quotation cited to a case and confirmed against a brief
   or a report filed in or naming it, cited to a paper and confirmed against the opinion, or
-  cited to one case and confirmed against another its paragraph names), and every row that moved
-  to 'not_found' holds words that are not in the source cited (another source's words pinned on
-  it). Against the third reading's commit of this change, the same 71 runs differ in 22 rows,
-  all in the fourth reading's tests, and the 38 runs (102 rows) of that commit's own test
-  program differ in none.
+  cited to one case, or to a brief or an article the run kept no copy of, and confirmed against
+  another case its paragraph names), and every row that moved to 'not_found' holds words that
+  are not in the source cited (another source's words pinned on it). Against the fourth
+  reading's commit of this change, the same 77 runs differ in 6 rows, all in the fifth reading's
+  tests (four 'verbatim' to 'no_source', two 'verbatim' to 'found_uncited'), and the 71 runs (139
+  rows) of that commit's own test program differ in none.
 
 ## 1.6.41 (2026-12-10)
 

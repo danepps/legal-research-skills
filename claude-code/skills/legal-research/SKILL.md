@@ -363,14 +363,14 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   the words quoted from it or their page. After saving, run
   `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/check_memo_quotes.py "<saved memo>" --run-output "<output-file>" --sources "<project dir>" --fetch --append`.
   `--run-output` is the same `<output-file>` the memo was saved from: the run's readers keep the
-  text they read, the result lists those files (`sourceTexts`), and the script checks each
-  quotation against the copy the memo was written from before it tries anything else. That is
+  text they read, the result lists those files (`sourceTexts`), and the script looks for each
+  quotation first in the run's copy of a source it could attach to the quotation's footnote. That is
   what lets it check a memorandum, an agency opinion or an order that has no reporter cite (it
   is found through the URL in its footnote). Run it in the background if it has many sources to
   fetch; it can take several minutes. The files are in the run's temporary folder, so run the
   check in the same sitting.
-  No model reads anything: the script takes each quotation and the citation it hangs on out of
-  the memo, finds a copy of the source (a local PDF or text file whose name carries the reporter
+  No model reads anything: the script takes each quotation and, by pattern, the citations in its
+  footnote (or, with no footnote, its paragraph), finds a copy of each source (a local PDF or text file whose name carries the reporter
   cite, else a public copy: the Caselaw Access Project page for a U.S. Reports cite, then a link
   the memo's footnote gives after that cite, then CourtListener's API text), runs the cite-check
   skill's deterministic verifier, and writes an addendum table into the memo ahead of the Production details. Omit
@@ -390,8 +390,9 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
     and the sentence needs a look.
   - `foundUncited`: the words are in one of the memo's sources, and the script could attach no
     citation to the quotation. For a table cell with no footnote that is the expected case; for a
-    footnoted sentence it means the script could not read the footnote's citation, so check the
-    words against the source the footnote names.
+    footnoted sentence it means the script could not resolve the footnote's citation to a source
+    it had a copy of (a brief or an article the run kept no copy of, or a citation it could not
+    read), so check the words against the source the footnote names.
   - `attributionDiffers`: where a source's text has the headings of its separate opinions, the
     script places each quotation in the opinion it sits in. This lists a quotation from the
     opinion of the court whose footnote carries a dissent or concurrence parenthetical, and one

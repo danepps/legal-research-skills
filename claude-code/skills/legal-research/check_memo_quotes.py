@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Check every quotation in a saved research memo against the sources it cites, by script.
+"""Look for every quotation in a saved research memo in the sources the script can attach to it, by script.
 
 The pipeline's cite-check confirms that each authority exists and is cited correctly. In lean
 mode it does not re-open an opinion to confirm the words quoted from it or the page they are on,
-so a memo's quotations rest on one reading agent's capture. This script closes that gap after the
-memo is saved, without a model reading anything: it pulls each quotation and the citation it hangs
-on out of the memo, finds a copy of the source, and runs the cite-check skill's deterministic
+so a memo's quotations rest on one reading agent's capture. This script narrows that gap after the
+memo is saved, without a model reading anything: it pulls each quotation and, by pattern, the
+citations in its footnote (or, with no footnote, its paragraph) out of the memo, finds a copy of
+each source, and runs the cite-check skill's deterministic
 verifier (verify_quotes.py) over it.
 
     check_memo_quotes.py <memo.md> [--sources DIR ...] [--fetch] [--append] [--workdir DIR]
@@ -29,16 +30,17 @@ change the memo's body; fix a differing pin by hand after looking at the page.
 What a result means. "verbatim" / "normalized" / "altered" are the verifier's tiers (exact;
 typographic differences only; exact once the memo's marked ellipses and [brackets] are honored).
 'Verbatim' means the quoted words appear, word for word, in the text named in the 'checked against'
-column, which is one of the sources the script could attach to the quotation's footnote or sentence
-by pattern. It does not establish that this is the source the memo attributes the words to, or
+column, which is one of the sources the script could attach by pattern to the quotation's footnote
+(or, with no footnote, to its paragraph). It does not establish that this is the source the memo attributes the words to, or
 whose words they are within it, so the named source should be read against the citation. (A note
 that cites two sources, or a case quoting another, is confirmed against whichever of them holds the
 words.) "found_elsewhere" means the words are not in any source attached to the quotation's
 footnote but are in another source the memo cites (one the paragraph names, or one another
 quotation's footnote cites), which usually signals a quotation inside a quotation or a wrong
 footnote. "found_uncited" means the words are in one of
-the memo's sources and the script could attach no citation to the quotation (a table cell, or a
-sentence whose footnote it could not resolve), so nothing says which source they should be in.
+the memo's sources and the script could attach no source to the quotation (a table cell, or a
+sentence whose footnote it could not resolve to a source it had a copy of, such as a brief or an
+article the run kept no copy of), so nothing says which source they should be in.
 "not_found" is a prompt to look at the page,
 not proof of a misquotation: a quotation that runs across a page break under a footnote, or bad
 OCR, can defeat the match. Pages come from the source's own page breaks: star pagination where the
@@ -148,10 +150,12 @@ def _filed_head(citation):
 
 def _filed_parts(citation):
     """The title part of a citation's head and the parts after it. The title runs past a comma when
-    the next part goes on with a party's name ("..., Inc. v. Rho"); went_on says that it did."""
+    the next part goes on with a party's name ("..., Inc. v. Rho"); went_on says that it did. A first
+    part that gives a pin ends there: "Brief for Respondent at 12, Branch v. Rho" is a paper filed
+    in Branch v. Rho."""
     segs = re.split(r",(?!\d{3}(?!\d))", _filed_head(citation))
     first, i = segs[0], 1
-    while i < len(segs) and NAME_GOES_ON.match(segs[i]):
+    while i < len(segs) and NAME_GOES_ON.match(segs[i]) and not (PIN.search(segs[0]) or FILED_PIN.search(segs[0])):
         first += "," + segs[i]
         i += 1
     return first, segs[i:], i > 1
@@ -165,7 +169,9 @@ def is_filed(citation):
     if went_on and re.search(r"\sv\.?\s", first):
         return False
     bare = re.sub(r"\bat\s+\*?\d.*$|¶.*$|\s\d+(?::\d+)?[a-z]?\s*$", "", first).strip()
-    if PROSE_OPEN.match(bare) and re.search(r"(?<![\w.'’])[a-z][\w'’]*$", bare):
+    # (one that ends "in opposition" or "in support" is a title: "The United States' Memorandum in
+    # opposition at 5")
+    if PROSE_OPEN.match(bare) and re.search(r"(?<![\w.'’])[a-z][\w'’]*$", bare) and not re.search(r"\bin\s+(?:opposition|support)$", bare):
         return False
     case_after = any(CASE_START.match(seg) for seg in rest if seg.strip())
     if case_after and FILED_PIN.search(first) and not CASE_START.match(first):
@@ -177,7 +183,9 @@ def is_filed(citation):
         return False
     if PIN.search(first) or numbered:
         return True
-    article = not CITE.search(head) and any(PERIODICAL.search(m.group(2)) for m in JOURNAL.finditer(head))
+    # an article: the word stands after an author's name, not at the head of the title ("Avery
+    # Brief, ..."), so "Brief for Appellant, State v. Pi, 100 N.J. 5" stays a paper
+    article = not FILED_WORD.match(first.strip()) and not CITE.search(head) and any(PERIODICAL.search(m.group(2)) for m in JOURNAL.finditer(head))
     return case_after and not article
 
 
@@ -902,15 +910,17 @@ def check(memo_text, sources, workdir, by_url=None):
                 cand += n["keys"]
                 pins += n["pins"]
                 cited.append("n.%s" % fid)
-        # A cite written into the paragraph is a source only for a quotation whose notes give
-        # none: a paragraph names other cases as it goes ("In Alpha v. Beta, 501 U.S. 11, the Court
-        # spoke. Later Beta v. Gamma said '...'"), and the words of a quotation cited to Beta must
-        # not pass as verbatim because Alpha holds them. When the notes give a source, the
-        # paragraph's cites are looked in only after it, and words found there only are
-        # found_elsewhere (the last loop below).
+        # A cite written into the paragraph is a source only for a quotation with no footnote (a
+        # table cell, a sentence with none): a paragraph names other cases as it goes ("In Alpha v.
+        # Beta, 501 U.S. 11, the Court spoke. Later Beta v. Gamma said '...'"), and the words of a
+        # quotation cited to Beta must not pass as verbatim because Alpha holds them. For a
+        # quotation with a footnote, the paragraph's cites are looked in only in the last loop
+        # below: words found there only are found_elsewhere when the footnote gave a source, and
+        # found_uncited when it resolved to nothing (a brief or an article the run has no copy of).
         cand = list(dict.fromkeys(cand))
-        later = [k for k in dict.fromkeys(q["inlineKeys"]) if k not in cand] if cand else []
-        if not cand:
+        footnoted = bool(q["notes"])
+        later = [k for k in dict.fromkeys(q["inlineKeys"]) if k not in cand] if (cand or footnoted) else []
+        if not cand and not footnoted:
             cand = list(dict.fromkeys(q["inlineKeys"]))
         pins = pins + list(q["inlinePins"])
         row = {"quote": q["quote"], "opening": " ".join(q["quote"].split()[:9]), "citedTo": ", ".join(cited) or "(no footnote)",
@@ -1005,7 +1015,7 @@ def addendum(rows, today):
     checked = [r for r in rows if r["status"] not in ("no_source", "error")]
     out = [ADDENDUM_TITLE + " (%s)" % today, "",
            "Done by script (`check_memo_quotes.py`) after the memo was saved; no model read the sources. Each quotation was "
-           "searched for in a copy of a source the script could attach to its footnote or sentence by pattern, using the cite-check skill's deterministic verifier. "
+           "searched for first in a copy of a source the script could attach by pattern to its footnote (or, with no footnote, to its paragraph), using the cite-check skill's deterministic verifier. "
            "'Verbatim' means the quoted words appear, word for word, in the text named in the 'Checked against' column; it does not establish "
            "that this is the source the memo attributes the words to, or whose words they are within it, so read the named source against the citation. "
            "Of %d quotations, %d were checked and %d could not be, for want of a source." % (len(rows), len(checked), len(rows) - len(checked)),

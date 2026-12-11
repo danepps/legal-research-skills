@@ -755,5 +755,31 @@ out, rows = run_manifest('In Alpha v. Beta, 501 U.S. 11 (1991), the Court said "
                          SRC2, {"alpha.txt": CASE_A, "beta.txt": CASE_B})
 check(ok7(rows.get("n.1", {})) and rows["n.1"].get("sources") == ["501 U.S. 11"], "the note and the paragraph citing one case: verbatim (%s)" % rows.get("n.1", {}).get("status"))
 
+print("T18 final review: a paper with a pin before a case whose name opens like a party's; a footnote that resolves to nothing")
+for note, kept in (("Brief for Respondent at 12, *Branch v. Rho*, 538 U.S. 254 (2003) (No. 01-1437).", "Branch v. Rho, 538 U.S. 254 (2003)"),
+                   ("Brief for Petitioner at 5, *Local 28 of the Sheet Metal Workers v. Rho*, 478 U.S. 421 (1986).", "Local 28 of the Sheet Metal Workers v. Rho, 478 U.S. 421 (1986)"),
+                   ("Tr. of Oral Arg. 30, *Lodge 76 v. Rho*, 427 U.S. 132 (1976).", "Lodge 76 v. Rho, 427 U.S. 132 (1976)"),
+                   ("Indictment ¶ 12, *Co. of Rho v. Sigma*, 500 U.S. 9 (1991).", "Co. of Rho v. Sigma, 500 U.S. 9 (1991)")):
+    check(cmq.is_filed(note.replace("*", "")), "a filed paper, its pin before a party name on the run-on list: %s" % note)
+    r = one_doc(note, kept)
+    check(not ok7(r) and not r.get("sources"), "a quotation cited to '%s' is not checked against the opinion (%s)" % (note[:40], r.get("status")))
+for c in ("Exhibit 5, Local 28 of the Sheet Metal Workers v. Rho, 478 U.S. 421 (1986)", "ECF No. 45, Lodge 76 v. Rho, 427 U.S. 132 (1976)"):
+    check(cmq.is_filed(c), "a filed paper, an exhibit number or a docket entry before a party name on the run-on list: %s" % c)
+for c in ("Brief for Appellant, State v. Pi, 100 N.J. 5 (1985) (No. A-12).", "The United States' Memorandum in opposition at 5, United States v. Rho, 600 U.S. 1 (2023).",
+          "The Government's Brief in support, Alpha v. Beta, 501 U.S. 11 (1991)"):
+    check(cmq.is_filed(c), "a filed paper (a pinless brief in a reporter with J. in its name; a title ending 'in opposition' or 'in support'): %s" % c)
+for c in ("The Court's Opinion is plain at 5, Alpha v. Beta, 501 U.S. 11 (1991)", "As the Reply concedes at 5, Alpha v. Beta, 501 U.S. 11 (1991)",
+          "Avery Brief, Alpha v. Beta Revisited, 12 Example L.J. 100 (1990)"):
+    check(not cmq.is_filed(c), "not a filed paper (prose with a pin; an article by an author named Brief): %s" % c)
+N2_SRC = [{"citation": "Alpha v. Beta, 501 U.S. 11 (1991)", "file": "alpha.txt"}]
+for label, memo in (("a brief the run has no copy of", 'In Alpha v. Beta, 501 U.S. 11 (1991), the petitioner argued that "the first invented holding binds the lower courts"[^1]\n\n'
+                     "[^1]: Brief for Petitioner at 5, *Alpha v. Beta*, 501 U.S. 11 (1991) (No. 90-1).\n"),
+                    ("an article the run has no copy of", 'In Alpha v. Beta, 501 U.S. 11 (1991), the Court spoke. Hart wrote that "the first invented holding binds the lower courts"[^1]\n\n'
+                     "[^1]: Robin Hart, *Commentary on the Invented Rule*, 30 Sample L.J. 200, 205 (1995).\n")):
+    out, rows = run_manifest(memo, N2_SRC, {"alpha.txt": CASE_A})
+    r = rows.get("n.1", {})
+    check(r.get("status") == "found_uncited" and not r.get("sources") and "alpha.txt" in (r.get("checkedAgainst") or ""),
+          "a footnote citing %s, the words in the case the paragraph names: found_uncited, never verbatim (%s, %s)" % (label, r.get("status"), r.get("sources")))
+
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)
