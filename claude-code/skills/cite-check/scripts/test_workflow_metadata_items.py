@@ -276,5 +276,27 @@ with tempfile.TemporaryDirectory() as td:
           "10: on this run's coverage, the earlier finding on the source compared again is resolved; the one on the source not found is not rechecked (%s)"
           % {k: [i.get("sourceKey") for i in v] for k, v in d.items() if k != "renumbered"})
 
+    # 11 (Codex review of the merge). coverage.metadata.verified lists the sources the verify pass
+    # read (note 1's case, whose quotation reached a verdict), not the articles cited without a
+    # quotation, which got only an existence check; so an earlier verify-pass finding on an
+    # unquoted article (a pin past its last page) is not rechecked on a run with metadata.all
+    # true, and one on the source the verify pass read is resolved.
+    print("which sources the verify pass read")
+    vcov = r["coverage"]["metadata"]
+    check(vcov.get("verified") == [v.get("sourceKey")] and harv not in vcov.get("verified", []),
+          "11: metadata.verified is note 1's source alone (%s)" % vcov.get("verified"))
+    check(vcov.get("all") is True, "11: and metadata.all is true on this run (%s)" % vcov.get("all"))
+    pin = {"kind": "metadata", "pass": "verify", "footnote": 2, "sourceKey": harv, "label": "Pincite 904 is past the article's last page. [source: https://journal.example/doe]"}
+    held = dict(pin, footnote=1, sourceKey=v.get("sourceKey"), label="Pincite 433 is past the opinion's last page. [source: https://reporter.example/mcculloch]")
+    pp, cp = os.path.join(td, "prev11.json"), os.path.join(td, "cur11.json")
+    json.dump({"items": [pin, held]}, open(pp, "w"))
+    json.dump({"items": [], "coverage": r["coverage"]}, open(cp, "w"))
+    pm, prev = findings_diff.load(pp)
+    cm, cur = findings_diff.load(cp)
+    d = findings_diff.diff(prev, cur, pm, cm)
+    check([i["sourceKey"] for i in d["not_rechecked"]] == [harv] and [i["sourceKey"] for i in d["resolved"]] == [v.get("sourceKey")],
+          "11: the pin finding on the unquoted article is not rechecked; the one on the source read is resolved (%s)"
+          % {k: [i.get("sourceKey") for i in v2] for k, v2 in d.items() if k != "renumbered"})
+
 print("%d failure(s)" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)

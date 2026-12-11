@@ -3283,8 +3283,13 @@ const findingItems = [
 // compares only the year and volume the copy's first page shows) or only to a Zotero record
 // (whose differences go out as items to confirm), so an earlier existence-pass metadata finding
 // on it is not rechecked, even on a whole-draft run.
-// A verify-pass metadata finding has no per-source list and follows `all`.
+// `verified` (Codex review of the merge): the ledger keys of the sources the verify pass read
+// this run (a quotation from it reached a verdict). A verify-pass metadata finding (a pin past
+// the last page, a parenthetical) is about what a verify agent saw in the source, so it was
+// checked again only if its source is here: an article cited without a quotation gets no verify
+// agent, and a run that only re-checks its existence does not look at its pin.
 const quoteCovered = findings.filter((f) => VERIFIED_V.has(f.verdict) || FINDING_V.has(f.verdict))
+const verifiedSources = [...new Set(quoteCovered.map((f) => (resById.get(f.id) || {}).ledgerKey).filter(Boolean))]
 const covQuoteAll = !PARTIAL_NOTES && !unresolvedIds.length && !unverifiedUnits.length && !findings.some((f) => !VERIFIED_V.has(f.verdict) && !FINDING_V.has(f.verdict))
 const covCaseAll = !PARTIAL_NOTES && casePassRan && !existMissing.length
 const covSecondaryAll = !PARTIAL_NOTES && secondaryPassRan && !secMissing.length && !secUnconfirmed.length
@@ -3307,6 +3312,7 @@ const coverage = {
   metadata: {
     all: covQuoteAll && covSecondaryAll,
     checked: [...new Set(secondaryExistence.filter((s) => s.exists === true && s.basis === 'web').map((s) => s.key))],
+    verified: verifiedSources,
   },
 }
 

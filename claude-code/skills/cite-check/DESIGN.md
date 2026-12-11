@@ -273,8 +273,12 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   cited source and the pass; an existence-pass one is rechecked only when
   `coverage.metadata.checked` lists its source (the existence pass compared that citation with
   the source's own record on the web this run; a local-copy or Zotero match does not count), on
-  a whole-draft run as on a partial one, and a verify-pass one only on a run with
-  `metadata.all`. A finding whose draft text was edited
+  a whole-draft run as on a partial one, and a verify-pass one (a pin, a parenthetical) only
+  when `coverage.metadata.verified` lists its source's ledger key (the verify pass read that
+  source this run; an article cited without a quotation gets no verify agent, and re-checking its
+  existence does not look at its pin); a current file without that list falls back to
+  `metadata.all`. On a partial pass, any finding whose footnote is outside the chosen notes is
+  "not rechecked", whether or not the current file still reports its key. A finding whose draft text was edited
   (a corrected quotation or cite) has no key in common with what a partial pass checked, so only
   a complete whole-draft run (`all`) resolves it.
 

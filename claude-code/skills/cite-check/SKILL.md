@@ -704,7 +704,9 @@ support, findings, spend, … }`.
   not report is "resolved" only if this run checked that thing again: the `findings` object's
   `coverage` (1.6.38), `support.read` and `history.cases` say what it checked. Everything else is
   listed as "not rechecked", never resolved: on a partial pass, every finding outside the chosen
-  notes; support findings when this run's support pass did not run or did not read that unit.
+  notes; support findings when this run's support pass did not run or did not read that unit; a
+  verify-pass metadata finding (a pin, a parenthetical) when this run's verify pass did not read
+  that source (an article cited without a quotation gets none).
   Save the whole `findings` object, `coverage` included: a current file without it resolves
   nothing but support, history and treatment items. Insert that block into the report
   immediately after the TL;DR, before section A. Lead the deliver message with its counts (new,
