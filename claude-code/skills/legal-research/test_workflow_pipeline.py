@@ -1628,10 +1628,13 @@ for label, text, find, rep in (
 print("links (fifth review): a double hyphen inside an address is part of it")
 # A '--' with address characters after it (no white space) belongs to the address as written; no
 # link is made to the shorter address before it, even when the run holds that one. The address
-# is taken out instead, and what follows the '--' stays as words.
-for written, tail in (("See https://example.org/read/v10--17 for the text.", "--17 for the text."),
-                      ("See https://example.org/read/v10--a1b2.", "--a1b2."),
-                      ("See www.example.org/read/v10--17 here.", "--17 here."),
+# is taken out instead. Changed in the fifth round's consistency pass (one rule with Find a Cite):
+# a run that a digit, '/' or other non-letter follows is part of the address, so the whole address,
+# '--17' included, is taken out (before, '--17' and '--a1b2' were left as words); only a run that
+# letters alone follow to the address's end ('--draft') leaves its words.
+for written, tail in (("See https://example.org/read/v10--17 for the text.", " for the text."),
+                      ("See https://example.org/read/v10--a1b2.", "."),
+                      ("See www.example.org/read/v10--17 here.", " here."),
                       ("See (https://example.org/read/v10--draft) here.", "--draft) here.")):
     r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. " + written, [C(0)])
     check("](https://example.org/read/v10)" not in r["body"] and "](http://www.example.org/read/v10)" not in r["body"] and r["body"].endswith(GONE + tail)
@@ -1640,9 +1643,13 @@ for written, tail in (("See https://example.org/read/v10--17 for the text.", "--
 r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. See https://court.example--only the dissent relied on it.", [C(0)])
 check(r["body"].endswith("See %s--only the dissent relied on it." % GONE) and r["links"]["removed"][0]["url"] == "https://court.example",
       "(5.2) an unheld address run into a word by '--' is taken out and the word stays (%s)" % ascii(r["body"][-70:]))
+# Changed in the consistency pass: a '--' before white space may end the address or belong to it,
+# so where it ends is uncertain and the held shorter address is not linked (Find a Cite gives
+# address_end_unclear); before, it was linked. The dashes and the words stay.
 r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. Read https://example.org/read/v10-- as the court did.", [C(0)])
-check("[example.org](https://example.org/read/v10)-- as the court did." in r["body"] and r["counts"]["linksRemoved"] == 0,
-      "(5.2) control: '--' before white space ends the address, so the held address is linked and the dashes stay (%s)" % ascii(r["body"][-70:]))
+check(r["body"].endswith("Read %s-- as the court did." % GONE) and "](https://example.org/read/v10)" not in r["body"]
+      and r["links"]["removed"][0]["url"] == "https://example.org/read/v10--",
+      "(5.2) '--' before white space leaves the end uncertain: the held shorter address is not linked, the dashes and words stay (%s)" % ascii(r["body"][-70:]))
 r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. See https://example.org/read/v10--17 here.", [C(0)], readUrls={"v1-0": "https://example.org/read/v10--17"})
 check("[example.org](https://example.org/read/v10--17) here." in r["body"] and r["counts"]["linksRemoved"] == 0,
       "(5.2) control: a held address holding '--' is linked whole (%s)" % ascii(r["body"][-70:]))
@@ -1652,6 +1659,56 @@ check(r["body"].endswith("See %s here." % GONE) and r["links"]["removed"][0]["ur
 r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. See https://--harbor.example/x here.", [C(0)])
 check(r["body"].endswith("See %s here." % GONE) and r["links"]["removed"][0]["url"] == "https://--harbor.example/x",
       "(5.2) control: a '--' straight after the scheme is no cut either; the address goes whole (%s)" % ascii(r["body"][-70:]))
+
+print("links (fifth review): one double-hyphen rule with Find a Cite")
+# The rule, the same in find-cite.workflow.js (dashCut): a run of two or more hyphens ends an
+# address only when nothing but letters (or nothing) and closing punctuation follow it to the
+# address's end, and that end is uncertain, so no address cut there is linked and the run and the
+# words after it stay; any other run is part of the address. The same rows are in find-cite's
+# test_workflow.py. Each row: what follows 'See ', the text left when the run holds no address
+# (X for the placeholder), the shorter address before the first run (never linked when held), and
+# the whole address as written (linked when held exactly, unless the rule ends it earlier).
+DASH_ROWS = (
+    ("https://rules.example/bulletins/2020--17 now", "X now", "https://rules.example/bulletins/2020", "https://rules.example/bulletins/2020--17", True),
+    ("https://rules.example/v10--a1b2 now", "X now", "https://rules.example/v10", "https://rules.example/v10--a1b2", True),
+    ("https://rules.example/v10--draft now", "X--draft now", "https://rules.example/v10", "https://rules.example/v10--draft", True),
+    ("https://rules.example/bulletins/draft--final now", "X--final now", "https://rules.example/bulletins/draft", "https://rules.example/bulletins/draft--final", True),
+    ("https://court.example--only the dissent relied on it", "X--only the dissent relied on it", "https://court.example", "https://court.example--only", True),
+    ("https://court.example/brief--especially the dissent", "X--especially the dissent", "https://court.example/brief", "https://court.example/brief--especially", True),
+    ("https://court.example/brief-- the dissent", "X-- the dissent", "https://court.example/brief", "https://court.example/brief--", True),
+    ("https://court.example/brief--, the dissent", "X--, the dissent", "https://court.example/brief", "https://court.example/brief--", True),
+    ("https://court.example/brief--.", "X--.", "https://court.example/brief", "https://court.example/brief--", True),
+    ("https://xn--bcher-kva.example/brief now", "X now", None, "https://xn--bcher-kva.example/brief", True),
+    ("https://xn--bcher-kva.example--only the dissent", "X--only the dissent", "https://xn--bcher-kva.example", "https://xn--bcher-kva.example--only", True),
+    ("https://--harbor.example/x now", "X now", None, "https://--harbor.example/x", False),
+    ("https://court.example/brief---only the dissent", "X---only the dissent", "https://court.example/brief", "https://court.example/brief---only", True),
+    ("https://rules.example/2020---17 now", "X now", "https://rules.example/2020", "https://rules.example/2020---17", True),
+    ("https://court.example/brief--Especially the dissent", "X--Especially the dissent", "https://court.example/brief", "https://court.example/brief--Especially", True),
+    ("(https://rules.example/v10--draft) here", "(X--draft) here", "https://rules.example/v10", "https://rules.example/v10--draft", True),
+    ("(https://rules.example/v10--17) here", "(X) here", "https://rules.example/v10", "https://rules.example/v10--17", True),
+    ("www.court.example--only the dissent", "X--only the dissent", "http://www.court.example", "http://www.court.example--only", True),
+    ("www.rules.example/2020--17 now", "X now", "http://www.rules.example/2020", "http://www.rules.example/2020--17", True),
+    ("https://court.example/brief--élan of the dissent", "X--élan of the dissent", "https://court.example/brief", "https://court.example/brief--élan", True),
+    ("https://rules.example/2020--١٧ now", "X now", "https://rules.example/2020", "https://rules.example/2020--١٧", True),
+    ("https://rules.example/2020--17--only the dissent", "X--only the dissent", "https://rules.example/2020", "https://rules.example/2020--17", False),
+    ("https://rules.example/a--b/c now", "X now", "https://rules.example/a", "https://rules.example/a--b/c", True),
+    ("https://court.example/brief--only—the dissent", "X--only—the dissent", "https://court.example/brief", "https://court.example/brief--only", True),
+    ("https://court.example/brief.--only the dissent", "X.--only the dissent", "https://court.example/brief", "https://court.example/brief.--only", True),
+)
+LEAD = "*Case v1-0*, 100 U.S. 10 (1990), holds it. See "
+for written, left, shorter, whole, whole_links in DASH_ROWS:
+    r = spec(LEAD + written, [C(0)])
+    after = r["body"].split("holds it. See ", 1)[-1]
+    check(after == left.replace("X", GONE) and r["counts"]["linksRemoved"] == 1,
+          "(5.2t) %r, no address held: %r left (%s)" % (written, left, ascii(after)))
+    if shorter:
+        r = spec(LEAD + written, [C(0)], readUrls={"v1-0": shorter})
+        check(nums(r)[1] == 0 and not any(k.get("kind") == "link" for k in r["links"]["kept"]),
+              "(5.2t) %r, the shorter %s held: not linked (%s)" % (written, shorter, ascii(r["body"].split("holds it. See ", 1)[-1])))
+    r = spec(LEAD + written, [C(0)], readUrls={"v1-0": whole})
+    kept = [k["url"] for k in r["links"]["kept"] if k.get("kind") == "link"]
+    check(kept == ([whole] if whole_links else []),
+          "(5.2t) %r, %s held: %s (%s)" % (written, whole, "linked whole" if whole_links else "not linked", kept))
 
 print("links (fifth review): the year that counts is the citation's own")
 # A year in prose after the citation is no evidence of its date: the citation's date parenthetical
