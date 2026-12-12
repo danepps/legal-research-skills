@@ -135,7 +135,9 @@ with tempfile.TemporaryDirectory() as td:
         return json.loads(out), md
 
     def kinds(items):
-        return sorted((i["kind"], i.get("footnote") or i.get("location")) for i in items)
+        # (sixth review) a form item now carries its note in footnote as well as location; it is
+        # shown by its location, as before
+        return sorted((i["kind"], i.get("location") or i.get("footnote")) for i in items)
 
     ex, args = prep(td, "draft", NOTES)
     check(args["unitCount"] == 5 and len(args["caseCites"]) == 4 and len(args["formChecks"]["findings"]) == 2,
@@ -234,16 +236,23 @@ with tempfile.TemporaryDirectory() as td:
     # (second review of the merge) one finding seen at note 2 before and note 3 now does not show
     # that the draft was renumbered (the draft may repeat it at both): the fixed quotation is not
     # rechecked, never resolved at a guessed note
-    check(("quote", 2) in kinds(d["not_rechecked"]) and not d["resolved"] and kinds(d["still_open"]) == [("form", "n.3")],
-          "one shared finding moves nothing: the fixed quotation at old note 2 is not rechecked (%s / %s)" % (kinds(d["not_rechecked"]), kinds(d["still_open"])))
+    # (sixth review: changed) nor is the form complaint at old note 2 the one at note 3: a partial
+    # run never pairs across notes, and the form export's note (in `location`) is now read, so the
+    # old one is not rechecked and the note-3 one is new (this test had expected the pair)
+    check(("quote", 2) in kinds(d["not_rechecked"]) and ("form", "n.2") in kinds(d["not_rechecked"]) and not d["resolved"]
+          and not d["still_open"] and kinds(d["new"]) == [("form", "n.3")],
+          "one shared finding moves nothing: the fixed quotation and the form complaint at old note 2 are not rechecked (%s / %s)" % (kinds(d["not_rechecked"]), kinds(d["new"])))
     # two findings at old notes 2 and 4 now at 3 and 5, both moved by one: still no renumbering is
     # inferred (third review of the merge: a draft that repeats two complaints need not repeat them
     # in either report), so the fixed quotations at old notes 2 and 4, which this run did not read
     # under those numbers, are not rechecked
     part35 = run(args2, **footnotes_args(ex2, 3, 5))
     d, _ = diff(fi, part35["findingsExport"])
-    check(not d["resolved"] and {("quote", 2), ("quote", 4)} <= set(kinds(d["not_rechecked"])) and kinds(d["still_open"]) == [("form", "n.3"), ("form", "n.5")],
-          "two findings moved alike infer no renumbering: the fixed quotations at old notes 2 and 4 are not rechecked (%s / %s)" % (kinds(d["not_rechecked"]), kinds(d["still_open"])))
+    # (sixth review: changed, as above) the form complaints at old notes 2 and 4 are not rechecked,
+    # and the ones at 3 and 5 are new
+    check(not d["resolved"] and {("quote", 2), ("quote", 4), ("form", "n.2"), ("form", "n.4")} <= set(kinds(d["not_rechecked"]))
+          and not d["still_open"] and kinds(d["new"]) == [("form", "n.3"), ("form", "n.5")],
+          "two findings moved alike infer no renumbering: the fixed quotations and form complaints at old notes 2 and 4 are not rechecked (%s / %s)" % (kinds(d["not_rechecked"]), kinds(d["new"])))
     d, _ = diff(fi, run(args2)["findingsExport"])
     check(kinds(d["resolved"]) == [("quote", 1), ("quote", 2), ("quote", 3), ("quote", 4), ("quote", 6)] and not d["not_rechecked"],
           "a complete whole-draft re-run of the edited draft resolves every fixed quotation, as before")
