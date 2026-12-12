@@ -584,30 +584,126 @@ const parseDefs = (c) => {
 }
 // The links a Markdown text renders, in order, as gfmScan reads it (sixth review: the one reading
 // of what renders, which the crediting pass and the last pass use too): each { at, words, addr }.
-// words: the link's words as written, white space collapsed, or null for an autolink, a bare
-// address or an HTML anchor, which carry no words of their own and are compared by address
-// alone; addr: the whole destination as a reader decodes it, fragment included (not addrKey,
-// which drops the fragment: '#page=5' and '#page=22' are different links). Only what renders
-// counts: nothing in code, in an HTML comment, in a footnote nothing refers to or in a table cell
-// beyond the header's width. An image is not a link.
-const renderedLinks = (t) => {
+// words: the link's words as written, white space collapsed, or null for an autolink or a bare
+// address, which carry no words of their own and are compared by address alone; an HTML anchor's
+// words are what it shows (seventh review: they were null, so an edit could change them): the text
+// between it and its closing tag, tags taken out and character references decoded, white space
+// collapsed (null when it has no closing tag). addr: the whole destination as a reader decodes it,
+// fragment included (not addrKey, which drops the fragment: '#page=5' and '#page=22' are different
+// links). fn: the footnote the link stands in, if any. Only what renders counts: nothing in code,
+// in an HTML comment, in a footnote nothing refers to or in a table cell beyond the header's width.
+// An image is not a link.
+const renderedLinksOf = (sc) => {
   const out = []
-  for (const tk of gfmScan(String(t)).tokens) {
+  for (const tk of sc.tokens) {
     if (!tk.u.renders) continue
     const at = tk.u.at(tk.a)
+    const fn = tk.u.fn || null
     if (tk.kind === 'link') {
       const raw = tk.form === 'ref' ? tk.ref.dest : tk.dest
-      out.push({ at, words: tk.u.c.slice(tk.ls, tk.le).replace(/\s+/g, ' ').trim(), addr: decodeMd(destOf(raw)).trim() })
-    } else if (tk.kind === 'autolink') out.push({ at, words: null, addr: tk.email ? `mailto:${tk.email}` : tk.url })
-    else if (tk.kind === 'ext') out.push({ at, words: null, addr: tk.url })
+      out.push({ at, words: tk.u.c.slice(tk.ls, tk.le).replace(/\s+/g, ' ').trim(), addr: decodeMd(destOf(raw)).trim(), fn })
+    } else if (tk.kind === 'autolink') out.push({ at, words: null, addr: tk.email ? `mailto:${tk.email}` : tk.url, fn })
+    else if (tk.kind === 'ext') out.push({ at, words: null, addr: tk.url, fn })
     else if (tk.kind === 'tag' && tk.name === 'a') {
       const h = tk.attrs.find((x) => x.name === 'href')
-      if (h) out.push({ at, words: null, addr: decodeEnt(h.value).trim() })
+      const shown = tk.close ? decodeEnt(tk.u.c.slice(tk.b, tk.close.a).replace(/<[^<>]*>/g, '')).replace(/\s+/g, ' ').trim() : null
+      if (h) out.push({ at, words: shown, addr: decodeEnt(h.value).trim(), fn })
     }
   }
   return out
 }
+const renderedLinks = (t) => renderedLinksOf(gfmScan(String(t)))
+// A text's sentences (seventh review: for Finalize's footnote guard and for the author before a
+// link). A sentence ends at a period, question or exclamation mark (closing marks after it) after a
+// word of two lower-case letters or more, a digit or a closing mark, then space and a capital; not
+// after 'al', 'ed', 'cf', 'no', 'at', 'ct', 'cir' and the like (the rule sentenceEnds reads by), so
+// 'R. Hart' and 'Fern v. Pines' are not cut.
+const SENT_END = /[.!?]["”’)\]*_]*\s+(?=[[*_“"‘'(]*[A-Z])/g
+const sentencesOf = (p) => {
+  const out = []
+  let from = 0
+  for (const m of String(p).matchAll(SENT_END)) {
+    if (!/(?:[a-z]{2}|[)\d"”’])$/.test(p.slice(Math.max(0, m.index - 3), m.index)) || /\b(?:al|ed|eds|cf|ch|no|op|pt|at|ct|cir)$/i.test(p.slice(Math.max(0, m.index - 4), m.index))) continue
+    out.push(p.slice(from, m.index + 1))
+    from = m.index + m[0].length
+  }
+  out.push(p.slice(from))
+  return out.filter((x) => x.trim())
+}
 // </recount-links: helpers>
+
+// ---- Footnote references, for Finalize's guard (seventh review) ---------------------------------
+// The links in a memo are compared before and after each edit (linksKept), but a footnote's links
+// stay where its definition is while its markers move: swapping two markers in the body left every
+// link in place and put each holding on the other's authority. So the guard also reads, before and
+// after each edit, the rendered references to footnotes that hold a rendered link, in order: each
+// as its note's links (words and whole address, the note's 'sig') and the sentence before the
+// marker (from the last sentence end, footnote marker or start of its paragraph; read with links as
+// their words, markers and emphasis marks taken out). Two notes with the same links are one note
+// to the guard.
+const NOTE_MARK = /\[\^[^\]\s]+\]/g
+const notePlain = (s) => delinkText(String(s).replace(NOTE_MARK, ' ')).replace(/[*_`]/g, '').replace(/\s+/g, ' ')
+const wordSet = (s) => new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+// How alike two sentences are: the share of words they have in common (Dice's coefficient), 0 to 1.
+const alike = (A, B) => { if (!A.size || !B.size) return 0; let n = 0; for (const x of A) if (B.has(x)) n++; return (2 * n) / (A.size + B.size) }
+function noteRefsOf(sc, links) {
+  const sig = new Map()
+  for (const l of links) if (l.fn) { if (!sig.has(l.fn)) sig.set(l.fn, []); sig.get(l.fn).push([l.words, l.addr]) }
+  const out = []
+  const last = new Map() // unit -> the end of the last marker read in it
+  for (const r of sc.fnRefs) {
+    const from = last.has(r.u) ? last.get(r.u) : r.u.from
+    last.set(r.u, r.b)
+    if (!r.u.renders || !sig.has(r.label)) continue
+    const ss = sentencesOf(notePlain(r.u.c.slice(from, r.a)))
+    out.push({ at: r.u.at(r.a), end: r.u.at(r.b - 1) + 1, label: r.label, sig: JSON.stringify(sig.get(r.label)), ctx: wordSet(ss.length ? ss[ss.length - 1] : '') })
+  }
+  return out.sort((x, y) => x.at - y.at)
+}
+const FN_SWAP = 'the replacement changes which footnote a passage cites: keep each footnote marker with the sentence it supports'
+const FN_COUNT = 'the replacement adds or removes a reference to a footnote that holds a link: keep each footnote marker where it is'
+// The rule, for one edit (spans: the passages replaced, in the text before; nspans: where their
+// replacements stand in the text after):
+//  1. The references to linked notes, as a multiset of notes, are the same before and after: no
+//     reference to a linked note is added or removed (FN_COUNT).
+//  2. The references outside the passages point, in order, to the same notes (an edit to a
+//     definition's label cannot re-point a marker the edit did not touch) (FN_SWAP).
+//  3. Inside the passages, where the references keep their order, each is compared with its own
+//     reference before the edit: if its sentence is now more like another note's sentence, or
+//     another sentence of the passage, than its own (and at least half alike), the sentences moved
+//     around a marker left in place, or the marker moved to another sentence: refused (FN_SWAP).
+//     Rewording a sentence, fixing a typo in it or adding a sentence beside it passes.
+//  4. Where the references are reordered, the edit is a move only if each reference's sentence is
+//     at least half like the sentence before a marker of the same note in the passage, and more like
+//     it than like the sentence of any marker of another note (or as like as any other sentence of
+//     the passage). Otherwise a move cannot be told from a swap, and the edit is refused (FN_SWAP).
+const notesKept = (was, now, spans, nspans, oldText) => {
+  const key = (rs) => rs.map((r) => r.sig)
+  if (key(was).sort().join('\u0001') !== key(now).sort().join('\u0001')) return FN_COUNT
+  const inside = (r, sp) => sp.some(([a, b]) => r.at < b && r.end > a)
+  const inW = was.filter((r) => inside(r, spans))
+  const inN = now.filter((r) => inside(r, nspans))
+  if (key(was.filter((r) => !inside(r, spans))).join('\u0001') !== key(now.filter((r) => !inside(r, nspans))).join('\u0001')) return FN_SWAP
+  if (!inN.length) return null
+  // The sentences of the text around the passages before the edit (the rivals of step 3 and 4).
+  const near = spans.flatMap(([a, b]) => sentencesOf(notePlain(oldText.slice(Math.max(0, a - 400), Math.min(oldText.length, b + 400))))).map(wordSet)
+  if (key(inW).join('\u0001') === key(inN).join('\u0001')) {
+    for (let i = 0; i < inN.length; i++) {
+      const own = alike(inN[i].ctx, inW[i].ctx)
+      const rivals = [...inW.filter((y) => y.sig !== inN[i].sig).map((y) => y.ctx), ...near]
+      if (rivals.some((c) => { const s = alike(inN[i].ctx, c); return s >= 0.5 && s > own })) return FN_SWAP
+    }
+    return null
+  }
+  for (const x of inN) {
+    const same = inW.filter((y) => y.sig === x.sig).map((y) => alike(x.ctx, y.ctx))
+    const best = same.length ? Math.max(...same) : 0
+    if (best < 0.5) return FN_SWAP
+    if (inW.some((y) => y.sig !== x.sig && alike(x.ctx, y.ctx) >= best)) return FN_SWAP
+    if (near.some((c) => alike(x.ctx, c) > best)) return FN_SWAP
+  }
+  return null
+}
 
 // ---------------------------------------------------------------------------
 const PLAN_SCHEMA = {
@@ -1025,7 +1121,15 @@ const resolvedLinks = (t) => {
 // (matched as a multiset, order aside) have their address or words on another worded link of
 // now, which is the message's choice between re-pairing and dropping. Linear in the links (sixth
 // review: the message's search was quadratic).
-const linkMatch = (o, n) => o.addr === n.addr && (o.words === null || o.words === n.words)
+// A pin corrected inside a link's words, its address unchanged (seventh review: '[411 F.3d 40,
+// 44](url)' made '[411 F.3d 40, 45](url)' was refused as putting the address on other words): the
+// same link. A pin is the number (or range) after a reporter cite's first page and a comma, or after
+// 'at'; pinless masks each pin, so two words that differ only in their pins mask alike. A pin added
+// after a first page that had none masks alike too. The volume, reporter and first page are the
+// authority and are not masked: a change to any of them is still another link.
+const PIN = /(\b\d{1,4}\s+[A-Z][A-Za-z0-9.']*(?:\s+[A-Z0-9][A-Za-z0-9.']*){0,3}\s+\d{1,5})(?:,\s*\d{1,5}(?:\s*[-–]\s*\d{1,5})?)?(?=$|[\s,;.)\]])|(\bat\s+)\d{1,5}(?:\s*[-–]\s*\d{1,5})?(?=$|[\s,;.)\]])/g
+const pinless = (w) => String(w).replace(PIN, (m, cite, at) => (cite ? `${cite}, #` : `${at}#`))
+const linkMatch = (o, n) => o.addr === n.addr && (o.words === null || o.words === n.words || (n.words !== null && pinless(o.words) === pinless(n.words)))
 const linksKept = (was, now) => {
   let j = 0
   for (const n of now) if (j < was.length && linkMatch(was[j], n)) j++
@@ -1128,10 +1232,15 @@ function applyEdits(text, edits) {
     // from before its definition, the definition indented into code, the link put in backticks or
     // a comment) is refused, as is one that changes '#page=5' to '#page=22'. The raw-text reading
     // (resolvedLinks) must keep its links too: where the two readings differ, the edit is refused.
+    // Seventh review: and the references to footnotes that hold a link must point, in order, to the
+    // notes they pointed to (notesKept, above): no marker swapped, added or removed.
     let next = out
     for (let k = spans.length - 1; k >= 0; k--) next = next.slice(0, spans[k][0]) + reps[k] + next.slice(spans[k][1])
-    if (!seen || seen.text !== out) seen = { text: out, rendered: renderedLinks(out), raw: resolvedLinks(out) }
-    const now = { text: next, rendered: renderedLinks(next), raw: resolvedLinks(next) }
+    const nspans = []
+    for (let k = 0, shift = 0; k < spans.length; k++) { nspans.push([spans[k][0] + shift, spans[k][0] + shift + reps[k].length]); shift += reps[k].length - (spans[k][1] - spans[k][0]) }
+    const read = (t) => { const sc = gfmScan(String(t)); const rendered = renderedLinksOf(sc); return { text: t, rendered, raw: resolvedLinks(t), notes: noteRefsOf(sc, rendered) } }
+    if (!seen || seen.text !== out) seen = read(out)
+    const now = read(next)
     const kept = linksKept(seen.rendered, now.rendered)
     const keptRaw = kept.ok ? linksKept(seen.raw, now.raw) : kept
     if (!keptRaw.ok) {
@@ -1140,6 +1249,8 @@ function applyEdits(text, edits) {
         : "the replacement drops a link the passage holds: keep each link, with its words and its address, as it is")
       continue
     }
+    const noteWhy = notesKept(seen.notes, now.notes, spans, nspans, out)
+    if (noteWhy) { fail(noteWhy); continue }
     out = next
     seen = now
     applied++
@@ -2941,6 +3052,66 @@ const nameKeys = (c) => {
   for (const p of lead.split(/\s+v\.?\s+/)) { const n = norm(p); if (n.replace(/\s/g, '').length >= 4 && !GENERIC_PARTY.has(n)) out.push(n) }
   return [...new Set(out)].filter(Boolean)
 }
+// Editions (seventh review). The detector is broad on purpose: 'ed', 'edn', 'edition' or 'eds' as a
+// word, in any case, anywhere in the text read. Each place it fires is read as a whole, from the
+// comma, parenthesis or semicolon before it to the one after it, and the reading counts only if it
+// accounts for all of that: one ordinal (a number, '2d', '2nd', or a word, 'Second', 'third')
+// before 'ed.' is that edition; 'rev.' or 'revised' is the revised edition; format words alone
+// (paperback, hardcover, reprint, Kindle, e-book: not an edition) say nothing of the edition; names
+// before 'ed.,' or 'eds.' are editors, not an edition. After 'ed.' only a date may stand. Anything
+// else ('Student ed.', 'First American ed.', '2d ed. rev.', a bare 'ed.') is an edition stated but
+// not read: it matches only a listed edition in the identical words (case, punctuation and
+// 'ed.'/'edn.'/'edition' aside), never a number and never a work that states no edition.
+const ORDINAL_WORDS = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, sixteenth: 16, seventeenth: 17, eighteenth: 18, nineteenth: 19, twentieth: 20 }
+const FORMAT_WORDS = new Set(['paperback', 'pbk', 'hardcover', 'hardback', 'reprint', 'repr', 'kindle', 'ebook', 'e-book', 'electronic', 'digital'])
+const ED_DESIGNATORS = new Set(['student', 'students', 'anniversary', 'american', 'british', 'english', 'international', 'revised', 'abridged', 'unabridged', 'special', 'deluxe', 'illustrated', 'annotated', 'teacher', 'teachers', "teacher's", 'concise', 'pocket', 'library', 'new', 'updated', 'expanded', 'centennial', 'standard', 'classic', 'critical', 'complete', 'definitive', 'popular', 'school', 'college', 'abridgement', 'us', 'uk'])
+const ED_HIT = /(?<![\p{L}\p{N}])(ed|edn|edition|eds)(?![\p{L}\p{N}])\.?/giu
+const ordinalOf = (t) => { const m = t.match(/^(\d{1,3})(?:st|nd|rd|th|d)$/); return m ? Number(m[1]) : ORDINAL_WORDS[t] || 0 }
+const tokLc = (t) => t.toLowerCase().replace(/\.$/, '')
+const editorNames = (toks) => toks.length > 0 && toks.some((t) => /^\p{Lu}[\p{L}'’-]+\.?$/u.test(t))
+  && toks.every((t) => /^(?:\p{Lu}[\p{L}'’-]*\.?|(?:\p{Lu}\.)+|&|and|de|van|von|der|la|le|da|di|du|del)$/u.test(t) && !ordinalOf(tokLc(t)) && !ED_DESIGNATORS.has(tokLc(t)))
+const MONTHS_ALL = new Set('january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec'.split(' '))
+const dateOnly = (s) => s.split(/\s+/).filter(Boolean).every((t) => /^(?:1[5-9]|20)\d\d$/.test(t) || /^\d{1,2},?$/.test(t) || MONTHS_ALL.has(tokLc(t)))
+const edRead = (s0) => {
+  const s = String(s0)
+  const r = { nums: new Set(), rev: false, unread: new Set(), any: false }
+  for (const m of s.matchAll(ED_HIT)) {
+    r.any = true
+    const start = Math.max(s.lastIndexOf('(', m.index), s.lastIndexOf(',', m.index), s.lastIndexOf(';', m.index), s.lastIndexOf(')', m.index)) + 1
+    const hitEnd = m.index + m[0].length
+    const ends = [s.indexOf(',', hitEnd), s.indexOf(')', hitEnd), s.indexOf(';', hitEnd), s.indexOf('(', hitEnd)].filter((i) => i >= 0)
+    const segEnd = ends.length ? Math.min(...ends) : s.length
+    const toks = s.slice(start, m.index).trim().split(/\s+/).filter(Boolean)
+    const rest = s.slice(hitEnd, segEnd).trim()
+    const lt = toks.map(tokLc)
+    const word = m[1].toLowerCase()
+    const phrase = `${norm(s.slice(start, m.index))} ed`.trim()
+    if (word === 'eds') { if (!(editorNames(toks) && !rest)) r.unread.add(phrase); continue }
+    if (!dateOnly(rest)) { r.unread.add(norm(`${s.slice(start, m.index)} ed ${rest}`)); continue }
+    if (lt.length === 1 && ordinalOf(lt[0])) r.nums.add(String(ordinalOf(lt[0])))
+    else if (lt.length && lt.every((t) => FORMAT_WORDS.has(t))) continue
+    else if (lt.length === 1 && (lt[0] === 'rev' || lt[0] === 'revised')) r.rev = true
+    else if (s[segEnd] === ',' && !rest && editorNames(toks)) continue
+    else r.unread.add(phrase)
+  }
+  return r
+}
+const edStated = (r) => r.nums.size + (r.rev ? 1 : 0) + r.unread.size
+// Whether the memo's edition reading R fits a listed work's reading L (R stated): an unread
+// edition only the same unread words; a number the same number, or a work that states none; the
+// revised edition a work that states no number.
+const edMatch = (R, L) => {
+  if (R.unread.size) return !L.nums.size && !L.rev && L.unread.size === R.unread.size && [...R.unread].every((p) => L.unread.has(p))
+  if (L.unread.size) return false
+  if (R.nums.size) return !L.rev && (!L.nums.size || [...R.nums].some((n) => L.nums.has(n)))
+  return R.rev ? !L.nums.size : true
+}
+// What a work's citation gives after its title: where its edition and years are read.
+const editionTail = (c) => { const s = ownCite(c); return s.slice(s.lastIndexOf('*') + 1) }
+// The authors a work's citation names before its title (seventh review), each as its words: split
+// at commas, '&' and 'and', 'et al.' dropped.
+const namesIn = (s) => String(s).replace(/[*_]/g, '').replace(/,?\s+et\s+al\.?\s*$/i, '').split(/\s*,\s*(?:and\s+|&\s*)?|\s+&\s+|\s+and\s+/).map((p) => p.trim().split(/\s+/).filter(Boolean)).filter((p) => p.length)
+const authorNames = (c) => { const s = ownCite(c); const i = s.indexOf('*'); const pre = i > 0 ? s.slice(0, i) : ((plainTitle(s) || [])[1] || ''); return namesIn(pre.replace(/[\s,]+$/, '')) }
 // The edition and years a work's citation gives after its title (1.6.44 review): the edition
 // ("2d ed.") and the four-digit years inside its parentheses. Two editions of one title, or one
 // title in two years, are two authorities.
@@ -3791,7 +3962,7 @@ function inlineScan(u, defs, footnotes, code, fnRefs) {
       const le = pos
       const labelText = c.slice(ls, le)
       // A footnote marker with a definition is not a link (its "(...)" stays text).
-      if (!op.image && /^\^\S+$/.test(labelText) && footnotes.has(labelText.slice(1).toLowerCase())) { if (fnRefs) fnRefs.push({ label: labelText.slice(1).toLowerCase(), u }); pos++; continue }
+      if (!op.image && /^\^\S+$/.test(labelText) && footnotes.has(labelText.slice(1).toLowerCase())) { if (fnRefs) fnRefs.push({ label: labelText.slice(1).toLowerCase(), u, a: op.pos, b: pos + 1 }); pos++; continue }
       let tok = null
       if (c[pos + 1] === '(') {
         const r = parseInlineDest(c, pos + 2)
@@ -3818,13 +3989,26 @@ function inlineScan(u, defs, footnotes, code, fnRefs) {
   }
   // GFM's extended autolinks, in plain text only: www. and scheme:// first, then bare email.
   const plain = (a, b) => { for (let i = a; i < b; i++) if (mask[i]) return false; return true }
+  // GFM's trailing-punctuation rule. The parentheses are counted once and the counts kept as
+  // characters are given back (seventh review: recounting after each ')' was quadratic, as Find a
+  // Cite's addressCut was before b36d7f6); an entity at the end is found by reading back over its
+  // letters and digits, which are then given back too, so each character is read a bounded number
+  // of times.
   const trimTail = (s) => {
+    let end = s.length
+    let po = 0
+    let pc = 0
+    for (let i = 0; i < end; i++) { if (s[i] === '(') po++; else if (s[i] === ')') pc++ }
     for (;;) {
-      if (/[?!.,:*_~]$/.test(s)) { s = s.slice(0, -1); continue }
-      if (s.endsWith(')') && (s.match(/\(/g) || []).length < (s.match(/\)/g) || []).length) { s = s.slice(0, -1); continue }
-      const em = s.match(/&[A-Za-z0-9]+;$/)
-      if (em) { s = s.slice(0, -em[0].length); continue }
-      return s
+      const ch = s[end - 1]
+      if (end && '?!.,:*_~'.includes(ch)) { end--; continue }
+      if (ch === ')' && po < pc) { end--; pc--; continue }
+      if (ch === ';') {
+        let k = end - 2
+        while (k >= 0 && /[A-Za-z0-9]/.test(s[k])) k--
+        if (k < end - 2 && k >= 0 && s[k] === '&') { end = k; continue }
+      }
+      return s.slice(0, end)
     }
   }
   for (const m of c.matchAll(/(^|[\s*_~(])(www\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*[^\s<]*)|(^|[^A-Za-z0-9])([A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*[^\s<]*)/g)) {
@@ -3863,7 +4047,7 @@ function inlineScan(u, defs, footnotes, code, fnRefs) {
 // text decide nothing). A cite and a name that disagree decide nothing.
 const authIdx = tagged.map((t, i) => {
   const names = nameKeys(t.citation)
-  return { i, keys: new Set(srcKeys(t.citation)), names, cap: names[0] && (/\sv\s/.test(` ${names[0]} `) || /^(?:in re|ex parte|in the matter of|matter of)\s/.test(names[0])) ? names[0] : '', title: titleKey(t.citation), ed: editionOf(t.citation) }
+  return { i, keys: new Set(srcKeys(t.citation)), names, cap: names[0] && (/\sv\s/.test(` ${names[0]} `) || /^(?:in re|ex parte|in the matter of|matter of)\s/.test(names[0])) ? names[0] : '', title: titleKey(t.citation), ed: editionOf(t.citation), edr: edRead(editionTail(t.citation)), authors: authorNames(t.citation) }
 })
 // How many distinct listed authorities (duplicates of one source counted once) give each key.
 const sharedBy = (pick) => {
@@ -3877,22 +4061,26 @@ const sharedBy = (pick) => {
 }
 const NAME_N = sharedBy((a) => a.names)
 const TITLE_N = sharedBy((a) => (a.title ? [a.title] : []))
+const YEAR_G = /\b(?:1[5-9]|20)\d\d\b/g
+// Numbered editions in a normalised text (the body read for which authorities it cites, named
+// below, where punctuation is gone and edRead's segments cannot be found).
 const edsIn = (s) => [...new Set([...String(s).matchAll(/\b(\d+)\s*(?:st|nd|rd|th|d)\s+ed\b/gi)].map((m) => String(Number(m[1]))))]
 // Whether a text's edition and years fit a work: true, false, or null (the text gives neither).
-// dates, when given, is the citation's own date parenthetical (fifth review): its years decide.
-// Without one, years elsewhere in the text (prose after the citation) are no evidence of the
-// date: when none of them is the work's the answer is 'prose', which withholds credit and never
-// narrows a choice between works (it is not a 'false' that rules one work out); they never earn it.
-const YEAR_G = /\b(?:1[5-9]|20)\d\d\b/g
-const edFits = (a, text, dates) => {
-  const eds = edsIn(text)
+// R: the edition reading of the text (edRead, seventh review). dates, the citation's own date
+// parenthetical (fifth review): its years decide. Without one, years elsewhere in the text (prose
+// after the citation) are no evidence of the date: when none of them is the work's the answer is
+// 'prose', which withholds credit and never narrows a choice between works (it is not a 'false'
+// that rules one work out); they never earn it. Called without dates (named, below, reading the
+// words straight after a title in the body), the years in text are taken as the work's own.
+const edFits = (a, R, text, dates) => {
+  const stated = edStated(R) > 0
   const own = dates === undefined ? String(text).match(YEAR_G) || [] : String(dates).match(YEAR_G) || []
   const prose = dates === undefined ? [] : String(text).match(YEAR_G) || []
-  if (!eds.length && !own.length && !prose.length) return null
-  if (eds.length && a.ed.ed && !eds.includes(a.ed.ed)) return false
+  if (!stated && !own.length && !prose.length) return null
+  if (stated && !edMatch(R, a.edr)) return false
   if (own.length) return !(a.ed.years.length && !own.some((y) => a.ed.years.includes(y)))
   if (prose.length && a.ed.years.length && !prose.some((y) => a.ed.years.includes(y))) return 'prose'
-  return eds.length ? true : null
+  return stated ? true : null
 }
 // The citation's own date parenthetical in the words after a link (fifth review): the first
 // parenthetical there, when nothing but citation material (volume, reporter, pages, section,
@@ -3906,10 +4094,15 @@ const edFits = (a, text, dates) => {
 // which can withhold credit and never earns it.
 const MONTHS = new Set('january february march april may june july august september october november december sept'.split(' '))
 const EXPLAINS = /^\s*(?:discussing|discussed|noting|noted|holding|held|quoting|quoted|citing|cited|explaining|describing|finding|concluding|stating|observing|arguing|recognizing|addressing|applying|rejecting|adopting|reaffirming|construing|interpreting|criticizing|emphasizing|suggesting|see|cf|e\.g|as|on|in|at|for|by|from|after|before|since|during|about|regarding|concerning)(?![\p{L}])/iu
+// Seventh review: '(pre-2001 law)' was read as a date, its short words passing the four-letter
+// test. A date parenthetical holds no lower-case word of two letters or more other than date,
+// edition and format matter (a month, 'supp', 'ed', 'eds', 'edn', 'edition', 'rev', 'revised', an
+// ordinal word, a format word, an ordinal's ending, a particle of a name).
+const DATE_LC = new Set([...MONTHS_ALL, 'supp', 'ed', 'eds', 'edn', 'edition', 'rev', 'revised', 'st', 'nd', 'rd', 'th', 'book', 'and', 'de', 'la', 'le', 'van', 'von', 'der', 'du', 'del', 'di', 'da', ...Object.keys(ORDINAL_WORDS), ...FORMAT_WORDS])
 const ownDate = (p) => {
   const c = String(p).slice(1, -1)
   if (!/\b(?:1[5-9]|20)\d\d\b/.test(c) || EXPLAINS.test(c)) return false
-  for (const m of c.matchAll(/(?<!\p{L})\p{Ll}{4,}(?!\p{L})/gu)) if (!MONTHS.has(m[0]) && m[0] !== 'supp') return false
+  for (const m of c.matchAll(/(?<!\p{L})\p{Ll}[\p{L}]+(?!\p{L})/gu)) if (!DATE_LC.has(m[0])) return false
   return true
 }
 const datesOf = (w, after) => {
@@ -3937,6 +4130,48 @@ const captionIn = (w) => {
 const titleIn = (w) => norm(delinkText(w).replace(/[*_]/g, '').replace(SIGNAL_WORDS, '').split(/,\s|\s\(/)[0])
 // One source per group of listed duplicates.
 const distinctAuths = (set) => { const out = []; for (const i of set) if (!out.some((j) => sameAuthority(tagged[i].citation, tagged[j].citation))) out.push(i); return out }
+// The author slot before a link (seventh review: 'Robin Hart, [*The Law of Tides*](Arbor's address)
+// (2001)' was credited to Arbor, identification reading only the words and what follows them).
+// clauseBefore: the text of the link's unit from the last sentence end, ';', ':', bracket or
+// parenthesis before the link up to it, emphasis marks taken out. readAuthor: the detector fires
+// when that text, signals and leading punctuation aside, ends with a comma or a possessive ''s' and
+// holds a capitalised word that is not a sentence opener ('For example,' 'In her treatise,' do not
+// fire). The reader then reads it as names (capitalised words, initials, name particles) joined by
+// commas, '&' or 'and', with 'et al.' allowed: { names }. Anything else there ('As Robin Hart
+// explains,') is an author stated but not read: { unread: its words }, which matches only a work
+// whose author is written in exactly those words.
+const AUTHOR_OPENERS = new Set('for in as the a an this that these those thus here there similarly moreover however indeed accordingly further furthermore also but and or so then when while although because since if where which see cf compare accord contra generally on under after before with by from to of'.split(' '))
+const NAME_TOKEN = /^(?:\p{Lu}[\p{L}'’-]*\.?|(?:\p{Lu}\.)+)$/u
+const NAME_PARTICLE = new Set(['de', 'van', 'von', 'der', 'den', 'la', 'le', 'da', 'di', 'du', 'del', 'bin', 'ibn'])
+const clauseBefore = (c, a) => {
+  const s = String(c).slice(Math.max(0, a - 300), a)
+  const k = Math.max(s.lastIndexOf(';'), s.lastIndexOf(':'), s.lastIndexOf('('), s.lastIndexOf(')'), s.lastIndexOf('['), s.lastIndexOf(']')) + 1
+  const ss = sentencesOf(s.slice(k))
+  return (ss.length ? ss[ss.length - 1] : '').replace(/[*_]/g, '')
+}
+const readAuthor = (clause) => {
+  const t = String(clause).replace(/^[\s,;.]+/, '').replace(SIGNAL_WORDS, '').replace(/\s+/g, ' ').trim()
+  if (!/(?:,|['’]s)$/.test(t)) return null
+  const body = t.replace(/(?:,|['’]s)$/, '').trim()
+  if (!body.split(' ').some((x) => /^\p{Lu}/u.test(x) && !AUTHOR_OPENERS.has(x.toLowerCase().replace(/[.,]+$/, '')))) return null
+  const names = namesIn(body)
+  const ok = names.length && names.every((p) => p.length <= 6 && p.every((x) => NAME_TOKEN.test(x) || NAME_PARTICLE.has(x.toLowerCase())) && NAME_TOKEN.test(p[p.length - 1]))
+  return ok ? { names } : { unread: norm(body) }
+}
+// A stated name fits a listed one when their last words agree and, if the stated name has more
+// than one word, their first words begin with the same letter ('L. Arbor', 'Arbor', 'Lena Arbor').
+const nameFits = (st, cd) => {
+  const a = st.map(tokLc), b = cd.map(tokLc)
+  if (a[a.length - 1] !== b[b.length - 1]) return false
+  return a.length === 1 || a[0][0] === b[0][0]
+}
+// Whether the author read before a link is the work x's: every stated name one of its authors;
+// unread words only if they are its author's words exactly.
+const authorFits = (au, x) => {
+  if (au.unread !== undefined) return au.unread === authorOf(tagged[x].citation)
+  const cand = authIdx[x].authors
+  return cand.length > 0 && au.names.every((st) => cand.some((cd) => nameFits(st, cd)))
+}
 // Which listed authority a link names (third review: withheld unless positively established).
 // The link's words, read without emphasis and signals, must be in full a listed authority's
 // caption, a party name that is its short form, its title, or its citation; words that contain
@@ -3944,9 +4179,10 @@ const distinctAuths = (set) => { const out = []; for (const i of set) if (!out.s
 // with only Fern listed). The citation read with the words is the one that starts directly after
 // the link, with nothing but a comma or spaces between, or an edition parenthetical right after a
 // title; a parenthetical or other words in between mean no citation is read. Editions are read
-// wherever they stand. Returns { x }, { doubt } or { none, ks } (ks: the keys of the citation
-// after the words, for telling an address held for another source).
-const identify = (label, after0) => {
+// wherever they stand. before0, the clause before the link (clauseBefore): an author read there
+// that is not the work's withholds credit (seventh review). Returns { x }, { doubt } or { none, ks }
+// (ks: the keys of the citation after the words, for telling an address held for another source).
+const identify = (label, after0, before0) => {
   const w = noAddr(label)
   const L = norm(w.replace(/[*_]/g, '').replace(SIGNAL_WORDS, ''))
   const a0 = String(after0 || '')
@@ -3955,13 +4191,17 @@ const identify = (label, after0) => {
   // A parenthetical straight after the link that gives a year (fourth review: '(2021)', '(9th Cir.
   // 2006)') is read with the words, and only it.
   const yp = rest.match(/^\([^()\n]{0,200}\)/)
-  const after = /^(?:\d|§)/.test(rest) ? rest : (/^\([^()]*\bed\b\.?[^()]*\)/i.test(rest) ? rest : (yp && /\b(?:1[5-9]|20)\d\d\b/.test(yp[0]) ? yp[0] : ''))
+  const after = /^(?:\d|§)/.test(rest) ? rest : (/^\([^()]*(?<![\p{L}\p{N}])(?:ed|edn|edition|eds)(?![\p{L}\p{N}])[^()]*\)/iu.test(rest) ? rest : (yp && /\b(?:1[5-9]|20)\d\d\b/.test(yp[0]) ? yp[0] : ''))
   const ks = textKeys(after)
   const shorts = [...after.matchAll(SHORT_LOOSE)]
   const text = `${w} ${after}`
   if (!L) return { none: true, ks }
-  const eds = edsIn(text)
-  if (eds.length > 1) return { doubt: true }
+  // The edition the text states (seventh review: read by edRead, in the citation after the words,
+  // the parentheticals in the words, and the words after a title's emphasis or first comma). Two
+  // different editions decide nothing.
+  const wTail = /[*_]/.test(w) ? w.slice(Math.max(w.lastIndexOf('*'), w.lastIndexOf('_')) + 1) : (w.indexOf(', ') >= 0 ? w.slice(w.indexOf(', ')) : '')
+  const R = edRead([after, ...(w.match(/\([^()\n]{0,200}\)/g) || []), wTail].join(' ; '))
+  if (edStated(R) > 1) return { doubt: true }
   // The words as a citation: their keys (or short form) name the authority.
   const wKeys = textKeys(w)
   const wShorts = [...w.matchAll(SHORT_LOOSE)]
@@ -3978,11 +4218,11 @@ const identify = (label, after0) => {
   // Editions and years decide between works that share a title, and rule out a work (a case too,
   // fourth review: '(9th Cir. 2006)' after Fern of 2005) they contradict.
   const dates = datesOf(w, after)
-  if (cands.some((i) => edFits(authIdx[i], text, dates) === 'prose')) return { doubt: true }
-  const fit = cands.filter((i) => edFits(authIdx[i], text, dates) !== false)
+  if (cands.some((i) => edFits(authIdx[i], R, text, dates) === 'prose')) return { doubt: true }
+  const fit = cands.filter((i) => edFits(authIdx[i], R, text, dates) !== false)
   if (cands.length && !fit.length) return { doubt: true }
   if (fit.length > 1 && fit.every((i) => authIdx[i].title)) {
-    const sure = fit.filter((i) => edFits(authIdx[i], text, dates) === true)
+    const sure = fit.filter((i) => edFits(authIdx[i], R, text, dates) === true)
     if (distinctAuths(sure).length !== 1) return { doubt: true }
     cands = distinctAuths(sure)
   } else cands = fit
@@ -4000,15 +4240,19 @@ const identify = (label, after0) => {
   const shortNot = (ms, i) => ms.some((m) => { const b = shortAuth(m[1], m[2].toLowerCase().replace(/[^a-z0-9]/g, ''), Number(m[3])); return b === null || !same(b, i) })
   const vetoed = (i) => (capW && authIdx[i].cap !== capW) || /[([]\s*(?:quoting|citing|quoted in|cited in)\b/i.test(w)
     || wKeys.some((k) => !authIdx[i].keys.has(k) && authIdx.some((b) => b.keys.has(k) && !same(b.i, i))) || shortNot(wShorts, i) || shortNot(shorts, i)
+  // An author written before the link (seventh review) that is not the work's withholds credit for
+  // a work cited by title; it never chooses one.
+  const au = before0 ? readAuthor(before0) : null
+  const authorNot = (i) => !!au && !!authIdx[i].title && !authorFits(au, i)
   // Words that are in full the short form of several listed authorities: the citation after them
   // may settle which ('Pines, 412 F.3d at 52').
   if (cands.length > 1) {
     const by = cands.filter((i) => [...byCite].some((j) => same(i, j)))
-    if (distinctAuths(by).length !== 1 || vetoed(by[0])) return { doubt: true }
+    if (distinctAuths(by).length !== 1 || vetoed(by[0]) || authorNot(by[0])) return { doubt: true }
     return { x: by[0] }
   }
   const x = cands[0]
-  if (vetoed(x)) return { doubt: true }
+  if (vetoed(x) || authorNot(x)) return { doubt: true }
   if (byCite.size && ![...byCite].some((i) => sameAuthority(tagged[i].citation, tagged[x].citation))) return { doubt: true }
   if (ks.length && !byCite.size) return { doubt: true } // a citation after the words that no listed authority gives
   // A name that is only a party name counts only when no other listed authority shares it.
@@ -4045,11 +4289,11 @@ const ctxAfter = (str, end) => {
 // How one kept address stands: tied to an authority, 'other' (its words and the citation after
 // them name a listed source the run does not hold it for, or a cite the address's own sources do
 // not have), or untied (anything else: no listed authority named, or the words leave a doubt).
-const tieAddress = (key, label, after, how) => {
+const tieAddress = (key, label, after, how, before) => {
   const heldAuths = new Set(authIdx.filter((a) => heldKeysOf[a.i].has(key)).map((a) => a.i))
   const entries = heldList.filter((e) => e.key === key && e.citation)
   const heldForSome = entries.length > 0 || heldAuths.size > 0
-  const r = identify(label, after)
+  const r = identify(label, after, before)
   if (r.x !== undefined) {
     const tie = authIdx.filter((a) => heldAuths.has(a.i) && sameAuthority(tagged[a.i].citation, tagged[r.x].citation)).map((a) => a.i)
     if (tie.length) return { tie }
@@ -4181,7 +4425,7 @@ const decideRaw = (tok, sc, s) => {
       return { keep: true, phase: 1, kept: { kind: 'image', url: a.url, words: wordsOf(label) } }
     }
     if (u.kind === 'heading') return { phase: 1, edits: reduce(), rec: null } // the app takes the memo's title from its first heading
-    const d = tieAddress(a.key, label, ctxAfter(c, tok.b), a.how)
+    const d = tieAddress(a.key, label, ctxAfter(c, tok.b), a.how, clauseBefore(c, tok.a))
     if (d.other) return { phase: 1, edits: reduce(), rec: ['other', { url: k.d, words: oneLine(wordsOf(label), 80) || before(tok.a) }] }
     const t = canon(a.url)
     const kept = { kind: 'link', url: a.url, words: wordsOf(ADDRESS_LABEL(label) ? hostOf(a.url) : label), how: a.how, tie: d.tie || null, key: a.key }
@@ -4299,9 +4543,15 @@ const textAddresses = (sc) => {
     }
     if (out.some((x) => x.u === u)) continue
     for (const m of c.matchAll(new RegExp(ADDR_SRC, 'gi'))) {
-      let v = m[2]
-      let tail = ''
-      while (v && (/[.,;:!?'"*_~”’]$/.test(v) || (v.endsWith(')') && (v.match(/\(/g) || []).length < (v.match(/\)/g) || []).length))) { tail = v.slice(-1) + tail; v = v.slice(0, -1) }
+      // Trailing punctuation and unmatched ')' given back, the parentheses counted once (seventh
+      // review: as trimTail, recounting after each ')' was quadratic in a run of closers).
+      const m2 = m[2] || ''
+      let end = m2.length
+      let po = 0
+      let pc = 0
+      for (let i = 0; i < end; i++) { if (m2[i] === '(') po++; else if (m2[i] === ')') pc++ }
+      while (end && ('.,;:!?\'"*_~”’'.includes(m2[end - 1]) || (m2[end - 1] === ')' && po < pc))) { if (m2[end - 1] === ')') pc--; end-- }
+      const v = m2.slice(0, end)
       const a = m.index + m[1].length
       if (!v || !free(a, a + v.length)) continue
       if (heldAddress(/^www\./i.test(v) ? `http://${v}` : v)) continue
@@ -4557,7 +4807,8 @@ const named = (t, i) => {
     if (TITLE_N(tk) <= 1) return true
     const au = authorOf(t.citation)
     for (let at = bodyNorm.indexOf(` ${tk} `); at >= 0; at = bodyNorm.indexOf(` ${tk} `, at + 1)) {
-      const fit = edFits(authIdx[i], bodyNorm.slice(at + tk.length + 1, at + tk.length + 31))
+      const near = bodyNorm.slice(at + tk.length + 1, at + tk.length + 31)
+      const fit = edFits(authIdx[i], { nums: new Set(edsIn(near)), rev: false, unread: new Set() }, near)
       if (fit === true || (fit === null && au && bodyNorm.slice(Math.max(0, at - 60), at + 1).includes(` ${au} `))) return true
     }
     return false
@@ -4608,9 +4859,12 @@ const nUnlisted = unlisted.size
 const localPath = (u) => /^(?:\/|~\/|file:|[A-Za-z]:[\\/])/.test(String(u || '').trim())
 const knownOf = (t) => [...surveyed, ...pool, ...readFindings, ...gapFindings].filter((c) => c && c.citation && sameAuthority(c.citation, t.citation))
 const linkRows = linkAuthorities.map((t) => {
-  const hs = heldFor(t)
   const linked = linksTied.some((l) => l.auths.some((i) => tagged[i] === t || sameAuthority(tagged[i].citation, t.citation)))
-  if (linked) return { t, linked: true }
+  return linked ? { t, linked: true } : unlinkedRowOf(t)
+})
+// The block's 'Not linked' row for an authority: why the run has no link for it.
+function unlinkedRowOf(t) {
+  const hs = heldFor(t)
   const citation = noAddr(oneLine(delinkText(t.citation), 300))
   if (hs.length) return { t, linked: false, citation, reason: 'not-used', url: hs.sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier])[0].url }
   // A confirmed U.S. Reports cite: the run holds its Caselaw Access Project page (1.6.44 review).
@@ -4619,7 +4873,7 @@ const linkRows = linkAuthorities.map((t) => {
   if (known.some((c) => localPath(c.url)) || localPath(t.url)) return { t, linked: false, citation, reason: 'local-file', url: '' }
   if (known.some((c) => c.zoteroKey)) return { t, linked: false, citation, reason: 'zotero-only', url: '' }
   return { t, linked: false, citation, reason: 'no-address', url: '' }
-})
+}
 const nCited = linkRows.length
 const nLinked = linkRows.filter((r) => r.linked).length
 const unlinkedRows = linkRows.filter((r) => !r.linked)
@@ -4636,6 +4890,26 @@ const REASON_WORDS = {
 // bracketed word in it a link.
 const blockText = (s) => noAddr(s).replace(/([[\]<>])/g, '\\$1')
 const codeOf = (u) => { const s = String(u).replace(/[\s\u0000-\u001f\u007f]+/g, '').slice(0, 300); const run = Math.max(0, ...(s.match(/`+/g) || []).map((x) => x.length)); const f = '`'.repeat(run + 1); return run ? `${f} ${s} ${f}` : `${f}${s}${f}` }
+// Whether a row of a block an earlier recount wrote is one the block could write for this run
+// (seventh review, for recount_links.mjs: a row was accepted by its shape, so a bullet holding any
+// backticked text was taken for a row and dropped with the old block). A 'Not linked' row must be
+// the row of one of the run's authorities, word for word; an address row must hold, as the block
+// writes it, an address: for the lists of links taken out as held for another source and of links
+// kept untied ('on'), one the run holds; for the list of addresses taken out ('after'), one it
+// does not. The words after an address row (what the link was on, or what stood before it) are the
+// memo's as it was then and are not compared.
+const blockRowOk = (kind, line) => {
+  if (kind === 'not-linked') return tagged.some((t) => { const r = unlinkedRowOf(t); return line === `- ${blockText(r.citation)}: ${REASON_WORDS[r.reason](r)}` })
+  const m = String(line).match(/^- (`+)(.*?)\1(?:$| \((on|after): .*\)$)/)
+  if (!m || (m[3] && m[3] !== (kind === 'after' ? 'after' : 'on'))) return false
+  const s = m[1].length > 1 ? m[2].replace(/^ /, '').replace(/ $/, '') : m[2]
+  if (!s || codeOf(s) !== m[1] + m[2] + m[1]) return false
+  const k = rdestDecoded(s)
+  const www = k.kind !== 'address' && /^www\./i.test(s)
+  if (k.kind !== 'address' && !www) return false
+  const h = heldAddress(www ? `http://${s}` : k.url)
+  return kind === 'after' ? !h : !!h
+}
 // Where the addresses of the links kept in the text came from (only what is true of them).
 const keptInText = keptText.length
 const vouch = keptInText ? `Each link kept in the text has an address that an agent of this run reported when it searched for, looked up or opened a source${keptHow.has('cap') ? ", or is the Caselaw Access Project page of a U.S. Reports citation a checker of this run confirmed" : ''}${keptHow.has('question') ? ', or was given in the question' : ''}` : ''
