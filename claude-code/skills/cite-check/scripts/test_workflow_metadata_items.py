@@ -293,7 +293,8 @@ with tempfile.TemporaryDirectory() as td:
     vcov = r["coverage"]["metadata"]
     # (second review) one entry per occurrence the verify pass judged: source, footnote and pin
     # (third review) and the quotation's hash, the same one the verify-pass item carries
-    check(vcov.get("verified") == [{"source": v.get("sourceKey"), "footnote": 1, "pin": v.get("pin"), "quoteHash": v.get("quoteHash")}]
+    # (fifth review) and what was judged: the stub's pinJudgment, confirmed
+    check(vcov.get("verified") == [{"source": v.get("sourceKey"), "footnote": 1, "pin": v.get("pin"), "quoteHash": v.get("quoteHash"), "judgment": "confirmed"}]
           and bool(v.get("pin")) and bool(v.get("quoteHash")),
           "11: metadata.verified is note 1's quotation alone, with its pin and quotation hash (%s)" % vcov.get("verified"))
     check(vcov.get("all") is True, "11: and metadata.all is true on this run (%s)" % vcov.get("all"))
@@ -355,8 +356,10 @@ with tempfile.TemporaryDirectory() as td:
             raise SystemExit("harness failed for %s" % tag)
         return json.loads(p.stdout.strip().splitlines()[-1])
 
-    JUDGED = {1: {"pinciteFinding": "pin confirmed at 105"}, 2: {"pinciteFinding": "pin confirmed at 106"},
-              20: {"verdict": "pincite_off", "pinciteFinding": "pincite 804 is past the article's last page"}}
+    # (fifth review) a judged pin is the structured pinJudgment field, not the words of pinciteFinding
+    JUDGED = {1: {"pinciteFinding": "pin confirmed at 105", "pinJudgment": "confirmed"},
+              2: {"pinciteFinding": "pin confirmed at 106", "pinJudgment": "confirmed"},
+              20: {"verdict": "pincite_off", "pinciteFinding": "pincite 804 is past the article's last page", "pinJudgment": "elsewhere"}}
     a = arbor("batch", verdicts=JUDGED)
     vi = [i for i in a["allItems"] if i["kind"] in ("metadata", "metadata-confirm") and i.get("pass") == "verify"]
     ver = a["coverage"]["metadata"].get("verified") or []
@@ -439,14 +442,18 @@ with tempfile.TemporaryDirectory() as td:
                   "n/a", "See above.", "Pin 105 not confirmed.", "Not verifiable from the copy held; the quote is at 105 in another edition, unverified."]
     JUDGED_WORDS = ["pin confirmed at 105", "quote sits at 107, cited 105", "Pin 105 verified.", "The quotation appears at page 105.",
                     "pincite 105 is past the article's last page"]
+    # (fifth review) the words no longer decide: a judged pin carries pinJudgment, and a pin finding
+    # that says the pin was not judged comes with no judgment (or not_judged)
     for s in NOT_JUDGED + JUDGED_WORDS:
-        res = arbor("pin-%d" % (abs(hash(s)) % 10 ** 8), verdicts={1: {"pinciteFinding": s}, 2: JUDGED[2], 20: JUDGED[20]})
+        jd = {"pinJudgment": "confirmed" if "sits at" not in s and "past" not in s else "elsewhere"} if s in JUDGED_WORDS else {}
+        res = arbor("pin-%d" % (abs(hash(s)) % 10 ** 8), verdicts={1: dict({"pinciteFinding": s}, **jd), 2: JUDGED[2], 20: JUDGED[20]})
         notes = sorted(e["footnote"] for e in res["coverage"]["metadata"].get("verified") or [])
         want = [1, 2, 20] if s in JUDGED_WORDS else [2, 20]
         check(notes == want, "13: pin finding %r: %s (%s)" % (s, "an entry" if 1 in want else "no entry", notes))
 
     print("a pin complaint is resolved by the same evidence in either list (fourth review)")
-    PO = {1: {"verdict": "pincite_off", "pinciteFinding": "quote sits at 107, cited 105"}, 2: {"verdict": "misattributed", "pinciteFinding": "pin confirmed at 106"}, 20: JUDGED[20]}
+    PO = {1: {"verdict": "pincite_off", "pinciteFinding": "quote sits at 107, cited 105", "pinJudgment": "elsewhere", "pinFoundAt": "107"},
+          2: {"verdict": "misattributed", "pinciteFinding": "pin confirmed at 106", "pinJudgment": "confirmed"}, 20: JUDGED[20]}
     po = arbor("pincite-off", verdicts=PO, lines=())
     qi = [i for i in po["allItems"] if i["kind"] == "quote" and i.get("verdict") == "pincite_off" and i.get("footnote") == 1]
     oq = [i for i in po["allItems"] if i["kind"] == "quote" and i.get("footnote") == 2]
@@ -475,6 +482,59 @@ with tempfile.TemporaryDirectory() as td:
     check(hash_of("hlist", "See pages 105, 107 of the record.") != hash_of("hrange", "See pages 105–107 of the record."),
           "13: '105, 107' and '105–107' are different quotations")
     check(hash_of("hcase", "the fee is 1.5 percent") == h15, "13: case and closing punctuation still do not matter")
+
+    # 14 (Codex fifth review, 2026-12-12)
+    print("the pin judgment is a structured field; free text never makes a verified entry (fifth review)")
+    with open(WORKFLOW, encoding="utf-8") as f_:
+        WF = f_.read()
+    check("pinJudgment: { type: 'string', enum: PIN_JUDGMENTS" in WF and "const PIN_JUDGMENTS = ['confirmed', 'elsewhere', 'not_judged']" in WF
+          and "pinFoundAt:" in WF, "14: the verify schema has pinJudgment (confirmed / elsewhere / not_judged) and pinFoundAt")
+    rp = a.get("verifyPrompts") or []
+    check(bool(rp) and all("pinJudgment" in p_ for p_ in rp), "14: every verify prompt tells the agent to set pinJudgment (%d prompts)" % len(rp))
+    entry = lambda res, n: {e["footnote"]: e for e in res["coverage"]["metadata"].get("verified") or []}.get(n)
+    # the review's three explicit negations, an affirmative sentence without the field, and the two
+    # minor affirmative wordings: the field alone decides
+    FREE = ["I did not independently confirm the pinpoint.", "I can’t confirm the cited page.",
+            "The quotation is verified, but the reporter pagination needs checking.", "pin confirmed at 105",
+            "Pin 105 verified.", "The printed page matches the cited pinpoint",
+            "The passage is on page 105 of the HTML scan with printed pagination"]
+    for s in FREE:
+        res = arbor("free-%d" % (abs(hash(s)) % 10 ** 8), verdicts={1: {"pinciteFinding": s}, 2: JUDGED[2], 20: JUDGED[20]})
+        check(entry(res, 1) is None, "14: pin finding %r without pinJudgment: no entry" % s)
+        res = arbor("free-nj-%d" % (abs(hash(s)) % 10 ** 8), verdicts={1: {"pinciteFinding": s, "pinJudgment": "not_judged"}, 2: JUDGED[2], 20: JUDGED[20]})
+        check(entry(res, 1) is None, "14: pin finding %r with pinJudgment not_judged: no entry" % s)
+    for s in ("The printed page matches the cited pinpoint", "The passage is on page 105 of the HTML scan with printed pagination", ""):
+        res = arbor("conf-%d" % (abs(hash(s)) % 10 ** 8), verdicts={1: {"pinciteFinding": s, "pinJudgment": "confirmed"}, 2: JUDGED[2], 20: JUDGED[20]})
+        e1 = entry(res, 1) or {}
+        check(e1.get("judgment") == "confirmed" and e1.get("pin") == "105", "14: pin finding %r with pinJudgment confirmed: an entry judged confirmed (%s)" % (s, e1))
+    el = arbor("elsewhere", verdicts={1: {"verdict": "pincite_off", "pinciteFinding": "quote sits at 107, cited 105", "pinJudgment": "elsewhere", "pinFoundAt": "107"},
+                                      2: JUDGED[2], 20: JUDGED[20]})
+    e1 = entry(el, 1) or {}
+    check(e1.get("judgment") == "elsewhere" and e1.get("foundAt") == "107", "14: pincite_off with pinJudgment elsewhere: an entry judged elsewhere, found at 107 (%s)" % e1)
+    for name, v in (("pincite_off marked confirmed", {"verdict": "pincite_off", "pinJudgment": "confirmed"}),
+                    ("an unknown value", {"pinJudgment": "yes"}), ("a non-string value", {"pinJudgment": True})):
+        res = arbor("odd-%s" % abs(hash(name)), verdicts={1: v, 2: JUDGED[2], 20: JUDGED[20]})
+        check(entry(res, 1) is None, "14: %s: no entry (%s)" % (name, entry(res, 1)))
+    # every occurrence the run extracted is exported, judged or not, for the uniqueness rule
+    occ = a["coverage"]["metadata"].get("occurrences")
+    check(isinstance(occ, list) and sorted((o["footnote"], o["pin"]) for o in occ) == [(1, "105"), (2, "106"), (20, "804")]
+          and all(o.get("source") and o.get("quoteHash") for o in occ),
+          "14: coverage.metadata.occurrences lists every quotation the run extracted (%s)" % occ)
+
+    print("quoted words of any length name the quotation (fifth review)")
+    tied = lambda tag, line: [(i.get("footnote"), i.get("pin")) for i in vitems(arbor(tag, verdicts=JUDGED, lines=(line + " [source: https://journal.example/arbor]",)))]
+    for tag, line, want in (
+            ("q3", "The words “bell rings twice” actually appear at page 105.", [(2, "106")]),
+            ("q3s", 'The words "bell rings twice" actually appear at page 105.', [(2, "106")]),
+            ("q1w", "The word “twice” is not in the source at 105.", [(2, "106")]),
+            ("q2w", "Page 804 has “tide turns” instead.", [(2, "106")]),
+            ("qfirst", "“The harbor closes” is at 804, not where cited.", [(1, "105")]),
+            ("qnone", "The source reads “harbour”, at page 105.", [(1, "105")]),
+            ("qtwo", "The words “dusk” and “sounds” are both at page 105.", [(None, None)]),
+            ("qmany", "The words “the bell” are at page 105.", [(1, "105")]),
+            ("qmany804", "The words “the bell” are at page 804.", [(None, None)])):
+        got = tied(tag, line)
+        check(got == want, "14: %r tied to %s (%s)" % (line, want, got))
 
 print("%d failure(s)" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)
