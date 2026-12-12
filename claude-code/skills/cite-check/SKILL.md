@@ -460,12 +460,13 @@ splitter doesn't recognise — those instances still ship in the ledger (as `unc
 holds the two arrays the workflow takes (`instances`, `secondary`).
 
 `extract_cites.py` prints a summary (footnote_count, body/footnote quote counts, unique_case_cite_count,
-supra_problem_candidates, plus `form_findings` / `form_short_form` / `form_typeface` /
+supra_problem_candidates, `supra_refs` / `supra_refs_unread` (every supra reference found, and
+those the check could not read), plus `form_findings` / `form_short_form` / `form_typeface` /
 `formatting_available` / `case_name_candidates` from the form layer, and for a `.docx`
 `symbols_with_ordinary_space` / `symbols_with_ordinary_space_in_fields`, the § and ¶ counts). `prepare_units.py` prints
 unit_count / case_cites / supra_problems / unit_notes (the id → footnote list the workflow takes as
 `unitNotes`). Read `extract.json` to pull the arrays the workflow needs:
-`unique_case_cites`, `supra_problem_candidates`, and the whole `form_checks` block.
+`unique_case_cites`, `supra_problem_candidates`, `supra_refs`, and the whole `form_checks` block.
 
 `formatting_available: false` means a markdown/plain-text draft — short forms still run, typeface
 does not; say so at deliver time. If `formatting_unaligned_footnotes` appears, that many footnotes
@@ -769,7 +770,8 @@ support, findings, spend, … }`.
   text after them, so a tracked replacement never makes the old words look gone; Markdown is read
   with its inline markup taken away by the same function the extractor uses (`md_render.py`,
   tested against Pandoc): emphasis, code spans, backslash escapes, link and image words without
-  the address (an address may hold parentheses or angle brackets), reference definitions,
+  the address (an address may hold one level of balanced parentheses, or be in angle brackets),
+  reference definitions,
   footnote markers, HTML tags and comments, and character entities such as `&nbsp;` as their
   characters; raw HTML blocks, tables and other block structure are not interpreted) and this
   run reported nothing of its key. What must be gone: for a quotation, the quoted words and its
