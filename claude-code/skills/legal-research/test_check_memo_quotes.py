@@ -1738,6 +1738,165 @@ NS2 = [{"citation": "North Harbor Survey", "url": "https://harbor.example/n", "f
 out, rows = run_linked(HQ1 + "[^1]: [North].\n\n---\n[North]: https://harbor.example/n\n", NS2, {"north.txt": HOLDS})
 check(ok7(rows.get("n.1", {})), "B2: a definition right after a thematic break gives the note its source (%s)" % (st(rows),))
 
+print("Codex fifth review (682f1d1): docket entries, abbreviated possessive briefs, Id. in reading order, partial titles, tables, scale")
+# 2026-12-12. Every name and text is invented. HW's words are only in the file the probe says should not be used.
+# R5-1. A docket entry the note states is part of the paper: a different entry is a different paper,
+# in any spelling, before or after the court's parenthetical; an attachment is not its entry
+MD = "Motion to Dismiss, Alder v. Vale, No. 1:22-cv-00008 (D. Me. 2023), ECF No. 21"
+for note in ("Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-00008 (D. Me. 2023), ECF No. 45",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), Dkt. 45",
+             "Mot. to Dismiss at 7, *Alder v. Vale*, No. 1:22-cv-8, Docket No. 45 (D. Me. 2023)",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023) (ECF No. 45)",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), Doc. 21-2",
+             "Mot. to Dismiss, ECF No. 45, at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)"):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": MD, "file": "m.txt"}], {"m.txt": HOLDS})
+    check(nok(rows.get("n.1", {})) and rows["n.1"].get("status") == "no_source", "R5-1: '...%s' is not the motion kept as ECF No. 21 (%s)" % (note[-40:], st(rows)))
+for note in ("Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-00008 (D. Me. 2023), ECF No. 21",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), Dkt. 21",
+             "Mot. to Dismiss at 7, *Alder v. Vale*, No. 1:22-cv-8, D.E. 21 (D. Me. 2023)",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023) (Doc. No. 021)",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)"):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": MD, "file": "m.txt"}], {"m.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})), "R5-1: '...%s' takes the motion kept as ECF No. 21 (%s)" % (note[-40:], st(rows)))
+# the one-sided choice: a note that states an entry the copy does not state takes no copy
+out, rows = run_manifest(HQ1 + "[^1]: Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 21.\n",
+                         [{"citation": "Motion to Dismiss, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)", "file": "m.txt"}], {"m.txt": HOLDS})
+check(rows.get("n.1", {}).get("status") == "no_source", "R5-1: a note's ECF No. 21 against a copy that states no entry: no source (%s)" % (st(rows),))
+check(cmq.docket_entries("Order, Alder v. Vale, No. 22-1 (D. Me. 2023) (quoting Mot. to Dismiss, ECF No. 45), ECF No. 30") == frozenset({"30"})
+      and cmq.docket_entries("ECF No. 0045-02, Alder v. Vale") == frozenset({"45-2"}) and cmq.docket_entries("Order, Alder v. Vale, No. 22-1") == frozenset(),
+      "R5-1: docket_entries: an entry in a quoting parenthetical is another paper's; zeros do not count; an attachment is kept")
+check(cmq.filed_ident("Mot. at 7, Alder v. Vale, No. 22-1 (ECF No. 45) (D. Me. 2023)")[2] == cmq.filed_ident("Motion, Alder v. Vale, No. 22-1 (D. Me. 2023)")[2],
+      "R5-1: an entry's parenthetical is not the court's date")
+# docket numbers of any length are read, never refused (int() raised past 4,300 digits on Python 3.11+)
+_lim = getattr(sys, "set_int_max_str_digits", None)
+if _lim:
+    _lim(640)
+try:
+    _ok = cmq.docket_norm("22-" + "0" * 3 + "7" * 4400).startswith("22-777") and cmq.docket_norm("1:22-CV-00008") == "1:22-cv-8"
+    cmq.parse_memo('A "x y z."[^1]\n\n[^1]: Order, Vale v. Alder, No. 22-' + "7" * 4400 + ".\n")
+    cmq.parse_memo('A "x y z."[^1]\n\n[^1]: Order, Vale v. Alder, ECF No. ' + "7" * 4400 + ".\n")
+except ValueError as e:
+    _ok = "ValueError: %s" % str(e)[:40]
+finally:
+    if _lim:
+        _lim(4300)
+check(_ok is True, "R5-1: a docket number of 4,400 digits is read, not refused (%s)" % (_ok,))
+# R5-2. An abbreviated possessive is a party: the brief is a filed paper, never the opinion
+for t in ("Pet’r’s Br. in Alder v. Vale, 411 F.3d 40 (2005)", "Pet'r's Br. in Alder v. Vale, 411 F.3d 40 (2005)", "Resp’t’s Br. in Alder v. Vale, 411 F.3d 40 (2005)",
+          "Def.'s Br. in Alder v. Vale, 411 F.3d 40 (2005)", "Pl.'s Mot. in Alder v. Vale, 411 F.3d 40 (2005)", "Defs.' Reply Br. in Alder v. Vale, 411 F.3d 40 (2005)",
+          "Gov't's Br. in Alder v. Vale, 411 F.3d 40 (2005)", "Pet'rs' Br. in Alder, Inc. v. Vale, 411 F.3d 40 (2005)", "Aplt. Br. in Alder v. Vale, 411 F.3d 40 (2005)",
+          "*See* Pet'r's Br. in Alder v. Vale, 411 F.3d 40 (2005)", "Pet'r's Br. in U.S. v. Vale, 411 F.3d 40 (2005)"):
+    check(cmq.is_filed(t), "R5-2: a filed paper: %s" % t)
+    out, rows = run_linked(HQ1 + "[^1]: %s.\n" % t, [{"citation": "Alder v. Vale, 411 F.3d 40 (9th Cir. 2005)", "file": "op.txt"}], {"op.txt": HOLDS})
+    check(rows.get("n.1", {}).get("status") == "no_source", "R5-2: '%s' with only the opinion kept: no source (%s)" % (t[:30], st(rows)))
+check(not cmq.is_filed("Alder v. Vale, 411 F.3d 40 (2005)") and not cmq.is_filed("Def. Distributed v. Vale, 411 F.3d 40 (2005)"), "R5-2: a case is still a case")
+for note, held in (("Pet'r's Br. in *Alder v. Vale*, 411 F.3d 40 (2005)", "Petitioner's Brief, Alder v. Vale, 411 F.3d 40 (2005)"),
+                   ("Def.'s Br. in Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)", "Defendant's Brief, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)"),
+                   ("Pl.'s Mot. for Summ. J. in Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)", "Plaintiff's Motion for Summary Judgment, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)")):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": held, "file": "b.txt"}], {"b.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})), "R5-2: '%s' takes the copy kept as '%s' (%s)" % (note[:30], held[:30], st(rows)))
+# of several "in"s the last that leaves a caption names the case; the title keeps its own "in"
+check(cmq.in_caption("Brief in Opposition in Alder v. Vale") == ("Brief in Opposition", "Alder v. Vale")
+      and cmq.in_caption("Memorandum in Support in In re Lark") == ("Memorandum in Support", "In re Lark")
+      and cmq.in_caption("Pl.'s Mot. in Supp. of Summ. J. in Alder, Inc. v. Vale")[1] == "Alder, Inc. v. Vale"
+      and cmq.in_caption("Def.'s Br. in Alder v. Vale") == ("Defendant's Brief", "Alder v. Vale")
+      and cmq.in_caption("Alder v. Vale") is None and cmq.in_caption("Notes in Alder v. Vale") is None,
+      "R5-2: in_caption splits at the last 'in' that leaves a caption, reading the title's abbreviations")
+for note, held in (("Brief in Opposition in *Alder v. Vale*, No. 22-45 (2024)", "Brief in Opposition, Alder v. Vale, No. 22-45 (2024)"),
+                   ("Pl.'s Mot. in Supp. of Summ. J. in Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)", "Plaintiff's Motion in Support of Summary Judgment, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)")):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": held, "file": "b.txt"}], {"b.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})), "R5-2: '%s' takes the copy kept as '%s' (%s)" % (note[:34], held[:30], st(rows)))
+out, rows = run_manifest(HQ1 + "[^1]: Brief in Opposition in Alder v. Vale, No. 22-45 (2024).\n", [{"citation": "Brief, Alder v. Vale, No. 22-45 (2024)", "file": "b.txt"}], {"b.txt": HOLDS})
+check(rows.get("n.1", {}).get("status") == "no_source", "R5-2: the brief in opposition is not a brief kept as 'Brief' (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Pet'r's Br. in Alder v. Vale, 411 F.3d 40 (2005).\n", [{"citation": "Brief for Petitioner, Alder v. Vale, 411 F.3d 40 (2005)", "file": "b.txt"}], {"b.txt": HOLDS})
+check(rows.get("n.1", {}).get("status") == "no_source", "R5-2: 'Pet'r's Br.' and 'Brief for Petitioner' stay different titles (owner's decision) (%s)" % (st(rows),))
+# R5-3. Id. follows the note a reader sees before it (first reference in the body), not definition order
+VM = [{"citation": "Vale v. Alder, 411 F.3d 40 (2005)", "file": "v.txt"}, {"citation": "Moss v. Reed, 420 F.3d 11 (2005)", "file": "m.txt"}]
+VM_TX = {"v.txt": HOLDS_NOT, "m.txt": HOLDS}
+VALE, MOSS = "Vale v. Alder, 411 F.3d 40, 42 (2005).", "Moss v. Reed, 420 F.3d 11, 12 (2005)."
+for label, memo in (("an unused definition between", 'A "first words here."[^1] B "%s."[^2]\n\n[^1]: %s\n[^unused]: %s\n[^2]: Id. at 44.\n' % (HW, VALE, MOSS)),
+                    ("note 3, referenced later, defined between", 'A "first words here."[^1] B "%s."[^2] C "more words here."[^3]\n\n[^1]: %s\n[^3]: %s\n[^2]: Id. at 44.\n' % (HW, VALE, MOSS)),
+                    ("the Id. defined first", 'A "first words here."[^v] B "%s."[^i]\n\n[^i]: Id. at 44.\n[^m]: %s\n[^v]: %s\n' % (HW, MOSS, VALE)),
+                    ("a reference in code is none", 'A "first words here."[^v] code `[^m]` B "%s."[^i]\n\n[^v]: %s\n[^m]: %s\n[^i]: Id. at 44.\n' % (HW, VALE, MOSS)),
+                    ("a reference inside a note is none", 'A "first words here."[^v] B "%s."[^i]\n\n[^v]: %s See also[^m].\n[^m]: %s\n[^i]: Id. at 44.\n' % (HW, VALE, MOSS))):
+    out, rows = run_linked(memo, VM, VM_TX)
+    r = next((v for k, v in rows.items() if k in ("n.2", "n.i")), {})
+    check(nok(r) and r.get("sources") == ["411 F.3d 40"], "R5-3: %s: the Id. is Vale, the note shown before it (%s, %s)" % (label, r.get("status"), r.get("sources")))
+out, rows = run_linked('A "first words here."[^1] B "%s."[^2]\n\n[^2]: Id. at 44.\n[^1]: %s\n' % (HW, MOSS), VM, VM_TX)
+check(ok7(rows.get("n.2", {})) and rows["n.2"].get("sources") == ["420 F.3d 11"], "R5-3: an Id. defined before its antecedent still follows it (%s)" % (st(rows, "n.2"),))
+notes_, _ = cmq.parse_memo('A "x y z."[^1]\n\n[^1]: %s\n[^u]: %s\n[^w]: Id. at 13.\n' % (VALE, MOSS))
+check(notes_["w"]["own"] == [] and notes_["u"]["own"] == ["420 f3d 11"], "R5-3: an unreferenced Id. has no antecedent, and an unreferenced note is nobody's (%s, %s)" % (notes_["w"]["own"], notes_["u"]["own"]))
+out, rows = run_linked('B "%s."[^i]\n\n[^u]: %s\n[^i]: Id. at 44.\n' % (HW, MOSS), VM, VM_TX)
+check(rows.get("n.i", {}).get("status") == "no_source", "R5-3: the first note shown, an Id., does not take an unreferenced note's source (%s)" % (st(rows, "n.i"),))
+notes_, _ = cmq.parse_memo('A "x y z."[^i] B "p q r."[^v]\n\n[^u]: %s\n[^i]: Infra note v.\n[^v]: %s\n' % (MOSS, VALE))
+check(notes_["i"]["own"] == ["411 f3d 40"], "R5-3: a pointer resolved in the second pass is not displaced by an unreferenced note (%s)" % (notes_["i"]["own"],))
+# W (other). A title is the whole title: roman words before an italic run are its words; a first part
+# with a document's word is the title's start, not an author
+ART = lambda c: [{"citation": c, "file": "a.txt"}]
+for note, held in (("Lena Vale, After *Alder v. Vale*, 17 Harbor L. Rev. 42, 44 (2020)", "Lena Vale, Before *Alder v. Vale*, 17 Harbor L. Rev. 42 (2020)"),
+                   ("Lena Vale, After *Alder v. Vale*, 17 Harbor L. Rev. 42, 44 (2020)", "Lena Vale, *Alder v. Vale*, 17 Harbor L. Rev. 42 (2020)"),
+                   ("Lena Vale, *Alder v. Vale*, 17 Harbor L. Rev. 42, 44 (2020)", "Lena Vale, After Alder v. Vale, 17 Harbor L. Rev. 42 (2020)"),
+                   ("Rethinking *Alder v. Vale*, 17 Harbor L. Rev. 42, 44 (2020)", "*Alder v. Vale*, 17 Harbor L. Rev. 42 (2020)"),
+                   ("Harbor Fees, 88 Fed. Reg. 100, 102 (2023)", "Final Rule, Harbor Fees, 88 Fed. Reg. 100 (2023)"),
+                   ("Interim Rule, Harbor Fees, 88 Fed. Reg. 100, 102 (2023)", "Final Rule, Harbor Fees, 88 Fed. Reg. 100 (2023)"),
+                   ("Final Rule, Harbor Fees, 88 Fed. Reg. 100, 102 (2023)", "Harbor Fees, 88 Fed. Reg. 100 (2023)"),
+                   ("Correction Notice, Harbor Fees, 88 Fed. Reg. 100, 102 (2023)", "Harbor Fees, 88 Fed. Reg. 100 (2023)")):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, ART(held), {"a.txt": HOLDS})
+    check(rows.get("n.1", {}).get("status") == "no_source", "W: '%s' is not the whole title of '%s' (%s)" % (note[:32], held[:32], st(rows)))
+for note, held in (("Lena Vale, After *Alder v. Vale*, 17 Harbor L. Rev. 42, 44 (2020)", "Lena Vale, After Alder v. Vale, 17 Harbor L. Rev. 42 (2020)"),
+                   ("Lena Vale, After *Alder v. Vale*, 17 Harbor L. Rev. 42, 44 (2020)", "Lena Vale, After *Alder v. Vale*, 17 Harbor L. Rev. 42 (2020)"),
+                   ("*See* Lena Vale, *Alder v. Vale*, 17 Harbor L. Rev. 42, 44 (2020)", "Lena Vale, Alder v. Vale, 17 Harbor L. Rev. 42 (2020)"),
+                   ("Final Rule, Harbor Fees, 88 Fed. Reg. 100, 102 (2023)", "Final Rule, Harbor Fees, 88 Fed. Reg. 100 (2023)"),
+                   ("Harbor Comm'n, Harbor Fees, 88 Fed. Reg. 100, 102 (2023)", "Harbor Commission, Harbor Fees, 88 Fed. Reg. 100 (2023)"),
+                   ("Avery A. Cole, *Harbor Fees*, 88 Fed. Reg. 100, 102 (2023)", "Avery A. Cole, Harbor Fees, 88 Fed. Reg. 100 (2023)")):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, ART(held), {"a.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})), "W: '%s' names the whole title of '%s' (%s)" % (note[:32], held[:32], st(rows)))
+check(cmq.title_reading("Final Rule, Harbor Fees, ")[0] == {("final", "rule", "harbor", "fees")}
+      and cmq.title_reading("Lena Vale, After *Alder v. Vale*, ")[0] == {("lena", "vale", "after", "alder", "v", "vale"), ("after", "alder", "v", "vale")},
+      "W: title_reading: 'Final Rule' is no author; 'After' is the title's word")
+check(cmq.title_reading("*See* *Harbors, Bells, and Tides*, ")[0] == {("harbors", "bells", "and", "tides")}, "W: an italic signal before an italic title leaves the title whole")
+out, rows = run_manifest(HQ1 + "[^1]: *See* *Harbors, Bells, and Tides*, 12 Harbor L. Rev. 100, 105 (2001).\n", ART("Bells, and Tides, 12 Harbor L. Rev. 100 (2001)"), {"a.txt": HOLDS})
+check(rows.get("n.1", {}).get("status") == "no_source", "W: '*See* *Harbors, Bells, and Tides*' is not a copy titled 'Bells, and Tides' (%s)" % (st(rows),))
+check(cmq.title_reading("On Harbor Tides, Fees and Tolls, ")[0] == {("on", "harbor", "tides", "fees", "and", "tolls")}
+      and cmq.title_reading("Interim Guidance & Harbor Notes, Fees, ")[0] == {("interim", "guidance", "harbor", "notes", "fees")}
+      and cmq.title_reading("Avery A. Cole, Harbor Fees, ")[0] == {("avery", "a", "cole", "harbor", "fees"), ("harbor", "fees")},
+      "W: a first part that opens with a preposition, or joins document words with '&', is the title's start; an initial is a name's")
+# Breadth: a certiorari petition by its short name 'Cert. Pet.' is the petition
+for note in ("Cert. Pet. at 10, Alder v. Vale, No. 22-45 (9th Cir. 2024)", "Certiorari Petition at 10, Alder v. Vale, No. 22-45 (9th Cir. 2024)",
+             "Cert. Petition at 10, Alder v. Vale, No. 22-45 (9th Cir. 2024)", "Pet. for Cert. at 10, Alder v. Vale, No. 22-45 (9th Cir. 2024)"):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": "Petition for a Writ of Certiorari, Alder v. Vale, No. 22-45 (9th Cir. 2024)", "file": "p.txt"}], {"p.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})), "B: '%s' takes the petition for a writ of certiorari (%s)" % (note[:22], st(rows)))
+check(cmq.filed_ident("Cert. Pet. Reply at 3, Alder v. Vale, No. 22-45")[0] != cmq.filed_ident("Petition for Certiorari, Alder v. Vale, No. 22-45")[0]
+      and cmq.filed_ident("Br. in Opp'n to Cert. Pet. at 3, Alder v. Vale, No. 22-45")[0] == cmq.filed_ident("Brief in Opposition to Petition for a Writ of Certiorari, Alder v. Vale, No. 22-45")[0],
+      "B: a reply to the petition is not the petition; the opposition to it is named the same both ways")
+# Breadth: a reference definition after a table without outer pipes (Pandoc 3.14, -f gfm)
+for label, before, want in (("after a table without outer pipes", "Issue | Result\n--- | ---\nMotion | Denied\n", True),
+                            ("after a header-only table without outer pipes", "a | b\n-|-\n", True),
+                            ("after a line without a pipe that ends a table", "| a | b |\n|---|---|\n| c | d |\nplain line\n", False),
+                            ("after a pipe line with no delimiter row", "Issue | Result\n", False),
+                            ("after a delimiter row with no header above", "\n--- | ---\n", False)):
+    _, ds = cmq.delink(before + DEF + "\n[a]\n")
+    check((ds[:1] == ["https://x.example/a"]) == want, "B: a definition %s %s (%s)" % (label, "is one" if want else "is not", ds))
+out, rows = run_linked(HQ1 + "[^1]: [Harbor Manual][guide].\n\nIssue | Result\n--- | ---\nMotion | Denied\n[guide]: https://harbor.example/manual\n",
+                       [{"citation": "Harbor Manual", "url": "https://harbor.example/manual", "file": "a.txt"}], {"a.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "B: the review's table without outer pipes, then the definition: the note takes its source (%s)" % (st(rows),))
+# Scale: reference definitions after headings are read in linear time (35 / 114 / 445 ms at 1,000 / 2,000 / 4,000 before)
+import time as _time  # noqa: E402
+
+
+def _best(n):
+    t = "".join("Heading\n-------\n[a]: https://x.example/ord\n" for _ in range(n))
+    best = None
+    for _ in range(3):
+        a = _time.perf_counter()
+        cmq.delink(t)
+        best = min(best or 9e9, _time.perf_counter() - a)
+    return best
+
+
+_t1, _t4 = _best(1000), _best(4000)
+check(_t4 < 6 * _t1 + 0.02 and _t4 < 0.25, "C: 4,000 definitions after headings take %.0f ms, 1,000 take %.0f ms (linear)" % (_t4 * 1000, _t1 * 1000))
+
 print("Ordinary footnote forms against their own held sources: every one still checked")
 # The risk of a round of refusals is refusing too much. Each form here is one a model writes for a lawyer;
 # the words quoted are only in the form's own source (t.txt), so each must be verbatim against it.
@@ -1808,6 +1967,27 @@ ORDINARY = [
     ("web page, link on the title", ["Harbor Commission, [*Guidance Bulletin*](https://harbor.example/bulletin) (Jan. 2, 2023)."], 1, [GB]),
     ("web page, address with a trailing slash", ["Harbor Commission, *Guidance Bulletin* (Jan. 2, 2023), https://harbor.example/bulletin/."], 1, [GB]),
     ("web page, hereinafter short name", ["Harbor Commission, *Guidance Bulletin* (Jan. 2, 2023) [hereinafter Harbor Bulletin], https://harbor.example/bulletin.", "Harbor Bulletin at 3."], 2, [GB]),
+    # (fifth review) the forms the review used, each against its own copy
+    ("motion with its ECF entry after the court", ["Mot. to Dismiss at 7, *Alder v. Vale*, No. 1:22-cv-00008 (D. Me. 2023), ECF No. 21."], 1,
+     [{"citation": "Motion to Dismiss, Alder v. Vale, No. 1:22-cv-00008 (D. Me. 2023), ECF No. 21", "file": "t.txt"}]),
+    ("motion with Dkt. for a copy kept with ECF No.", ["Mot. to Dismiss at 7, *Alder v. Vale*, No. 1:22-cv-8 (D. Me. 2023), Dkt. 21."], 1,
+     [{"citation": "Motion to Dismiss, Alder v. Vale, No. 1:22-cv-00008 (D. Me. 2023), ECF No. 21", "file": "t.txt"}]),
+    ("order with no entry for a copy kept with one", ["Order at 3, *Tau v. Upsilon*, No. 1:23-cv-1234 (S.D.N.Y. Mar. 1, 2024)."], 1,
+     [{"citation": "Order, Tau v. Upsilon, No. 1:23-cv-1234 (S.D.N.Y. Mar. 1, 2024), ECF No. 45", "file": "t.txt"}]),
+    ("abbreviated possessive brief named in its case", ["Pet'r's Br. in *Alder v. Vale*, No. 04-1234 (1st Cir. 2004)."], 1,
+     [{"citation": "Petitioner's Brief, Alder v. Vale, No. 04-1234 (1st Cir. 2004)", "file": "t.txt"}]),
+    ("abbreviated possessive brief with a pin", ["Def.'s Br. at 5, *Alder v. Vale*, No. 1:22-cv-8 (D. Me. 2023)."], 1,
+     [{"citation": "Defendant's Brief, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)", "file": "t.txt"}]),
+    ("abbreviated possessive motion", ["Pl.'s Mot. for Summ. J. at 4, *Alder v. Vale*, No. 1:22-cv-8 (D. Me. 2023)."], 1,
+     [{"citation": "Plaintiff's Motion for Summary Judgment, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)", "file": "t.txt"}]),
+    ("certiorari petition, short name", ["Cert. Pet. at 10, *Alder v. Vale*, No. 22-45 (9th Cir. 2024)."], 1,
+     [{"citation": "Petition for a Writ of Certiorari, Alder v. Vale, No. 22-45 (9th Cir. 2024)", "file": "t.txt"}]),
+    ("article, roman word before an italic case name", ["Lena Vale, After *Alder v. Vale*, 17 Harbor L. Rev. 42, 44 (2020)."], 1,
+     [{"citation": "Lena Vale, After Alder v. Vale, 17 Harbor L. Rev. 42 (2020)", "file": "t.txt"}]),
+    ("Federal Register rule whose title opens with its kind", ["Final Rule, Harbor Fees, 88 Fed. Reg. 100, 102 (Jan. 3, 2023)."], 1,
+     [{"citation": "Final Rule, Harbor Fees, 88 Fed. Reg. 100 (Jan. 3, 2023)", "file": "t.txt"}]),
+    ("case quoting a linked manual", ["*Vale v. Alder*, 411 F.3d 40, 42 (9th Cir. 2005) (quoting [Harbor Manual](https://www.law.cornell.edu/harbor-manual))."], 1,
+     [{"citation": "Vale v. Alder, 411 F.3d 40 (9th Cir. 2005)", "file": "t.txt"}, {"citation": "Harbor Manual", "url": "https://www.law.cornell.edu/harbor-manual", "file": "o1.txt"}]),
 ]
 
 

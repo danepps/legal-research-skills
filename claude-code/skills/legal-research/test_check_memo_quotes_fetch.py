@@ -134,7 +134,9 @@ r = row_for(rows, 1)
 check(r["status"] in OK and r["checkedAgainst"] == "510 F.3d 200 — fetched: CourtListener API text", "row 1 ok against CourtListener (%s, %s)" % (r["status"], r["checkedAgainst"]))
 
 print("8. an Id. note's link belongs to the source the Id. stands for")
-rows, stub = run(memo([(QA, 1)], ["[^1]: %s." % A, "[^2]: *Id.* at 12, %s." % UA]), {UA: PAGE_A})
+# (fifth review) note 2 is referenced in the body: a note the body never references is not shown,
+# and its Id. stands for nothing
+rows, stub = run(memo([(QA, 1), ("words of another kind", 2)], ["[^1]: %s." % A, "[^2]: *Id.* at 12, %s." % UA]), {UA: PAGE_A})
 r = row_for(rows, 1)
 check(r["status"] in OK and r["checkedAgainst"] == "500 F.3d 10 — fetched: https://www.govinfo.gov/alpha", "row 1 ok against the alpha address (%s, %s)" % (r["status"], r["checkedAgainst"]))
 
@@ -178,7 +180,7 @@ check(stub.cache["500 f3d 10"].get("named") is False, "named is False (%s)" % st
 check(("500_f3d_10", "CL") not in stub.calls, "CourtListener is not asked")
 
 print("15. an Id. first part does not take a later part's key")
-notes, _ = cmq.parse_memo(memo([], ["[^1]: %s." % A, "[^2]: *Id.* at 12, %s; %s." % (UA, C)]))
+notes, _ = cmq.parse_memo(memo([("words of one kind", 1), ("words of another kind", 2)], ["[^1]: %s." % A, "[^2]: *Id.* at 12, %s; %s." % (UA, C)]))
 check(notes["2"].get("urlsFor") == {"500 f3d 10": [UA]}, "note 2's urlsFor gives UA to 500 F.3d 10 only (%s)" % notes["2"].get("urlsFor"))
 
 print("16. a link on a host outside FETCHABLE is not fetched")
@@ -186,6 +188,29 @@ rows, stub = run(memo([(QA, 1)], ["[^1]: %s, https://example.org/alpha." % A]), 
 r = row_for(rows, 1)
 check(r["status"] in OK and r["checkedAgainst"] == "500 F.3d 10 — fetched: CourtListener API text", "row 1 ok against CourtListener (%s, %s)" % (r["status"], r["checkedAgainst"]))
 check(not [u for _, u in stub.calls if u.startswith("https://example.org")], "example.org is not fetched (%s)" % stub.calls)
+
+print("17. (fifth review) an address inside a quoting or citing parenthetical is that work's, never the primary case's")
+UM = "https://www.law.cornell.edu/harbor-manual"
+PAGE_M = "Harbor Manual. The statute is to be read as a whole, and its words taken in their ordinary sense.\n"
+V = "*Vale v. Alder*, 411 F.3d 40, 42 (9th Cir. 2005)"
+for label, note in (("the review's link", "%s (quoting [Harbor Manual](%s))" % (V, UM)),
+                    ("a bare address, citing", "%s (citing Harbor Manual, %s)" % (V, UM)),
+                    ("an autolink in a nested parenthetical", "%s (quoting Harbor Manual (2d ed.) <%s>)" % (V, UM)),
+                    ("after another parenthetical", "%s (alteration in original) (quoting [Harbor Manual](%s))" % (V, UM)),
+                    ("in a second part", "%s (quoting [Harbor Manual](%s)); *see also* *Gamma v. Delta*, 510 F.3d 200 (2d Cir. 2007)" % (V, UM))):
+    rows, stub = run(memo([(QA, 1)], ["[^1]: %s." % note]), {UM: PAGE_M})
+    notes, _ = cmq.parse_memo(memo([], ["[^1]: %s." % note]))
+    r = row_for(rows, 1)
+    check("411 f3d 40" not in (notes["1"].get("urlsFor") or {}), "%s: 411 F.3d 40 owns no address (%s)" % (label, notes["1"].get("urlsFor")))
+    check(r["status"] not in OK and not [u for k, u in stub.calls if k == "411_f3d_40" and u == UM], "%s: the manual's text is not the case's (%s, %s)" % (label, r["status"], r["checkedAgainst"]))
+rows, stub = run(memo([(QA, 1), ("words of another kind", 2)], ["[^1]: %s." % A, "[^2]: *Id.* at 12 (quoting [Harbor Manual](%s))." % UM]), {UM: PAGE_M})
+check(row_for(rows, 1)["status"] not in OK and not [u for k, u in stub.calls if k == "500_f3d_10" and u == UM],
+      "an Id. note's quoting parenthetical gives its address to no case (%s)" % stub.calls)
+notes, _ = cmq.parse_memo(memo([], ["[^1]: %s (quoting %s, %s), %s." % (A, C, UC, UA)]))
+check(notes["1"].get("urlsFor") == {"500 f3d 10": [UA], "510 f3d 200": [UC]}, "the parenthetical's cite owns the address inside it; the address after it is the case's (%s)" % notes["1"].get("urlsFor"))
+rows, stub = run(memo([(QC, 1)], ["[^1]: %s (quoting %s, %s), %s." % (A, C, UC, UA)]), {UA: PAGE_A, UC: PAGE_C})
+r = row_for(rows, 1)
+check(r["status"] in OK and r["checkedAgainst"] == "510 F.3d 200 — fetched: %s" % UC, "the quoted case is fetched from its own address (%s, %s)" % (r["status"], r["checkedAgainst"]))
 
 print()
 print("%d failed" % fails if fails else "all passed")

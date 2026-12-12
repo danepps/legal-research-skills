@@ -67,7 +67,14 @@ copy's subsequent history, or after any words other than a parallel cite's pin; 
 title, in roman type or italics, that is not the kept copy's whole title; an address two kept copies
 share, unless the note names one's whole title; a paper filed in a case ('Appellee's Brief in
 Fern v. Pines') that the run kept no copy of. Of two definitions of one footnote label the first,
-the one a reader sees, is used, and the duplicate is reported (duplicateFootnotes).
+the one a reader sees, is used, and the duplicate is reported (duplicateFootnotes). (fifth review) A
+filed paper whose docket entry ('ECF No. 45', 'Dkt. 45', before or after the court's parenthetical)
+differs from the copy's, or that states an entry the copy does not; an abbreviated party's paper
+('Pet'r's Br. in Fern v. Pines') with no copy of its own, never the opinion; a title whose roman words
+around an italic run ('After *Fern v. Pines*'), or whose document-word first part ('Final Rule, Harbor
+Fees'), the copy's title does not share. An Id. follows the note shown before it, in the order of
+first reference in the body; a note the body never references is nobody's antecedent. An address
+inside a 'quoting' or 'citing' parenthetical is that work's, for a held copy and for a fetch alike.
 
 Stdlib only; needs pdftotext for PDFs. Uses fetch_page.py and cl_case_tools.py from this folder
 and ../cite-check/scripts/verify_quotes.py.
@@ -75,6 +82,7 @@ and ../cite-check/scripts/verify_quotes.py.
 from __future__ import annotations
 
 import argparse
+import bisect
 import datetime
 import html
 import json
@@ -138,29 +146,39 @@ THEMATIC_BREAK = re.compile(r" {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t
 TABLE_DELIM = re.compile(r" {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*")
 
 
-def _block_closed(before, held):
-    """Whether the line that ends `before` closes its block, so that a reference definition may
-    begin on the next line (as Pandoc's GFM reader reads it): a thematic break, a setext heading's
-    underline under a line of text, a closing code fence (held: the code set aside by delink), or a
-    table's row when a delimiter row stands above it in the same block."""
-    lines = before.split("\n")
-    if len(lines) < 2:
+def _table_lines(lines):
+    """For each line, whether it is a table's line in Pandoc's GFM reader: the delimiter row under
+    a header row, and each row after it, every one holding a '|', with or without outer pipes
+    (fifth review: 'Issue | Result' / '--- | ---' / 'Motion | Denied' is a table). A line without
+    a '|' ends the table (Pandoc 3.14 reads it as a new paragraph, so a definition after it is that
+    paragraph's text). One pass over the lines."""
+    out, table = [False] * len(lines), False
+    for i, line in enumerate(lines):
+        if "|" not in line or not line.strip():
+            table = False
+        elif not table and i and "|" in lines[i - 1] and lines[i - 1].strip() and TABLE_DELIM.fullmatch(line):
+            table = True
+        out[i] = table
+    return out
+
+
+def _block_closed(lines, i, held, tables):
+    """Whether line i - 1 closes its block, so that a reference definition may begin on line i (as
+    Pandoc's GFM reader reads it): a thematic break, a setext heading's underline under a line of
+    text, a closing code fence (held: the code set aside by delink), or a table's line (tables:
+    _table_lines). (fifth review) Reads only the lines it names: before, every definition copied
+    and split the whole memo before it, quadratic in the number of definitions."""
+    if i < 1:
         return False
-    prev = lines[-2]
+    prev = lines[i - 1]
     if THEMATIC_BREAK.fullmatch(prev):
         return True
-    if re.fullmatch(r" {0,3}(?:=+|-+)[ \t]*", prev) and len(lines) > 2 and lines[-3].strip():
+    if re.fullmatch(r" {0,3}(?:=+|-+)[ \t]*", prev) and i > 1 and lines[i - 2].strip():
         return True
     fence = re.fullmatch(r" {0,3}(\d+)[ \t]*", prev)
     if fence and re.match(r" {0,3}(?:```|~~~)", held[int(fence.group(1))]):
         return True
-    if re.match(r" {0,3}\|", prev):
-        for line in reversed(lines[:-1]):
-            if not line.strip():
-                break
-            if TABLE_DELIM.fullmatch(line) and "-" in line:
-                return True
-    return False
+    return tables[i - 1]
 
 
 def delink(text):
@@ -191,10 +209,18 @@ def delink(text):
     # line after a list item's, a block quote's or a footnote's line (it continues that block).
     lead = len(text) - len(text.lstrip())
     defs, last = [], None
+    # (fifth review) the memo's lines and where each starts, once: a definition looks only at the
+    # lines before its own (_block_closed), never at a copy of the whole memo before it
+    lines = text.split("\n")
+    starts, at = [], 0
+    for line in lines:
+        starts.append(at)
+        at += len(line) + 1
+    tables = _table_lines(lines)
     for m in LINK_DEF.finditer(text):
         before = text[max(0, m.start() - 400): m.start()]
         if m.start() <= lead or re.search(r"\n[ \t]*\n$", before) or re.search(r"(?:^|\n) {0,3}#{1,6}(?:[ \t][^\n]*)?\n$", before) \
-                or (last is not None and text[last:m.start()] == "\n") or _block_closed(text[: m.start()], held):
+                or (last is not None and text[last:m.start()] == "\n") or _block_closed(lines, bisect.bisect_right(starts, m.start()) - 1, held, tables):
             defs.append(m)
             last = m.end()
     defined = {}
@@ -309,6 +335,24 @@ _PERSON = re.compile(r"\s*%s(?:\s+%s)+(?:,?\s+(?:Jr|Sr|II|III|IV)\.?)?(?:\s+et\s
 _JOINED = re.compile(r"\s*%s(?:\s+%s)*(?:\s*,?\s+(?:&|and)\s+%s(?:\s+%s)*)+\s*$" % ((_NAME_WORD,) * 4))
 _NAME_SUFFIX = re.compile(r"\s*(?:Jr|Sr|II|III|IV)\.?\s*$")
 _ITALIC_RUN = re.compile(r"(?<![*\w])\*([^*]+)\*(?![*\w])|(?<![_\w])_([^_]+)_(?![_\w])")
+# (fifth review) A first part that holds a document's word, or opens with an article, a preposition or
+# a title's opening verb, is the title's start, not an author: 'Final Rule, Harbor Fees' is one
+# title, so 'Harbor Fees' does not name it, nor does 'Interim Rule, Harbor Fees'. An initial ('A.')
+# is a name's.
+_NOT_NAME = re.compile(r"^\s*(?:The|A|An|On|In|Of|After|Before|Toward|Towards|Against|Beyond|Beneath|Why|How|What|When|Where|Rethinking|Reconsidering|Revisiting)\s"
+                       r"|\b(?:Final|Proposed|Interim|Temporary|Rules?|Notices?|Orders?|Reports?|Correction|Amendments?|Guidance|Statement|Policy|Memorandum"
+                       r"|Opinion|Letter|Bulletin|Manual|Comments?|Request|Regulations?|Act|Standards?|Determination|Decision|Announcement|Advisory|Circular"
+                       r"|Handbook)\b")
+
+
+def _person(part):
+    """Whether a comma part may be one author's name (_PERSON), not a title's start (_NOT_NAME)."""
+    return bool(_PERSON.match(part)) and not _NOT_NAME.search(part)
+
+
+def _joined(part):
+    """Whether a comma part may be authors joined by '&' or 'and' (_JOINED), not a title's start."""
+    return bool(_JOINED.match(part)) and not _NOT_NAME.search(part)
 
 
 def title_reading(lead):
@@ -324,7 +368,10 @@ def title_reading(lead):
     if runs:
         last = runs[-1]
         # the italic run is the title when only a pin follows it ("*River Rights*, ", "*Records* 45")
-        if re.fullmatch(r"[\s,.]*(?:\d[\d,\-–]*\s*)?(?:n\.\s*\d+\s*)?[\s,.]*", s[last.end():]):
+        # and it opens its comma part (fifth review: in 'After *Alder v. Vale*' the roman 'After' is
+        # the title's first word, so the title is 'After Alder v. Vale', not 'Alder v. Vale')
+        opens = re.sub(r"[*_]", "", re.split(r",(?!\d{3}(?!\d))", s[: last.start()])[-1]).strip()
+        if (not opens or SIGNAL_RUN.match(opens)) and re.fullmatch(r"[\s,.]*(?:\d[\d,\-–]*\s*)?(?:n\.\s*\d+\s*)?[\s,.]*", s[last.end():]):
             seq = title_seq(last.group(1) or last.group(2))
             if seq:
                 return {seq}, title_words(s[: last.start()]), False
@@ -341,14 +388,14 @@ def title_reading(lead):
     if len(parts) == 1:
         return {title_seq(parts[0])} - {()}, frozenset(), True
     j = 0
-    if _PERSON.match(parts[0]) or _JOINED.match(parts[0]):
+    if _person(parts[0]) or _joined(parts[0]):
         j = 1
-        if not _JOINED.match(parts[0]):
+        if not _joined(parts[0]):
             # a list of authors: single names, then the last joined by "&" or "and"
             k = 1
-            while k < len(parts) - 1 and _PERSON.match(parts[k]) and not _JOINED.match(parts[k]):
+            while k < len(parts) - 1 and _person(parts[k]) and not _joined(parts[k]):
                 k += 1
-            if k < len(parts) - 1 and _JOINED.match(parts[k]):
+            if k < len(parts) - 1 and _joined(parts[k]):
                 j = k + 1
     readings = {title_seq(",".join(parts))}
     if j:
@@ -425,7 +472,8 @@ DOCKET_ENTRY = r"\b(?:Dkt\.?|Docket(?:\s+Entry)?(?:\s+No\.?)?|ECF(?:\s+No\.?)?|D
 # A docket-entry number in any of its spellings, read as one token ("Doc 46", "ECF No. 46" and "Dkt.
 # 46" are all "dkt46"), so that its digits are identity and are never taken for a pin (second
 # review of the merge: "Doc 46" took the kept "Doc. 45").
-DOCKET_TOKEN = re.compile(r"\b(?:Dkt|Docket(?:\s+Entry)?|ECF|D\.\s?E|Doc)\.?(?:\s+No\.?)?\s*(\d+)\b", re.I)
+# (fifth review) An attachment's number after a hyphen ("ECF No. 45-2") is part of the entry's.
+DOCKET_TOKEN = re.compile(r"\b(?:Dkt|Docket(?:\s+Entry)?|ECF|D\.\s?E|Doc)\.?(?:\s+No\.?)?\s*(\d+(?:-\d+)?)\b", re.I)
 PIN = re.compile(r"\bat\s+\*?\d|¶|(?<!No\.)(?<!Nos\.)\s\d+[a-z]?\s*$")
 FILED_PIN = re.compile(r"\bat\s+\*?\d|¶|" + DOCKET_ENTRY + r"|(?<!No\.)(?<!Nos\.)(?<!§)(?<!Exhibit)(?<!Ex\.)\s\d+(?::\d+)?[a-z]?\s*$")
 
@@ -481,15 +529,17 @@ def _filed_head(citation):
 
 # A paper's title that names the case it was filed in after "in", inside one comma part: "Brief of
 # Appellee in Fern v. Pines", "Reply Brief in In re Lark" (third review of the merge: the brief had
-# been read as the case and checked against the opinion). Group 1 is the title, group 2 the caption.
+# been read as the case and checked against the opinion). _IN_TITLE is the title, _IN_CASE the
+# caption, each read whole by in_caption (fifth review: one pattern for both had split a title
+# holding "in" at its first "in").
 # (fourth review) The title may open with a party's possessive or a brief's kind ("Appellee's Brief
 # in Fern v. Pines", "Opening Brief of Appellant in ...", "Appellant's Reply Brief in ..."), and the
 # caption may run on past a party's corporate suffix ("in Fern, Inc. v. Pines").
 _PARTY = r"(?:Appellee|Appellant|Petitioner|Respondent|Plaintiff|Defendant|Government|Intervenor|Movant|Debtor|Relator|Claimant|Cross-Appellant|Cross-Appellee|Amicus|Amici|State|United\s+States)"
 _FILED_LEAD = (r"(?:(?:" + _PARTY + r"(?:['’]s|s['’]|['’]|s)?|Opening|Reply|Answering|Principal|Response|Responsive|Supplemental|Joint|Corrected"
                r"|Amended|Final|Initial|Merits|Combined|Consolidated|Second|Third)\s+){1,3}")
-IN_CAPTION = re.compile(r"\s*((?:" + _FILED_LEAD + r")?(?:" + FILED_WORD.pattern + r")[^,]*?)\s+in\s+((?:In\s+re|Ex\s+parte|Matter\s+of)\b(?:[^,]|" + _GOES_ON + r")*"
-                        r"|[A-Z](?:[^,]|" + _GOES_ON + r")*?\sv\.?\s(?:[^,]|" + _GOES_ON + r")*)$")
+_IN_TITLE = re.compile(r"\s*(?:" + _FILED_LEAD + r")?(?:" + FILED_WORD.pattern + r")[^,]*")
+_IN_CASE = re.compile(r"(?:In\s+re|Ex\s+parte|Matter\s+of)\b(?:[^,]|" + _GOES_ON + r")*|[A-Z](?:[^,]|" + _GOES_ON + r")*?\sv\.?\s(?:[^,]|" + _GOES_ON + r")*")
 # A case's docket number: one with a hyphen or colon ("No. 22-8", "No. 1:20-cv-123") or a court's
 # letters ("No. 23 Civ. 1234"); not a paper's own number ("Pretrial Order No. 5") nor a docket
 # entry ("ECF No. 45", which DOCKET_TOKEN reads first).
@@ -518,8 +568,9 @@ def is_filed(citation):
     if re.search(r"\bsupra\b", head, re.I):
         return False
     first, rest, went_on = _filed_parts(citation)
-    # (fourth review) also when the caption runs on past a corporate suffix ("in Fern, Inc. v. Pines")
-    if IN_CAPTION.match(first):
+    # (fourth review) also when the caption runs on past a corporate suffix ("in Fern, Inc. v. Pines");
+    # (fifth review) and when the party is abbreviated ("Pet'r's Br. in Fern v. Pines": in_caption)
+    if in_caption(first):
         return True
     if went_on and re.search(r"\sv\.?\s", first):
         # A title that opens with a paper's word, before a party name that a union's branch or local
@@ -594,8 +645,42 @@ FILED_ABBREV = [(re.compile(p, re.I), w) for p, w in (
     (r"\bInterrog\.", "interrogatory"), (r"\bReq\.", "request"), (r"\bStip\.", "stipulation"), (r"&", " and "))]
 # A petition for certiorari by any of its names, once read as words: "Petition for Certiorari",
 # "Petition for Writ of Certiorari" and "Petition for a Writ of Certiorari" are one paper (a
-# petition's "a" is dropped here only; elsewhere "a" and "an" are words of the title).
-CERT_PETITION = re.compile(r"\bpetition for (?:an? )?(?:writ of )?certiorari\b")
+# petition's "a" is dropped here only; elsewhere "a" and "an" are words of the title). (fifth
+# review) "Cert. Pet." and "Certiorari Petition" are that name too: the table reads them as it.
+CERT_PETITION = re.compile(r"\b(?:petition for (?:an? )?(?:writ of )?certiorari|certiorari petition)\b")
+
+# (fifth review) What recognition reads: the abbreviations of a paper's words and its party's, read
+# as their words with capitals, before a title that names its case after "in" is looked for
+# ("Pet'r's Br. in Fern v. Pines" is "Petitioner's Brief in Fern v. Pines"; it had been read as the
+# case, and checked against the opinion). Only the title is so read; the caption stays as written.
+_SMALL = {"for", "of", "to", "in", "on", "a", "an", "the", "and", "or", "by", "with"}
+
+
+def _expanded(s):
+    """s with each FILED_ABBREV abbreviation read as its words, capitalised."""
+    cap = lambda t: re.sub(r"\b[a-z][a-z'’]*", lambda w: w.group(0) if w.group(0) in _SMALL else w.group(0)[0].upper() + w.group(0)[1:], t)
+    for p, w in FILED_ABBREV:
+        s = p.sub(lambda m, w=w: cap(m.expand(w)), s)
+    return s
+
+
+def in_caption(first):
+    """(title, caption) when a title part names the case it was filed in after "in" (_IN_TITLE, _IN_CASE),
+    the title as written or with its own words' abbreviations read (_expanded: "Def.'s Br. in Fern
+    v. Pines", "Pl.'s Mot. in ..."), the caption as written; else None. (fifth review) Of several
+    "in"s the last that leaves a caption is the one: a title holds "in" far more often than a
+    caption does ("Brief in Opposition in Fern v. Pines" is the brief in opposition, filed in Fern
+    v. Pines; IN_CAPTION alone had made the title "Brief" and the caption "Opposition in Fern v.
+    Pines"). Only the last eight "in"s are tried."""
+    for sep in list(re.finditer(r"\s+in\s+", first))[::-1][:8]:
+        head, tail = first[: sep.start()], first[sep.end():]
+        if not _IN_CASE.fullmatch(tail):
+            continue
+        if _IN_TITLE.fullmatch(head):
+            return head.strip(), tail
+        if _IN_TITLE.fullmatch(_expanded(head)):
+            return _expanded(head).strip(), tail
+    return None
 
 
 def _filed_title(first):
@@ -633,7 +718,11 @@ def filed_ident(citation):
     citation = unsign(citation)
     dates = []
     folded = _fold(citation, dates)
-    paren = re.search(r"\(([^)]*)\)", folded)
+    # (fifth review) a docket entry stated anywhere, in the title, after the caption or after the
+    # court's parenthetical, is part of what the paper is (docket_entries): it is compared on its
+    # own, and is never read as the court's date or the case's words
+    entries = docket_entries(citation)
+    paren = re.search(r"\(([^)]*)\)", re.sub(r"\(\s*[,;]?\s*\)", " ", DOCKET_TOKEN.sub(" ", folded)))
     # a month by its first three letters, so "June" and "Jun." agree. The paper's own date (in its
     # title's parenthetical: "Letter (Jan. 5, 2001), Alpha v. Beta, ...") and the court's (the first
     # parenthetical after the title) are kept apart and compared each with its own (fourth review:
@@ -643,14 +732,16 @@ def filed_ident(citation):
     when = (as_words(" ".join(dates)), as_words(paren.group(1) if paren else ""))
     head = _filed_head(citation)
     first, rest, _ = _filed_parts(citation)
+    rest = [DOCKET_TOKEN.sub(" ", seg) for seg in rest]
     refs = {"%s %s %s" % triple_of(m) for m in JOURNAL.finditer(head)} | {key_of(*m.groups()) for m in CITE.finditer(head)}
     caption = _caption(rest)
-    # "Brief of Appellee in Fern v. Pines": the title is the words before "in", the caption after
-    within = IN_CAPTION.match(first)
+    # "Brief of Appellee in Fern v. Pines": the title is the words before "in", the caption after;
+    # also "Pet'r's Br. in Fern v. Pines" (in_caption reads the title's abbreviations)
+    within = in_caption(first)
     if within:
-        first = within.group(1)
-        caption = caption or _caption([" " + within.group(2)])
-        rest = [" " + within.group(2)] + rest
+        first = within[0]
+        caption = caption or _caption([" " + within[1]])
+        rest = [" " + within[1]] + rest
     if not refs:
         # (a docket number there read as docket_norm reads it: '1:22-CV-00008' is '1:22-cv-8')
         rest_text = DOCKET_NO.sub(lambda m: "No. " + docket_norm(m.group(1)), re.sub(r"\bat\s+\*?\d[\d,\s–-]*", " ", ",".join(rest)))
@@ -658,16 +749,26 @@ def filed_ident(citation):
     # the docket numbers the citation gives anywhere (third review of the merge: two orders in
     # dockets 23-9 and 22-1 that both give the reporter cite are two papers)
     dockets = frozenset(docket_norm(d) for d in DOCKET_NO.findall(DOCKET_TOKEN.sub(" ", _fold(citation))))
-    return _filed_title(first), frozenset(refs), when, caption, dockets
+    return _filed_title(first), frozenset(refs), when, caption, dockets, entries
+
+
+def docket_entries(citation):
+    """The docket-entry numbers a filed paper's citation states for itself, in any spelling and
+    anywhere ("ECF No. 45", "Dkt. 45", "Doc. 45", "D.E. 45", "Docket No. 45", before or after the
+    court's parenthetical), outside a "(quoting ...)" or "(citing ...)" parenthetical (another
+    paper's), each as its digits without leading zeros, an attachment's after a hyphen ("45-2")."""
+    return frozenset("-".join(p.lstrip("0") or "0" for p in m.group(1).split("-")) for m in DOCKET_TOKEN.finditer(drop_quoting(citation)))
 
 
 def docket_norm(d):
     """A docket number as compared, its structure kept (fourth review: stripped to digits, 'No.
     22-345' and 'No. 2:23-45' were both 22345): its numbers without leading zeros, its letters in
     lower case, and its hyphens and colons in place; an en dash is a hyphen, and spaces and periods
-    do not count ('23 Civ. 1234' is '23 Civ 1234'; '1:22-CV-00008' is '1:22-cv-8')."""
+    do not count ('23 Civ. 1234' is '23 Civ 1234'; '1:22-CV-00008' is '1:22-cv-8'). (fifth review)
+    The zeros are stripped as text, so a number of any length is read (int() refused one of more
+    than 4,300 digits on Python 3.11 and later, and the memo's parse stopped)."""
     toks = re.findall(r"\d+|[a-z]+|[-:]", d.lower().replace("–", "-").replace("—", "-"))
-    return "".join(str(int(t)) if t.isdigit() else t for t in toks)
+    return "".join((t.lstrip("0") or "0") if t.isdigit() else t for t in toks)
 
 
 def _same_when(a, b):
@@ -686,10 +787,14 @@ def filed_keys(citation):
     and case cites, the same case name and docket numbers (each when both give one), and a first
     parenthetical that agrees
     (_same_when), even when there is only one such copy; when that is more than one, the one with
-    the same first parenthetical; none when it is still more than one."""
-    words, refs, when, caption, dockets = filed_ident(citation)
+    the same first parenthetical; none when it is still more than one. (fifth review) A docket entry
+    the note states must be the copy's: the same entries when both state them, and none taken when
+    the note states one and the copy states none (the copy cannot be shown to be that entry). A
+    copy that states an entry the note does not is taken, as a copy with a fuller date is."""
+    words, refs, when, caption, dockets, entries = filed_ident(citation)
     hits = [k for k, v in DOC_FILED.items() if v[:2] == (words, refs) and _same_when(when, v[2])
-            and (not caption or not v[3] or caption == v[3]) and (not dockets or not v[4] or dockets == v[4])]
+            and (not caption or not v[3] or caption == v[3]) and (not dockets or not v[4] or dockets == v[4])
+            and (not entries or entries == v[5])]
     if len(hits) > 1:
         hits = [k for k in hits if DOC_FILED[k][2] == when]
     return hits if len(hits) == 1 else []
@@ -1011,6 +1116,33 @@ def parse_memo(text, by_url=None, info=None):
                 out.append(d)
         return out
 
+    def addrs(part, links=True, gives=False):
+        """The one rule for which addresses in a note part belong to which authority (fifth review:
+        the fetch path had given the primary case an address inside its "(quoting ...)", which the
+        held-copy path already refused). The part's own authority owns the addresses outside quoted
+        words and outside every "(quoting ...)" or "(citing ...)" parenthetical; an address inside
+        one belongs to that parenthetical's work (paren_scopes), never to the part's. With gives,
+        only an address in a part that may take its source from one (link_gives). Read by the
+        held-copy path (part_addrs, the note's own addresses) and the fetch path (urls_for)."""
+        return urls_in(drop_quoting(part), links, own_parts=gives)
+
+    def paren_scopes(part):
+        """The words inside each top-level "(quoting ...)" or "(citing ...)" parenthetical of a part,
+        without the parenthesis and its first word: the scope whose addresses its own work owns."""
+        out, i = [], 0
+        for m in re.finditer(r"\((?:quoting|citing)\b", part, re.I):
+            if m.start() < i:
+                continue
+            depth, j = 0, m.start()
+            while j < len(part):
+                depth += {"(": 1, ")": -1}.get(part[j], 0)
+                j += 1
+                if depth == 0:
+                    break
+            out.append(part[m.end(): j - 1 if depth == 0 else j])
+            i = j
+        return out
+
     def url_key(u, part):
         """The run copy an address in `part` names: the one kept under it; at an address two copies
         were kept under (URL_SHARED), the one whose whole title the part's words name (title_agrees
@@ -1026,7 +1158,7 @@ def parse_memo(text, by_url=None, info=None):
         """The run copies the addresses of a part name (bare, or a link's outside a quotation and
         outside a 'quoting' or 'citing' parenthetical)."""
         out = []
-        for u in urls_in(drop_quoting(part)):
+        for u in addrs(part):
             k = url_key(u, part)
             if k and k not in out:
                 out.append(k)
@@ -1073,6 +1205,20 @@ def parse_memo(text, by_url=None, info=None):
             body_lines.append(line)
     if info is not None:
         info["duplicateFootnotes"] = sorted(set(dups))
+    # (fifth review) The notes in the order a reader sees them: Pandoc's GFM reader numbers and shows
+    # notes in the order of their first reference in the body, whatever the order of the definitions,
+    # and does not show a definition the body never references (a reference inside another note, or
+    # inside code, is none). An Id. follows the note shown before it, so the antecedent chain runs in
+    # this order; a note not shown is read first, each alone, so that it can still be a supra
+    # pointer's target, and it is nobody's antecedent. (Before, 'Id.' followed definition order, and
+    # an unused definition between two notes became its antecedent.)
+    shown = []
+    for lab in MARKER.findall(CODE_SPAN.sub(" ", CODE_FENCE.sub(" ", "\n".join(body_lines)))):
+        lab = fold_label(lab)
+        if lab in notes and lab not in shown:
+            shown.append(lab)
+    unshown = set(order) - set(shown)
+    order = [f for f in order if f in unshown] + shown
     full, full_names = {}, {}
     for m in CITE.finditer(P(text)):
         vr = (m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower()))
@@ -1274,6 +1420,16 @@ def parse_memo(text, by_url=None, info=None):
         say which the link follows). Keys in different reporters in one part are taken as parallel
         cites of one case and share it."""
         owned = {}
+
+        def give(own, found):
+            links = list(dict.fromkeys(re.sub(r"[.,;:]+$", "", u) for u in found))
+            if not own or not links or len({k.split(" ")[1] for k in own}) < len(own):
+                return
+            for k in own:
+                for u in links:
+                    if u not in owned.setdefault(k, []):
+                        owned[k].append(u)
+
         for pi, part in enumerate(parts_of(s)):
             seg = re.split(r"\((?:quoting|citing)\b", part, maxsplit=1, flags=re.I)[0]
             own = keys_in(seg, None)
@@ -1281,15 +1437,14 @@ def parse_memo(text, by_url=None, info=None):
                 if is_id(part):
                     own = [previous] if previous else []
                 else:
-                    own = [k for k in (url_key(u, part) for u in urls_in(drop_quoting(part), own_parts=True)) if k] or by_name(seg)
+                    own = [k for k in (url_key(u, part) for u in addrs(part, gives=True)) if k] or by_name(seg)
                 own = list(dict.fromkeys(own))
-            links = list(dict.fromkeys(re.sub(r"[.,;:]+$", "", u) for u in urls_in(part)))
-            if not own or not links or len({k.split(" ")[1] for k in own}) < len(own):
-                continue
-            for k in own:
-                for u in links:
-                    if u not in owned.setdefault(k, []):
-                        owned[k].append(u)
+            # the part's own addresses to its own keys (addrs); an address inside a "(quoting ...)"
+            # or "(citing ...)" to the cite that parenthetical gives, by the same rule, never to the
+            # part's (fifth review)
+            give(own, addrs(part))
+            for scope in paren_scopes(part):
+                give(keys_in(re.split(r"\((?:quoting|citing)\b", scope, maxsplit=1, flags=re.I)[0], None), addrs(scope))
         return owned
 
     # The signals before a cite (SIGNALS, unsign)
@@ -1338,9 +1493,13 @@ def parse_memo(text, by_url=None, info=None):
                 return bool(keys_in(part, None) or by_cite(part) or by_name(part))
         return False
 
-    previous = None
+    previous, previous_unshown = None, False
     for fid in order:
         n = notes[fid]
+        if fid in unshown or previous_unshown:
+            # a note no reader sees has no antecedent and is none
+            previous = None
+        previous_unshown = fid in unshown
         # What the note cites comes before any "(quoting ...)" or "(citing ...)". A source named
         # only inside one is a second place to look, and its page is not this quotation's pin. On
         # the second live memo "Id. at 192 (quoting Reno, 23 Op. O.L.C. at 5)" was read as a cite
@@ -1355,8 +1514,7 @@ def parse_memo(text, by_url=None, info=None):
             # cite of its own (urls_in), outside quoted words and outside a "(quoting ...)" or
             # "(citing ...)" parenthetical (there it is a second place to look, as a cite there is:
             # fourth review); else a name learned from an earlier note, in such a part.
-            own_text = drop_quoting(n["raw"])
-            keys = [k for p in parts_of(own_text) for k in (url_key(u, p) for u in urls_in(p, own_parts=True)) if k]
+            keys = [k for p in parts_of(n["raw"]) for k in (url_key(u, p) for u in addrs(p, gives=True)) if k]
             keys = keys or [k for p in parts_of(lead) if key_free(p) for k in by_name(p)]
         if is_id(lead) and previous and previous not in keys:
             keys = [previous] + keys
@@ -1402,9 +1560,12 @@ def parse_memo(text, by_url=None, info=None):
     # been checked against Fern). The pass repeats until nothing changes, so a chain of pointers
     # ('Infra note 3' to 'Infra note 4' to a case, and the Id. after the first) resolves.
     for _ in range(len(order) + 1):
-        changed, prev = False, None
+        changed, prev, prev_unshown = False, None, False
         for fid in order:
             n = notes[fid]
+            if fid in unshown or prev_unshown:
+                prev = None
+            prev_unshown = fid in unshown
             lead = re.split(r"\((?:quoting|citing)\b", n["raw"], maxsplit=1, flags=re.I)[0]
             m = re.search(r"\b(?:supra|infra)\W+note\W+(\w+)", lead, re.I)
             got = supra_keys(lead, m) if m and not n["own"] else []
