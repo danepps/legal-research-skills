@@ -438,6 +438,11 @@ const decodeMd = (s) => String(s || '')
     if (d || h) { const c = parseInt(d || h, d ? 10 : 16); return c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : '�' }
     return Object.prototype.hasOwnProperty.call(ENTITY, n) ? ENTITY[n] : m
   })
+// Character references only (an HTML attribute value is not read for backslash escapes).
+const decodeEnt = (s) => String(s || '').replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,31}));/g, (m, d, h, n) => {
+  if (d || h) { const c = parseInt(d || h, d ? 10 : 16); return c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : '�' }
+  return Object.prototype.hasOwnProperty.call(ENTITY, n) ? ENTITY[n] : m
+})
 // What a link destination is. 'anchor': a place in the memo (#...). 'address': anything a reader
 // would take for an address elsewhere: a scheme (https:, ftp:, mailto:, javascript:, file:, ...),
 // a protocol-relative //host, a leading www., or a first segment that is a host name
@@ -455,6 +460,153 @@ const destKind = (raw) => {
 }
 // A citation with any Markdown link reduced to its words.
 const delinkText = (s) => String(s || '').replace(new RegExp(MD_LINK.source, 'g'), (m, bang, label) => label)
+const refLabel = (l) => String(l || '').trim().replace(/\s+/g, ' ').toLowerCase()
+const attrsOf = (s) => {
+  const out = []
+  const re = /\s+([A-Za-z_:][A-Za-z0-9_.:-]*)(?:\s*=\s*([^\s"'=<>`]+|'[^']*'|"[^"]*"))?/y
+  for (let m; (m = re.exec(s));) { let v = m[2] === undefined ? '' : m[2]; if (/^["']/.test(v)) v = v.slice(1, -1); out.push({ name: m[1].toLowerCase(), value: v }) }
+  return out
+}
+
+// ---- The scan -----------------------------------------------------------------------------------
+// What a GitHub-flavoured Markdown reader renders (gfmScan, described at the link check below).
+// Defined here, before the passes that edit the memo (sixth review), because Finalize's edit guard
+// reads the memo's links with it too: the guard, the crediting pass and the last pass all read
+// links through this one scan.
+const BLOCK_TAGS = new Set('address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead title tr track ul'.split(' '))
+const OPEN_TAG = /^<([A-Za-z][A-Za-z0-9-]*)((?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*)\s*\/?>/
+const CLOSE_TAG = /^<\/([A-Za-z][A-Za-z0-9-]*)\s*>/
+const HTML_OTHER = /^(?:<!-->|<!--->|<!--[^]*?-->|<\?[^]*?\?>|<![A-Za-z][^>]*>|<!\[CDATA\[[^]*?\]\]>)/
+// The attributes whose value a browser fetches or follows (for a tag other than <a>).
+const URL_ATTRS = new Set(['href', 'src', 'srcset', 'action', 'formaction', 'poster', 'cite', 'background', 'longdesc', 'data', 'xlink:href', 'ping', 'manifest', 'codebase', 'lowsrc', 'dynsrc', 'icon', 'usemap'])
+// Columns (fourth review): a tab advances to the next multiple of four, counted from the line's
+// own first column, so c0 is the column at which t starts. indentOf: the columns of t's leading
+// white space. stripCols: t with cols columns of its leading white space taken off; a tab that
+// spans past them is left in place (its remaining columns count from the new column, col), as
+// CommonMark reads a partly used tab.
+const tabW = (n) => 4 - (n % 4)
+const indentOf = (t, c0 = 0) => { let n = c0; for (const ch of t) { if (ch === ' ') n++; else if (ch === '\t') n += tabW(n); else break } return n - c0 }
+const stripCols = (t, cols, c0 = 0) => {
+  let n = c0
+  let k = 0
+  while (k < t.length && n - c0 < cols && (t[k] === ' ' || t[k] === '\t')) {
+    const w = t[k] === '\t' ? tabW(n) : 1
+    if (n + w - c0 > cols) { n = c0 + cols; break }
+    n += w
+    k++
+  }
+  return { t: t.slice(k), k, col: n }
+}
+const colAfter = (s, c0) => { let n = c0; for (const ch of s) n += ch === '\t' ? tabW(n) : 1; return n }
+const THEMATIC = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/
+const ATX = /^ {0,3}(#{1,6})(?:[ \t]+|$)/
+const FENCE_OPEN = /^( {0,3})(`{3,}|~{3,})(.*)$/
+const DELIM_ROW = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
+const htmlStart = (t, inPara) => {
+  const s = t.replace(/^ {0,3}/, '')
+  if (/^<(?:script|pre|style|textarea)(?:\s|>|$)/i.test(s)) return /<\/(?:script|pre|style|textarea)>/i
+  if (s.startsWith('<!--')) return /-->/
+  if (s.startsWith('<?')) return /\?>/
+  if (/^<![A-Za-z]/.test(s)) return />/
+  if (s.startsWith('<![CDATA[')) return /\]\]>/
+  const m = s.match(/^<\/?([A-Za-z][A-Za-z0-9-]*)(?:\s|\/?>|$)/)
+  if (m && BLOCK_TAGS.has(m[1].toLowerCase())) return 'blank'
+  if (!inPara && (OPEN_TAG.test(s) || CLOSE_TAG.test(s))) {
+    const mm = s.match(OPEN_TAG) || s.match(CLOSE_TAG)
+    if (!/^(?:script|style|pre|textarea)$/i.test(mm[1]) && !s.slice(mm[0].length).trim()) return 'blank'
+  }
+  return null
+}
+const splitCells = (t) => {
+  const cells = []
+  let start = 0
+  let i = 0
+  const lead = t.match(/^\s*\|?/)[0].length
+  start = lead
+  for (i = lead; i < t.length; i++) {
+    if (t[i] === '\\') { i++; continue }
+    if (t[i] === '|') { cells.push([start, i]); start = i + 1 }
+  }
+  if (t.slice(start).trim()) cells.push([start, t.length])
+  return cells
+}
+// Reference definitions at the start of a paragraph's text c (lines joined by "\n"): each
+// { label, raw (the label as written), dest, title, a, b } (b: the end of its last line), and
+// where the paragraph's own text starts.
+const parseDefs = (c) => {
+  const defs = []
+  let p = 0
+  for (;;) {
+    const m = c.slice(p).match(/^ {0,3}\[/)
+    if (!m) break
+    let i = p + m[0].length
+    let label = ''
+    let ok = false
+    for (; i < c.length && label.length <= 999; i++) {
+      if (c[i] === '\\' && i + 1 < c.length) { label += c[i] + c[i + 1]; i++; continue }
+      if (c[i] === '[') break
+      if (c[i] === ']') { ok = true; break }
+      label += c[i]
+    }
+    if (!ok || c[i + 1] !== ':' || !label.trim() || label.startsWith('^')) break
+    i += 2
+    const ws1 = c.slice(i).match(/^[ \t]*\n?[ \t]*/)[0]
+    i += ws1.length
+    let dest = null
+    if (c[i] === '<') {
+      const dm = c.slice(i).match(/^<((?:\\.|[^\\<>\n])*)>/)
+      if (dm) { dest = c.slice(i, i + dm[0].length); i += dm[0].length }
+    } else {
+      let depth = 0
+      let j = i
+      for (; j < c.length; j++) {
+        const ch = c[j]
+        if (ch === '\\' && j + 1 < c.length && /[!-/:-@[-`{-~]/.test(c[j + 1])) { j++; continue }
+        if (/[\s\x00-\x1f]/.test(ch)) break
+        if (ch === '(') depth++
+        else if (ch === ')') { if (!depth) break; depth-- }
+      }
+      if (j > i && !depth) { dest = c.slice(i, j); i = j }
+    }
+    if (dest === null) break
+    const lineEnd = (k) => { const n = c.indexOf('\n', k); return n < 0 ? c.length : n }
+    let end = -1
+    let title = ''
+    const tm = c.slice(i).match(/^([ \t]+\n?[ \t]*|[ \t]*\n[ \t]*)("(?:\\.|[^\\"])*"|'(?:\\.|[^\\'])*'|\((?:\\.|[^\\()])*\))[ \t]*(?=\n|$)/)
+    if (tm && !/\n[ \t]*\n/.test(tm[2])) { end = i + tm[0].length; title = tm[2] }
+    else if (/^[ \t]*(?=\n|$)/.test(c.slice(i))) end = lineEnd(i)
+    if (end < 0) break
+    defs.push({ label: refLabel(label), raw: label, dest, title, a: p, b: end })
+    p = end < c.length ? end + 1 : end
+    if (p >= c.length) break
+  }
+  return { defs, rest: p }
+}
+// The links a Markdown text renders, in order, as gfmScan reads it (sixth review: the one reading
+// of what renders, which the crediting pass and the last pass use too): each { at, words, addr }.
+// words: the link's words as written, white space collapsed, or null for an autolink, a bare
+// address or an HTML anchor, which carry no words of their own and are compared by address
+// alone; addr: the whole destination as a reader decodes it, fragment included (not addrKey,
+// which drops the fragment: '#page=5' and '#page=22' are different links). Only what renders
+// counts: nothing in code, in an HTML comment, in a footnote nothing refers to or in a table cell
+// beyond the header's width. An image is not a link.
+const renderedLinks = (t) => {
+  const out = []
+  for (const tk of gfmScan(String(t)).tokens) {
+    if (!tk.u.renders) continue
+    const at = tk.u.at(tk.a)
+    if (tk.kind === 'link') {
+      const raw = tk.form === 'ref' ? tk.ref.dest : tk.dest
+      out.push({ at, words: tk.u.c.slice(tk.ls, tk.le).replace(/\s+/g, ' ').trim(), addr: decodeMd(destOf(raw)).trim() })
+    } else if (tk.kind === 'autolink') out.push({ at, words: null, addr: tk.email ? `mailto:${tk.email}` : tk.url })
+    else if (tk.kind === 'ext') out.push({ at, words: null, addr: tk.url })
+    else if (tk.kind === 'tag' && tk.name === 'a') {
+      const h = tk.attrs.find((x) => x.name === 'href')
+      if (h) out.push({ at, words: null, addr: decodeEnt(h.value).trim() })
+    }
+  }
+  return out
+}
 // </recount-links: helpers>
 
 // ---------------------------------------------------------------------------
@@ -840,7 +992,7 @@ const refDefsOf = (t) => {
     const label = refNorm(d[1])
     if (label.startsWith('^') || m.has(label)) continue
     const dest = decodeMd(destOf(d[2]))
-    m.set(label, { label, key: addrKey(dest) || dest })
+    m.set(label, { label, key: addrKey(dest) || dest, addr: dest.trim() })
   }
   return m
 }
@@ -851,17 +1003,47 @@ const refLinksOf = (t, defs) => {
     if (m[1] || m[2].startsWith('^') || (m[3] === undefined && (next === '(' || next === ':'))) continue
     const label = refNorm(m[3] ? m[3] : m[2])
     const d = defs.get(label)
-    if (d) out.push({ start: m.index, end: m.index + m[0].length, words: m[2].trim(), key: d.key, label })
+    if (d) out.push({ start: m.index, end: m.index + m[0].length, words: m[2].trim(), key: d.key, addr: d.addr, label })
   }
   return out
 }
-// Every link a text resolves, in order (fifth review): inline links (not images) and the
-// reference-style links its definitions resolve, each as its words and its address's key.
+// Every link-shaped thing in a text read as raw text, in order (fifth review): inline links (not
+// images) and the reference-style links its definitions resolve, each as its words and its whole
+// address (sixth review: not the key, which drops the fragment), with no regard for code or
+// container. Finalize's guard reads links as they render (renderedLinks); this reading is kept
+// beside it so that where the two disagree about a link (link-shaped text the rendered reading
+// does not count, because it is in code or is not where a definition can stand) an edit that
+// changes it is refused rather than let through on either reading alone.
 const resolvedLinks = (t) => {
   const s = String(t)
-  const out = [...s.matchAll(new RegExp(MD_LINK.source, 'g'))].filter((m) => !m[1]).map((m) => { const d = decodeMd(destOf(m[3])); return { at: m.index, words: m[2].trim(), key: addrKey(d) || d } })
-  for (const l of refLinksOf(s, refDefsOf(s))) out.push({ at: l.start, words: l.words, key: l.key })
+  const out = [...s.matchAll(new RegExp(MD_LINK.source, 'g'))].filter((m) => !m[1]).map((m) => ({ at: m.index, words: m[2].replace(/\s+/g, ' ').trim(), addr: decodeMd(destOf(m[3])).trim() }))
+  for (const l of refLinksOf(s, refDefsOf(s))) out.push({ at: l.start, words: l.words.replace(/\s+/g, ' '), addr: l.addr })
   return out.sort((a, b) => a.at - b.at)
+}
+// Whether every link of was comes out in now, in order, with its words (where it has words) on
+// its whole address; more links allowed. ok, and when not, repaired: whether the links lost
+// (matched as a multiset, order aside) have their address or words on another worded link of
+// now, which is the message's choice between re-pairing and dropping. Linear in the links (sixth
+// review: the message's search was quadratic).
+const linkMatch = (o, n) => o.addr === n.addr && (o.words === null || o.words === n.words)
+const linksKept = (was, now) => {
+  let j = 0
+  for (const n of now) if (j < was.length && linkMatch(was[j], n)) j++
+  if (j === was.length) return { ok: true }
+  const key = (x) => `${x.words}\u0000${x.addr}`
+  const byKey = new Map()
+  const byAddr = new Map()
+  const bump = (m, k, d) => m.set(k, (m.get(k) || 0) + d)
+  for (const n of now) { bump(byAddr, n.addr, 1); if (n.words !== null) bump(byKey, key(n), 1) }
+  const lost = []
+  for (const o of was) {
+    if (o.words === null) { if (byAddr.get(o.addr) > 0) bump(byAddr, o.addr, -1); else lost.push(o); continue }
+    if (byKey.get(key(o)) > 0) { bump(byKey, key(o), -1); bump(byAddr, o.addr, -1) } else lost.push(o)
+  }
+  const addrs = new Set()
+  const words = new Set()
+  for (const n of now) if (n.words !== null && byKey.get(key(n)) > 0) { addrs.add(n.addr); words.add(n.words) }
+  return { ok: false, repaired: !lost.length || lost.some((o) => addrs.has(o.addr) || (o.words !== null && words.has(o.words))) }
 }
 // The replacement with each link of the passage put back around its words, in order; null if a
 // link's words are not in the replacement. A link the replacement already writes out with the same
@@ -885,6 +1067,7 @@ function applyEdits(text, edits) {
   let out = String(text || '')
   const failed = []
   let applied = 0
+  let seen = null // the links of out, read once per version of it
   for (const raw of Array.isArray(edits) ? edits : []) {
     const e = raw || {}
     const find = typeof e.find === 'string' ? e.find : ''
@@ -939,22 +1122,26 @@ function applyEdits(text, edits) {
     // second review), every link form (fourth review), and an edit to any part of a definition a
     // link uses, or one that adds an earlier definition of its label (fifth review), where the
     // fourth round compared only definitions lying wholly inside the find.
+    // Sixth review: the links compared are the links the memo renders (renderedLinks, the reading
+    // the crediting pass and the last pass use), each with its whole address, fragment included;
+    // so an edit that leaves a link's text in place but stops it rendering (a blank line taken
+    // from before its definition, the definition indented into code, the link put in backticks or
+    // a comment) is refused, as is one that changes '#page=5' to '#page=22'. The raw-text reading
+    // (resolvedLinks) must keep its links too: where the two readings differ, the edit is refused.
     let next = out
     for (let k = spans.length - 1; k >= 0; k--) next = next.slice(0, spans[k][0]) + reps[k] + next.slice(spans[k][1])
-    const was = resolvedLinks(out)
-    const now = resolvedLinks(next)
-    let j = 0
-    for (const n of now) if (j < was.length && n.words === was[j].words && n.key === was[j].key) j++
-    if (j < was.length) {
-      // Which message: a lost link whose words or address another link now carries was re-paired.
-      const left = [...now]
-      const lost = was.filter((o) => { const i = left.findIndex((n) => n.words === o.words && n.key === o.key); if (i < 0) return true; left.splice(i, 1); return false })
-      fail(!lost.length || lost.some((o) => left.some((n) => n.key === o.key || n.words === o.words))
+    if (!seen || seen.text !== out) seen = { text: out, rendered: renderedLinks(out), raw: resolvedLinks(out) }
+    const now = { text: next, rendered: renderedLinks(next), raw: resolvedLinks(next) }
+    const kept = linksKept(seen.rendered, now.rendered)
+    const keptRaw = kept.ok ? linksKept(seen.raw, now.raw) : kept
+    if (!keptRaw.ok) {
+      fail(keptRaw.repaired
         ? "the replacement puts a link's address on other words, or its words on another address: keep each link's words and address together"
         : "the replacement drops a link the passage holds: keep each link, with its words and its address, as it is")
       continue
     }
     out = next
+    seen = now
     applied++
   }
   return { text: out, applied, failed }
@@ -3263,25 +3450,13 @@ const rdestOf = (d) => {
   if (/^[\\/][\\/]/.test(d)) return { kind: 'address', d, url: 'https:' + d.replace(/^[\\/]+/, '//') }
   return { kind: 'relative', d }
 }
-// Character references only (an HTML attribute value is not read for backslash escapes).
-const decodeEnt = (s) => String(s || '').replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,31}));/g, (m, d, h, n) => {
-  if (d || h) { const c = parseInt(d || h, d ? 10 : 16); return c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : '�' }
-  return Object.prototype.hasOwnProperty.call(ENTITY, n) ? ENTITY[n] : m
-})
 // Bare addresses in plain text that do not render as links but would be read as addresses: a
 // scheme with //, a leading www., or a mailto:, javascript:, data:, file:, tel: or sms: address,
 // ending at a table-cell pipe. Autolinks: <scheme:...> and <email>.
 const ADDR_SRC = String.raw`(^|[^A-Za-z0-9+.\-/@\\])((?:[A-Za-z][A-Za-z0-9+.\-]{0,31}:\/\/|www\.)[^\s<>"\x60|\]-]+|(?:mailto|javascript|vbscript|data|file|tel|sms):[^\s<>"\x60|\]-]+)`
 const AUTOLINK_G = /<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*)>|<([A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+)>/g
-const refLabel = (l) => String(l || '').trim().replace(/\s+/g, ' ').toLowerCase()
 // A label that is itself an address.
 const ADDRESS_LABEL = (label) => { const s = delinkText(label).replace(/[*_<>]/g, '').trim(); return !/\s/.test(s) && (/^(?:[a-z][a-z0-9+.-]*:\S+|\/\/\S+|www\.\S+)$/i.test(s) || /^(?:[a-z0-9-]+\.)+[a-z]{2,63}(?:\/\S*)?$/i.test(s)) }
-const attrsOf = (s) => {
-  const out = []
-  const re = /\s+([A-Za-z_:][A-Za-z0-9_.:-]*)(?:\s*=\s*([^\s"'=<>`]+|'[^']*'|"[^"]*"))?/y
-  for (let m; (m = re.exec(s));) { let v = m[2] === undefined ? '' : m[2]; if (/^["']/.test(v)) v = v.slice(1, -1); out.push({ name: m[1].toLowerCase(), value: v }) }
-  return out
-}
 const attrOf = (tag, name) => { const a = attrsOf((tag.match(/^<[A-Za-z][A-Za-z0-9-]*([^]*?)\s*\/?>$/) || [])[1] || '').find((x) => x.name === name); return a ? decodeEnt(a.value) : '' }
 // Text with every address in it taken out, for what code writes into the block and the result: a
 // link becomes its words (an image its alt text), a reference-style link its words, an HTML tag
@@ -3307,117 +3482,10 @@ const cleanBefore = (s) => {
   return /\S/.test(c[c.length - 41]) && /^\S/.test(t) ? t.replace(/^\S*\s*/, '') : t.trim()
 }
 
-// ---- The scan -----------------------------------------------------------------------------------
-const BLOCK_TAGS = new Set('address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead title tr track ul'.split(' '))
-const OPEN_TAG = /^<([A-Za-z][A-Za-z0-9-]*)((?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*)\s*\/?>/
-const CLOSE_TAG = /^<\/([A-Za-z][A-Za-z0-9-]*)\s*>/
-const HTML_OTHER = /^(?:<!-->|<!--->|<!--[^]*?-->|<\?[^]*?\?>|<![A-Za-z][^>]*>|<!\[CDATA\[[^]*?\]\]>)/
-// The attributes whose value a browser fetches or follows (for a tag other than <a>).
-const URL_ATTRS = new Set(['href', 'src', 'srcset', 'action', 'formaction', 'poster', 'cite', 'background', 'longdesc', 'data', 'xlink:href', 'ping', 'manifest', 'codebase', 'lowsrc', 'dynsrc', 'icon', 'usemap'])
-// Columns (fourth review): a tab advances to the next multiple of four, counted from the line's
-// own first column, so c0 is the column at which t starts. indentOf: the columns of t's leading
-// white space. stripCols: t with cols columns of its leading white space taken off; a tab that
-// spans past them is left in place (its remaining columns count from the new column, col), as
-// CommonMark reads a partly used tab.
-const tabW = (n) => 4 - (n % 4)
-const indentOf = (t, c0 = 0) => { let n = c0; for (const ch of t) { if (ch === ' ') n++; else if (ch === '\t') n += tabW(n); else break } return n - c0 }
-const stripCols = (t, cols, c0 = 0) => {
-  let n = c0
-  let k = 0
-  while (k < t.length && n - c0 < cols && (t[k] === ' ' || t[k] === '\t')) {
-    const w = t[k] === '\t' ? tabW(n) : 1
-    if (n + w - c0 > cols) { n = c0 + cols; break }
-    n += w
-    k++
-  }
-  return { t: t.slice(k), k, col: n }
-}
-const colAfter = (s, c0) => { let n = c0; for (const ch of s) n += ch === '\t' ? tabW(n) : 1; return n }
-const THEMATIC = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/
-const ATX = /^ {0,3}(#{1,6})(?:[ \t]+|$)/
-const FENCE_OPEN = /^( {0,3})(`{3,}|~{3,})(.*)$/
-const DELIM_ROW = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
-const htmlStart = (t, inPara) => {
-  const s = t.replace(/^ {0,3}/, '')
-  if (/^<(?:script|pre|style|textarea)(?:\s|>|$)/i.test(s)) return /<\/(?:script|pre|style|textarea)>/i
-  if (s.startsWith('<!--')) return /-->/
-  if (s.startsWith('<?')) return /\?>/
-  if (/^<![A-Za-z]/.test(s)) return />/
-  if (s.startsWith('<![CDATA[')) return /\]\]>/
-  const m = s.match(/^<\/?([A-Za-z][A-Za-z0-9-]*)(?:\s|\/?>|$)/)
-  if (m && BLOCK_TAGS.has(m[1].toLowerCase())) return 'blank'
-  if (!inPara && (OPEN_TAG.test(s) || CLOSE_TAG.test(s))) {
-    const mm = s.match(OPEN_TAG) || s.match(CLOSE_TAG)
-    if (!/^(?:script|style|pre|textarea)$/i.test(mm[1]) && !s.slice(mm[0].length).trim()) return 'blank'
-  }
-  return null
-}
-const splitCells = (t) => {
-  const cells = []
-  let start = 0
-  let i = 0
-  const lead = t.match(/^\s*\|?/)[0].length
-  start = lead
-  for (i = lead; i < t.length; i++) {
-    if (t[i] === '\\') { i++; continue }
-    if (t[i] === '|') { cells.push([start, i]); start = i + 1 }
-  }
-  if (t.slice(start).trim()) cells.push([start, t.length])
-  return cells
-}
-// Reference definitions at the start of a paragraph's text c (lines joined by "\n"): each
-// { label, raw (the label as written), dest, title, a, b } (b: the end of its last line), and
-// where the paragraph's own text starts.
-const parseDefs = (c) => {
-  const defs = []
-  let p = 0
-  for (;;) {
-    const m = c.slice(p).match(/^ {0,3}\[/)
-    if (!m) break
-    let i = p + m[0].length
-    let label = ''
-    let ok = false
-    for (; i < c.length && label.length <= 999; i++) {
-      if (c[i] === '\\' && i + 1 < c.length) { label += c[i] + c[i + 1]; i++; continue }
-      if (c[i] === '[') break
-      if (c[i] === ']') { ok = true; break }
-      label += c[i]
-    }
-    if (!ok || c[i + 1] !== ':' || !label.trim() || label.startsWith('^')) break
-    i += 2
-    const ws1 = c.slice(i).match(/^[ \t]*\n?[ \t]*/)[0]
-    i += ws1.length
-    let dest = null
-    if (c[i] === '<') {
-      const dm = c.slice(i).match(/^<((?:\\.|[^\\<>\n])*)>/)
-      if (dm) { dest = c.slice(i, i + dm[0].length); i += dm[0].length }
-    } else {
-      let depth = 0
-      let j = i
-      for (; j < c.length; j++) {
-        const ch = c[j]
-        if (ch === '\\' && j + 1 < c.length && /[!-/:-@[-`{-~]/.test(c[j + 1])) { j++; continue }
-        if (/[\s\x00-\x1f]/.test(ch)) break
-        if (ch === '(') depth++
-        else if (ch === ')') { if (!depth) break; depth-- }
-      }
-      if (j > i && !depth) { dest = c.slice(i, j); i = j }
-    }
-    if (dest === null) break
-    const lineEnd = (k) => { const n = c.indexOf('\n', k); return n < 0 ? c.length : n }
-    let end = -1
-    let title = ''
-    const tm = c.slice(i).match(/^([ \t]+\n?[ \t]*|[ \t]*\n[ \t]*)("(?:\\.|[^\\"])*"|'(?:\\.|[^\\'])*'|\((?:\\.|[^\\()])*\))[ \t]*(?=\n|$)/)
-    if (tm && !/\n[ \t]*\n/.test(tm[2])) { end = i + tm[0].length; title = tm[2] }
-    else if (/^[ \t]*(?=\n|$)/.test(c.slice(i))) end = lineEnd(i)
-    if (end < 0) break
-    defs.push({ label: refLabel(label), raw: label, dest, title, a: p, b: end })
-    p = end < c.length ? end + 1 : end
-    if (p >= c.length) break
-  }
-  return { defs, rest: p }
-}
-const gfmScan = (text) => {
+// ---- The scan (its constants and block helpers are defined with the helpers near the top) --------
+// gfmScan and the functions it calls are function declarations (sixth review), so that Finalize's
+// edit guard, which runs before this point, reads links with this same scan.
+function gfmScan(text) {
   const src = String(text)
   const lines = []
   for (let at = 0; ;) { const nl = src.indexOf('\n', at); const end = nl < 0 ? src.length : nl; lines.push({ s: at, t: src.slice(at, end) }); if (nl < 0) break; at = nl + 1 }
@@ -3604,7 +3672,7 @@ const gfmScan = (text) => {
   return { tokens, units, code, defs, fnRefs, liveFns, footnotes }
 }
 // The tags in an HTML block (its Markdown is not read): comments skipped.
-const htmlTokens = (u) => {
+function htmlTokens(u) {
   const out = []
   const c = u.c
   for (let i = 0; i < c.length; i++) {
@@ -3621,7 +3689,7 @@ const htmlTokens = (u) => {
   return out
 }
 // Each <a> with the first </a> after it in its unit.
-const pairAnchors = (toks) => {
+function pairAnchors(toks) {
   for (let k = 0; k < toks.length; k++) {
     if (toks[k].kind !== 'tag' || toks[k].name !== 'a') continue
     const close = toks.slice(k + 1).find((x) => x.kind === 'close' && x.name === 'a' && !x.taken)
@@ -3629,7 +3697,7 @@ const pairAnchors = (toks) => {
   }
 }
 // An inline link's destination and title after "(" at i: { dest, title, destA, destB, end } or null.
-const parseInlineDest = (c, i) => {
+function parseInlineDest(c, i) {
   let j = i
   const ws = () => { const m = c.slice(j).match(/^[ \t]*(?:\n[ \t]*)?/); j += m[0].length }
   ws()
@@ -3665,7 +3733,7 @@ const parseInlineDest = (c, i) => {
   if (c[j] !== ')') return null
   return { dest, title, destA, destB, end: j + 1 }
 }
-const linkLabelAt = (c, i) => { // "[label]" at i: its end, or -1
+function linkLabelAt(c, i) { // "[label]" at i: its end, or -1
   if (c[i] !== '[') return -1
   for (let k = i + 1, n = 0; k < c.length && n <= 999; k++, n++) {
     if (c[k] === '\\' && k + 1 < c.length) { k++; n++; continue }
@@ -3674,7 +3742,7 @@ const linkLabelAt = (c, i) => { // "[label]" at i: its end, or -1
   }
   return -1
 }
-const inlineScan = (u, defs, footnotes, code, fnRefs) => {
+function inlineScan(u, defs, footnotes, code, fnRefs) {
   const c = u.c
   const out = []
   const mask = new Uint8Array(c.length + 1) // 1: not plain text (for extended autolinks)
@@ -3830,12 +3898,26 @@ const edFits = (a, text, dates) => {
 // parenthetical there, when nothing but citation material (volume, reporter, pages, section,
 // edition: no lower-case word of three letters or more, no sentence punctuation) stands before
 // it; and any parenthetical in the link's words. '' when there is none.
+// A parenthetical is a date parenthetical (sixth review) only if it reads as one: a year alone,
+// or court, edition or publisher matter with a year. One that opens with an explanatory word
+// ('discussing', 'noting', 'quoting', 'see', 'as', ...) or holds any lower-case word of four
+// letters or more that is not a month, 'ed.', 'rev.' or 'supp.' explains the citation and does not
+// date it ('(discussing the flood of 2001)'): it is not read as the date, so its year is prose,
+// which can withhold credit and never earns it.
+const MONTHS = new Set('january february march april may june july august september october november december sept'.split(' '))
+const EXPLAINS = /^\s*(?:discussing|discussed|noting|noted|holding|held|quoting|quoted|citing|cited|explaining|describing|finding|concluding|stating|observing|arguing|recognizing|addressing|applying|rejecting|adopting|reaffirming|construing|interpreting|criticizing|emphasizing|suggesting|see|cf|e\.g|as|on|in|at|for|by|from|after|before|since|during|about|regarding|concerning)(?![\p{L}])/iu
+const ownDate = (p) => {
+  const c = String(p).slice(1, -1)
+  if (!/\b(?:1[5-9]|20)\d\d\b/.test(c) || EXPLAINS.test(c)) return false
+  for (const m of c.matchAll(/(?<!\p{L})\p{Ll}{4,}(?!\p{L})/gu)) if (!MONTHS.has(m[0]) && m[0] !== 'supp') return false
+  return true
+}
 const datesOf = (w, after) => {
   const s = String(after)
   const i = s.indexOf('(')
   const pre = i >= 0 ? s.slice(0, i) : ''
   const first = i >= 0 && pre.length <= 120 && !/[;:!?]/.test(pre) && !/(?:^|[\s,])[a-z]{3,}(?![a-z.])/.test(pre) ? (s.slice(i).match(/^\([^()\n]{0,200}\)/) || [''])[0] : ''
-  return [first, ...(String(w).match(/\([^()\n]{0,200}\)/g) || [])].join(' ')
+  return [first, ...(String(w).match(/\([^()\n]{0,200}\)/g) || [])].filter(ownDate).join(' ')
 }
 const SHORT_LOOSE = /\b(\d{1,3})\s+([A-Z][A-Za-z0-9.' ]{0,18}?)\s*,?\s+at\s+(\d{1,5})\b/g // "411 F.3d at 52" too
 const shortAuth = (vol, rep, page) => {
@@ -3944,8 +4026,17 @@ const heldKeysOf = tagged.map((t) => {
 const sentenceEnds = (s) => [...s.matchAll(/[.!?]["”’)\]*_]*\s+(?=[[*_“"‘'(]*[A-Z])/g)]
   .filter((m) => /(?:[a-z]{2}|[)\d"”’])$/.test(s.slice(Math.max(0, m.index - 3), m.index)) && !/\b(?:al|ed|eds|cf|ch|no|op|pt|at|ct|cir)$/i.test(s.slice(Math.max(0, m.index - 4), m.index)))
   .map((m) => [m.index, m.index + m[0].length])
+// Read only as far as it can reach (sixth review: each link read the whole rest of its paragraph,
+// which made a paragraph of many links quadratic): to the first ';', '|' or '[' (always a cut),
+// and past it only over the characters a sentence end's look-ahead can take there, so the cuts
+// found, and the result, are those the whole rest would give.
+const CTX_CUT = /[;|[]/g
 const ctxAfter = (str, end) => {
-  const s = str.slice(end).replace(/\n/g, ' ')
+  CTX_CUT.lastIndex = end
+  const c1 = CTX_CUT.exec(str)
+  let lim = c1 ? c1.index : str.length
+  while (lim < str.length && '[*_“"‘\'('.includes(str[lim])) lim++
+  const s = str.slice(end, Math.min(str.length, lim + 1)).replace(/\n/g, ' ')
   const cuts = [s.search(/[;|[]/), s.search(/[([]\s*(?:quoting|citing)\b/i)].filter((i) => i >= 0)
   const se = sentenceEnds(s)[0]
   if (se) cuts.push(se[0] + 1)
@@ -3989,7 +4080,8 @@ const canonDest = (u) => linkDest(String(u)).replace(/ /g, '%20').replace(/</g, 
 // punctuation, and a closing bracket the address did not open, go back to the sentence.
 // A double hyphen, the rule in one sentence, the same as Find a Cite's (dashCut in
 // find-cite.workflow.js): a run of two or more hyphens ends an address only when nothing but
-// letters (or nothing) and closing punctuation follow it to the address's end, and that end is
+// letters (or nothing; letters may hold an internal apostrophe, straight or curly, as in 'don't')
+// and closing punctuation follow it to the address's end, and that end is
 // uncertain, so no address cut there is linked and the run and the words after it stay; any other
 // run is part of the address. So '--only', '--draft', '-- ' and '--.' end it; '/bulletins/2020--17',
 // '--a1b2', 'xn--bcher-kva' and '--b/c' do not, and a shorter address before them is never linked.
@@ -4007,8 +4099,11 @@ const dashCut = (m, from) => {
   for (let i = m.indexOf('--', Math.max(0, from)); i >= 0; i = m.indexOf('--', i)) {
     let k = i
     while (m[k] === '-') k++
+    // Letters, which may hold an internal apostrophe, straight or curly (sixth review: 'don't'
+    // and 'o'clock' are words, so '--don't rely' ends the address as '--only' does).
     while (k < m.length) {
       const ch = String.fromCodePoint(m.codePointAt(k))
+      if ((ch === "'" || ch === '’') && k > i && /\p{L}/u.test(m[k - 1] || '') && k + 1 < m.length && /\p{L}/u.test(String.fromCodePoint(m.codePointAt(k + 1)))) { k++; continue }
       if (!/\p{L}/u.test(ch)) break
       k += ch.length
     }
@@ -4319,20 +4414,32 @@ const neutralise = (text, withBlock) => {
   // found once (fifth review: every label on a long line searched back for the same newline).
   const lineStart = new Int32Array(s.length + 1)
   for (let i = 0, st = 0; i <= s.length; i++) { lineStart[i] = st; if (s[i] === '\n') st = i + 1 }
-  const atLineStart = (k) => {
-    let i = lineStart[k]
+  // Where a line's start ends: the first character, from the line's first, that is none of
+  // those marks (sixth review: found once per line; each label rescanned the indentation before
+  // it). A "[" at k starts its line exactly when that place is k: the reading that stopped at k
+  // took the same steps as this one up to k, and a "[" stops this one there.
+  const startEnd = new Map()
+  const startEndOf = (st) => {
+    let e = s.indexOf('\n', st)
+    if (e < 0) e = s.length
+    let i = st
     for (;;) {
-      while (i < k && (s[i] === ' ' || s[i] === '\t')) i++
-      if (i >= k) return true
+      while (i < e && (s[i] === ' ' || s[i] === '\t')) i++
+      if (i >= e) return i
       if (s[i] === '>' || s[i] === '-' || s[i] === '+' || s[i] === '*') { i++; continue }
       let n = 0
-      while (i + n < k && n <= 9 && s[i + n] >= '0' && s[i + n] <= '9') n++
-      if (n >= 1 && n <= 9 && (s[i + n] === '.' || s[i + n] === ')') && i + n < k) { i += n + 1; continue }
+      while (i + n < e && n <= 9 && s[i + n] >= '0' && s[i + n] <= '9') n++
+      if (n >= 1 && n <= 9 && (s[i + n] === '.' || s[i + n] === ')') && i + n < e) { i += n + 1; continue }
       n = 0
-      while (i + n < k && n <= 6 && s[i + n] === '#') n++
-      if (n >= 1 && n <= 6 && i + n < k && (s[i + n] === ' ' || s[i + n] === '\t')) { i += n; continue }
-      return false
+      while (i + n < e && n <= 6 && s[i + n] === '#') n++
+      if (n >= 1 && n <= 6 && i + n < e && (s[i + n] === ' ' || s[i + n] === '\t')) { i += n; continue }
+      return i
     }
+  }
+  const atLineStart = (k) => {
+    const st = lineStart[k]
+    if (!startEnd.has(st)) startEnd.set(st, startEndOf(st))
+    return startEnd.get(st) === k
   }
   for (let i = 0; i < s.length; i++) {
     const ch = s[i]
@@ -4378,7 +4485,7 @@ const toaStartOf = (sc, text) => {
   }
   return at
 }
-const memoText = memo.replace(/\s+$/, '')
+const memoText = memo.trimEnd() // the same as replace(/\s+$/, ''), in linear time (sixth review)
 const linkDoc = [memoText, String(final.tableOfAuthorities || '').trim(), String(final.limits || '').trim(), unappliedNotice].filter(Boolean).join('\n\n')
 const checked = runLinkCheck(linkDoc)
 const checkedText = checked.text
@@ -4606,7 +4713,10 @@ const memoBodyOf = (text) => {
     if (i >= 0) { i++; while (i < lines.length && (!lines[i].trim() || /^[A-Z][A-Za-z .'-]{0,40}:\s/.test(lines[i]))) i++ } else i = 0
     from = lines.slice(0, i).join('\n').length + (i ? 1 : 0)
   }
-  return pre.slice(Math.min(from, pre.length)).split('\n').map((l) => l.replace(/[ \t]+$/, '')).join('\n').trim()
+  // Trailing spaces and tabs taken off each line from its end (sixth review: the pattern
+  // /[ \t]+$/ retried every space of a long leading indentation; the result is the same).
+  const trimST = (l) => { let e = l.length; while (e > 0 && (l[e - 1] === ' ' || l[e - 1] === '\t')) e--; return l.slice(0, e) }
+  return pre.slice(Math.min(from, pre.length)).split('\n').map(trimST).join('\n').trim()
 }
 const memoHashOf = (text, len) => {
   const s = len === undefined ? memoBodyOf(text) : memoBodyOf(text).slice(0, len)
@@ -4654,7 +4764,7 @@ function renumberFootnotes(text) {
   const remap = (t) => t
     .replace(REF, (m, l) => (num.has(l) ? `[^${num.get(l)}]` : m))
     .replace(/\b(notes?)[ \u00a0](\d+[a-z]?)\b/g, (m, w, l) => (num.has(l) ? `${w} ${num.get(l)}` : m))
-  const body = remap(keep.slice(0, firstAt).join('\n')).replace(/\s+$/, '')
+  const body = remap(keep.slice(0, firstAt).join('\n')).trimEnd()
   const rest = remap(keep.slice(firstAt).join('\n')).replace(/^\s+/, '')
   const bodyOf = (l) => defs.get(l).replace(DEF, '')
   const ID = /^(\*?)(?:see )?id\.(\*?)/i
@@ -4669,7 +4779,7 @@ function renumberFootnotes(text) {
     return t.replace(ID, `*${dir}* note ${num.get(was)}`).replace(/^(\*(?:Supra|Infra)\* note \d+) at /, '$1, at ')
   }
   const block = finalOrder.map((l) => `[^${num.get(l)}]: ${noteText(l)}`).join('\n\n')
-  const out = [body, block, rest].filter(Boolean).join('\n\n').replace(/\s+$/, '') + '\n'
+  const out = [body, block, rest].filter(Boolean).join('\n\n').trimEnd() + '\n'
   const moved = finalOrder.filter((l, i) => l !== String(i + 1) || order[i] !== l).length
   return { text: moved ? out : text, renumbered: moved }
 }

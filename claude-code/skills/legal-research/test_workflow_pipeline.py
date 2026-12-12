@@ -1694,6 +1694,13 @@ DASH_ROWS = (
     ("https://rules.example/a--b/c now", "X now", "https://rules.example/a", "https://rules.example/a--b/c", True),
     ("https://court.example/brief--only—the dissent", "X--only—the dissent", "https://court.example/brief", "https://court.example/brief--only", True),
     ("https://court.example/brief.--only the dissent", "X.--only the dissent", "https://court.example/brief", "https://court.example/brief.--only", True),
+    # Sixth review: letters may hold an internal apostrophe, straight or curly (an apostrophe straight
+    # after the run is not internal; an address ending before '[^' is checked in (4.3) above).
+    ("https://agency.example/tide--don't rely on the dissent", "X--don't rely on the dissent", "https://agency.example/tide", "https://agency.example/tide--don't", True),
+    ("https://agency.example/tide--don’t rely on the dissent", "X--don’t rely on the dissent", "https://agency.example/tide", "https://agency.example/tide--don’t", True),
+    ("https://agency.example/tide--o'clock now", "X--o'clock now", "https://agency.example/tide", "https://agency.example/tide--o'clock", True),
+    ("https://agency.example/tide--don't.", "X--don't.", "https://agency.example/tide", "https://agency.example/tide--don't", True),
+    ("https://agency.example/tide--'quoted' now", "X' now", "https://agency.example/tide", "https://agency.example/tide--'quoted'", True),
 )
 LEAD = "*Case v1-0*, 100 U.S. 10 (1990), holds it. See "
 for written, left, shorter, whole, whole_links in DASH_ROWS:
@@ -1803,6 +1810,146 @@ for n in (6000, 24000):
     check(rr is not None, "(5.5) one line of %d '[Order]:' labels: the run finishes, in %.2fs" % (n, ts[n]))
 grow = (ts[24000] - base_t) / max(ts[6000] - base_t, 0.05)
 check(grow < 8, "(5.5) four times the labels take at most about four times as long, not sixteen (%.1fx; %.2fs and %.2fs, base %.2fs)" % (grow, ts[6000], ts[24000], base_t))
+
+print("links (sixth review): Finalize's guard reads the links the memo renders, whole addresses included")
+# One reading of what renders (gfmScan, the reading the crediting pass and the last pass use): every
+# link that renders before an edit must render after it, in order, with the same words on the same
+# whole address, fragment included. The expected results below were taken from Pandoc 3.14's GFM
+# reader when the tests were written: in each refused case the link on "Fern v. Pines" renders
+# before the edit and not after it (or renders on another address).
+PDF5, SUB_A = "https://court.example/opinion.pdf#page=5", "https://law.example/code/7#subsection-a"
+REF_ON = lambda u: "[Fern v. Pines][f], 411 F.3d 40 (9th Cir. 2005), holds it.\n\n[f]: %s" % u
+INL_ON = lambda u: "[Fern v. Pines](%s), 411 F.3d 40 (9th Cir. 2005), holds it." % u
+for label, text, held, find, rep, why in (
+        ("a definition's #page=5 changed to #page=22", REF_ON(PDF5), PDF5, "page=5", "page=22", PAIRING),
+        ("a definition's #subsection-a changed to -b", REF_ON(SUB_A), SUB_A, "subsection-a", "subsection-b", PAIRING),
+        ("a whole inline link rewritten with #page=22", INL_ON(PDF5), PDF5, "[Fern v. Pines](%s)" % PDF5, "[Fern v. Pines](%s)" % PDF5.replace("=5", "=22"), PAIRING),
+        ("a fragment added to a definition", REF_ON(F1U), F1U, "[f]: %s" % F1U, "[f]: %s#p5" % F1U, PAIRING),
+        ("a fragment taken off a definition", REF_ON(PDF5), PDF5, "[f]: %s" % PDF5, "[f]: https://court.example/opinion.pdf", PAIRING),
+        ("a definition's address given a final slash", REF_ON(F1U), F1U, "[f]: %s" % F1U, "[f]: %s/" % F1U, PAIRING)):
+    r = spec(text, [FERN1], verdictUrls={"411 F.3d 40": held}, edits=[{"find": find, "replace": rep, "why": "w"}])
+    check(unap(r) == [(find, why)] and nums(r)[:2] == (1, 1) and held.split("#")[0] in r["body"] and rep not in r["memo"].replace(find, ""),
+          "(6.1) %s is refused, and Fern stays linked to the address as written (%s, %s)" % (label, unap(r), nums(r)))
+for label, text, find, rep in (
+        ("the blank line before a used definition removed (it becomes paragraph text)", REF_ON(F1U), "holds it.\n\n[f]:", "holds it.\n[f]:"),
+        ("a used definition indented four spaces (indented code)", REF_ON(F1U), "[f]: https", "    [f]: https"),
+        ("a used definition moved into the quotation above it, lazily", "> " + REF_ON(F1U), "holds it.\n\n[f]:", "holds it.\n> [f]:"),
+        ("an inline link wrapped in backticks", INL_ON(F1U), "[Fern v. Pines](%s)" % F1U, "`[Fern v. Pines](%s)`" % F1U),
+        ("an inline link put in an HTML comment", INL_ON(F1U), "[Fern v. Pines](%s)" % F1U, "<!-- [Fern v. Pines](%s) -->" % F1U),
+        ("the link's paragraph indented four spaces", "Before.\n\n" + INL_ON(F1U), "Before.\n\n", "Before.\n\n    "),
+        ("an unclosed fence opened above the link", "Before.\n\n" + INL_ON(F1U), "Before.\n\n", "Before.\n\n```\n")):
+    r = spec(text, [FERN1], verdictUrls=F1V, edits=[{"find": find, "replace": rep, "why": "w"}])
+    check(unap(r) == [(find, DROPS)] and r["counts"]["sourcesLinked"] == 1,
+          "(6.2) %s: the link no longer renders, so the edit is refused and Fern stays linked (%s, %s)" % (label, unap(r), nums(r)))
+for label, text, held, find, rep in (
+        ("a blank line added before the definition", REF_ON(F1U), F1U, "holds it.\n\n[f]:", "holds it.\n\n\n[f]:"),
+        ("the definition moved above later text", REF_ON(F1U) .replace("\n\n[f]", "\n\nLater text.\n\n[f]"), F1U, "holds it.\n\nLater text.\n\n[f]: %s" % F1U, "holds it.\n\n[f]: %s\n\nLater text." % F1U),
+        ("a reference link rewritten inline on the same whole address", REF_ON(PDF5), PDF5, "[Fern v. Pines][f]", "[Fern v. Pines](%s)" % PDF5),
+        ("text outside the link", REF_ON(PDF5), PDF5, "holds it.", "held it."),
+        ("a sentence added after the link's paragraph", INL_ON(F1U), F1U, "holds it.", "holds it.\n\nThe question is open.")):
+    r = spec(text, [FERN1], verdictUrls={"411 F.3d 40": held}, edits=[{"find": find, "replace": rep, "why": "w"}])
+    check(unap(r) == [] and nums(r)[:2] == (1, 1), "(6.2) control: %s applies, Fern linked (%s, %s)" % (label, unap(r), nums(r)))
+# Where the rendered reading and the raw-text reading disagree about a link (here a link written
+# inside a code span: no reader renders it, but it is link-shaped), an edit that changes it is
+# refused rather than let through on the rendered reading alone.
+r = spec(INL_ON(F1U) + " Compare `[Lark](https://archive.example/lark)` in the record.", [FERN1], verdictUrls=F1V,
+         edits=[{"find": "`[Lark](https://archive.example/lark)`", "replace": "`[Lark](https://archive.example/other)`", "why": "w"}])
+check(unap(r) == [("`[Lark](https://archive.example/lark)`", PAIRING)] and "archive.example/other" not in r["memo"],
+      "(6.2) an edit to link-shaped text the rendered reading does not count as a link is refused (%s)" % (unap(r),))
+
+print("links (sixth review): only the citation's own date parenthetical dates a work")
+# A year in an explanatory parenthetical ('discussing', 'noting', or any lower-case word of four
+# letters or more that is not a month or 'supp.') is prose: it can withhold credit, never earn it.
+HART = "Robin Hart, [*The Law of Tides*](https://archive.example/tides) %s, says so."
+for paren in ("(discussing the flood of 2001)", "(noting the 2001 flood)", "(Discussing the flood of 2001)", "(citing a 2001 survey)",
+              "(as revised in 2001)", "(on the 2001 storms)", "(flood of 2001)"):
+    r = spec(HART % paren, [TIDES_A, TIDES_B], verdictUrls=TIDES_U)
+    check(nums(r)[1] == 0, "(6.3) %s does not choose Arbor's 2001 book for a link on the shared title: no credit (%s)" % (paren, nums(r)))
+for paren in ("(2001)", "(Harbor Press 2001)", "(2d ed. 2001)", "(rev. ed. 2001)", "(Feb. 2001)", "(June 2001)", "(Supp. 2001)", "(Lena Arbor ed., 2001)"):
+    r = spec(HART % paren, [TIDES_A, TIDES_B], verdictUrls=TIDES_U)
+    check(nums(r)[1] == 1, "(6.3) control: %s is the citation's own date: credited to Arbor (%s)" % (paren, nums(r)))
+for text, want in (("[Alder v. Vale](%s), 411 F.3d 40 (9th Cir. 2005), holds it." % AU, 1),
+                   ("[Alder v. Vale](%s), 411 F.3d 40 (D. Me. Mar. 1, 2005), holds it." % AU, 1),
+                   ("[Alder v. Vale](%s), 411 F.3d 40 (discussing the 2006 order), holds it." % AU, 0),
+                   ("[Alder v. Vale](%s), 411 F.3d 40 (discussing the 2005 order), holds it." % AU, 1)):
+    r = spec(text, [AV], verdictUrls=AVU)
+    check(nums(r)[:2] == (1, want), "(6.3) %r: %s (%s)" % (text[38:], "credited" if want else "not credited", nums(r)))
+
+print("links (sixth review): recount refuses what it did not write between the block's first and last lines")
+s6 = runs5[0]["memo"].rstrip("\n") + "\n" + FOOT
+code, rc6 = recount(runs5[0], s6.replace("holds it.", "holds it. *Lark v. Pines*, 412 F.3d 50 (9th Cir. 2005), agrees."), edited=True)
+rec6 = rc6["memo"] if code == 0 else s6
+REFL = "Link check reference: %s." % runs5[0]["links"]["recheck"]["ref"]
+for label, memo, stray in (
+        ("a section inserted before the reference line of a recounted block", rec6.replace(REFL, "## Supplement\n\nThe new injunction expires Friday.\n\n" + REFL), ["## Supplement", "The new injunction expires Friday."]),
+        ("a line run onto the reference line's paragraph", rec6.replace(REFL, "The new injunction expires Friday.\n" + REFL), ["The new injunction expires Friday."]),
+        ("a sentence added to the block's first paragraph", rec6.replace("still answers.", "still answers. The new injunction expires Friday.", 1), ["The new injunction expires Friday."]),
+        ("a row added to its list", rec6.replace(": the run holds no address for it.", ": the run holds no address for it.\n- The new injunction expires Friday.", 1) if ": the run holds no address for it." in rec6 else rec6.replace(REFL, "- The new injunction expires Friday.\n\n" + REFL), ["- The new injunction expires Friday."]),
+        ("a section inserted into the run's own block", s6.replace(REFL, "## Supplement\n\nThe new injunction expires Friday.\n\n" + REFL), ["## Supplement", "The new injunction expires Friday."]),
+        # Lines of the block's own forms where the recount does not write them.
+        ("a second reference line inside the block", rec6.replace("\n\nThese counts were made again", "\n\nLink check reference: 0123456789abcdef.\n\nThese counts were made again", 1), ["Link check reference: 0123456789abcdef."]),
+        ("a part run onto the paragraph above it", rec6.replace("\n\nThese counts were made again", "\nThese counts were made again", 1), ["These counts were made again"])):
+    code, rc = recount(runs5[0], memo, edited=True)
+    check(code == 3 and all(x in rc for x in stray) and "not one the recount writes" in rc and REFL not in rc,
+          "(6.4) %s: refused (exit 3), the stray lines named, nothing deleted (%s)" % (label, (code, rc[-160:]) if code else (code, rc["counts"])))
+# Every block form the check writes is one it accepts back: a second edited recount of memos whose
+# blocks carry each part (not linked, removed, other source, untied, relative, unlisted citations).
+FORMS = (TWO + " See [the brief](https://evil.example/brief) and [the map](maps/harbor.pdf). Ivy Code § 52 applies."
+         " [Lark v. Reed](https://archive.example/fern), 413 F.3d 60 (9th Cir. 2005), agrees. [The record](https://archive.example/fern) says so.")
+r6f = spec(FORMS, [FERN2, LARK3], verdictUrls=FERN2_URL)
+sf = r6f["memo"].rstrip("\n") + "\n" + FOOT
+# The run's own removals are not listed after a hand edit, so the hand edit adds one of each.
+ADD6 = (" See [the order](https://evil.example/order), [Lark v. Reed](https://archive.example/fern), 413 F.3d 60 (9th Cir. 2005),"
+        " [the chart](maps/chart.pdf) and <a href=\"https://archive.example/fern\">the opinion</a>.")
+code, rcf = recount(r6f, sf.replace("Ivy Code § 52 applies.", "Ivy Code § 52 applies." + ADD6), edited=True)
+code2, rcf2 = recount(r6f, rcf["memo"].replace("## Discussion\n", "## Discussion\nThe question is open.\n", 1) if code == 0 else sf, edited=True)
+PARTS6 = ("Not linked:", "taken out of the memo because its address is not", "taken out of the memo because its words name", "could not tie", "reduced to",
+          "citation in the text", "written as an HTML anchor", "These counts were made again")
+parts = [p for p in PARTS6 if code == 0 and p in rcf["block"]]
+check(code == 0 and code2 == 0 and parts == list(PARTS6) and rcf2["oldBlock"] == rcf["block"],
+      "(6.4) control: a block with every kind of part, recounted after one edit and again after another, is accepted (%s)" % ((code, code2, parts, rcf2 if code2 else ""),))
+r6a = spec(INL_ON(F1U), [FERN1], verdictUrls=F1V)
+sa6 = r6a["memo"].rstrip("\n") + "\n" + FOOT
+code, rca = recount(r6a, sa6.replace("holds it.", "holds it. The question is open."), edited=True)
+code2, rca2 = recount(r6a, rca["memo"].replace("The question is open.", "The question stays open.") if code == 0 else sa6, edited=True)
+check(code == 0 and "The one authority this memo cites is linked" in rca["block"] and code2 == 0 and rca2["oldBlock"] == rca["block"],
+      "(6.4) control: so is the block of a memo whose one authority is linked (%s)" % ((code, code2, ascii(rca["block"][:80]) if code == 0 else rca),))
+r6e = spec("No authority is cited here; see [Fern v. Pines](https://archive.example/fern), 412 F.3d 50 (9th Cir. 2005).", [FERN2], verdictUrls=FERN2_URL)
+se6 = r6e["memo"].rstrip("\n") + "\n" + FOOT
+code, rce = recount(r6e, se6.replace("; see [Fern v. Pines](https://archive.example/fern), 412 F.3d 50 (9th Cir. 2005).", ".").replace("No authority", "Still no authority"), edited=True)
+code2, rce2 = recount(r6e, rce["memo"].replace("Still no", "Yet still no") if code == 0 else se6, edited=True)
+check(code == 0 and "As changed by hand" in rce["block"] and code2 == 0 and rce2["oldBlock"] == rce["block"],
+      "(6.4) control: so is the block of a memo left with nothing to count (%s)" % ((code, code2, ascii(rce["block"][:80]) if code == 0 else rce),))
+
+print("links (sixth review): a 1.6.44 memo with text added after its block is refused without --edited")
+for label, tail in (("an unheld address", "\nSee https://stray.example/order.\n"),
+                    ("a citation no authority lists", "\n*Omega v. Psi*, 999 U.S. 1 (1999), also holds.\n"),
+                    ("a bare email address the check makes inert", "\nWrite to clerk@court.example.\n")):
+    code, rc = recount(old_fern, fern_saved.rstrip("\n") + "\n" + tail)
+    check(code == 3 and "--edited" in rc, "(6.5) %s after a 1.6.44 memo's block, without --edited: refused (%s)" % (label, code if code else rc["counts"]))
+code, rc = recount(old_fern, fern_saved)
+check(code == 0, "(6.5) control: the untouched 1.6.44 memo with its footer still recounts (%s)" % (code,))
+code, rc = recount(old_fern, fern_saved.rstrip("\n") + "\n\nSee [Fern v. Pines](https://archive.example/fern), 411 F.3d 40 (9th Cir. 2005), again.\n")
+check(code == 0 and rc["block"] == OLD_BLOCK, "(6.5) control: as for a current memo, text after the block that changes nothing is accepted (%s)" % (code,))
+code, rc = recount(old_alder, old_alder["memo"].rstrip("\n") + "\n" + FOOT)
+check(code == 0 and rc["counts"]["sourcesLinked"] == 0, "(6.5) control: so does the 1.6.44 memo this version judges differently (%s)" % (code,))
+
+print("links (sixth review): the last pass reads each line's leading indentation once")
+ts = {}
+for n in (6000, 24000):
+    ts[n], rr = timed_spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n" + " " * n + "The clerk wrote [Order]: denied. " * n, [C(0)], limit=60)
+    check(rr is not None, "(6.6) a line of %d spaces and %d '[Order]:' labels: the run finishes, in %.2fs" % (n, n, ts[n]))
+grow = (ts[24000] - base_t) / max(ts[6000] - base_t, 0.05)
+check(grow < 8, "(6.6) four times the indentation and labels take at most about four times as long, not sixteen (%.1fx; %.2fs and %.2fs, base %.2fs)" % (grow, ts[6000], ts[24000], base_t))
+ts = {}
+for n in (2000, 8000):
+    # The other links are on the held address, so the link check keeps them as written and the
+    # time measured is Finalize's (taking out thousands of unheld links is another path).
+    body = INL_ON(F1U) + " " + " ".join("[Order %d](%s)" % (k, F1U) for k in range(n))
+    ts[n], rr = timed_spec(body, [FERN1], limit=120, verdictUrls=F1V, edits=[{"find": "[Fern v. Pines](%s)" % F1U, "replace": "Fern v. Pines", "why": "w"}])
+    check(rr is not None and [u["reason"] for u in rr["unapplied"]] == [DROPS], "(6.6) Finalize's message for an edit dropping the first of %d links: given, in %.2fs" % (n + 1, ts[n]))
+grow = (ts[8000] - base_t) / max(ts[2000] - base_t, 0.05)
+check(grow < 8, "(6.6) four times the links take at most about four times as long (%.1fx; %.2fs and %.2fs, base %.2fs)" % (grow, ts[2000], ts[8000], base_t))
 
 print("links: memos without links")
 r = run("baseline")
