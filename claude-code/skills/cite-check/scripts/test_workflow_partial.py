@@ -100,7 +100,7 @@ def prep(td, tag, notes):
     args = {
         "skillsDir": os.path.dirname(os.path.dirname(HERE)), "extractPath": ex, "draftName": tag,
         "footnoteCount": data["footnote_count"], "unitCount": units["unit_count"], "unitNotes": units["unit_notes"],
-        "caseCites": data["unique_case_cites"], "supraProblems": data["supra_problem_candidates"],
+        "caseCites": data["unique_case_cites"], "supraProblems": data["supra_problem_candidates"], "supraRefs": data["supra_refs"],
         "formChecks": data["form_checks"], "ledger": ledger["instances"], "secondaryCites": ledger["secondary"],
         "unitIds": None, "deep": False, "history": False, "zotero": False, "support": False,
         "testResolutions": resolutions,
@@ -157,6 +157,22 @@ with tempfile.TemporaryDirectory() as td:
           "a complete whole-draft run exports all:true for every kind (%s)" % {k: v.get("all") for k, v in cov.items() if isinstance(v, dict)})
     check(len(cov["quote"]["checked"]) == 5 and sorted(cov["existence"]["checked"]) == sorted(args["caseCites"]),
           "and lists what it checked: 5 quotations, 4 case cites")
+    # (seventh review) supra coverage rests on the extractor's list of supra references: without it
+    # the run cannot claim to have read every one, and lists none it judged right
+    nosr = run({k: v for k, v in args.items() if k != "supraRefs"})["findingsExport"]["coverage"]["supra"]
+    check(nosr.get("all") is False and "checked" not in nosr, "without supraRefs (an older SKILL.md): supra all:false and no checked list (%s)" % nosr)
+    unread = run(dict(args, supraRefs=list(args["supraRefs"]) + [{"footnote": 2, "name": "", "notes": [], "status": "unread", "context": "Arbor, supra note 2a"}]))
+    ucov = unread["findingsExport"]["coverage"]["supra"]
+    check(ucov.get("all") is False and ucov.get("unread") == 1, "a supra reference the extractor could not read: supra all:false, unread 1 (%s)" % ucov)
+    # (seventh review) the form linter covered the whole draft only if it listed every finding and
+    # read every note and paragraph's typeface
+    for name, fc in (("the short-form list was cut off", dict(args["formChecks"], short_form_truncated=True)),
+                     ("a note's typeface was not read", dict(args["formChecks"], available=True, unaligned=1)),
+                     ("a paragraph's typeface was not read", dict(args["formChecks"], available=True, unaligned_paras=1))):
+        fcov = run(dict(args, formChecks=fc))["findingsExport"]["coverage"]["form"]
+        check(fcov.get("all") is False, "%s: form all:false (%s)" % (name, fcov))
+    fcov = run(dict(args, formChecks=dict(args["formChecks"], available=True, unaligned=0, unaligned_paras=0, short_form_truncated=False)))["findingsExport"]["coverage"]["form"]
+    check(fcov.get("all") is True, "control: every note and paragraph read, nothing cut off: form all:true (%s)" % fcov)
     for ids in ([], [0]):
         path = os.path.join(td, "args-%d.json" % len(os.listdir(td)))
         json.dump(dict(args, unitIds=ids), open(path, "w"))

@@ -43,8 +43,14 @@ import json
 import os
 import re
 import sys
+import unicodedata
 import zipfile
 from xml.etree import ElementTree as ET
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+import md_render  # noqa: E402  (Markdown as a reader sees it; shared with findings_diff.py)
 
 # Shared citation-FORM library (Bluebook typeface + short forms + the .docx
 # run-formatting reader), same module /proofread uses, so the two skills cannot
@@ -135,12 +141,31 @@ def find_case_cites(text):
     out |= {_clean(m.group(0)) for m in CASE_CITE_BARE.finditer(text)}
     out |= {_clean(m.group(0)) for m in WL_CITE.finditer(text)}
     return sorted(out)
+# ---- supra cross-references (seventh review, 2026-12-12) --------------------
+# A DETECTOR and a READER, kept apart. The detector is crude on purpose: the word "supra" in any
+# case. The reader takes "Name, supra note N" (and "n. N", "nn. N–M", "fn. N", "notes N, M",
+# "supra, note N") with the name immediately before it, on the text as a reader sees it (a
+# Markdown note through md_render.render_inline, so '*supra*', '*Arbor*' and a link around the
+# name change nothing). A reading counts only when it is complete: the number list must end at
+# a space, punctuation or the end ('note 2a', 'note 2.1' are not read). A detector hit followed
+# within a few words by a note word or a digit that the reader cannot read is 'unread': the
+# workflow then declares no whole-draft supra coverage, and the comparison resolves no supra
+# complaint (findings_diff.py). "supra Part II", "supra text", "supra at 5" name no note and
+# are not note references ('other').
+SUPRA_WORD = re.compile(r"\bsupra\b", re.IGNORECASE)
+_NUM_SEP = r"(?:\s*(?:[-‐‑‒–—―−]|,|&|\band\b)\s*)"
+SUPRA_AFTER = re.compile(
+    r"\s*,?\s*(?:notes?|nn?\.?|fns?\.?|footnotes?)\s*(\d{1,5}(?:" + _NUM_SEP + r"\d{1,5}){0,30})"
+    r"(?![\w])(?![.,]\d)", re.IGNORECASE)
+SUPRA_NEAR = re.compile(r"\s*,?\s*(?:\S+\s+){0,3}?(?:notes?\b|nn?\.|nn?\s*\d|fns?\b|footnotes?\b|\d)", re.IGNORECASE)
+# the name before "supra": up to three words, the last of them capitalised, optionally joined
+# by '&' / 'and', optionally followed by 'et al.', then an optional comma
+_NAME_TOK = r"[^\W\d_][\w'’\-.]*"
+SUPRA_BEFORE = re.compile(
+    r"(" + _NAME_TOK + r"(?:\s+(?:&|and)\s+" + _NAME_TOK + r"|\s+" + _NAME_TOK + r"){0,3})"
+    r"(?:\s+et\s+al\.?)?\s*,?\s*$")
+# kept for callers that imported them; the reader above replaces them here
 SUPRA = re.compile(r"supra\s+note[s]?\s+(\d+)", re.IGNORECASE)
-# The author name(s) IMMEDIATELY before "supra note N" (Bluebook form:
-# "Author, supra note N" / "Author & Author, supra note N") — the party the
-# supra is claimed to point at, for the deterministic broken-supra candidate
-# check. Kept tight (name adjacent to "supra") to limit false positives; the
-# segment/resolve model stage is the authoritative supra checker.
 SUPRA_WITH_NAME = re.compile(
     r"([A-Z][A-Za-z'\-]{1,}(?:\s+&\s+[A-Z][A-Za-z'\-]{1,}|\s+[A-Z][A-Za-z'\-]{1,}){0,2}),?\s+"
     r"supra\s+note[s]?\s+(\d+)"
@@ -293,7 +318,117 @@ def pair_footnote(para, sent, qstart, qend):
 
 # ---- footnote cross-reference pre-parse -------------------------------------
 def _surname(s):
-    return re.sub(r"[^a-z]", "", (s or "").lower())
+    s = unicodedata.normalize("NFKD", str(s or ""))
+    return re.sub(r"[^a-z]", "", "".join(ch for ch in s if not unicodedata.combining(ch)).lower())
+
+
+_SIGNAL_WORDS = {"see", "cf", "but", "accord", "compare", "contra", "eg", "also", "generally", "id", "and", "with"}
+
+
+def _claimed_name(prefix):
+    """The name a supra reference claims, read from the text just before 'supra': the
+    capitalised words ending there ('Mara Vale', 'Birch & Vale', 'Harbor Policy Institute', a
+    short title 'Tide Law'), leading signals dropped; '' when none ('See supra note 3')."""
+    m = SUPRA_BEFORE.search(prefix[-160:])
+    if not m:
+        return ""
+    toks = m.group(1).split()
+    if len(toks) >= 2 and toks[-2] == "et" and toks[-1].rstrip(".") == "al":
+        toks = toks[:-2]
+    keep = []
+    for i in range(len(toks) - 1, -1, -1):
+        t = toks[i]
+        if t in ("&", "and"):
+            if keep and i > 0 and toks[i - 1][:1].isupper():
+                keep.append(t)
+                continue
+            break
+        if not t[:1].isupper():
+            break
+        keep.append(t)
+    keep.reverse()
+    while keep and (_surname(keep[0]) in _SIGNAL_WORDS or keep[0] in ("&", "and")):
+        keep.pop(0)
+    return " ".join(keep)
+
+
+def read_supras(text):
+    """Every supra cross-reference in one note's text (already as a reader sees it): a list of
+    {name, notes, read, start} where `read` is 'read' (a name and its note numbers),
+    'unnamed' (note numbers, no name before 'supra'), 'unread' (a supra followed by a note word
+    or a number the reader could not read completely) or 'other' (no note named: 'supra Part
+    II'). `context` holds the 60 characters before an unread one."""
+    out = []
+    for m in SUPRA_WORD.finditer(text):
+        after = SUPRA_AFTER.match(text, m.end())
+        clause = text[:m.start()]
+        cut = max(clause.rfind(";"), clause.rfind("("))
+        prefix = clause[cut + 1:] if cut >= 0 else clause
+        if after:
+            notes = [int(n) for n in re.findall(r"\d{1,5}", after.group(1))]
+            name = _claimed_name(prefix)
+            out.append({"name": name, "notes": notes, "read": "read" if name else "unnamed", "start": m.start()})
+        elif SUPRA_NEAR.match(text, m.end()):
+            out.append({"name": "", "notes": [], "read": "unread", "start": m.start(),
+                        "context": _clean(text[max(0, m.start() - 60):m.end() + 20])})
+        else:
+            out.append({"name": _claimed_name(prefix), "notes": [], "read": "other", "start": m.start()})
+    return out
+
+
+_LEAD_SIGNAL = re.compile(r"^\s*(?:(?:but\s+)?(?:see|cf\.?|compare|accord|contra|e\.\s?g\.)(?:\s+(?:also|generally))?,?\s*"
+                          r"(?:e\.\s?g\.,?\s*)?)+", re.IGNORECASE)
+_MID_SIGNAL = re.compile(r"(?:^|[\s,])(?:but\s+)?(?:see|cf\.|compare|accord|contra)\b(?:\s+(?:also|generally))?,?", re.IGNORECASE)
+_HEREINAFTER = re.compile(r"\[\s*hereinafter\s+([^\]]{1,200})\]", re.IGNORECASE)
+_ARTICLES = {"the", "a", "an"}
+
+
+def target_heads(text):
+    """Where a 'Name, supra' may find its name in the target note: (author words, title first
+    words, short titles). For each citation clause (sentences, then ';', then each signal starts
+    a clause), signals dropped: every word of the part before the first comma (the author, an
+    institution, or a case's parties); the first word, articles skipped, of the part after it
+    (the title, for a short-title supra); and each '[hereinafter ...]' short title."""
+    authors, firsts, shorts = set(), set(), []
+    for s, e in sentence_spans(text or ""):
+        for clause in text[s:e].split(";"):
+            pieces = [clause]
+            cuts = [mm.end() for mm in _MID_SIGNAL.finditer(clause)]
+            pieces += [clause[c:] for c in cuts]
+            for piece in pieces:
+                piece = _LEAD_SIGNAL.sub("", piece)
+                segs = [x for x in piece.split(",")]
+                if not segs or not segs[0].strip():
+                    continue
+                authors |= {_surname(w) for w in re.split(r"[\s&]+", segs[0]) if _surname(w)}
+                if len(segs) > 1:
+                    words = [_surname(w) for w in segs[1].split() if _surname(w)]
+                    words = [w for w in words if w not in _ARTICLES]
+                    if words:
+                        firsts.add(words[0])
+    for m in _HEREINAFTER.finditer(text or ""):
+        words = [_surname(w) for w in m.group(1).split() if _surname(w)]
+        if words:
+            shorts.append(words)
+    return authors, firsts, shorts
+
+
+def supra_names_target(name, target_text):
+    """Does the target note name the work 'Name, supra' claims? Yes when the claimed name's
+    surname (the last word of its first author) is a whole word of an author position, when its
+    first word is the first word of a title (a short-title supra), or when it is a hereinafter
+    short title. A surname found only inside the title ('The Legacy of Park'), in a longer word
+    ('Parking', 'Parker') or in a parenthetical is not enough (seventh review)."""
+    first_group = re.split(r"\s+(?:&|and)\s+", name.strip())[0].split()
+    if not first_group:
+        return False
+    surname, first = _surname(first_group[-1]), _surname(first_group[0])
+    if not surname:
+        return False
+    authors, firsts, shorts = target_heads(target_text)
+    claimed = [_surname(w) for w in name.split() if _surname(w) and _surname(w) not in ("and",)]
+    return (surname in authors or first in firsts
+            or any(sh[:len(claimed)] == claimed or sh[0] == first for sh in shorts))
 
 
 # Bluebook introductory signals that can sit in front of an author name and must
@@ -310,22 +445,17 @@ def _name_key(name):
     return _surname(toks[0]) if toks else ""
 
 
-def parse_refs(text):
+def parse_refs(text, shown=None):
     """Deterministic cross-reference pre-parse of one footnote's text: whether
-    it opens with 'Id.', and each 'supra note N' with the name it claims."""
-    body = re.sub(r"^\s*\.?\s*", "", text)  # strip Word's leading ". "
+    it opens with 'Id.', and each 'supra note N' with the name it claims. `shown` is
+    the note as a reader sees it (a Markdown note without its inline markup, seventh
+    review); the Id. and supra readers read that, the case-cite reader the text."""
+    shown = text if shown is None else shown
+    body = re.sub(r"^\s*\.?\s*", "", shown)  # strip Word's leading ". "
     leading_id = bool(LEADING_ID.match(body))
-    supra = []
-    for m in SUPRA_WITH_NAME.finditer(text):
-        supra.append({"name": _clean(m.group(1)), "note": int(m.group(2))})
-    # supra refs with no capturable name (bare "supra note N")
-    named = {(s["note"]) for s in supra}
-    for m in SUPRA.finditer(text):
-        n = int(m.group(1))
-        if n not in named:
-            supra.append({"name": "", "note": n})
-            named.add(n)
-    return {"leading_id": leading_id, "supra": supra,
+    refs = read_supras(shown)
+    supra = [{"name": r["name"], "note": r["notes"][0]} for r in refs if r["read"] in ("read", "unnamed")]
+    return {"leading_id": leading_id, "supra": supra, "supra_refs": refs,
             "cases": find_case_cites(text)}
 
 
@@ -619,7 +749,10 @@ def form_layer(src, notes_by_id, notes_by_num, paras, id2num, out_path):
     if citeform is None:
         return empty
     # short forms need no formatting at all — they work on any input, including
-    # the markdown fallback path
+    # the markdown fallback path. (seventh review) A Markdown note is linted as a
+    # reader sees it, so emphasis or a link around a case name changes nothing.
+    if src.lower().endswith((".md", ".markdown")):
+        notes_by_num = {n: _clean(md_render.render_inline(t)) for n, t in notes_by_num.items()}
     stats = {}
     try:
         findings = list(citeform.short_form_lint(notes_by_num, stats=stats))
@@ -669,6 +802,7 @@ def form_layer(src, notes_by_id, notes_by_num, paras, id2num, out_path):
 
     para_spans, para_marked, pdisplay = {}, {}, {}
     idx = 0
+    unaligned_paras = 0
     for p in body_root.iter(W + "p"):
         text, sp = citeform.clean_spans(citeform.runs_spans(p, styles, pstyle(p)))
         if not text:
@@ -678,6 +812,10 @@ def form_layer(src, notes_by_id, notes_by_num, paras, id2num, out_path):
             para_marked[idx] = citeform.render_marked(text, sp)
             if citeform.prop_ratio(sp, 0, len(text), "caps") >= 0.8:
                 pdisplay[idx] = "ALL CAPS"
+        else:
+            # (seventh review) counted: a paragraph whose typeface was not read is not checked,
+            # so the workflow cannot claim whole-draft form coverage
+            unaligned_paras += 1
         idx += 1
 
     # re-key by RENDERED footnote number, using the authoritative body-order map
@@ -734,6 +872,7 @@ def form_layer(src, notes_by_id, notes_by_num, paras, id2num, out_path):
     return {"available": True, "findings": findings, "conventions": conventions,
             "case_name_candidates": cands, "case_name_counts": counts,
             "fulltext_fmt": fmt_path, "aligned": aligned, "unaligned": unaligned,
+            "unaligned_paras": unaligned_paras,
             "short_form_truncated": bool(stats.get("truncated")),
             "symbol_spacing": symbol_spacing,
             "markup": "<i>italic</i>, <sc>small caps</sc>, <caps>prints all caps</caps>",
@@ -782,9 +921,17 @@ def main(argv):
     custom_notes = []
     unreferenced = []
     empty_ids = []
+    is_md = src.lower().endswith((".md", ".markdown"))
+    # (seventh review) a Markdown note as a reader sees it: the Id. and supra readers and the
+    # broken-supra check read this, so '*supra*' or a link around the name changes nothing; the
+    # note's `text` stays as written (its links' addresses included) for everything else
+    shown_by_id = {fid: (_clean(md_render.render_inline(t)) if is_md else t) for fid, t in notes_by_id.items()}
+    refs_by_num = {}
     for fid, text in notes_by_id.items():
         num = id2num.get(fid)
-        refs = parse_refs(text)
+        refs = parse_refs(text, shown_by_id[fid])
+        if num is not None:
+            refs_by_num[num] = refs
         if num is None:
             if fid in custom_marks:
                 custom_notes.append({"number": None, "xml_id": fid,
@@ -828,24 +975,35 @@ def main(argv):
     footnote_quotes = find_footnote_quotes(notes_by_num)
 
     # Deterministic broken-supra pass: a "Name, supra note N" whose target note
-    # N does not mention Name is a renumbering break (the classic post-edit
-    # error). Report candidates; the report stage confirms.
-    supra_problems = []
-    for k, v in notes.items():
-        for s in v["supra"]:
-            tgt = notes_by_num.get(s["note"], "")
-            if not s["name"]:
-                continue
-            key = _name_key(s["name"])
-            if key and key not in _surname(tgt):
-                supra_problems.append({
-                    "footnote": v["number"],
-                    "claims": s["name"],
-                    "supra_note": s["note"],
-                    "target_has_name": False,
-                    "target_excerpt": tgt[:160],
-                    "target_text": tgt,
-                })
+    # N does not name Name as its author or title (supra_names_target) is a
+    # renumbering break (the classic post-edit error). Report candidates; the
+    # report stage confirms. (seventh review) Every supra reference detected is
+    # also listed in supra_refs with what was found: 'right' (read, and a listed
+    # target names it), 'broken', 'unnamed' (no name to check), 'unread' (could
+    # not be read: no coverage can be claimed for it) or 'other' (names no note).
+    # The workflow exports the 'right' ones as the positive evidence that lets
+    # the findings comparison resolve an earlier supra complaint.
+    shown_by_num = {id2num[f]: t for f, t in shown_by_id.items() if f in id2num}
+    supra_problems, supra_refs = [], []
+    for num in sorted(refs_by_num):
+        for r in refs_by_num[num]["supra_refs"]:
+            entry = {"footnote": num, "name": r["name"], "notes": r["notes"], "status": r["read"]}
+            if r["read"] == "read":
+                right = any(supra_names_target(r["name"], shown_by_num.get(n, "")) for n in r["notes"])
+                entry["status"] = "right" if right else "broken"
+                if not right:
+                    tgt = notes_by_num.get(r["notes"][0], "")
+                    supra_problems.append({
+                        "footnote": num,
+                        "claims": r["name"],
+                        "supra_note": r["notes"][0],
+                        "target_has_name": False,
+                        "target_excerpt": tgt[:160],
+                        "target_text": tgt,
+                    })
+            if r.get("context"):
+                entry["context"] = r["context"]
+            supra_refs.append(entry)
 
     form = form_layer(src, notes_by_id, notes_by_num, paras, id2num, out_path)
 
@@ -866,6 +1024,7 @@ def main(argv):
         "block_quote_count": sum(1 for q in body_quotes if q.get("block_quote")),
         "warnings": warnings,
         "supra_problem_candidates": supra_problems,
+        "supra_refs": supra_refs,
         "footnotes": notes,
         "body_quotes": body_quotes,
         "footnote_quotes": footnote_quotes,
@@ -883,6 +1042,8 @@ def main(argv):
     summary["footnotes_without_anchor"] = len(no_anchor)
     summary["unique_case_cite_count"] = len(data["unique_case_cites"])
     summary["supra_problem_candidates"] = len(supra_problems)
+    summary["supra_refs"] = len(supra_refs)
+    summary["supra_refs_unread"] = sum(1 for r in supra_refs if r["status"] == "unread")
     summary["form_findings"] = len(form["findings"])
     summary["form_short_form"] = sum(
         1 for f in form["findings"] if f["rule"] == "cite-short-form")

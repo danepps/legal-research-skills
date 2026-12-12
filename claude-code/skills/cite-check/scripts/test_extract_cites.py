@@ -255,6 +255,35 @@ check("custom mark renders as [[FN:*]], never as a number", "[[FN:*]]" in fmt an
 check("form layer still aligns every footnote and paragraph after the walker change",
       data["form_checks"]["available"] and data["form_checks"]["unaligned"] == 0
       and data["form_checks"]["aligned"] == 16 and fmt.count("[¶") == 11)
+# (seventh review) a body paragraph whose typeface could not be read is counted, so the workflow
+# claims no whole-draft form coverage; the ordinary fixture (tracked changes, moves, a custom
+# mark) aligns every paragraph
+check("form layer: every body paragraph of the fixture aligned (unaligned_paras 0)", data["form_checks"].get("unaligned_paras") == 0)
+sys.path.insert(0, HERE)
+import extract_cites as _ec  # noqa: E402
+with tempfile.TemporaryDirectory() as td2:
+    d2 = os.path.join(td2, "draft.docx")
+    build_docx(d2)
+    z2 = zipfile.ZipFile(d2)
+    nb = _ec.parse_footnotes_xml(_ec._load_xml(z2, "word/footnotes.xml"))
+    pb, ob, _, _, _ = _ec.parse_body_xml(_ec._load_xml(z2, "word/document.xml"))
+    i2n = _ec.build_number_map(ob)
+    nn = {i2n[f]: t for f, t in nb.items() if f in i2n}
+    pb2 = list(pb)
+    pb2[1] = pb2[1] + " (a paragraph read differently)"
+    fl = _ec.form_layer(d2, nb, nn, pb2, i2n, os.path.join(td2, "x.json"))
+    check("form layer: a body paragraph read differently by the typeface walker is counted (%s)" % fl.get("unaligned_paras"),
+          fl.get("unaligned_paras") == 1)
+
+print("form short forms read a Markdown note as rendered (seventh review)")
+with tempfile.TemporaryDirectory() as td3:
+    m3, e3 = os.path.join(td3, "f.md"), os.path.join(td3, "f.json")
+    open(m3, "w", encoding="utf-8").write("Text.[^1] More.[^2]\n\n[^1]: *Knowlton*, 178 U.S. at 45.\n"
+                                           "[^2]: [Knowlton v. Moore](https://x.example/a_(b)), 178 U.S. 41 (1900).\n")
+    subprocess.run([sys.executable, SCRIPT, m3, e3], check=True, capture_output=True)
+    f3 = [f for f in json.load(open(e3, encoding="utf-8"))["form_checks"]["findings"] if f["rule"] == "cite-short-form"]
+    check("an italic short form before a linked full cite is found (%s)" % [(f["location"], f["find"]) for f in f3],
+          len(f3) == 1 and f3[0]["location"] == {"where": "footnote", "note": 1})
 
 print("quotes")
 q1 = by_para[1]
@@ -314,6 +343,87 @@ check("'Wu, supra note 1' (two-letter surname) is checked and flagged (n.1 is Mc
       (6, "Wu", 1) in claims)
 check("'Doe, supra note 2' is NOT flagged (n.2 is Doe)", not any(c[0] == 5 for c in claims))
 check("supra candidates carry the full target text", all("target_text" in s for s in data["supra_problem_candidates"]))
+
+print("supra in a Markdown draft, read as rendered (seventh review)")
+MDS = ("Text.[^1] More.[^2] Again.[^3] Four.[^4] Five.[^5] Six.[^6] Seven.[^7] Eight.[^8] Nine.[^9] Ten.[^10] Eleven.[^11] Twelve.[^12]\n\n"
+       "[^1]: Lena Birch, Tides, 9 Example L. Rev. 1 (1999).\n"
+       "[^2]: Nova Vale, Ferry Rights, 30 Example L.J. 5 (2010).\n"
+       "[^3]: Arbor, *supra* note 2.\n"
+       "[^4]: *Arbor*, supra note 2.\n"
+       "[^5]: [Arbor](https://court.example/A_(B)), supra n. 2.\n"
+       "[^6]: Mara Vale, The Legacy of Park, 3 Example L. Rev. 7 (2001).\n"
+       "[^7]: Park, supra note 6.\n"
+       "[^8]: *See* Birch, *supra* note 1, at 4.\n"
+       "[^9]: Arbor, supra note 2a.\n"
+       "[^10]: See supra note 1 and accompanying text; see also supra Part II.\n"
+       "[^11]: Birch & Vale, supra notes 1–2.\n"
+       "[^12]: *Id.* at 5.\n")
+with tempfile.TemporaryDirectory() as td_:
+    mdp, exp = os.path.join(td_, "s.md"), os.path.join(td_, "s.json")
+    open(mdp, "w", encoding="utf-8").write(MDS)
+    subprocess.run([sys.executable, SCRIPT, mdp, exp], check=True, capture_output=True)
+    md_data = json.load(open(exp, encoding="utf-8"))
+probs = sorted((s["footnote"], s["claims"], s["supra_note"]) for s in md_data["supra_problem_candidates"])
+check("italic supra, italic name and a link with parentheses before 'supra n.' are read: three broken Arbor references (%s)" % probs,
+      [p for p in probs if p[1] == "Arbor"] == [(3, "Arbor", 2), (4, "Arbor", 2), (5, "Arbor", 2)])
+check("'Park' only inside the target's title is not the target's author: broken (%s)" % probs, (7, "Park", 6) in probs)
+refs = {(r["footnote"], r.get("name") or "", r["status"]) for r in md_data.get("supra_refs") or []}
+check("an emphasised signal and supra before a right target: read, right (%s)" % sorted(refs), (8, "Birch", "right") in refs)
+check("'supra note 2a' is a supra reference that could not be read (%s)" % sorted(refs), (9, "", "unread") in refs or any(r[0] == 9 and r[2] == "unread" for r in refs))
+check("'See supra note 1' is read with no name; 'supra Part II' is not a note reference (%s)" % sorted(refs),
+      (10, "", "unnamed") in refs and not any(r[0] == 10 and r[2] == "unread" for r in refs))
+check("'Birch & Vale, supra notes 1–2' reads both notes and is right (%s)" % sorted(refs), (11, "Birch & Vale", "right") in refs)
+check("an italic 'Id.' opens note 12 with Id.", md_data["footnotes"]["12"]["leading_id"] is True)
+check("the note text itself is kept as written (links and all)", "https://court.example/A_(B)" in md_data["footnotes"]["5"]["text"])
+
+print("supra breadth: ordinary references and targets (seventh review; each was right before and stays right)")
+SB = [
+    ("Vale, supra note 1", "Mara Vale, Tide Law, 30 Example L.J. 5 (2010)."),
+    ("See Vale, supra note 1", "See Mara Vale, Tide Law, 30 Example L.J. 5 (2010)."),
+    ("Vale, supra note 1", "See, e.g., Mara Vale, Tide Law, 30 Example L.J. 5 (2010)."),
+    ("Vale & Park, supra note 1", "Mara Vale & Lena Park, Tide Law, 30 Example L.J. 5 (2010)."),
+    ("Park, supra note 1", "Mara Vale & Lena Park, Tide Law, 30 Example L.J. 5 (2010)."),
+    ("Vale et al., supra note 1", "Mara Vale et al., Tide Law, 30 Example L.J. 5 (2010)."),
+    ("Harbor Policy Institute, supra note 1", "Harbor Policy Institute, Annual Report 4 (2019)."),
+    ("U.S. Dep't of Justice, supra note 1", "U.S. Dep't of Justice, Harbor Guidance 3 (2020)."),
+    ("Restatement (Second) of Torts, supra note 1", "Restatement (Second) of Torts § 402A (Am. L. Inst. 1965)."),
+    ("Vale, supra note 1, at 47", "Mara Vale, Tide Law 45 (2d ed. 2010)."),
+    ("Vale, Tide Law, supra note 1", "Mara Vale, Tide Law, 30 Example L.J. 5 (2010)."),
+    ("Vale, Tide Law, supra note 1", "Mara Vale, The Tide Law, 30 Example L.J. 5 (2010)."),
+    ("Tide Report, supra note 1", "Harbor Comm'n, Report on Tides 5 (2019) [hereinafter Tide Report]."),
+    ("Vale, supra note 1", "See Lena Birch, Tides, 9 Example L. Rev. 1 (1999); Mara Vale, Tide Law, 30 Example L.J. 5 (2010)."),
+    ("Vale, supra note 1", "For a defense of the rule, see Mara Vale, Tide Law, 30 Example L.J. 5 (2010)."),
+    ("Vale, supra note 1", "Mara Vale argues that tides govern. Mara Vale, Tide Law, 30 Example L.J. 5 (2010)."),
+    ("Vale, supra note 1", "As Mara Vale explains in Tide Law, 30 Example L.J. 5 (2010), the rule holds."),
+    ("O’Brien, supra note 1", "Kathleen O’Brien, Harbors, 12 Example L. Rev. 3 (2001)."),
+    ("Müller, supra note 1", "Anna Müller, Häfen, 12 Example L. Rev. 3 (2001)."),
+    ("Smith-Jones, supra note 1", "Ann Smith-Jones, Harbors, 12 Example L. Rev. 3 (2001)."),
+    ("Note, supra note 1", "Note, Tide Law, 30 Harv. L. Rev. 5 (2010)."),
+    ("Vale, supra note 1", "The Oxford Handbook of Tides (Mara Vale ed., 2010)."),
+    ("Park, supra note 1", "Park v. Reed, 503 U.S. 70 (1992)."),
+    ("M. Vale, supra note 1", "M. Vale, Tide Law, 30 Example L.J. 5 (2010)."),
+]
+right = 0
+for ref, target in SB:
+    rs = [r for r in ec.read_supras(ref) if r["read"] == "read"]
+    ok = len(rs) == 1 and ec.supra_names_target(rs[0]["name"], target)
+    right += ok
+    check("%r against %r: read and right (%s)" % (ref, target, rs), ok)
+print("  breadth: %d of %d ordinary references right" % (right, len(SB)))
+for ref, target in (("Park, supra note 1", "Mara Vale, The Legacy of Park, 3 Example L. Rev. 7 (2001)."),
+                    ("Park, supra note 1", "Mara Vale, Parking Law, 3 Example L. Rev. 7 (2001)."),
+                    ("Park, supra note 1", "Mara Parker, Tide Law, 3 Example L. Rev. 7 (2001)."),
+                    ("Park, supra note 1", "Mara Vale, Tide Law (Park ed.), 3 Example L. Rev. 7 (2001)."),
+                    ("Vale, supra note 1", "Id. at 5."), ("Vale, supra note 1", "")):
+    rs = [r for r in ec.read_supras(ref) if r["read"] == "read"]
+    check("%r against %r: broken" % (ref, target), len(rs) == 1 and not ec.supra_names_target(rs[0]["name"], target))
+for ref, want in (("Arbor, supra note 2a", "unread"), ("Arbor, supra note 2.1", "unread"), ("Arbor, supra, note 2b", "unread"),
+                  ("Arbor, supra n. 2", "read"), ("Arbor, supra nn. 2–3", "read"), ("Arbor, supra n.2", "read"),
+                  ("Arbor, supra fn. 2", "read"), ("Arbor, supra footnote 2", "read"), ("Arbor, supra, note 2", "read"),
+                  ("Arbor, supra notes 2 and 4", "read"), ("Arbor, SUPRA NOTE 2", "read"),
+                  ("See supra Part II.A", "other"), ("See supra text accompanying notes 3–4", "unread"), ("Arbor, supra", "other")):
+    rs = ec.read_supras(ref)
+    check("%r: %s (%s)" % (ref, want, rs), len(rs) == 1 and rs[0]["read"] == ("read" if want == "read" and rs[0]["name"] else want))
 
 print("sentence segmentation (regression 2026-10-26: abbreviations protected as whole tokens only)")
 _txt = ("The defendants had been convicted. Daryl Levinson, Rights and Votes, 121 Yale L.J. 1286 (2012), "

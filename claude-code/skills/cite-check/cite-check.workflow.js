@@ -100,6 +100,7 @@ else {
   if (flagOn(A.support) && (!Array.isArray(A.supportUnits) || A.supportUnits.some((x) => !isObj(x)))) argProblems.push('supportUnits must be a list of support units when support is true (support_args.units)')
   else if (A.supportUnits != null && !Array.isArray(A.supportUnits)) argProblems.push('supportUnits must be a list')
   if (A.supraProblems != null && (!Array.isArray(A.supraProblems) || A.supraProblems.some((x) => !isObj(x)))) argProblems.push('supraProblems must be a list of objects')
+  if (A.supraRefs != null && (!Array.isArray(A.supraRefs) || A.supraRefs.some((x) => !isObj(x)))) argProblems.push('supraRefs must be a list of objects (extract.supra_refs)')
   if (A.unitIds != null && (!Array.isArray(A.unitIds) || A.unitIds.some((i) => !isCount(i)))) argProblems.push('unitIds must be null or a list of unit ids')
   // A partial pass (1.6.38): the footnote numbers, with the unit ids printed beside them. An
   // empty unitIds list then checks no quotation; it never stands for the whole draft.
@@ -147,6 +148,13 @@ const CASE_CITES_ALL = A.caseCites || []
 const selectedCaseKeys = new Set(LEDGER.filter((x) => x.k === 'case' && x.case).map((x) => norm(x.case)))
 const CASE_CITES = PARTIAL_NOTES ? CASE_CITES_ALL.filter((c) => selectedCaseKeys.has(norm(c))) : CASE_CITES_ALL
 const SUPRA_PROBLEMS = (A.supraProblems || []).filter((s) => inSelection(s.footnote))
+// Seventh review: every supra reference the extractor detected, with what it found ('right',
+// 'broken', 'unnamed', 'unread', 'other'; extract_cites.py supra_refs). The findings export's
+// supra coverage is built from it: the references read and judged right are the positive evidence
+// findings_diff.py needs to resolve an earlier supra complaint, and an unread one means the run
+// cannot claim to have read every supra reference. null when the lead did not pass the list (an
+// older SKILL.md): then no supra complaint can be resolved.
+const SUPRA_REFS = Array.isArray(A.supraRefs) ? A.supraRefs.filter((s) => inSelection(s.footnote)) : null
 const SECONDARY_CITES = (Array.isArray(A.secondaryCites) ? A.secondaryCites : []).filter((s) => !PARTIAL_NOTES || (s.notes || []).some(inSelection))
 const DEEP = flagOn(A.deep)
 const HISTORY_ON = !flagOff(A.history) // subsequent-history + treatment pass (2026-10-19)
@@ -3039,9 +3047,14 @@ const QUOTE_SPANS = [
   /«\s*([^«»\n]{1,400}?)\s*»/gu,
   /"([^"\n]{1,400})"/gu,
   /(?<![\p{L}\p{N}])‘((?:[^‘’\n]|’(?=[\p{L}\p{N}])){1,400}?)’(?![\p{L}\p{N}])/gu,
-  /(?<![\p{L}\p{N}])'(?=[\p{L}\p{N}])((?:[^'\n]|(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}])){1,400}?)'(?![\p{L}\p{N}])/gu,
+  /(?<![\p{L}\p{N}])'(?=[\p{L}\p{N}…[]|\.\.\.)((?:[^'\n]|(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}])){1,400}?)'(?![\p{L}\p{N}])/gu,
 ]
-const UNREAD_MARK = /[“”„«»"‘]|(?<![\p{L}\p{N}])'(?=[\p{L}\p{N}])/u
+// Seventh review: any mark left over that is not an apostrophe inside a word is unread, a closing
+// one too ('bell rings twice’ actually appear at page 105' had fallen back to the page), and a
+// straight opening mark followed by an ellipsis or a bracket now opens a span ("'…bell rings
+// twice'"). A plural possessive ('the authors’ pincite') cannot be told from a stray closing mark,
+// so such a line ties nothing: declined, never guessed.
+const UNREAD_MARK = /[“”„«»"‘]|(?<![\p{L}\p{N}])[’']|[’'](?![\p{L}\p{N}])/u
 const quotedSpans = (text) => {
   let rest = text
   const spans = []
@@ -3174,6 +3187,10 @@ const metaRowItem = (kind, row) => {
 }
 const urlFindings = verifyResults.map((v) => v.urlFinding).filter(Boolean)
 const supraReport = SUPRA_PROBLEMS.map((s) => `- n.${s.footnote}: "${s.claims}, supra note ${s.supra_note}" — target note ${s.supra_note} does not name ${s.claims} (holds: "${(s.target_excerpt || '').slice(0, 90)}…")`).join('\n')
+// Seventh review: a supra reference the deterministic check could not read is not checked; the
+// report says so (section I) rather than implying every supra reference was looked at.
+const supraUnread = (SUPRA_REFS || []).filter((s) => s.status === 'unread')
+const supraUnreadReport = supraUnread.map((s) => `- n.${s.footnote}: "${String(s.context || '').slice(0, 100)}" — a supra reference the check could not read (not checked; section I)`).join('\n')
 
 // A partial pass (SKILL.md passes the chosen footnotes and their unitIds) must
 // say so in the title and TL;DR: the 2026-10-26 sample run of footnotes 1–30 came back headed
@@ -3311,6 +3328,8 @@ ${metaFindingsSoft.map((m) => `- ${m}`).join('\n') || '(none)'}
 
 === BROKEN SUPRA REFERENCES (section C) — deterministic, high-confidence ===
 ${supraReport || '(none)'}
+SUPRA REFERENCES NOT READ (section I, one line each: not checked this run — check by hand):
+${supraUnreadReport || '(none)'}
 
 === CASE EXISTENCE ===
 - ${counts.casesChecked} case cites checked; ${counts.casesUnconfirmed} unconfirmed; reporter typos: ${existFixed.map((e) => `${e.citation} -> ${e.corrected}`).join('; ') || 'none'}; ${counts.caseCiteMismatches} full citation(s) whose case name or year does not match what the reporter cite resolves to (next block).
@@ -3436,7 +3455,15 @@ const findingItems = [
     // quotation's source key, pin and hash, placed as that entry is (occurrenceOf).
     const o = f.verdict === 'pincite_off' && q && q.ledgerKey && q.footnote != null && Number.isFinite(Number(q.footnote)) ? occurrenceOf(q) : null
     const pinId = o && o.pin && o.quoteHash ? { sourceKey: q.ledgerKey, pin: o.pin, quoteHash: o.quoteHash } : {}
-    return { kind: 'quote', footnote: f.footnote, verdict: f.verdict, severity: f.severity, quote: (q && q.quote) || '', source: f.sourceIdentified || f.source, ...pinId, label: `${f.verdict}: "${((q && q.quote) || '').slice(0, 100)}" — ${(f.sourceIdentified || f.source || '').slice(0, 60)}` }
+    // Seventh review: the source's own words at that place (the verify agent's sourceText), for a
+    // complaint about the words, so findings_diff.py can resolve a corrected misquotation on
+    // positive evidence: this run judged a quotation of those words, from that source, on a
+    // whole-draft pass. And the ledger key of the source (draft text), which the drop check can
+    // look for when the agent named the source only by a URL.
+    const words = f.verdict !== 'pincite_off' && String(f.sourceText || '').trim() ? { sourceText: String(f.sourceText).trim().slice(0, 400) } : {}
+    // (named ledgerKey, not sourceKey: sourceKey with a pin and hash is a pin complaint's identity)
+    const key = !pinId.sourceKey && q && q.ledgerKey ? { ledgerKey: q.ledgerKey } : {}
+    return { kind: 'quote', footnote: f.footnote, verdict: f.verdict, severity: f.severity, quote: (q && q.quote) || '', source: f.sourceIdentified || f.source, ...pinId, ...key, ...words, label: `${f.verdict}: "${((q && q.quote) || '').slice(0, 100)}" — ${(f.sourceIdentified || f.source || '').slice(0, 60)}` }
   }),
   // T15 (1.6.40): metadata findings carry footnote, find-string, source and their whole text;
   // the items to confirm (the report's two UNEVIDENCED lists) follow as `metadata-confirm`.
@@ -3528,12 +3555,16 @@ const verifiedSources = ((xs) => [...new Map(xs.map((x) => [JSON.stringify(x), x
 // quotation judged at one of two notes look unique). null when any unit of the selection has no
 // resolution, or one without a footnote or quotation: the list would then be incomplete, and the
 // diff declines.
+// Seventh review: one row per quotation unit, with the unit's id. Rows were deduplicated, so two
+// units at one note whose words hash alike ('the agency shall … harbor.' and 'The agency shall …
+// harbor!') made one row, and a quotation standing twice at a note looked unique. A unit is what
+// prepare_units.py made (a body quotation and its footnote copy are one unit), so a repeated row
+// now means the quotation really stands there twice, and the diff declines.
 const occurrencesExport = resolutions.length !== allUnitIds.length
   || resolutions.some((r) => r.footnote == null || !Number.isFinite(Number(r.footnote)) || !quoteHash(r.quote)) ? null
   : [...new Map(resolutions.map((r) => {
     const o = occurrenceOf(r)
-    const e = { source: r.ledgerKey || '', footnote: o.footnote, pin: o.pin, quoteHash: o.quoteHash }
-    return [JSON.stringify(e), e]
+    return [String(r.id), { source: r.ledgerKey || '', footnote: o.footnote, pin: o.pin, quoteHash: o.quoteHash, unit: r.id }]
   })).values()]
 const covQuoteAll = !PARTIAL_NOTES && !unresolvedIds.length && !unverifiedUnits.length && !findings.some((f) => !VERIFIED_V.has(f.verdict) && !FINDING_V.has(f.verdict))
 const covCaseAll = !PARTIAL_NOTES && casePassRan && !existMissing.length
@@ -3552,8 +3583,21 @@ const coverage = {
   existence: { all: covCaseAll, checked: [...new Set(existence.filter((e) => typeof e.exists === 'boolean').map((e) => e.citation))] },
   'case-metadata': { all: covCaseAll, checked: uniqueRows(cmCompared) },
   secondary: { all: covSecondaryAll, checked: [...new Set(secondaryExistence.filter((s) => s.exists === true || (s.exists === false && s.basis !== 'unconfirmed')).map((s) => s.key))] },
-  supra: { all: !PARTIAL_NOTES },
-  form: { all: !PARTIAL_NOTES && !(FORM_FMT_OK && FORM_CANDIDATES.length && !formAgentRan) },
+  // Seventh review: positive evidence. `checked` lists every supra reference this run read and
+  // whose target it judged to name the work ({footnote, name}); `all` is true only on a whole-draft
+  // run that was given the extractor's list and read every supra reference in it (none 'unread').
+  // findings_diff.py resolves an earlier supra complaint only with both: an italicised 'supra' the
+  // extractor once missed had resolved an unchanged complaint on `all` alone.
+  supra: {
+    all: !PARTIAL_NOTES && SUPRA_REFS !== null && !supraUnread.length,
+    ...(SUPRA_REFS !== null ? { checked: uniqueRows(SUPRA_REFS.filter((s) => s.status === 'right' && s.name).map((s) => ({ footnote: Number(s.footnote), name: s.name }))) } : {}),
+    ...(SUPRA_REFS !== null ? { unread: supraUnread.length } : {}),
+  },
+  // Seventh review: the form linter covered the whole draft only if it read every note and
+  // paragraph (none unaligned for the typeface check) and listed every short-form finding (its cap
+  // was not reached); findings_diff.py also needs the find-string still in the draft to resolve.
+  form: { all: !PARTIAL_NOTES && !(FORM_FMT_OK && FORM_CANDIDATES.length && !formAgentRan) && !FORM.short_form_truncated
+    && !(FORM_FMT_OK && (Number(FORM.unaligned) > 0 || Number(FORM.unaligned_paras) > 0)) },
   metadata: {
     all: covQuoteAll && covSecondaryAll,
     checked: [...new Set(secondaryExistence.filter((s) => s.exists === true && s.basis === 'web').map((s) => s.key))],

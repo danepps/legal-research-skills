@@ -481,7 +481,7 @@ It prints `unit_ids` and `footnotes`: pass them, exactly as printed, as `unitIds
 (step 4). Pass both even when `unit_ids` is `[]` (the chosen notes hold no quotation): with
 `footnotes` given, an empty `unitIds` checks no quotation. The workflow refuses `unitIds` without
 `footnotes` before any agent starts; if it does, pass the `footnotes` list printed beside
-`unit_ids` and launch again. For the whole draft, leave both out. Pass every other array (`caseCites`, `supraProblems`, `formChecks`,
+`unit_ids` and launch again. For the whole draft, leave both out. Pass every other array (`caseCites`, `supraProblems`, `supraRefs`, `formChecks`,
 `ledger`, `secondaryCites`, `supportUnits`) for the WHOLE draft, unfiltered (the last three in the
 data module `workflow_data.py` wrote, never retyped; step 4): the workflow keeps
 each to the chosen notes itself (1.6.38), from the note each item carries, so that existence,
@@ -541,6 +541,7 @@ Workflow({
     unitNotes:     <prepare.unit_notes>,               // [[id, footnote], …] — labels findings by note
     caseCites:     <extract.unique_case_cites>,        // array
     supraProblems: <extract.supra_problem_candidates>, // array
+    supraRefs:     <extract.supra_refs>,               // array: every supra reference and what the check found (rerun diff needs it)
     formChecks:    <extract.form_checks>,              // typeface + short forms (whole block)
     dataPath:      "<dataPath from workflow_data.py>", // the module holding ledger, secondaryCites (and supportUnits)
     dataCounts:    <dataCounts from workflow_data.py>, // e.g. { "ledger": 280, "secondaryCites": 155 }
@@ -702,14 +703,28 @@ support, findings, spend, … }`.
   prints a "Since the last report" block (new / still open / resolved, keyed by content so a
   renumbered draft does not reset the count). A finding from the previous run that this run does
   not report is "resolved" only if this run checked that thing again: the `findings` object's
-  `coverage` (1.6.38), `support.read` and `history.cases` say what it checked. Everything else is
-  listed as "not rechecked", never resolved: on a partial pass, every finding outside the chosen
+  `coverage` (1.6.38), `support.read` and `history.cases` say what it checked. That takes positive
+  evidence that this run examined the same thing and found it right; a whole-draft pass that
+  simply does not mention a finding is not that. By kind: a quotation, the same words of the same
+  source judged again (or, on a whole-draft run, the source's own words that the earlier finding
+  gave, judged as a quotation of that source with no complaint now: the misquotation was
+  corrected); a case or secondary source, its cite or key on the pass's list of what it checked; a
+  case name or year, the same cite's field compared again with the same draft value (or, on a
+  whole-draft run, with a corrected value and no complaint about that field now); a supra
+  reference, a whole-draft run that read every supra reference (`supraRefs`, none unreadable) and
+  read one by that name and judged its target right; a form finding, a whole-draft linter pass
+  over a draft (`--draft`) that still holds the find-string; an existence-pass metadata finding,
+  its source on the list of sources compared; support, the unit on `support.read`. Everything else
+  is listed as "not rechecked", never resolved: on a partial pass, every finding outside the chosen
   notes; support findings when this run's support pass did not run or did not read that unit; a
   pin complaint (a verify-pass metadata finding about a pin or a parenthetical, or a
   `pincite_off` quotation finding: one rule for both) unless this run's verify pass judged the
   pin of the same quotation RIGHT (same source, footnote, pin and quotation hash, and the verify
   agent's structured `pinJudgment` was `confirmed`; a pin found elsewhere, a pin not judged, or a
-  reply without the field is no confirmation) at that footnote (an article cited without a
+  reply without the field is no confirmation) at that footnote, and every occurrence of that
+  quotation and pin in the current whole draft was judged right, so that the one judged must be
+  this one (an inserted note repeating the words and pin takes the number; a partial run cannot
+  show this and resolves no pin complaint) (an article cited without a
   quotation gets none, a quotation at another note or another quotation at the same pin says
   nothing about this one, pages '105, 107' are not '105–107', and a finding with no pin or
   quotation hash is never resolved), or unless the complaint was about the pin itself and the
@@ -736,12 +751,15 @@ support, findings, spend, … }`.
   run compared that source's citation again), so it is the same complaint at whichever note the
   run first met the source; for a pin complaint, only
   when the same source, pin and quotation hash stand at exactly one footnote of each DRAFT (the
-  findings object's `coverage.metadata.occurrences` has one row per quotation unit: a quotation
-  repeated at one note, a body quotation and its footnote, is one unit and one row, which does
-  not change at how many footnotes it stands) and each
+  findings object's `coverage.metadata.occurrences` has one row per quotation unit, with the
+  unit's id: the same words repeated word for word at one note, a body quotation and its
+  footnote, are one unit and one row, which does not change at how many footnotes it stands; two
+  units whose words differ only in case or punctuation are two rows) and each
   run judged it there; for a metadata finding written before 1.6.43 with no source, pin or
   quotation hash, only against a current item that gives none of them either; for any other kind, only when this run's pass of that kind covered the
-  whole draft. A current finding that stands for no earlier one is
+  whole draft. An item that gives no place at all is not at the place another gives (on a
+  partial run they are two places), and two places written differently, 'fn. A' and 'fn. a', are
+  two places. A current finding that stands for no earlier one is
   new. `--draft` gives the diff the snapshot this run checked (step 2b; its
   SHA-256 must be the `snapshotSha256` you added): an earlier finding that would be "not
   rechecked" is instead **dropped**, listed under "Dropped (text no longer in the draft)" with a
@@ -749,15 +767,19 @@ support, findings, spend, … }`.
   it (a Word field's result counts, its instruction does not; a tracked deletion not yet accepted
   still counts as present, and the text before pending tracked changes is read as well as the
   text after them, so a tracked replacement never makes the old words look gone; Markdown is read
-  as rendered, link words without the address and character entities such as `&nbsp;` as their
-  characters) and this
+  with its inline markup taken away by the same function the extractor uses (`md_render.py`,
+  tested against Pandoc): emphasis, code spans, backslash escapes, link and image words without
+  the address (an address may hold parentheses or angle brackets), reference definitions,
+  footnote markers, HTML tags and comments, and character entities such as `&nbsp;` as their
+  characters; raw HTML blocks, tables and other block structure are not interpreted) and this
   run reported nothing of its key. What must be gone: for a quotation, the quoted words and its
-  source's reporter-style citation (a quotation finding whose source the verify agent gave only as
-  a URL, with no reporter-style citation, is never dropped: its source's absence cannot be shown,
-  so it stays not rechecked); for a form finding, its find-string; for a case, history or
-  treatment item, the cite; for a metadata finding, its source (source key and find-string); for
-  support, the claim and the source; for a supra finding, 'Name, supra note' with any number (an
-  inserted note changes the number). Any trace keeps it
+  source's reporter-style citation (when the verify agent gave the source only as a URL, the
+  source's ledger key as the draft cites it, if that is a reporter-style key; with neither, the
+  finding is never dropped: its source's absence cannot be shown, so it stays not rechecked); for
+  a form finding, its find-string; for a case, history or treatment item, the cite; for a metadata
+  finding, its source (source key and find-string); for support, the claim and the source; for a
+  supra finding, the name's last word followed by 'supra' (an inserted note changes the number,
+  and the note word may be 'note', 'n.', 'nn.' or 'fn.'). Any trace keeps it
   (four consecutive words of it, or the citation's short form such as '123 F.3d at'), and nothing
   is dropped when the finding's locating text is too short or generic, its kind is another, or the
   draft cannot be read, is not that snapshot, is unchanged since the previous report, or lacks

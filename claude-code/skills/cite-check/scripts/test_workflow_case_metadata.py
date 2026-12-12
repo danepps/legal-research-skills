@@ -154,7 +154,7 @@ with tempfile.TemporaryDirectory() as td:
     live = {
         "skillsDir": os.path.dirname(os.path.dirname(HERE)), "extractPath": ex, "draftName": "Entrapment note",
         "footnoteCount": data["footnote_count"], "unitCount": units["unit_count"], "unitNotes": units["unit_notes"],
-        "caseCites": data["unique_case_cites"], "supraProblems": data["supra_problem_candidates"],
+        "caseCites": data["unique_case_cites"], "supraProblems": data["supra_problem_candidates"], "supraRefs": data["supra_refs"],
         "formChecks": data["form_checks"], "ledger": ledger["instances"], "secondaryCites": ledger["secondary"],
         "unitIds": None, "deep": False, "history": True, "zotero": False, "support": False,
     }
@@ -573,7 +573,9 @@ with tempfile.TemporaryDirectory() as td:
         # An old report's label-only item and the newly exported item are one still-open finding
         # (1.6.43: by the key where the label opens with the source key, by the legacy label key
         # otherwise), on a partial pass that would list an unmatched one as not rechecked.
-        old_cov = {"coverage": {"partial": True, "footnotes": [1], "metadata": {"all": False}, "secondary": {"all": False, "checked": []}}}
+        # (seventh review) on a whole-draft run: on a partial one an older item that gives no place
+        # is not paired with a current item at a note (no place is not a place shared with it)
+        old_cov = {"coverage": {"partial": False, "footnotes": None, "metadata": {"all": True}, "secondary": {"all": True, "checked": []}}}
         one = lambda old, item: findings_diff.diff({findings_diff.key_of(old): dict(old, key=findings_diff.key_of(old))},
                                                    {findings_diff.key_of(item): dict(item, key=findings_diff.key_of(item))}, {}, old_cov)
         check(all((lambda d: len(d["still_open"]) == 1 and not d["new"] and not d["not_rechecked"] and not d["resolved"])(

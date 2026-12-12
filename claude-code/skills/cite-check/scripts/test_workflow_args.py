@@ -142,6 +142,8 @@ check(refused(run(without("secondaryCites")), "secondaryCites"), "no secondaryCi
 check(refused(run(dict(GOOD, support=True)), "supportUnits"), "support on with no supportUnits")
 check(refused(run(dict(GOOD, support=True, supportUnits="[]")), "supportUnits"), "supportUnits as a string")
 check(refused(run(dict(GOOD, supraProblems={})), "supraProblems"), "supraProblems as an object")
+check(refused(run(dict(GOOD, supraRefs={})), "supraRefs"), "supraRefs as an object (seventh review)")
+check(refused(run(dict(GOOD, supraRefs=["Arbor, supra note 2"])), "supraRefs"), "supraRefs holding a string (seventh review)")
 check(refused(run(dict(GOOD, unitIds="1-5")), "unitIds"), "unitIds as a string")
 check(refused(run(dict(GOOD, unitNotes=[[0, 1, 2]])), "unitNotes"), "a unitNotes entry that is not a pair")
 check(refused(run(dict(GOOD, formChecks=[])), "formChecks must be an object"), "formChecks as a list")
