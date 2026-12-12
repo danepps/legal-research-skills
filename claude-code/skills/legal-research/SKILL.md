@@ -474,10 +474,18 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   'Link check reference: …' that ties it to this run: leave that line in place, since a recount
   looks for the run's block word for word, that line included, or, with `--edited`, for a block
   that ends with that line. A memo already recounted with `--edited` can be recounted again with
-  `--edited` after further edits. Exit status 3 means the memo is not
+  `--edited` after further edits. The block runs from '**Links to sources.**' to that line and
+  holds only lines the recount writes itself (sixth review): put nothing of your own between them.
+  A line there that the recount would not write (a section, a sentence added to the block's first
+  paragraph, a row added to one of its lists) is refused with exit status 3 and named in the
+  message, never deleted; move it above '**Links to sources.**' or after the reference line and
+  recount again. Without `--edited`, any difference between the saved memo and what the run left
+  is refused, in the block or in text after it, and for a memo from plugin 1.6.44 too: text
+  after a 1.6.44 memo's block that adds a citation or link, or that the check would change, is
+  refused (sixth review). Exit status 3 means the memo is not
   this run's (another memo, its block changed, a changed memo without `--edited`, or a changed
-  memo from a run that wrote no block, with or without `--edited`): find the right memo, never
-  force it through. If it exits with status 2 (an output file from before
+  memo from a run that wrote no block, with or without `--edited`), or that its block holds a line
+  the recount does not write: find the right memo or move the line, never force it through. If it exits with status 2 (an output file from before
   this change), add a line under the block: 'The counts in this block predate a change made by
   hand after the workflow ran.' Exit status 2 also means the output file is from plugin 1.6.44 or
   earlier (it records no check reference) and `--edited` was given: deliver the memo with that
@@ -489,8 +497,10 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   paragraph are prose and kept as written), with definitions in block quotes and list items too;
   autolinks of any scheme; bare `http(s)://`, `www.` and `scheme://` addresses as GFM ends them,
   each then cut to what an address holds (a run of two or more hyphens ends it only when nothing
-  but letters, or nothing, and closing punctuation follow, as in Find a Cite; such an end is
-  uncertain, so nothing is linked there and the words after the run stay);
+  but letters, or nothing, and closing punctuation follow, as in Find a Cite, an apostrophe
+  between two letters counting as a letter ('don't'); such an end is uncertain, so nothing is
+  linked there and the words after the run stay; and an address ends before '[^', a footnote
+  marker's start);
   bare email addresses (made inert, never listed); and HTML tags, whose destination is the `href`
   attribute alone, decoded once. Code spans (including one that begins on an earlier line), fenced
   and indented code blocks, and an unclosed fence are code, left as written. An ATX heading holds
@@ -506,7 +516,11 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   authority's caption, a party name that is its short form, its title, or its citation (words that
   contain one or are contained in one name nothing), the citation counted with them starts
   directly after the link with nothing but a comma or space between, and the run holds the address
-  for that authority. A statute keys on its whole section, subsections included; editions are read
+  for that authority. A year read from the citation dates the work only from the citation's own
+  date parenthetical: a year alone, or a court, edition, month, supplement or publisher with a
+  year (sixth review); a parenthetical that explains ('discussing the flood of 2001', 'noting',
+  'citing', or any other lowercase word of four or more letters) does not date it, and its year
+  can only withhold credit, never earn it. A statute keys on its whole section, subsections included; editions are read
   inside or outside parentheses ('2nd ed.' is '2d ed.'), and two records that differ only by
   edition are two works. Anything doubtful is kept untied. When the words give a cite the
   address's own source lacks, or name a listed source the address is not held for, the link is
@@ -515,7 +529,12 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   where its '[' starts a line, and not a footnote's), '<' before a letter, '/', '!' or '?', the ':'
   of 'scheme://', the '.' of 'www.' and an '@' inside an email address is escaped with a
   backslash, in headings, tables and footnotes alike. Nothing is deleted. It does not establish
-  that a kept page is the right one.
+  that a kept page is the right one. The same reading of what renders as a link guards
+  Finalize's edits (sixth review): an edit that would leave a rendered link off the page (a
+  definition run into a paragraph or indented into code, a link put in backticks or a comment) or
+  change any part of its address, a fragment such as `#page=5` or a final slash included, is
+  refused and reported in `unappliedEdits`, as is one where that reading and a plain reading of
+  the Markdown disagree.
 - **Say how Finalize ran** in `Production details`: the Finalize model, and whether the
   session-model call-in ran, was not needed, or failed (`finalize.callIn`). If it reads `failed`
   or `skipped (budget)` while `finalize.callInAuthorities` is not empty, the cheaper model made
@@ -596,7 +615,9 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py memo.md memo.docx "<Title>"` (since
   1.6.44 its links are real Word hyperlinks, reference-style links, autolinks and bare addresses
   included; a link to anything but an http or https address is written as its words, an HTML
-  anchor as its words and an image as its alt text); or Google Drive via the connector. If the user asked for .docx up front, just produce it.
+  anchor as its words and an image as its alt text; each line of a fenced or indented code block,
+  in a list item or quotation too, is printed as written in Consolas, nothing in it read as
+  Markdown); or Google Drive via the connector. If the user asked for .docx up front, just produce it.
 - Offer a follow-up pass on any weak/unverified point, or an output-style switch.
 
 ## Claim calibration (v7)

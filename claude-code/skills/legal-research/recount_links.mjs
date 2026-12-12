@@ -73,6 +73,66 @@ if (!outFile || !memoFile || extra.length) {
 }
 const refuse = (why) => { console.error(why); process.exit(3) }
 
+// The lines of a "Links to sources" block that are not the block's own (sixth review). A block is
+// what the workflow's linkBlockCore and linkBlock write, and the note this script adds after a
+// hand edit: a first paragraph ("**Links to sources.** ..."), with its "Not linked:" rows; then,
+// each after a blank line, the parts for links taken out (other source, unheld), links kept
+// untied (each with its rows), HTML anchors and relative links; the hand-edit note; the
+// reference line. The forms below are those sentences with their numbers and words left open;
+// test_workflow_pipeline.py recounts blocks holding every part to keep the two in step. Returns
+// the lines that fit no form where they stand ([] when every line does).
+function blockStray(block) {
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const CAVEAT = esc("A link is counted as linking an authority only where its words and the citation after them name that authority alone and the run holds the link's address for it; the check does not establish that the page at an address is the right one for the source, or that the address still answers.")
+  const VOUCH = esc('Each link kept in the text has an address that an agent of this run reported when it searched for, looked up or opened a source')
+    + `(?:${esc(', or is the Caselaw Access Project page of a U.S. Reports citation a checker of this run confirmed')})?(?:${esc(', or was given in the question')})?`
+  const N = String.raw`\d+ links? (?:was|were)`
+  const whole = (s) => new RegExp(`^(?:${s})$`)
+  const HEAD = [
+    String.raw`\*\*Links to sources\.\*\* (?:The one authority this memo cites is|All \d+ authorities this memo cites are) linked in its text\. ${VOUCH}; a script compared every address in the memo with those and found none that the run does not hold\. ${CAVEAT}`,
+    String.raw`\*\*Links to sources\.\*\* (?:(?:Of the \d+ (?:authority|authorities) this memo cites, \d+ (?:is|are) linked in its text\.|This memo cites no authority listed for this run's cite-check\.) )?(?:\d+ citations? in the text match(?:es)? no authority listed for this run's cite-check, so (?:it is|they are) not in that count and (?:was|were) not checked for a link\. )?(?:${VOUCH}\. )?${CAVEAT}`,
+    String.raw`\*\*Links to sources\.\*\* As changed by hand, the memo cites no authority listed for this run's cite-check, and the check found no link to count\.`,
+  ].map(whole)
+  const HEAD_ROWS = whole(String.raw`\*\*Links to sources\.\*\* (?:(?:Of the \d+ (?:authority|authorities) this memo cites, \d+ (?:is|are) linked in its text\.|This memo cites no authority listed for this run's cite-check\.) )?(?:\d+ citations? in the text match(?:es)? no authority listed for this run's cite-check, so (?:it is|they are) not in that count and (?:was|were) not checked for a link\. )?(?:${VOUCH}\. )?${CAVEAT} Not linked:`)
+  const NOT_LINKED_ROW = whole(String.raw`- .+: (?:the run holds no address for it\.|known from the Zotero library's record only, which gives no address\.|a local file\.|not linked in the text; the tool made the address of its Caselaw Access Project page, \[[^\]\n]*\]\([^\s()]*\), from the U\.S\. Reports citation a checker of this run confirmed\.|not linked in the text; the run's address for it is \[[^\]\n]*\]\([^\s()]*\)\.)`)
+  const CODE_ROW = (word) => whole(String.raw`- \x60.*\x60(?: \(${word}: .*\))?`)
+  const LIST_PARTS = [
+    [whole(String.raw`${N} taken out of the memo because (?:its words name|their words name) an authority listed for this run and the run does not hold (?:its address|their addresses) for that authority: it holds (?:it|them) for a different source, or only because the question gave (?:it|them):`), CODE_ROW('on')],
+    [whole(String.raw`${N} taken out of the memo because (?:its address is not one|their addresses are not ones) this run holds\. (?:It|They) may be right; nothing in the run's record vouches for (?:it|them):`), CODE_ROW('after')],
+    [whole(String.raw`${N} kept that the check could not tie to a listed source: (?:its words and the citation after them name|their words and the citations after them name) no authority listed for this run, or leave a doubt which one, or the run holds (?:its address|their addresses) for no source\. (?:It is|They are) not counted as linking any authority:`), CODE_ROW('on')],
+  ]
+  const LINE_PARTS = [
+    whole(String.raw`${N} written as an HTML anchor to an address the run holds and (?:was|were) rewritten as a Markdown link, judged like any other\.`),
+    whole(String.raw`${N} reduced to (?:its|their) words because (?:its destination is a relative path|their destinations are relative paths), which a published memo has no base address to resolve against\. (?:It is|They are) not in the lists above\.`),
+    whole(String.raw`These counts were made again after the memo was changed by hand\.(?: Before that change the run's own check had (?:taken \d+ (?:address|addresses) out of the memo(?: and reduced \d+ relative links? to (?:its|their) words)?|reduced \d+ relative links? to (?:its|their) words); (?:it is|they are) not listed here, because the list described the memo before the change\.)?`),
+  ]
+  const REF = whole(String.raw`Link check reference: [0-9a-f]{16}\.`)
+  const lines = block.split('\n')
+  const last = lines.length - 1
+  const stray = []
+  let rows = null // the form of the rows the line before opened, if any
+  let fresh = false // the line before was blank
+  lines.forEach((line, k) => {
+    if (!line.trim()) { rows = null; fresh = true; return }
+    const was = fresh
+    fresh = false
+    if (k === 0) {
+      if (HEAD_ROWS.test(line)) rows = NOT_LINKED_ROW
+      else if (!HEAD.some((re) => re.test(line))) stray.push(line)
+      return
+    }
+    if (rows && rows.test(line)) return
+    if (k === last && REF.test(line)) return // the line that ends the block, named only if it is not one
+    if (was) {
+      const lp = LIST_PARTS.find(([re]) => re.test(line))
+      if (lp) { rows = lp[1]; return }
+      if (LINE_PARTS.some((re) => re.test(line))) return
+    }
+    stray.push(line)
+  })
+  return stray
+}
+
 // The workflow's return value: under "result" in the task output (as an object or as a JSON
 // string), or the whole document when the file is the bare result (save_memo.py's find_result).
 function findResult(data) {
@@ -132,6 +192,15 @@ if (runBlock && at < 0 && edited && refLine) {
   const s0 = r >= 0 && /^[ \t]*(?:\n|$)/.test(saved.slice(r + 1 + refLine.length)) ? saved.lastIndexOf('\n**Links to sources.**', r) : -1
   if (s0 >= 0) { at = s0 + 1; oldBlock = saved.slice(at, r + 1 + refLine.length) }
 }
+// A block found by its reference line is claimed whole, so it must hold nothing the recount does
+// not write itself (sixth review: a section typed between "**Links to sources.**" and the
+// reference line was taken for block and silently left out of the new memo). Every line of it
+// must be one of the block's own forms (blockStray, below); otherwise the recount refuses and
+// names the lines, and nothing is deleted.
+if (runBlock && at >= 0 && oldBlock !== runBlock) {
+  const stray = blockStray(oldBlock)
+  if (stray.length) refuse(`between "**Links to sources.**" and the block's reference line stands text that is not one the recount writes, so replacing the block would lose it: ${stray.map((l) => JSON.stringify(l)).join(', ')}. Move that text out of the block (above "**Links to sources.**", or after the reference line) and run the recount again.`)
+}
 if (runBlock && at < 0) refuse(`the memo given does not carry the "Links to sources" block this run wrote${edited && refLine ? ', or a block ending with its check reference' : ''}: it is not this run's memo, or its block was changed by hand; give the run's saved memo`)
 const before = at >= 0 ? saved.slice(0, at).replace(/\s+$/, '') : saved.replace(/\s+$/, '')
 // Text after the block, its first line's indentation kept (fourth review: four spaces there make
@@ -186,8 +255,8 @@ const MARK = 'Recount-text-after-the-block-7f3a2c'
 if (saved.includes(MARK)) refuse('the memo contains the recount marker text; it cannot be recounted')
 // One recount: the new block, the memo's text before it and the text after it (its indentation
 // kept: only the blank lines between the marker and it go).
-const recount = (pri, note) => {
-  const r = run(recheck, after ? `${before}\n\n${MARK}\n\n${after}` : before, pri, note)
+const recount = (pri, note, withAfter = true) => {
+  const r = run(recheck, after && withAfter ? `${before}\n\n${MARK}\n\n${after}` : before, pri, note)
   if (r.marker !== MARK) throw new Error('the workflow and recount_links.mjs disagree on the marker for text after the block')
   const blockAt = r.memo.lastIndexOf('\n**Links to sources.**')
   let block = blockAt >= 0 ? r.memo.slice(blockAt + 1).replace(/\s+$/, '') : ''
@@ -209,8 +278,12 @@ let res
 if (!edited) {
   res = recount(prior, '')
   // A 1.6.44 run's memo (no reference; its hash already matched above) is recounted as 1.6.44 did
-  // it: the block the check gives now, which may word things as this version does.
-  if (ref && (res.block !== oldBlock || res.changed)) refuse("the memo given is not the memo this run saved: the text after its \"Links to sources\" block changes the counts or holds a link the check takes out. If that text was added by hand, run again with --edited; the run's own removals will then be counted but not listed.")
+  // it: the block the check gives now, which may word things as this version does. The text after
+  // its block is held to the same standard as a current memo's (sixth review: it was not checked
+  // at all): it must add nothing, so the check must leave it as it is and the block must be the
+  // one the memo gives without it.
+  const legacyTail = !ref && after && (res.tail !== after || recount(prior, '', false).block !== res.block)
+  if (legacyTail || (ref && (res.block !== oldBlock || res.changed))) refuse("the memo given is not the memo this run saved: the text after its \"Links to sources\" block changes the counts or holds a link the check takes out. If that text was added by hand, run again with --edited; the run's own removals will then be counted but not listed.")
 } else {
   const n = prior.removed.length + prior.other.length, m = prior.relative.length
   const one = (k, a, b) => (k === 1 ? a : b)
