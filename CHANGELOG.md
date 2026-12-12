@@ -15,11 +15,15 @@ b997421 and 7eab521 (memo links, recount, Word export). Codex's fifth review rea
 Word export), 53da27c, 72770d2 and 3b908f8 (findings comparison and the cite-check export),
 23990cf and 358753b (quotation check), and 23f039d, 8c8edc3 and e2a72e1 (Find a Cite); dd7470a
 makes the memo's address scanner end an address at a double hyphen by Find a Cite's rule, and
-fa639ed brings the recount note in `SKILL.md` up to date.
-Each section below describes the code as it now is. No sixth review has read it. No Codex skill
+fa639ed brings the recount note in `SKILL.md` up to date. Codex's sixth review read those at
+ce88f35 on 2026-12-12, and its findings led to commits df2d9a2, 302c5ff and cb939c6 (findings
+comparison and the cite-check export), f21d802 and 658db8c (quotation check), b36d7f6 (Find a
+Cite), and cfc4e22, ba8b0a0, c85fb49 and c108eb7 (memo links, recount, Word export).
+Each section below describes the code as it now is. No seventh review has read it. No Codex skill
 changed; the companion Codex version stays **1.7.11**, and the Codex packages do not yet have
-these rules (among them the verify schema's `pinJudgment` and `pinFoundAt`, and
-`coverage.metadata.occurrences`). Several sentences of the 1.6.42, 1.6.43 and 1.6.44 entries are
+these rules (among them the verify schema's `pinJudgment` and `pinFoundAt`,
+`coverage.metadata.occurrences`, a supra finding's `targetHash` and a form finding's
+`footnote`). Several sentences of the 1.6.42, 1.6.43 and 1.6.44 entries are
 no longer true of the code; they are listed, with what is true now, at the end of this entry. Not
 tested against a live run.
 
@@ -34,8 +38,12 @@ tested against a live run.
   nor an edition stated on one side only; but when both citations state an edition and the
   editions differ, the search address is refused (23f039d, e2a72e1): '2nd ed.' and 'Second
   Edition' agree, '1st ed.' and '2d ed.' do not, nor 'rev. ed.' and '2d ed.', nor '2020 ed.' and
-  '2d ed.'; a French ordinal ('3e éd.') is an edition, and an editor ('Mira Reed ed.') is none; a
-  verified edition that cannot be read matches no searched one. A volume searched, before the
+  '2d ed.'; ordinals are read to 'Twentieth', and 'abr.' as 'abridged' (b36d7f6); a French
+  ordinal ('3e éd.') is an edition. An 'ed.' or 'edition' whose words cannot be read
+  ('Anniversary ed.', a verified 'Centennial') is still an edition stated, and matches only the
+  same words on the other side (b36d7f6; a searched one had been taken as none stated, so
+  'Thirteenth Edition 2020' took the link for '2d ed. 2020'). Only 'ed.,'
+  after two or more words ('Mira Reed ed., 2020') is an editor's, and set aside. A volume searched, before the
   authors or as 'vol.' in the parenthetical, must be the verified volume. The authors must be the
   verified ones, as many and in the same order, each with the same surname and given names that
   agree (the same, or one an initial of the other); a role ('ed.', 'trans.') and a suffix ('Jr.')
@@ -46,18 +54,21 @@ tested against a live run.
   one, a searched citation over 1,000 characters. Every step is a split, slice or string
   comparison. The Source line says 'the address a search gave, matched by authors, title and
   year'.
-- **An article or note (0233a60, 23f039d).** The searched citation may differ from the verified
+- **An article or note (0233a60, 23f039d, b36d7f6).** The searched citation may differ from the verified
   one only in the journal's name, spelled out on one side and abbreviated on the other: authors,
   title, volume, first page and year the same string, and the names the same word for word, each
   word the same or one a standard abbreviation of the other from a fixed table (`L.` Law, `Rev.`
   Review, `J.` Journal, `St.` State or Saint, `Admin.`, `Hum.`, `Rts.`, `Compar.`, `Commc'ns`,
   `Litig.`, `Regul.`, `Wm.`, `Geo.` and other standard abbreviations and state names). The small
   words between them must agree too ('&' and 'and' are one word), so 'Journal of Law in Society'
-  is not 'Journal of Law and Society'; only when one name is an abbreviation may 'of', 'the',
-  'in' and 'at' be missing from it, while '&', 'on' and 'for' must still be there. The Source line
+  is not 'Journal of Law and Society'. Only when one name is an abbreviation (a word with a
+  period, or a word of the table with or without its period, so 'J Legal Stud' is recognised
+  again, b36d7f6) may 'of', 'the', 'in' and 'at' be left out on one side; a small word both sides
+  state must be the same word ('Harbor J. of Law' is not 'Harbor Journal in Law', b36d7f6; both
+  sides' 'of' and 'in' had been set aside), and '&', 'on' and 'for' must still be there. The Source line
   says 'matched with the journal name abbreviated on one side'. Over 1,000 characters, not
   compared.
-- **The citation as the checking agent wrote it (0233a60, 23f039d).** When cleaning took anything
+- **The citation as the checking agent wrote it (0233a60, 23f039d, b36d7f6).** When cleaning took anything
   out of a citation field (an address, a tag, link syntax, an escape), the citation verified
   matches the search's only as the same string before cleaning, and neither the book nor the
   journal rule applies. The one address the checking agent wrote in the citation fields is itself
@@ -65,15 +76,29 @@ tested against a live run.
   address; it is reported as `link.kind` record, and its Source line says 'the address given in
   the citation verified'. Two or more different addresses there are not used; `two_addresses` is
   a new value of `link.reason` for that. A bulletin verified at '/final' now links '/final',
-  never the search's '/draft'. The address is taken only from the source's own part of the
-  citation: for a case and an 'other' source, a subsequent history ('aff'd', 'rev'd', 'cert.
-  denied', 'on reh'g', 'overruled by' and the like, abbreviated or spelled out) and a quoting or
-  citing parenthetical name other authorities, and no address there becomes the source's link
-  (23f039d).
-- **Subsection identifiers (23f039d).** Letter case folds in the comparison except in a
-  subsection identifier, the parenthesised part after a section or rule number, so § 4(A) and
-  § 4(a) no longer share a link, and (I) is not (i); the code's name, a reporter abbreviation and
-  the section number still fold.
+  never the search's '/draft'. For a case and an 'other' source the address is taken only from
+  the source's own part of the citation, which is found by where it ends, not by a list of the
+  history phrases that may follow it (b36d7f6, replacing 23f039d's cut before a listed phrase,
+  which missed 'judgment aff'd'). A quoting or citing parenthetical is taken out first, with
+  everything in it, so history inside one no longer hides the source's address after it. The
+  part then runs to the source's date parenthetical (the first parenthetical holding only a date,
+  before any semicolon, any signal or history word anywhere in a part, and any parenthetical
+  holding an address or another citation), and after it (or, with none, after the citation's
+  first part) only through a pin, a parallel cite without its own date, the source's own address
+  (bare or after 'available at') and the source's own closing parentheticals ('(plurality
+  opinion)', '(Vale, J., dissenting)', '(last visited ...)' and the like). An address after that
+  part is not used: `other_authority` is a new value of `link.reason`. In a citation with no
+  date parenthetical, an address past its first part is used only when it is the citation's one
+  address and nothing in the citation marks a second authority (a semicolon, a signal, a history
+  word, a parenthetical holding an address or citation, a second reporter citation); otherwise
+  none is used, and `source_part_unclear` is a new value of `link.reason` for that.
+- **Subsection identifiers (23f039d, b36d7f6).** Letter case folds in the comparison except in a
+  subsection identifier: every parenthesised run with no space in it, of up to 16 characters
+  ('(a)', '(iv)', '(A-1)'), after the citation's first number keeps its case, however the
+  identifiers are joined (b36d7f6), so § 4(A) and § 4(a) no longer share a link, (I) is not (i),
+  '§ 4(A) through (D)' is not '§ 4(A) through (d)', nor '§ 4(a)(1)(A), (B)' '§ 4(a)(1)(A), (b)';
+  the code's name, a reporter abbreviation, the section number, the joining words and a
+  parenthetical with a space in it ('(West 2020)') still fold.
 - **Emphasis (0233a60, 23f039d).** Only a run of `*` or `_` at a word's edge is emphasis; inside a
   word (`AB_12`, `AB*12`) it is a literal character, in the citation comparison and the book
   match. Emphasis is read in one pass, each run once.
@@ -81,30 +106,38 @@ tested against a live run.
   query with percent-escapes of letters, digits and `-._~` decoded (`/%61pi`, `&%71=Fern`). A DOI's
   dot-segment check reads it decoded the same way, and a DOI whose resolved address no longer
   begins with its prefix is refused.
-- **Free text (0233a60).** A Markdown link's destination must be one run of characters, so a prose
+- **Free text (0233a60, b36d7f6).** A Markdown link's destination must be one run of characters, so a prose
   parenthesis holding an address keeps its words and only the address goes. Every address form is
   read for at most 2,048 characters after its marker (`://`, `//`, `www.`, a named scheme's `:`,
   an email's `@`); a protocol-relative address no longer reads up to 128 host labels before those
-  2,048, and an email's domain is at most 32 labels.
-- **A double hyphen against an address (23f039d, e2a72e1).** A run of two or more hyphens ends an
+  2,048, and an email's domain is at most 32 labels. An address ends before a Markdown footnote
+  marker '[^' (b36d7f6: '.../rule[^1]' had been linked as '.../rule%5B' and '^1]' printed).
+  Trimming closing brackets an address did not open counts them once, so it is linear (b36d7f6;
+  it had counted again after each removal).
+- **A double hyphen against an address (23f039d, e2a72e1, b36d7f6).** A run of two or more hyphens ends an
   address only when nothing but letters (or nothing) and closing punctuation follow it to the
-  address's end ('https://court.example--only the dissent', '/a-- the dissent'); the address goes
+  address's end, an apostrophe between two letters counting as a letter (b36d7f6: '--don't'
+  had been read as part of the address, and 'don't' lost)
+  ('https://court.example--only the dissent', '/a-- the dissent', '/tide--don't rely'); the address goes
   and the words after the run stay. Any other run is part of the address ('/bulletins/2020--17',
   'xn--bcher-kva', '/a--b/c'), and an address that contains one is linked in full. Where an
   address in the citation verified ends at such a run, where it ends is not certain, and no link
   is made from it: `address_end_unclear` is a new value of `link.reason`. The memo's address
   scanner follows the same rule (below).
-- **The source's own cite (0233a60, 23f039d).** The filter that keeps unverified citations out of
+- **The source's own cite (0233a60, 23f039d, b36d7f6).** The filter that keeps unverified citations out of
   the parenthetical, fit, basis, treatment and shortfall still drops a sentence citing another
   authority by reporter citation, but keeps one whose only reporter citations are the source's
   own, unless every word of it is a word of the citation (a bare restatement). A citation in the
-  source's subsequent history or in a quoting or citing parenthetical is not the source's own, so
-  a sentence about the affirming decision is not kept as being about the source.
-- `SKILL.md`'s Links paragraph and result fields say the same (edff4c8, 8c8edc3, e2a72e1). No new
-  output field; `link.reason` has the two new values above.
-- `test_workflow.py`: 426 checks to 870.
+  source's subsequent history field, in a quoting or citing parenthetical, or past the end of the
+  source's own part as found for links above (b36d7f6) is not the source's own, so a sentence
+  about the affirming decision is not kept as being about the source. A sentence ending in a word
+  such as 'affirmed.' now ends there (b36d7f6); its 'ed.' had been read as an abbreviation, and
+  the sentence after it was dropped with it.
+- `SKILL.md`'s Links paragraph and result fields say the same (edff4c8, 8c8edc3, e2a72e1,
+  b36d7f6). No new output field; `link.reason` has the four new values above.
+- `test_workflow.py`: 426 checks to 999.
 
-`legal-research`, research memos (b997421, 146ee1e, dd7470a):
+`legal-research`, research memos (b997421, 146ee1e, dd7470a, ba8b0a0, c85fb49, c108eb7):
 
 - **What renders.** Tabs after a list marker and after '>' count in columns, as Pandoc's GFM reader
   counts them. A second definition of a footnote label renders nothing and earns nothing; the
@@ -114,7 +147,11 @@ tested against a live run.
   is read with the link's words, for a case as for a book, and a year that contradicts the
   authority rules it out. The citation's own date parenthetical decides whether its year matches;
   a year in later prose can withhold credit (where the citation gives no date) but never earn it
-  (146ee1e). The link is kept, listed as not tied and not counted when its words hold
+  (146ee1e). A parenthetical counts as the date only when it reads as one (`ownDate`, ba8b0a0):
+  it holds a year, does not open with an explanatory word ('discussing', 'noting', 'see', 'in'
+  and the like) and holds no lower-case word of four or more letters other than a month or
+  'supp'; any other parenthetical's year is prose ('(discussing the flood of 2001)' had dated the
+  work and earned a link to another author's book). The link is kept, listed as not tied and not counted when its words hold
   a caption that is not the authority's ('Lark v. Reed, 411 F.3d 40' with only Fern listed), a
   quoting or citing parenthetical, or a full cite another listed authority gives, or when a short
   cite in the words or straight after them is not the authority's ('999 F.3d at 60'). Subsection
@@ -124,51 +161,75 @@ tested against a live run.
   to the sentence. Removing one keeps '—especially the dissent', a period and a '[^1]' after it.
   The address as GFM reads it, and then as written up to that character, is tried first, so an
   address the run holds exactly as written is linked whole, a double hyphen included.
-- **A double hyphen (146ee1e, dd7470a).** The memo follows Find a Cite's rule: a run of two or
+- **A double hyphen (146ee1e, dd7470a, ba8b0a0, c108eb7).** The memo follows Find a Cite's rule: a run of two or
   more hyphens ends an address only when nothing but letters (or nothing) and closing punctuation
-  follow it to the address's end ('court.example--only the dissent', '/brief-- as the court
-  did'), and since that end is uncertain no address cut there is linked: the part before the run
+  follow it to the address's end, an apostrophe between two letters counting as a letter
+  ('court.example--only the dissent', '/brief-- as the court did', '/tide--don't rely'), and since that end is uncertain no address cut there is linked: the part before the run
   is taken out and the run and the words after it stay. Any other run is part of the address
   ('/bulletins/2020--17', '--a1b2', '/a--b/c'), so an address the run does not hold is never
   linked to a shorter one it holds, and it is taken out whole.
-- **Edits keep links (146ee1e).** Finalize and the repair round refuse an edit that would change
-  the words or the address any link in the memo resolves to: every link that resolved before the
-  edit must resolve after it, in order, to the same words and address. That covers inline links,
-  full, collapsed and shortcut reference links, and an edit to part of a reference definition's
-  address or label.
+- **Edits keep links (146ee1e, ba8b0a0).** Finalize and the repair round refuse an edit that would
+  change any link the memo renders: every link that renders before the edit must render after it,
+  in order, with the same words and the whole address, fragment and final slash included
+  ('#page=5' is not '#page=22'; ba8b0a0: the address had been compared without its fragment).
+  The links are read with the scan the crediting pass and the last pass use (`renderedLinks`,
+  ba8b0a0), so an edit that leaves a link's text in place but stops it rendering (a definition run
+  into a paragraph or indented into code, a link put in backticks or a comment, a footnote left
+  with no reference) is refused; a plain reading of the Markdown (inline links, and full,
+  collapsed and shortcut reference links with their definitions) must keep its links too, so an
+  edit to part of a reference definition's address or label is refused, and so is one where the
+  two readings differ. A refused edit is listed in `unappliedEdits`. Links may be added.
 - **The body** ends at the Table of Authorities only when that is a heading (ATX or setext) whose
   words begin 'Table of Authorities', or a paragraph that is that title in bold and nothing else;
   a sentence beginning with those words no longer ends it.
 - **The last pass** reads a line's start in one left-to-right pass (the nested expression it
-  replaces could stall on a line of leading spaces), works out the line starts once (146ee1e),
-  and joins its escapes once, so it takes linear time on long memos.
+  replaces could stall on a line of leading spaces), works out the line starts once (146ee1e)
+  and where each line's opening marks end once per line (ba8b0a0: each label on a line with a
+  long indentation had read the indentation again), and joins its escapes once, so it takes
+  linear time on long memos. The reading of the words after a link reads only as far as its
+  first cut can reach, and Finalize's message for a lost link is chosen in one pass over the
+  links (ba8b0a0; both had grown with the square of the links in a paragraph or memo).
 - **The block ends with a check reference.** Every 'Links to sources' block now ends with a line
   `Link check reference: <16 hex>.`, a hash of the run's authorities, the addresses it held, the
   counts of what its check took out and the memo's text as the check left it (146ee1e);
   `links.recheck` gains `ref`, the same value. The reference identifies the run's memo, so two
   memos with the same authorities no longer share one.
-- **`recount_links.mjs`.** Without `--edited`, the memo must hash as the run saved it, and the
-  recount must give back the run's own block and change no text; text after the block that
-  changes the counts or holds a link the check takes out is refused (exit 3). With `--edited`, the
+- **`recount_links.mjs`.** Without `--edited`, the memo's text before the block must hash as the
+  run saved it, and the recount must give back the run's own block and change no text; text after
+  the block that changes the counts or holds a link the check takes out is refused (exit 3), for
+  a memo from plugin 1.6.44 too (ba8b0a0: text after a 1.6.44 memo's block had not been
+  checked). Text after the block that adds nothing the block counts and nothing the check would
+  change (a footer) is accepted. With `--edited`, the
   memo must carry the run's block word for word, reference line included, or a block an earlier
   edited recount wrote, found by the reference line that ends it, so a memo can be recounted with
-  `--edited` more than once (146ee1e); a run that wrote no block cannot vouch for a changed memo,
+  `--edited` more than once (146ee1e); a block found by that line must hold only lines the
+  recount itself writes, and any other line between '**Links to sources.**' and the reference line
+  (a section, a sentence added to the block) is refused (exit 3) and named, never deleted
+  (ba8b0a0: it had been taken for part of the block and left out of the new memo). A run that
+  wrote no block cannot vouch for a changed memo,
   and it is refused (exit 3) with or without `--edited`. With `--edited` the run's own removals
   are never listed and their count is always given, in a block of its own when the edited memo
   leaves nothing else to count. Text after the block keeps its indentation (four spaces there make
   code). An output file from plugin 1.6.44, which records no reference, still recounts its
   untouched memo, and with `--edited` exits 2 (146ee1e). `SKILL.md` says to leave the reference
   line in place, that a changed memo from a run with no block is refused, that a memo can be
-  recounted with `--edited` again, what exit 2 now also means, and what `oldBlock` is (fa639ed).
-- Tests: `test_workflow_pipeline.py` 407 checks to 582.
+  recounted with `--edited` again, what exit 2 now also means, and what `oldBlock` is (fa639ed),
+  and that nothing of the user's may stand inside the block (c85fb49).
+- `SKILL.md`'s account of what code checks adds the Finalize guard, the citation's own date
+  parenthetical and the apostrophe in the double-hyphen rule (c85fb49, c108eb7).
+- Tests: `test_workflow_pipeline.py` 407 checks to 682.
 
-`legal-research`, Word export (`md2docx.py`, 7eab521, 00d35d3):
+`legal-research`, Word export (`md2docx.py`, 7eab521, 00d35d3, cfc4e22):
 
 - Indented code is found as Pandoc's GFM reader finds it: block quotes and list items are read as
-  containers, tabs counted in columns, so code nested in a list item or a quotation is printed as
-  written with no hyperlink; a paragraph's continuation line is never code. A fenced block inside
-  a quotation or list item, its opening line included, is printed as code too, with no hyperlinks
-  (00d35d3).
+  containers, tabs counted in columns, so code nested in a list item or a quotation is code, with
+  no hyperlink; a paragraph's continuation line is never code. A fenced block inside a quotation
+  or list item, its opening line included, is code too, with no hyperlinks (00d35d3).
+- Each line of a code block, fenced or indented, at the top level or in a list item or
+  quotation, its fences too, is printed as one Consolas paragraph of the line as written, its
+  container marks and indentation taken off (cfc4e22). Before, the line was laid out as Markdown,
+  so '12. No permit is required.' became a list item, '---' a rule and 'FORM_CODE_A' lost its
+  underscores to emphasis.
 - A code span wholly inside a link's words no longer stops the link, so a credited link keeps its
   Markdown destination exactly (before, the bare-address pass took it and trimmed a final period).
   Code inside bold or italic is split out too.
@@ -177,10 +238,10 @@ tested against a live run.
 - Paragraph joining reads each paragraph once, so it is linear in the paragraph's length, and
   hyperlink placement keeps the spans already taken in a map and finds code spans and alt texts
   by bisection, so a paragraph of many links is built in linear time (00d35d3).
-- `test_md2docx.py`: 45 checks to 69.
+- `test_md2docx.py`: 45 checks to 75.
 
 `legal-research`, the memo quotation check (`check_memo_quotes.py`; 7f73e4a, be9fb50, 4b09e5c,
-23990cf, 358753b):
+23990cf, 358753b, f21d802, 658db8c):
 
 - **Filed-paper titles (7f73e4a).** A filed paper's title is read with its abbreviations as their
   words (Bluebook table BT1 and a few of common practice), and 'the' is dropped, so 'Br. for the
@@ -202,25 +263,43 @@ tested against a live run.
   italics: 'Correction to Harbor Tidal Notice' is not 'Harbor Tidal Notice', and 'Bells' is not
   'Harbors, Bells, and Tides'. A note that names only the author (the copy's, or one an earlier
   note reaching the copy gave) is read as a short form; a note with no words is read by its cite.
-  An author with ', Jr.', 'Sr.' or 'II' to 'IV' is read as an author.
+  An author with ', Jr.', 'Sr.' or 'II' to 'IV' is read as an author, and so again is an
+  institution ('Harbor Policy Institute', 'Harbor Standards Board', 'Center for Policy Research';
+  f21d802: words such as 'Policy' had made the part a title, and the copy kept under that author
+  was missed); a part that opens like a title (a gerund, 'A', 'On', 'Why' and the like) is
+  still a title.
 - **Filed papers in a case (be9fb50, 23990cf, 358753b).** A title may open with a party's
   possessive or a brief's kind before the paper's word ('Appellee's Brief in Fern v. Pines',
   'Opening Brief of Appellant in ...'), and the caption may run on past a corporate suffix ('in
   Fern, Inc. v. Pines'). An abbreviated party's paper ('Pet'r's Br. in', 'Def.'s Br. in', 'Pl.'s
-  Mot. in') is recognised as a filed paper and is never checked against the opinion. A paper's
+  Mot. in') is recognised as a filed paper and is never checked against the opinion, and so is a
+  paper named by any party's possessive, in either letter case ('Alder’s Reply Br. in',
+  'Petitioner’s brief in', 'Harbor Co.’s brief in'; f21d802: these had been read as the case and
+  checked against its opinion); 'Judge Moss's opinion in' is still the case. A paper's
   title that contains 'in' is split from its case at the last 'in' that leaves a case name
   ('Brief in Opposition in Fern v. Pines'). A citation is read without its signal ('*See* Br. for
   Resp't'). A paper kept by its title alone (a letter) is also remembered as a filed paper, so a
   note giving it a pin finds it.
-- **Dates, dockets and docket entries (be9fb50, 23990cf).** The paper's own date and the court's
-  parenthetical are compared each with its own. Docket numbers keep their structure: '22-345' is
-  not '2:23-45', and '1:22-CV-00008' is '1:22-cv-8'; a docket number of any length no longer stops
-  the check. A filed paper's docket entry ('ECF No. 45', 'Dkt. 45', an attachment '45-2'), stated
-  anywhere in its citation, is part of its identity: different entries are different papers, and
-  a note's entry that the kept copy does not state is not matched.
-- **Id. (23990cf).** 'Id.' follows the note shown before it, in the order the notes are first
-  referenced in the body, as a GFM reader numbers them; a footnote the body never references is no
-  one's antecedent.
+- **Dates, dockets, docket entries and exhibits (be9fb50, 23990cf, f21d802).** The paper's own
+  date and the court's parenthetical are compared each with its own. Docket numbers keep their
+  structure: '22-345' is not '2:23-45', and '1:22-CV-00008' is '1:22-cv-8'; a docket number of any
+  length no longer stops the check. A filed paper's docket entries and exhibits are part of its
+  identity, each read by one reader wherever the citation states them, after a citing or quoting
+  parenthetical too (f21d802): entries in the common spellings ('ECF No. 45', 'ECF Nos. 45 and
+  46', 'Dkt. #45', 'Doc. #: 45', 'Document 45', an attachment '45-2' or '45–2'), exhibits as 'Ex.
+  B', '(Ex. B)', 'Exs. A and B' or 'Ex. B to Decl. of Reed'. Different entries or exhibits are
+  different papers, and a note's entry or exhibit that the kept copy does not state is not
+  matched. An entry or exhibit word with nothing readable after it ('ECF No. forty-five', 'Dkt.
+  [21]', 'Ex. Two') is unknown: such a note takes no copy, and a copy kept so is taken by no note
+  (f21d802; these spellings had read as no entry, so a motion at entry 45 took the copy of entry
+  21). 'Docket No. 22-345' is the case's docket number, not an entry. An entry or exhibit in the
+  title is not one of its words, so 'Motion to Dismiss (ECF No. 45), ...' and 'Motion to Dismiss,
+  ..., ECF No. 45' are one paper again.
+- **Id. (23990cf, f21d802).** 'Id.' follows the note a reader sees just before each of its uses
+  (f21d802): every rendered use of a footnote counts, so after 'Vale[^1] Moss[^2] Vale[^1]' an Id.
+  is Vale, and a marker in code, in an HTML comment or escaped is no use. An Id. whose uses
+  follow notes of different sources stands for none, and a footnote the body never references
+  is no one's antecedent (23990cf had used the order of first reference).
 - **History (be9fb50).** The history phrases are one table and add on reh'g or on rehearing, on
   reconsideration, reconsideration denied or granted, and on remand. A cite after any words other
   than a parallel cite's pin, in a kept citation, keys nothing.
@@ -229,15 +308,28 @@ tested against a live run.
   addresses: a slash in a query or fragment is kept. An address inside quoted words, bare or a
   link's, names nothing; one inside a quoting or citing parenthetical belongs to that
   parenthetical's work, for fetching as well as for kept copies, and is never the note's own
-  source.
+  source. A part of a note is read in segments cut where a subsequent-history phrase begins
+  (f21d802): a link belongs to the decision whose segment it stands in, so after 'aff'd' it is
+  the later decision's, never the cited case's (an affirmance's linked page had been checked as
+  the lower court's text); in a part with a history phrase a bare address is given to neither
+  decision; and a segment whose cites are joined by words that are neither a parallel cite's pin
+  nor a history phrase gives its addresses to none of them.
 - **Footnotes and definitions (be9fb50, 23990cf).** Of two definitions of one footnote label the
   first, the one a reader sees, is used, and the duplicate is flagged: a row whose note is defined
   twice gains `footnoteWarning`, and the summary a new key, `duplicateFootnotes` (a list of
   labels). Labels match in any letter case. A reference definition also begins after a thematic
   break, a setext underline, a closing code fence and a table, a table without outer pipes
-  included (checked with `pandoc -f gfm` 3.14). Reference definitions are found in linear time.
-- `test_check_memo_quotes.py`: 1240 checks to 2200; `test_check_memo_quotes_fetch.py`: 35 checks
-  to 48.
+  included, whose header and delimiter rows have the same number of cells, an escaped pipe
+  dividing none (checked with `pandoc -f gfm` 3.14; f21d802: a malformed table, which Pandoc
+  reads as a paragraph, had made the definition after it live). Reference definitions are found
+  in linear time.
+- **Scale (f21d802).** The notes shown are kept in a set, the pass that resolves 'supra' and
+  'infra note N' pointers and 'Id.' notes is one walk in dependency order (a forward chain of N
+  pointers had taken N passes over every note), and the memo's plain text is computed once. The
+  tests check that 4,000 distinct footnote markers, and a chain of 400 'Infra note N' pointers,
+  take at most six times as long as a quarter as many.
+- `test_check_memo_quotes.py`: 1240 checks to 2689; `test_check_memo_quotes_fetch.py`: 35 checks
+  to 62.
 
 `cite-check`, the findings comparison ('Since the last report'):
 
@@ -247,13 +339,16 @@ tested against a live run.
   with `drop_check`; a count line in the block) when none of its locating text is anywhere in the
   draft as a reader sees it (72770d2): body, footnotes and endnotes; a Word field's result but not
   its instruction, and no hidden run; text kept only as a tracked deletion still counts as
-  present; Markdown as rendered (a link's words without its address, no emphasis marks, footnote
-  definitions kept). It is compared without spaces,
+  present, and a Word draft is also read as it was before its pending tracked changes, so a
+  tracked replacement never makes the old words look gone (df2d9a2); Markdown as rendered (a
+  link's words without its address, no emphasis marks, footnote definitions kept), and also with
+  character entities decoded ('supra note&nbsp;2', df2d9a2). It is compared without spaces,
   where any four consecutive words with two of substance, or a reporter citation or its short form
   ('123 F.3d at'), count as present. What must be gone: for a quotation, the quoted words and its
   source's reporter citation; for a form finding, the find-string; for an existence, history,
   treatment or case-metadata item, the cite; for a secondary finding, the source key; for a supra
-  finding, 'Name, supra note N'; for support, the claim and the source; for a metadata finding, its
+  finding, 'Name, supra note' with any number (df2d9a2: an inserted note renumbers the
+  reference); for support, the claim and the source; for a metadata finding, its
   source key and find-string. Nothing is dropped when the locating text is too short or generic,
   for another kind, a metadata finding naming no source, a quotation whose source gives no
   reporter citation, or a draft that cannot be read, is another format, is empty, is not the
@@ -263,13 +358,27 @@ tested against a live run.
   app nothing is dropped yet.
 - **New or still open (228199f).** A current finding is 'Still open' only when it pairs with an
   earlier one; one that pairs with none is 'New', even when its key was there before.
+- **A broken supra reference (302c5ff, df2d9a2).** A supra finding is identified by the name and
+  the target note's own words (`targetHash`: the target's text, every 'note N' number blanked,
+  hashed as a quotation is), not by the target's number, so a reference renumbered by an inserted
+  note and still pointing at the same wrong note stays open; it had been called resolved and new.
+  An earlier supra finding left unpaired while the current run reports an unpaired one about the
+  same name is not rechecked (a findings file written before `targetHash`, or a target whose
+  words were edited).
+- **Where a finding is (302c5ff, df2d9a2).** A finding's footnote is its `footnote`, else the note
+  its location names ('n.8'); the export now also gives a form finding's note as `footnote`. Any
+  other location is a place of its own, so a partial run never pairs items at two places (it had
+  paired form complaints across notes it did not read).
 - **One rule for a pin complaint (228199f, ad7e1bc, 72770d2).** A `pincite_off` quotation finding
   now carries its quotation's `sourceKey`, `pin` and `quoteHash`, and is resolved, like a
   verify-pass metadata finding about a pin, only by a `coverage.metadata.verified` entry for the
   same source, pin and quotation hash whose judgment is 'confirmed'; it no longer falls through to
   whole-draft quotation coverage. One without them (older files) is never resolved. A pin the
-  author corrected is shown as resolved when the same quotation, cited once in each draft, now
-  carries a confirmed pin. A pin complaint reported once as a citation problem and once as a
+  author corrected is shown as resolved when the same quotation, cited once in each whole draft,
+  now carries a confirmed pin, at the same footnote number as at another (df2d9a2: at the same
+  number uniqueness had been judged at that number only, so an inserted note quoting the same
+  words correctly cleared the original's still-wrong pin); a partial run never shows a pin
+  corrected. A pin complaint reported once as a citation problem and once as a
   quotation problem (a verify-pass finding in one run, `pincite_off` in the other) about the same
   source, pin and quotation hash is one complaint, still open.
 - **Structured pin judgments (53da27c).** The verify agent now records whether it confirmed each
@@ -278,11 +387,15 @@ tested against a live run.
   field alone: each entry carries `judgment` (and `foundAt`). Free text never makes a verified
   entry; a reply without the field, not_judged, a local copy whose pages cannot be used, and a
   `pincite_off` verdict marked confirmed make none.
-- **Which quotation a line is about (ad7e1bc, 53da27c).** Words in quotation marks in the agent's
-  line, of any length, tie it to the one quotation that contains them, and a page number no longer
-  overrides them; words in two different quotations tie nothing; words in several limit the
-  choice to those, where a page number may break the tie; with no words, the one quotation whose
-  pin the line names.
+- **Which quotation a line is about (ad7e1bc, 53da27c, 302c5ff).** Words in quotation marks in the
+  agent's line, of any length, tie it to the one quotation that contains them, and a page number
+  no longer overrides them; words in two different quotations tie nothing; words in several limit
+  the choice to those, where a page number may break the tie; with no words, the one quotation
+  whose pin the line names. Quotation marks are double or single, curly or straight, guillemets
+  or low-high marks (302c5ff: words in single quotes had been ignored, so the page number tied the
+  complaint to the wrong note); a single mark opens after a non-letter and closes before one, so
+  an apostrophe inside a word is none. A mark left over that cannot be paired means something
+  quoted could not be read: the line ties nothing, never falling back to the page number.
 - **Identity (228199f, ad7e1bc).** Pins are compared with their punctuation (spaces out, dashes
   unified): '105, 107' is not '105–107'. The quotation hash keeps punctuation between two digits,
   dashes unified: '1.5' and '1–5' hash apart. A finding saved by an earlier version whose quotation
@@ -292,19 +405,30 @@ tested against a live run.
 - **The legacy-label fallback (228199f)** requires the pins and hashes both items give to agree, and
   a conservation check of its own refuses any pair whose pins or hashes differ (it raises under
   `FINDINGS_DIFF_STRICT`; in use the pair is undone).
-- **An inserted footnote (228199f, 53da27c, 72770d2).** Complaints at different footnote numbers
-  are matched only by one rule (`may_cross`), which every pairing path asks: never on a partial
-  run; for a pin complaint, only when its source, pin and quotation hash stand at exactly one
-  footnote of each draft, judged over the draft's occurrence list, which the export now carries
-  as `coverage.metadata.occurrences` (every quotation occurrence the run extracted, or null when
-  any unit of the selection has no resolution), and each run judged it there; for any other kind,
-  only when this run's pass of that kind covered the whole draft. Without the occurrence list the
-  rule declines, and no renumbering is inferred.
-- `load` is linear (duplicates found by a set of item bodies). The re-run comparison stays fast on
-  long drafts and long findings files: the reporter pattern is bounded, the verified list indexed,
-  and the drop check caches what it looks for (72770d2).
-- `SKILL.md` and `DESIGN.md` state the changed rules (3b908f8).
-- Tests: `test_findings_diff.py` 205 checks to 382; `test_workflow_metadata_items.py` 84 to 120.
+- **An inserted footnote (228199f, 53da27c, 72770d2, df2d9a2).** Complaints at different footnote
+  numbers are matched only by one rule (`may_cross`), which every pairing path asks. An
+  existence-pass metadata complaint is about a source, not a note (its footnote is only where the
+  run first met the source), so it is the same complaint at another note, on a partial run too.
+  Otherwise: never on a partial run; for a pin complaint, only when its source, pin and quotation
+  hash stand at exactly one footnote of each draft, judged over the draft's occurrence list, which
+  the export now carries as `coverage.metadata.occurrences` (one row per quotation unit the run
+  extracted, so a quotation repeated at one note, or a body quotation and its footnote, is one
+  row; or null when any unit of the selection has no resolution), and each run judged it there;
+  for a metadata finding written before 1.6.43 with no source, pin or quotation hash, only
+  against a current item that gives none of them either (df2d9a2: a lone legacy label had
+  crossed to a current finding with a pin); for any other kind, only when this run's pass of that
+  kind covered the whole draft. Without the occurrence list the rule declines, and no
+  renumbering is inferred.
+- `load` is linear (duplicates found by a set of item bodies). The verified list is indexed
+  (72770d2), and so are the occurrences, by pin and by footnote (df2d9a2: each pin had rescanned
+  its quotation's rows), and the export finds a resolution's ledger entry in an index built once
+  (302c5ff: each lookup had searched the whole ledger). The reporter pattern is bounded, and takes
+  a run of spaces whole (df2d9a2: spaces before a page had been shared out between two
+  quantifiers, in time growing with the square of the run). The drop check caches each text it
+  looks for, but each distinct text is still one search of the whole draft, so that step grows
+  with the number of findings times the draft's length.
+- `SKILL.md` and `DESIGN.md` state the changed rules (3b908f8, cb939c6).
+- Tests: `test_findings_diff.py` 205 checks to 432; `test_workflow_metadata_items.py` 84 to 142.
 
 What earlier entries said that this release changes. These entries are published and are left as
 written; where a sentence below and the code differ, the code at 1.6.45 is as stated here.
@@ -327,8 +451,9 @@ written; where a sentence below and the code differ, the code at 1.6.45 is as st
     segment is refused': also one with an encoded dot segment, and one whose resolved address
     leaves its prefix.
   - 'Only the address goes: it ends at white space or at a character no address holds': also at
-    a run of two or more ASCII hyphens that nothing but letters (or nothing) and closing
-    punctuation follow; any other run is part of the address. 'A Markdown link to an address
+    a run of two or more ASCII hyphens that nothing but letters (an apostrophe between two
+    letters among them), or nothing, and closing punctuation follow; any other run is part of the
+    address; and before a Markdown footnote marker '[^'. 'A Markdown link to an address
     keeps its words' held for a destination with spaces too, so a prose parenthesis holding an
     address lost its words; now a destination is one run of characters and only the address goes.
   - 'Every pattern reads a bounded distance (an address, a link's destination and an attribute
@@ -338,17 +463,19 @@ written; where a sentence below and the code differ, the code at 1.6.45 is as st
   - 'What it establishes: each address was reported for that source by an agent of this run (a
     search result's address only when the citation searched and the citation verified are the
     same string after trivial normalising)': or when the book or journal rule above recognises the
-    two citations as one work; and an address the checking agent wrote in the citation verified,
-    outside its subsequent history and its quoting or citing parentheticals, counts as one it
-    reported, unless where it ends is uncertain (`address_end_unclear`).
+    two citations as one work; and an address the checking agent wrote in the citation verified
+    counts as one it reported, for a case or an 'other' source only within the source's own part
+    of the citation as found above (`other_authority`, `source_part_unclear`), and never where it
+    ends is uncertain (`address_end_unclear`).
   - 'Left as they are': the same work written another way still gets no search link for surname
     first, a year or parenthetical on one side only, or subsequent history; for a book, accents,
     '&' for 'and' and other parenthetical contents (but not two different editions) no longer
     refuse it, and for an article or note an abbreviated journal name does not. The figures for the
     18 test fixtures (7 losing a search link, 2 gaining one) were not measured again for this
     release.
-  - The result's `link.reason` values: also `two_addresses` and `address_end_unclear`.
-  - `test_workflow.py` has 870 checks, not 426.
+  - The result's `link.reason` values: also `two_addresses`, `address_end_unclear`,
+    `other_authority` and `source_part_unclear`.
+  - `test_workflow.py` has 999 checks, not 426.
 - Memo links (1.6.44):
   - The rendering 'as a GitHub-flavored Markdown renderer reads them': tabs after a list marker or
     '>' were counted as one column; they now count in columns, as Pandoc counts them.
@@ -359,9 +486,11 @@ written; where a sentence below and the code differ, the code at 1.6.45 is as st
     link in text that renders nothing is no removal either.
   - 'A held link counts as linking an authority only when its words ... equal in full ... and the
     citation read with them starts directly after the link ... (a parenthetical or other words in
-    between: no citation is read), or is an edition parenthetical after a title': a parenthetical
-    giving a year straight after the link is now read too, for any authority, and a contradicting
-    year rules the authority out; a year in later prose can withhold credit but never earn it. A
+    between: no citation is read), or is an edition parenthetical after a title': a date
+    parenthetical straight after the link (a year, with court, edition, month or publisher matter
+    at most; not an explanatory one) is now read too, for any authority, and a contradicting
+    year rules the authority out; a year in later prose or in an explanatory parenthetical can
+    withhold credit but never earn it. A
     reporter cite inside the link's words no longer earns credit
     over a caption in the words that is not the authority's, and a quoting or citing
     parenthetical in the words, a full cite another listed authority gives, or a short cite that
@@ -378,8 +507,9 @@ written; where a sentence below and the code differ, the code at 1.6.45 is as st
     the body.
   - 'An edit that drops or changes a link's words, or begins or ends inside a link, is not
     applied': in 1.6.44 that held for inline links only; now an edit is refused when any link the
-    memo resolves, reference-style links included, would resolve to other words or another
-    address, an edit to part of a reference definition included.
+    memo renders, reference-style links included, would no longer render, or would render with
+    other words or another address (the whole address, fragment and final slash included), an
+    edit to part of a reference definition included.
   - 'Every form ends its account with "A link is counted as linking an authority only where ..."':
     after that account the block now ends with `Link check reference: <16 hex>.`
   - 'no address or link form, HTML included, reaches the block': read literally this was not so in
@@ -391,7 +521,8 @@ written; where a sentence below and the code differ, the code at 1.6.45 is as st
     run's hash without `--edited`, or one that does not carry the run's block word for word, even
     with `--edited`': it also refuses, without `--edited`, a memo whose recount does not give back
     the run's block unchanged or changes its text, and, with `--edited`, a changed memo from a run
-    that wrote no block; with `--edited` it also accepts a block an earlier edited recount wrote,
+    that wrote no block, or a block found by its reference line that holds a line the recount
+    does not write; with `--edited` it also accepts a block an earlier edited recount wrote,
     found by the run's reference line. Exit 2 also means an output file with no check reference
     (plugin 1.6.44) given with `--edited`. 'After a hand edit the block gives the count of what
     the run's own check took out but does not list it': with `--edited` that is now always so, in
@@ -404,14 +535,15 @@ written; where a sentence below and the code differ, the code at 1.6.45 is as st
     as Pandoc decodes it: ... a character reference with its semicolon its character': an unknown
     name with a known prefix ('&notarealentity;') was decoded by its prefix; now only a whole HTML5
     name is, and an invalid number gives U+FFFD. A link whose words held a code span was not made
-    with its destination; it now is.
-  - Tests: `test_workflow_pipeline.py` has 582 checks, not 407; `test_md2docx.py` 69, not 45.
+    with its destination; it now is. A code block's lines were laid out as Markdown (a numbered
+    line a list item, '---' a rule); each is now printed as written.
+  - Tests: `test_workflow_pipeline.py` has 682 checks, not 407; `test_md2docx.py` 75, not 45.
 - The quotation check (1.6.42 and 1.6.44):
   - 'A reference definition counts only where a block may begin (at the start, after a blank line
     or a heading) or right after another definition' (1.6.44), and the 1.6.42 limit that one
     right after a closing code fence is not read as one: a definition also begins after a thematic
     break, a setext underline, a closing code fence and a table's last row, a table without outer
-    pipes included.
+    pipes included, when its header and delimiter rows have the same number of cells.
   - 'An address names a source only in a note part, never in a body paragraph or from inside a
     quotation' (1.6.44): a bare address inside quoted words could still name the note's source; it
     no longer does, and an address in a 'quoting' or 'citing' parenthetical belongs to that
@@ -442,11 +574,16 @@ written; where a sentence below and the code differ, the code at 1.6.45 is as st
   - Docket numbers (1.6.42) were compared as their letters and digits; they now keep their hyphens
     and colons, with leading zeros dropped. 'No. 22-cv-8' and 'No. 1:22-cv-8' still differ. A
     filed paper's docket entry ('ECF No. 45') is also part of its identity.
+  - The filed-paper identity (1.6.42): a docket entry was read as one token among the title's
+    words ('dkt46') and an exhibit in the title as its words ('declaration of vale exhibit a');
+    each is now an element of its own, compared apart from the title, read in the spellings above,
+    and one that cannot be read matches no copy. The outcomes the 1.6.42 entry gives (Doc 46 does
+    not take Doc. 45, Exhibit B does not take Exhibit A) still hold.
   - 'A note citing a filed document in other words than the run's citation ("Br. for Resp't" for
     "Brief for Respondent") does not reach the run's copy of it ...; so does one whose title
     differs by a word ("Brief for the Respondent")' (1.6.42): both now reach it; other differences
     in wording still do not.
-  - `test_check_memo_quotes.py` has 2200 checks, not 1240.
+  - `test_check_memo_quotes.py` has 2689 checks, not 1240.
 - The findings comparison (1.6.43):
   - An earlier metadata finding resolved only when the current run 'affirmatively judged again the
     pin of the same quotation ..., the same source, footnote, pin and quotation words': a judgment
@@ -479,7 +616,7 @@ written; where a sentence below and the code differ, the code at 1.6.45 is as st
     kinds': nor between two that both give a pin, or a hash, that differ.
   - 'Every earlier item in exactly one place (shown by a current item, matched by its legacy key,
     resolved, or not rechecked)': with `--draft`, also dropped.
-  - `test_findings_diff.py` has 382 checks, not 205.
+  - `test_findings_diff.py` has 432 checks, not 205.
 
 ## 1.6.44 (2026-12-11)
 

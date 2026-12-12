@@ -418,8 +418,17 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   and page that two kept documents share, unless the footnote's words name one of them; a short
   form whose name matches no single case cited in full, or whose page falls outside that case; a
   filed paper whose title, exhibit, docket entry, caption or date differs from the kept copy's;
+  a filed paper whose docket entry or exhibit the script sees but cannot read ('ECF No.
+  forty-five', 'Ex. Two'); a paper filed by a named party ('Alder’s Reply Br. in ...',
+  'Petitioner’s brief in ...') with no copy of its own, which is never checked against the
+  opinion; an `Id.` whose uses follow notes of different sources;
   an `Id.` after a note whose only case sits in a parenthetical; a note citing only the decision
   in a kept copy's subsequent history.
+  An `Id.` follows the note rendered just before it, counting every use of a footnote and no
+  marker a reader does not see (in code, in an HTML comment, or escaped). In a part of a note
+  that holds a subsequent-history phrase ('aff'd', 'rev'd'), a link belongs to the decision whose
+  cite it stands with, so one after the phrase is the later decision's, never the cited case's,
+  and a bare address in that part is given to neither.
   A link on a name, title or cite is read as its words, and a bare address the same as a link's,
   so a memo with links gets the same results as one without. An address names the footnote's
   source only in a part of the note with no reporter or journal cite of its own that is not a
@@ -461,7 +470,8 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   of 1.6.44).** Run
   `node ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/recount_links.mjs "<output-file>" "<working dir>/<Title>.md" --edited`.
   `--edited` says the memo is this run's memo changed by hand; without it, a memo whose text
-  differs from the memo the run saved is refused. It runs the workflow's own link check on the
+  before the block differs from the memo the run saved is refused, and so is one whose text after
+  the block adds to the counts or holds a link the check takes out. It runs the workflow's own link check on the
   saved memo, with the authorities and addresses the run held (from the output file), and prints
   JSON; it writes nothing. Everything after the block (a section you added, the footer) is checked
   and counted as memo text. Replace the memo's `oldBlock` with `block` using Edit, and use its
@@ -479,10 +489,10 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   A line there that the recount would not write (a section, a sentence added to the block's first
   paragraph, a row added to one of its lists) is refused with exit status 3 and named in the
   message, never deleted; move it above '**Links to sources.**' or after the reference line and
-  recount again. Without `--edited`, any difference between the saved memo and what the run left
-  is refused, in the block or in text after it, and for a memo from plugin 1.6.44 too: text
-  after a 1.6.44 memo's block that adds a citation or link, or that the check would change, is
-  refused (sixth review). Exit status 3 means the memo is not
+  recount again. Without `--edited`, any change to the memo's text before the block or to the
+  block is refused, and so is text after the block that adds a citation or link the block would
+  count, or that the check would change, for a memo from plugin 1.6.44 too (sixth review); text
+  after the block that adds neither (a footer) is accepted. Exit status 3 means the memo is not
   this run's (another memo, its block changed, a changed memo without `--edited`, or a changed
   memo from a run that wrote no block, with or without `--edited`), or that its block holds a line
   the recount does not write: find the right memo or move the line, never force it through. If it exits with status 2 (an output file from before
