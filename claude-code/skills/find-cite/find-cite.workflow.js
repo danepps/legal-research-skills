@@ -773,18 +773,101 @@ const NO_LINK = {
 // parenthetical, a date, a subsection, a volume, an edition or an author. Any other difference
 // gives no link (other_citation). Comparing reduced forms let a proposed rule, another order of
 // the same court, a sole author's book and a different subsection take a search address.
+// One exception, for a book only (approved 2026-12-11): a book's citation is often written with
+// another publisher, edition, editor or punctuation, so when the exact comparison fails the
+// address is still used if the searched citation is recognised, field by field, as the verified
+// book (sameBook below); the Source line then says the match was by authors, title and year.
+// Every other kind keeps the exact rule.
 const citationString = (s) => String(s || '').normalize('NFC').replace(/[*_]/g, '')
   .replace(/[\u2018\u2019\u201A\u201B\u2032]/g, "'").replace(/[\u201C\u201D\u201E\u201F\u2033]/g, '"')
   .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim().replace(/\.$/, '').toLowerCase()
+// The book match. The searched citation is read as 'AUTHORS, TITLE (DATE PARENTHETICAL)' and
+// nothing else, after both sides are reduced to tokens (accents, case, emphasis marks,
+// apostrophes, hyphens and dashes dropped, so 'Smith-Jones' stays one word; '&' read as 'and', ';'
+// as ','; every other mark but commas and parentheses a space; letters outside ASCII kept):
+//   - it ends with one parenthetical; just before it, after a comma, is the verified title, whole
+//     (subtitle included, its punctuation ignored), so a longer title, a shorter one, a title
+//     inside another, and anything between the title and the parenthetical (a pincite, a section,
+//     'Volume I', an edition outside the parenthetical, ', in' for a chapter) refuse;
+//   - that parenthetical holds exactly one year and it is the verified year (the verified year
+//     field holds exactly one too); the rest of it (publisher, edition, editors, translators) is
+//     not compared;
+//   - a volume (a number before the authors, or 'vol.'/'volume' and a number in the parenthetical)
+//     is allowed only when the verified book has the same volume; one verified and none searched
+//     is allowed;
+//   - before the title, the authors: split at commas and 'and', each person given name(s) and
+//     surname, as many as verified and in the same order, each with the same surname and given
+//     names that agree as far as both go (the same word, or one an initial of the other). A role
+//     ('ed.', 'eds.', 'trans.', in parentheses or after a comma) and a suffix ('Jr.', 'III') are
+//     set aside on both sides; 'et al.' must be on both or neither. Anything else there (a
+//     chapter title, 'in', another parenthetical, a surname alone) refuses.
+// Every step is a split, a slice or a comparison of strings no longer than BOOK_MAX, so the work
+// is linear and nothing can backtrack.
+const BOOK_MAX = 1000
+const bookTokens = (s) => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+  .replace(/[*_'\u2018\u2019\u02BC\u2010-\u2015\u2212-]/g, '').replace(/&/g, ' and ').replace(/;/g, ',')
+  .replace(/([,()])/g, ' $1 ').replace(/[^\p{L}\p{N},()]+/gu, ' ').replace(/\s+/g, ' ').trim()
+const BOOK_ROLE = new Set(['ed', 'eds', 'editor', 'editors', 'trans', 'translator', 'translators'])
+const NAME_SUFFIX = new Set(['jr', 'sr', 'ii', 'iii', 'iv'])
+const isYear = (t) => /^(?:1[5-9]|20)\d\d$/.test(t)
+const nameAgrees = (a, b) => a === b || (a.length === 1 && b[0] === a) || (b.length === 1 && a[0] === b)
+// The people in an author string (tokens): null when it cannot be read as people.
+function bookPeople(t) {
+  const s = t.replace(/\( (?:eds?|editors?|trans|translators?) \)/g, ' , ')
+  if (/[()]/.test(s)) return null
+  const people = []
+  let etAl = false, cur = []
+  for (const w of `${s} ,`.split(' ')) {
+    if (w !== ',' && w !== 'and') { if (w) cur.push(w); continue }
+    for (let i = 0; i + 1 < cur.length; i++) if (cur[i] === 'et' && cur[i + 1] === 'al') { etAl = true; cur.splice(i, 2); i-- }
+    cur = cur.filter((x) => !BOOK_ROLE.has(x) && !NAME_SUFFIX.has(x))
+    if (cur.length === 1) return null
+    if (cur.length) people.push(cur)
+    cur = []
+  }
+  return people.length ? { people, etAl } : null
+}
+function sameBook(searchedRaw, v) {
+  if (String(searchedRaw || '').length > BOOK_MAX) return false
+  const s = bookTokens(searchedRaw), title = bookTokens(v.title)
+  if (!title || /[()]/.test(title)) return false
+  const open = s.lastIndexOf('(')
+  if (open < 0 || !s.endsWith(')')) return false
+  const paren = s.slice(open + 1, -1).trim().split(' ')
+  if (paren.includes(')')) return false
+  const before = s.slice(0, open).trim()
+  if (!before.endsWith(` , ${title}`)) return false
+  let authors = before.slice(0, before.length - title.length - 3).trim().split(' ')
+  const years = paren.filter(isYear), verifiedYears = bookTokens(v.year).split(' ').filter(isYear)
+  if (years.length !== 1 || verifiedYears.length !== 1 || years[0] !== verifiedYears[0]) return false
+  const volumes = []
+  if (/^\d{1,4}$/.test(authors[0])) volumes.push(authors.shift())
+  for (let i = 0; i + 1 < paren.length; i++) if (/^vol(?:s|umes?)?$/.test(paren[i])) volumes.push(paren[i + 1])
+  const volume = bookTokens(v.volume)
+  if (volumes.some((x) => x !== volume)) return false
+  const a = bookPeople(authors.join(' ')), b = bookPeople(bookTokens(v.authors))
+  if (!a || !b || a.etAl !== b.etAl || a.people.length !== b.people.length) return false
+  return a.people.every((p, i) => {
+    const q = b.people[i]
+    if (p[p.length - 1] !== q[q.length - 1]) return false
+    for (let j = 0; j < Math.min(p.length, q.length) - 1; j++) if (!nameAgrees(p[j], q[j])) return false
+    return true
+  })
+}
+// 'exact' when the citations are the same string, 'book' when a book is recognised by sameBook,
+// otherwise false.
 function candidateMatches(cand, v) {
   const searched = citationString(cand.citation)
-  return !!searched && searched === citationString(renderCitation(v, ''))
+  if (!searched) return false
+  if (searched === citationString(renderCitation(v, ''))) return 'exact'
+  return v.kind === 'book' && sameBook(cand.citation, v) ? 'book' : false
 }
 // Code chooses the link, in this order, taking the first address webAddress accepts:
 //   1. textUrl, or url when textUrl is empty and the cite counts as opened: kind text;
 //   2. recordUrl, or url when the cite is not opened: kind record;
 //   3. the DOI, as https://doi.org/<DOI> (not for a case): kind doi;
-//   4. the search candidate's url, if the citation verified is the one the search returned: kind search;
+//   4. the search candidate's url, if the citation verified is the one the search returned, or
+//      (a book only) the same authors, title and year by sameBook: kind search;
 //   5. none, with the reason.
 // With kind text, a different acceptable recordUrl is kept as a second link (the Record line).
 function chooseLink(v, cand, opened) {
@@ -799,9 +882,10 @@ function chooseLink(v, cand, opened) {
   if (!opened && url) tries.push(['url', 'record', url])
   if (doi) tries.push(['doi', 'doi', doi])
   if (str(cand.url)) tries.push(['candidate url', 'search', str(cand.url)])
-  let chosen = null
+  let chosen = null, matched = ''
   for (const [field, kind, raw] of tries) {
-    if (kind === 'search' && !candidateMatches(cand, v)) {
+    if (kind === 'search') matched = candidateMatches(cand, v)
+    if (kind === 'search' && !matched) {
       refused.push({ field, why: 'a search result for a citation that does not match the one verified', reason: 'other_citation' })
       continue
     }
@@ -825,7 +909,7 @@ function chooseLink(v, cand, opened) {
   const words = chosen.kind === 'text' ? 'the text this run read'
     : chosen.kind === 'record' ? `the record that confirmed the citation; ${tail || NOT_OPENED_TEXT}`
       : chosen.kind === 'doi' ? `${DOI_NOUN[v.kind] || DOI_NOUN.other}; ${tail || NOT_OPENED_TEXT}`
-        : `the address a search gave; ${tail || 'this run did not open it'}`
+        : `the address a search gave${matched === 'book' ? ', matched by authors, title and year' : ''}; ${tail || 'this run did not open it'}`
   return {
     link: { kind: chosen.kind, url: chosen.url, host: chosen.host, recordUrl: record ? record.url : '', recordHost: record ? record.host : '',
       reason: '', refused: refused.map(({ field, why }) => ({ field, why })) },

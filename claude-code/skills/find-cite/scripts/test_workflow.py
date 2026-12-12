@@ -683,16 +683,22 @@ OTHER_CIT = SRC + "no link. The only address held is a search result for a citat
 SALT = "https://library.example/salt"
 
 
-def one_book(cand_cit, authors, title, year, edition="", lane_kind="book"):
+def one_book(cand_cit, authors, title, year, edition="", lane_kind="book", **kw):
     c = cand(cand_cit, kind=lane_kind, url=SALT)
     v = {"exists": True, "kind": "book", "authors": authors, "title": title, "year": year, "edition": edition, "opened": False,
          "pincite": "", "pinciteSeen": False, "supports": "partially", "paraphrase": "arguing that ledgers prove debts",
          "fit": "treatise", "basis": "catalogue record", "opinionPart": "n/a"}
+    v.update(kw)
     return run({"args": args(authorityType="scholarship"), "search": {"scholarship": [c]}, "verify": {cand_cit: v}})["out"]
 
 
-# A corrected book or article does not inherit another work's search address: the whole title,
-# subtitle included, every author's surname before the title, the year and the edition.
+SEARCH_EXACT = SRC + "[library.example](%s) (the address a search gave; this run did not open it)" % SALT
+SEARCH_BOOK = SRC + "[library.example](%s) (the address a search gave, matched by authors, title and year; this run did not open it)" % SALT
+
+# A corrected book or article does not inherit another work's search address. A book's citation
+# that is not the one searched letter for letter may still take it (2026-12-11) when the searched
+# citation has every author in order, the whole title and the same year; edition, publisher,
+# editors and translators in its date parenthetical are ignored. Anything else: no link.
 out = one_book("Lena Arbor, The Salt Ledger (2001)", "Mira Vale", "The Freshwater Ledger", "2004")
 check(lines_of(out, SRC) == [OTHER_CIT] and out["cites"][0]["link"]["reason"] == "other_citation" and "library.example" not in out["entry"],
       "8: Arbor's Salt Ledger searched, Vale's Freshwater Ledger verified: no link, other_citation (%s)" % lines_of(out, SRC))
@@ -700,8 +706,6 @@ for cit, au, ti, yr, ed, why in (
         ("Lena Arbor, The Salt Ledger (2001)", "Mira Vale", "The Salt Ledger", "2001", "", "same title, another author"),
         ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Freshwater Ledger", "2001", "", "same author, another title"),
         ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2009", "", "same work, another year"),
-        ("Lena Arbor, The Salt Ledger (2d ed. 2001)", "Lena Arbor", "The Salt Ledger", "2001", "3d ed.", "same work, another edition"),
-        ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2001", "3d ed.", "an edition on one side only"),
         ("Lena Arbor & Tomas Reed, The Salt Ledger (2001)", "Lena Arbor & Mira Vale", "The Salt Ledger", "2001", "", "a co-author not in the search"),
         ("Lena Harbor, The Salt Ledgers (2001)", "Lena Arbor", "The Salt Ledger", "2001", "", "names only inside longer words"),
         ("Lena Arbor, River Rights: Fishing (2001)", "Lena Arbor", "River Rights: Navigation", "2001", "", "same main title, another subtitle"),
@@ -714,27 +718,129 @@ for cit, au, ti, yr, ed, why in (
         # Codex review 3: the same work written another way is refused too (accepted: no link is
         # better than a link the code cannot show is this work's)
         ("Lena Arbor, The Salt Ledger: A Coastal History", "Lena Arbor", "The Salt Ledger: A Coastal History", "2001", "", "no year searched"),
-        ("Léna Árbor and Tomas Reed, *THE SALT LEDGER* (3d ed. 2001)", "Lena Arbor & Tomas Reed", "The Salt Ledger", "2001", "3d ed.", "accents, and/&"),
         ("Arbor, Lena, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2001", "", "surname first"),
-        ("Lena Arbor, Ledgers and Debts (2001)", "Lena Arbor", "Ledgers & Debts", "2001", "", "'&' for 'and' in the title"),
         # Codex review 3's books: a co-author dropped, another given name, a volume, an edition
         ("Lena Arbor & Mira Reed, Harbor Rules (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a joint work verified as a sole author's"),
         ("Mira Arbor, Harbor Rules (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "same surname, another given name"),
         ("Lena Arbor, Harbor Rules, Volume I (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a volume on the searched side only"),
-        ("Lena Arbor, Harbor Rules (1st ed.) (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "an edition on the searched side only"),
-        ("Lena Arbor, Harbor Rules (1st ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "an edition on the searched side only, Bluebook form")):
+        ("Lena Arbor, Harbor Rules (1st ed.) (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "an edition in a parenthetical of its own"),
+        # the book match by authors, title and year (2026-12-11): what still refuses
+        ("Lena Arbor, Harbor Rules (Harbor Press 2011)", "Lena Arbor", "Harbor Rules", "2010", "", "another year beside a publisher"),
+        ("Lena Arbor, Harbor Rules (1990, reprinted 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "two years in the date parenthetical"),
+        ("Lena Arbor, Harbor Rules (2d ed.)", "Lena Arbor", "Harbor Rules", "2010", "", "no year in the date parenthetical"),
+        ("Lena Arbor, Harbor Rules", "Lena Arbor", "Harbor Rules", "2010", "", "no date parenthetical"),
+        ("Lena Arbor, Rules of the Harbor (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "another title with the same words"),
+        ("Lena Arbor, Harbor Rules: Cases and Materials (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "the verified title is the searched one's main title only"),
+        ("Lena Arbor, Harbor Rules (2010)", "Lena Arbor", "Harbor Rules: Cases and Materials", "2010", "", "the searched title is the verified one's main title only"),
+        ("Lena Arbor, New Harbor Rules (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "the verified title is the end of a longer one"),
+        ("Mira Vale, Harbor Rules (Harbor Press 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "another author"),
+        ("Lena Arbor & Mira Vale, Harbor Rules (2d ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "an extra author searched"),
+        ("Lena Arbor, Harbor Rules (2d ed. 2010)", "Lena Arbor & Mira Vale", "Harbor Rules", "2010", "", "a verified co-author not searched"),
+        ("Lena Arbor et al., Harbor Rules (2d ed. 2010)", "Lena Arbor & Mira Vale", "Harbor Rules", "2010", "", "et al. searched, the authors verified"),
+        ("Lena Arbor & Mira Vale, Harbor Rules (2d ed. 2010)", "Lena Arbor et al.", "Harbor Rules", "2010", "", "et al. verified, two authors searched"),
+        ("Mira Vale & Lena Arbor, Harbor Rules (2d ed. 2010)", "Lena Arbor & Mira Vale", "Harbor Rules", "2010", "", "the authors in another order"),
+        ("M. Arbor, Harbor Rules (2d ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "an initial that is not the given name's"),
+        ("Lena Q. Arbor, Harbor Rules (2d ed. 2010)", "Lena M. Arbor", "Harbor Rules", "2010", "", "another middle initial"),
+        ("Arbor, Harbor Rules (2d ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a surname with no given name"),
+        ("Lena Arbor, Harbor Rules (2d ed. 2010)", "Arbor", "Harbor Rules", "2010", "", "a verified surname with no given name"),
+        ("Lena Arbor (1900-1980), Harbor Rules (2d ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a parenthetical among the authors that is no role"),
+        ("Mira Vale, Tides, in Lena Arbor, Harbor Rules (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a chapter in the book"),
+        ("Lena Arbor, Introduction, in Lena Arbor, Harbor Rules (2d ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "the author's own introduction to it"),
+        ("Mira Vale, Tides, in Harbor Rules 45 (Lena Arbor ed., 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a chapter in an edited book"),
+        ("Lena Arbor, Tides, in Harbor Rules (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a chapter by the same author"),
+        ("Mira Vale, Tides (reviewing Lena Arbor, Harbor Rules (2010))", "Lena Arbor", "Harbor Rules", "2010", "", "a review of the book"),
+        ("Lena Arbor, Harbor Rules 45 (2d ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a pincite"),
+        ("Lena Arbor, Harbor Rules § 3 (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a section"),
+        ("Lena Arbor, Harbor Rules (2d ed. 2010), at 45", "Lena Arbor", "Harbor Rules", "2010", "", "a pincite after the date"),
+        ("Lena Arbor, Harbor Rules (2d ed. 2010) (arguing that ports are public)", "Lena Arbor", "Harbor Rules", "2010", "", "an explanatory parenthetical"),
+        ("Lena Arbor, Harbor Rules, 2d ed. (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "an edition between the title and the date"),
+        ("Lena Arbor, Harbor Rules (Revised) (2d ed. 2010)", "Lena Arbor", "Harbor Rules (Revised)", "2010", "", "a verified title with a parenthesis"),
+        ("Lena Arbor, Harbor Rules (2010, Harbor Press", "Lena Arbor", "Harbor Rules", "2010", "", "an unclosed date parenthetical"),
+        ("Lena Arbor, Harbor Rules (2010) at 45)", "Lena Arbor", "Harbor Rules", "2010", "", "a stray closing parenthesis after the date"),
+        ("Lena Arbor, On Harbor Rules (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "the verified title after a word, not a comma"),
+        ("Lena Arbor et al., Harbor Rules (2d ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "et al. searched, a sole author verified"),
+        ("Lena (Vale) Arbor, Harbor Rules (2d ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a parenthesis inside a name"),
+        ("Eds., Harbor Rules (2d ed. 2010)", "Eds.", "Harbor Rules", "2010", "", "no named author on either side"),
+        ("Lena Ærbor, Harbor Rules (2d ed. 2010)", "Lena Ørbor", "Harbor Rules", "2010", "", "surnames that differ only in a letter outside ASCII"),
+        ("Lena Jones, Harbor Rules (2d ed. 2010)", "Lena Smith-Jones", "Harbor Rules", "2010", "", "half of a hyphenated surname"),
+        ("Lena Arbor, Harbor Rules (2d ed. 2010)", "Lena Arbor", "Harbor Rules", "2010, reprinting 1990", "", "two years in the verified year")):
     out = one_book(cit, au, ti, yr, ed)
     check(lines_of(out, SRC) == [OTHER_CIT] and out["cites"][0]["link"]["reason"] == "other_citation",
-          "8: not the citation searched, letter for letter (%s): no link" % why)
+          "8: not the citation searched, nor the same authors, title and year (%s): no link" % why)
+# Volumes: when both state one they must agree; one stated only in the search refuses.
+for cit, vol, kind, why in (
+        ("2 Lena Arbor, Harbor Rules (2010)", "1", "none", "another volume before the author"),
+        ("Lena Arbor, Harbor Rules (vol. 2, 2010)", "1", "none", "another volume in the date parenthetical"),
+        ("2 Lena Arbor, Harbor Rules (2010)", "", "none", "a volume searched, none verified"),
+        ("Lena Arbor, Harbor Rules (vol. 2, 2010)", "", "none", "a volume in the date parenthetical, none verified"),
+        ("1 Lena Arbor, Harbor Rules (vol. 2, 2010)", "1", "none", "two volumes searched, one of them another"),
+        ("1 Lena Arbor, Harbor Rules (2010)", "1", "search", "the same volume before the author"),
+        ("Lena Arbor, Harbor Rules (Vol. 1, Harbor Press 2010)", "1", "search", "the same volume in the date parenthetical"),
+        ("Lena Arbor, Harbor Rules (Harbor Press 2010)", "1", "search", "a volume verified, none searched")):
+    out = one_book(cit, "Lena Arbor", "Harbor Rules", "2010", volume=vol)
+    check(out["cites"][0]["link"]["kind"] == kind and (kind == "none" or lines_of(out, SRC) == [SEARCH_BOOK]),
+          "book volume (%s) -> %s" % (why, kind))
 # Only trivial differences: letter case, white space, emphasis marks, typographic quotation
-# marks and dashes, one final period.
+# marks and dashes, one final period. Said as the plain search address.
 for cit, au, ti, yr, ed, why in (
         ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2001", "", "the same"),
         ("lena arbor,  *THE SALT LEDGER* (2001).", "Lena Arbor", "The Salt Ledger", "2001", "", "case, spaces, italics, final period"),
         ("Lena Arbor, Rules—‘Old’ and “New” (2001)", "Lena Arbor", "Rules-'Old' and \"New\"", "2001", "", "typographic dash and quotation marks"),
         ("Lena Arbor, Appeal and Error (2001)", "Lena Arbor", "Appeal and Error", "2001", "", "a title that begins with a history word")):
     out = one_book(cit, au, ti, yr, ed)
-    check(out["cites"][0]["link"]["kind"] == "search" and out["cites"][0]["url"] == SALT, "8: the work searched (%s): the search address" % why)
+    check(out["cites"][0]["link"]["kind"] == "search" and out["cites"][0]["url"] == SALT and lines_of(out, SRC) == [SEARCH_EXACT],
+          "8: the work searched (%s): the search address" % why)
+# The book match (2026-12-11): a book whose citation differs from the one searched in edition, publisher, editors or
+# translators, or in punctuation and accents, takes the search address when the authors (in order,
+# given names alike or one an initial of the other), the whole title and the one year agree; the
+# Source line says the match was by authors, title and year.
+for cit, au, ti, yr, ed, why in (
+        ("Lena Arbor, Harbor Rules (Harbor Press 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a publisher searched"),
+        ("Lena Arbor, Harbor Rules (2d ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "3d ed.", "another edition"),
+        ("Lena Arbor, The Salt Ledger (2d ed. 2001)", "Lena Arbor", "The Salt Ledger", "2001", "3d ed.", "another edition, Salt Ledger"),
+        ("Lena Arbor, The Salt Ledger (2001)", "Lena Arbor", "The Salt Ledger", "2001", "3d ed.", "an edition verified only"),
+        ("Lena Arbor, Harbor Rules (1st ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "an edition searched only, Bluebook form"),
+        ("Lena Arbor, Harbor Rules (Harbor Press, 2d ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "publisher and edition"),
+        ("Lena Arbor, Harbor Rules (Mira Vale trans., 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a translator in the date parenthetical"),
+        ("Lena Arbor, Harbor Rules (Mira Vale ed., 3d ed. 2010)", "Lena Arbor", "Harbor Rules", "2010", "", "an editor in the date parenthetical"),
+        ("Lena Arbor (ed.), Harbor Rules (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "the author marked as editor in the search"),
+        ("Lena Arbor, ed., Harbor Rules (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "the author marked as editor, Bluebook commas"),
+        ("Lena Arbor, Harbor Rules (2010)", "Lena Arbor (ed.)", "Harbor Rules", "2010", "", "the author marked as editor in the verification"),
+        ("Léna Árbor and Tomas Reed, *THE SALT LEDGER* (3d ed. 2001)", "Lena Arbor & Tomas Reed", "The Salt Ledger", "2001", "3d ed.", "accents, and/&"),
+        ("Lena Arbor, Tomas Reed, and Mira Vale, The Salt Ledger (2001)", "Lena Arbor, Tomas Reed & Mira Vale", "The Salt Ledger", "2001", "", "serial comma"),
+        ("Lena Arbor, Ledgers and Debts (2001)", "Lena Arbor", "Ledgers & Debts", "2001", "", "'&' for 'and' in the title"),
+        ("Lena Arbor, The Salt Ledger. A Coastal History (2001)", "Lena Arbor", "The Salt Ledger: A Coastal History", "2001", "", "the subtitle after a period"),
+        ("L. Arbor, Harbor Rules (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "an initial for the given name"),
+        ("Lena M. Arbor, Harbor Rules (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a middle initial searched only"),
+        ("Lena Arbor, Jr., Harbor Rules (2010)", "Lena Arbor", "Harbor Rules", "2010", "", "a suffix"),
+        ("Lena Arbor et al., Harbor Rules (2d ed. 2010)", "Lena Arbor et al.", "Harbor Rules", "2010", "", "et al. on both sides"),
+        ("Lena Arbor et al., Harbor Rules (2d ed. 2010)", "Lena M. Arbor et al.", "Harbor Rules", "2010", "", "et al. on both sides, a middle initial verified only"),
+        ("Lena Arbor; Mira Vale, Harbor Rules (2d ed. 2010)", "Lena Arbor & Mira Vale", "Harbor Rules", "2010", "", "authors parted by a semicolon"),
+        ("Lena Smith–Jones, Harbor Rules (2d ed. 2010)", "Lena Smith-Jones", "Harbor Rules", "2010", "", "a hyphenated surname with an en dash"),
+        ("Lena Ærbor, Harbor Rules (2d ed. 2010)", "Lena Ærbor", "Harbor Rules", "2010", "", "a letter outside ASCII on both sides")):
+    out = one_book(cit, au, ti, yr, ed)
+    check(out["cites"][0]["link"]["kind"] == "search" and out["cites"][0]["url"] == SALT and lines_of(out, SRC) == [SEARCH_BOOK],
+          "book match: the same book by authors, title and year (%s): the search address, said so (%s)" % (why, lines_of(out, SRC)))
+# Only a book: the other kinds keep the exact rule.
+for searched, kind, verified in (
+        ("Avery Cole, Budget Rules, 50 J. Legal Stud. 7 (Univ. Chi. 1995)", "article",
+         varticle("Avery Cole", "Budget Rules", "50", "J. Legal Stud.", "7", "1995", opened=False, url="")),
+        ("Avery Cole, Budget Rules (1995)", "article",
+         varticle("Avery Cole", "Budget Rules", "50", "J. Legal Stud.", "7", "1995", opened=False, url="")),
+        ("Avery Cole, Budget Rules (Harbor Press 1995)", "other",
+         {"exists": True, "kind": "other", "citationText": "Avery Cole, Budget Rules (1995)", "authors": "Avery Cole", "title": "Budget Rules",
+          "year": "1995", "opened": True, "pincite": "4", "pinciteSeen": True,
+          "supports": "squarely", "paraphrase": "reporting the rule", "fit": "report", "basis": "opened", "opinionPart": "n/a"})):
+    out = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(searched, kind=kind, url="https://repo.example.edu/cand")]},
+               "verify": {searched: verified}})["out"]
+    check(out["cites"][0]["link"]["kind"] == "none" and out["cites"][0]["link"]["reason"] == "other_citation",
+          "book match only for a book: a %s with the same authors, title and year but another citation keeps the exact rule: no link" % kind)
+# Bounded: a searched citation longer than 1,000 characters is not compared field by field.
+LONG = "Harbor Rules " + "and Tides " * 110
+out = one_book("Lena Arbor, %s(Harbor Press 2010)" % LONG, "Lena Arbor", LONG.strip(), "2010")
+check(out["cites"][0]["link"]["kind"] == "none", "book match: a searched citation over 1,000 characters is refused, not compared")
+out = one_book("Lena Arbor, %s(2010)" % LONG, "Lena Arbor", LONG.strip(), "2010")
+check(out["cites"][0]["link"]["kind"] == "search", "book match: the same long title searched letter for letter still matches exactly")
 JLS = "Avery Cole, Budget Rules, 50 J. Legal Stud. 7 (1995)"   # a journal the reporter pattern does not know
 for title, kind in (("Budget Rules", "search"), ("Budget Limits", "none"), ("Budget Rules: A Reply", "none")):
     c = cand(JLS, kind="article", url="https://repo.example.edu/cand")
