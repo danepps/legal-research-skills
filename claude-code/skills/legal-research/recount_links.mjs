@@ -20,26 +20,32 @@
 //                     writes, adds nothing the block does not already say). The run's removals are
 //                     then listed as the run listed them.
 //   with --edited     the memo is the run's changed by hand. Its text may differ anywhere except
-//                     the block, which must stand in it word for word. The block ends with the
-//                     run's check reference (a hash of the authorities and addresses the run held
-//                     and of the counts of what its check took out), so another run's memo, whose
-//                     block would otherwise read the same, is not taken for this one; two runs
-//                     with the same reference hold the same authorities and addresses, and a
-//                     recount comes out the same with either output file. A run that wrote no
-//                     block cannot vouch for a changed memo: refused. What the run's own check took
-//                     out is never listed (the list described the memo before the change); the new
-//                     block says how many addresses it took out and how many relative links it
-//                     reduced, even when the edited memo leaves nothing else to count.
+//                     the block, which must stand in it word for word, or be a block an earlier
+//                     recount wrote (fifth review): one ending with the run's check reference line.
+//                     The reference is a hash of the authorities and addresses the run held, of
+//                     the counts of what its check took out and of the memo's text as the check
+//                     left it, so another run's memo, whose block would otherwise read the same,
+//                     is not taken for this one (fifth review: the text, since two memos holding
+//                     the same authorities shared one). A run that wrote no block cannot vouch for
+//                     a changed memo: refused. What the run's own check took out is never listed
+//                     (the list described the memo before the change); the new block says how many
+//                     addresses it took out and how many relative links it reduced, even when the
+//                     edited memo leaves nothing else to count.
 //
 // Anything else is refused (exit 3). The check is of identity, not of authorship: a memo copied
 // with this run's block in it would pass, as it would carry this run's authorities and addresses.
+//
+// An output file from plugin 1.6.44 or earlier records no check reference (fifth review). Its
+// memo, untouched, is recounted as 1.6.44 recounted it: the text must hash as saved, and the block
+// is the one the check gives now, with no reference line. With --edited it exits 2, as for an
+// output with no links.recheck: such a block cannot tell its run's memo from another.
 //
 // Everything after the block (a section added by the session, the footer save_memo.py writes, the
 // quotation check's addendum) is memo text: it is checked and counted like the rest, its
 // indentation kept, and the new block takes the old one's place.
 //
 //   block       the new "Links to sources" block, to put in place of oldBlock
-//   oldBlock    the block the saved memo carries now
+//   oldBlock    the block the saved memo carries now (the run's, or an earlier recount's)
 //   memo        the whole memo with the new block (and any change the check made to the text)
 //   bodyChanged true when the check changed the memo's text as well as the block: a link the run
 //               does not hold, or a character that could start a link, was taken out or escaped;
@@ -49,9 +55,10 @@
 //               linksOther, linksUntied, linksRelative, linksHtml, citationsUnlisted)
 //
 // Exit status: 0 on success; 1 on a usage error; 2 when the output file has no links.recheck (a
-// run before 1.6.44's second review: the memo is delivered with a line saying its link counts
-// predate the hand edit); 3 when the memo is not this run's memo as saved (another memo, or one
-// edited by hand without --edited, or one whose block is not the run's).
+// run before 1.6.44's second review), or has no check reference and --edited is given (a 1.6.44
+// run): the memo is delivered with a line saying its link counts predate the hand edit; 3 when
+// the memo is not this run's memo as saved (another memo, or one edited by hand without
+// --edited, or one whose block is not the run's).
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -100,14 +107,32 @@ const regions = (name) => {
 // eslint-disable-next-line no-new-func
 const { memoBodyOf, memoHashOf } = new Function(`${regions('hash')}\nreturn { memoBodyOf, memoHashOf }`)()
 
-// The saved memo, split at the block the run wrote, found word for word: what is before it and
-// what is after it are both memo text.
+// The run's check reference (fourth review). An output file written by plugin 1.6.44 has none
+// (fifth review): its untouched memo is recounted as 1.6.44 recounted it, and a memo changed by
+// hand cannot be identified as its run's, so its counts are said to predate the change (exit 2).
+const ref = String(recheck.ref || '')
+if (!ref && edited) {
+  console.error("the output file is from plugin 1.6.44 or earlier, whose block carries no check reference: a memo changed by hand cannot be identified as this run's, so its link counts cannot be recomputed; say in the memo that they predate the hand edit")
+  process.exit(2)
+}
+const refLine = ref ? `Link check reference: ${ref}.` : ''
+
+// The saved memo, split at the block: what is before it and what is after it are both memo text.
+// The block is the one the run wrote, found word for word; with --edited, a block a recount wrote
+// after an earlier hand edit is found by the run's reference line, which every recount keeps
+// (fifth review: a second edited recount looked for the run's first block and refused).
 const saved = fs.readFileSync(memoFile, 'utf8').replace(/\r\n?/g, '\n')
 const runMemo = String(result.memo).replace(/\r\n?/g, '\n')
 const runAt = runMemo.lastIndexOf('\n**Links to sources.**')
-const oldBlock = runAt >= 0 ? runMemo.slice(runAt + 1).replace(/\s+$/, '') : ''
-const at = oldBlock ? saved.lastIndexOf(oldBlock) : -1
-if (oldBlock && at < 0) refuse("the memo given does not carry the \"Links to sources\" block this run wrote: it is not this run's memo, or its block was changed by hand; give the run's saved memo")
+const runBlock = runAt >= 0 ? runMemo.slice(runAt + 1).replace(/\s+$/, '') : ''
+let at = runBlock ? saved.lastIndexOf(runBlock) : -1
+let oldBlock = at >= 0 ? runBlock : ''
+if (runBlock && at < 0 && edited && refLine) {
+  const r = saved.lastIndexOf(`\n${refLine}`)
+  const s0 = r >= 0 && /^[ \t]*(?:\n|$)/.test(saved.slice(r + 1 + refLine.length)) ? saved.lastIndexOf('\n**Links to sources.**', r) : -1
+  if (s0 >= 0) { at = s0 + 1; oldBlock = saved.slice(at, r + 1 + refLine.length) }
+}
+if (runBlock && at < 0) refuse(`the memo given does not carry the "Links to sources" block this run wrote${edited && refLine ? ', or a block ending with its check reference' : ''}: it is not this run's memo, or its block was changed by hand; give the run's saved memo`)
 const before = at >= 0 ? saved.slice(0, at).replace(/\s+$/, '') : saved.replace(/\s+$/, '')
 // Text after the block, its first line's indentation kept (fourth review: four spaces there make
 // code, which no reader links): only the blank lines before it and the white space after it go.
@@ -123,7 +148,7 @@ if (!same && !edited) refuse(`the memo given is not the memo this run saved: its
 // With --edited the memo is this run's only if it carries the run's block, which ends with the
 // run's check reference (fourth review). A run that wrote no block left nothing to identify a
 // changed memo by.
-if (edited && !oldBlock && !same) refuse("this run wrote no \"Links to sources\" block, so a memo changed by hand cannot be identified as this run's; the counts cannot be recomputed")
+if (edited && !runBlock && !same) refuse("this run wrote no \"Links to sources\" block, so a memo changed by hand cannot be identified as this run's; the counts cannot be recomputed")
 
 // What the check reads from the rest of the workflow, rebuilt from links.recheck. A source known
 // only as a local file or a Zotero record keeps that standing (knownOf); everything else the run
@@ -165,7 +190,9 @@ const recount = (pri, note) => {
   const r = run(recheck, after ? `${before}\n\n${MARK}\n\n${after}` : before, pri, note)
   if (r.marker !== MARK) throw new Error('the workflow and recount_links.mjs disagree on the marker for text after the block')
   const blockAt = r.memo.lastIndexOf('\n**Links to sources.**')
-  const block = blockAt >= 0 ? r.memo.slice(blockAt + 1).replace(/\s+$/, '') : ''
+  let block = blockAt >= 0 ? r.memo.slice(blockAt + 1).replace(/\s+$/, '') : ''
+  // A 1.6.44 run recorded no reference, so its recounted block gets none (the check would make one).
+  if (!ref) block = block.replace(/\n\nLink check reference: [0-9a-f]{16}\.$/, '')
   let text = blockAt >= 0 ? r.memo.slice(0, blockAt) : r.memo
   let tail = ''
   const mk = text.indexOf(MARK)
@@ -181,7 +208,9 @@ const recount = (pri, note) => {
 let res
 if (!edited) {
   res = recount(prior, '')
-  if (res.block !== oldBlock || res.changed) refuse("the memo given is not the memo this run saved: the text after its \"Links to sources\" block changes the counts or holds a link the check takes out. If that text was added by hand, run again with --edited; the run's own removals will then be counted but not listed.")
+  // A 1.6.44 run's memo (no reference; its hash already matched above) is recounted as 1.6.44 did
+  // it: the block the check gives now, which may word things as this version does.
+  if (ref && (res.block !== oldBlock || res.changed)) refuse("the memo given is not the memo this run saved: the text after its \"Links to sources\" block changes the counts or holds a link the check takes out. If that text was added by hand, run again with --edited; the run's own removals will then be counted but not listed.")
 } else {
   const n = prior.removed.length + prior.other.length, m = prior.relative.length
   const one = (k, a, b) => (k === 1 ? a : b)

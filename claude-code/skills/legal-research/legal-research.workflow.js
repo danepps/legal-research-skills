@@ -855,6 +855,14 @@ const refLinksOf = (t, defs) => {
   }
   return out
 }
+// Every link a text resolves, in order (fifth review): inline links (not images) and the
+// reference-style links its definitions resolve, each as its words and its address's key.
+const resolvedLinks = (t) => {
+  const s = String(t)
+  const out = [...s.matchAll(new RegExp(MD_LINK.source, 'g'))].filter((m) => !m[1]).map((m) => { const d = decodeMd(destOf(m[3])); return { at: m.index, words: m[2].trim(), key: addrKey(d) || d } })
+  for (const l of refLinksOf(s, refDefsOf(s))) out.push({ at: l.start, words: l.words, key: l.key })
+  return out.sort((a, b) => a.at - b.at)
+}
 // The replacement with each link of the passage put back around its words, in order; null if a
 // link's words are not in the replacement. A link the replacement already writes out with the same
 // address is left as the replacement has it.
@@ -925,27 +933,28 @@ function applyEdits(text, edits) {
     if (spans.some(([a, b]) => refs.some((l) => (a > l.start && a < l.end) || (b > l.start && b < l.end)))) { fail('the find text begins or ends inside a link: quote the whole link, or none of it'); continue }
     const reps = spans.map(([a, b]) => (relink ? withLinks(replace, relink.filter((l) => l.start >= a && l.end <= b)) : replace))
     if (reps.some((x) => x === null)) { fail("the replacement drops or changes the words of a link in the passage: keep each link's words as they are"); continue }
-    // A find that covers a whole link (1.6.44, second review): the replacement may keep the link or
-    // drop it, but may not put its address on other words or its words on another address. Every
-    // form counts (fourth review): inline, full, collapsed and shortcut reference links (read with
-    // the memo's definitions), and a definition a link in the memo uses.
-    const used = new Set(refs.map((l) => l.label))
-    const pairsOf = (t) => [
-      ...[...String(t).matchAll(new RegExp(MD_LINK.source, 'g'))].filter((m) => !m[1]).map((m) => ({ words: m[2].trim(), key: addrKey(decodeMd(destOf(m[3]))) || decodeMd(destOf(m[3])) })),
-      ...refLinksOf(String(t), defs).map((l) => ({ words: l.words, key: l.key })),
-      ...[...refDefsOf(String(t)).values()].filter((d) => used.has(d.label)).map((d) => ({ words: `[${d.label}]:`, key: d.key })),
-    ]
-    // Every link in the passage the find covers must come out of the replacement with the same
-    // words on the same address (third review: compared against the find's links, so a
-    // replacement with no link at all is refused too).
-    const lost = spans.map(([a, b], k) => { const news = pairsOf(reps[k]); return pairsOf(out.slice(a, b)).filter((o) => !news.some((n) => n.key === o.key && n.words === o.words)).map((o) => ({ o, news })) }).flat()
-    if (lost.length) {
-      fail(lost.some(({ o, news }) => news.some((n) => n.key === o.key || n.words === o.words))
+    // Every link the memo resolves must come out of the edit as it went in (fifth review): the
+    // same words on the same address, in the same order, more links allowed. Compared over the
+    // whole memo, before and after, so one rule covers a find that covers a whole link (1.6.44,
+    // second review), every link form (fourth review), and an edit to any part of a definition a
+    // link uses, or one that adds an earlier definition of its label (fifth review), where the
+    // fourth round compared only definitions lying wholly inside the find.
+    let next = out
+    for (let k = spans.length - 1; k >= 0; k--) next = next.slice(0, spans[k][0]) + reps[k] + next.slice(spans[k][1])
+    const was = resolvedLinks(out)
+    const now = resolvedLinks(next)
+    let j = 0
+    for (const n of now) if (j < was.length && n.words === was[j].words && n.key === was[j].key) j++
+    if (j < was.length) {
+      // Which message: a lost link whose words or address another link now carries was re-paired.
+      const left = [...now]
+      const lost = was.filter((o) => { const i = left.findIndex((n) => n.words === o.words && n.key === o.key); if (i < 0) return true; left.splice(i, 1); return false })
+      fail(!lost.length || lost.some((o) => left.some((n) => n.key === o.key || n.words === o.words))
         ? "the replacement puts a link's address on other words, or its words on another address: keep each link's words and address together"
         : "the replacement drops a link the passage holds: keep each link, with its words and its address, as it is")
       continue
     }
-    for (let k = spans.length - 1; k >= 0; k--) out = out.slice(0, spans[k][0]) + reps[k] + out.slice(spans[k][1])
+    out = next
     applied++
   }
   return { text: out, applied, failed }
@@ -3802,12 +3811,31 @@ const NAME_N = sharedBy((a) => a.names)
 const TITLE_N = sharedBy((a) => (a.title ? [a.title] : []))
 const edsIn = (s) => [...new Set([...String(s).matchAll(/\b(\d+)\s*(?:st|nd|rd|th|d)\s+ed\b/gi)].map((m) => String(Number(m[1]))))]
 // Whether a text's edition and years fit a work: true, false, or null (the text gives neither).
-const edFits = (a, text) => {
+// dates, when given, is the citation's own date parenthetical (fifth review): its years decide.
+// Without one, years elsewhere in the text (prose after the citation) are no evidence of the
+// date: when none of them is the work's the answer is 'prose', which withholds credit and never
+// narrows a choice between works (it is not a 'false' that rules one work out); they never earn it.
+const YEAR_G = /\b(?:1[5-9]|20)\d\d\b/g
+const edFits = (a, text, dates) => {
   const eds = edsIn(text)
-  const years = String(text).match(/\b(?:1[5-9]|20)\d\d\b/g) || []
-  if (!eds.length && !years.length) return null
+  const own = dates === undefined ? String(text).match(YEAR_G) || [] : String(dates).match(YEAR_G) || []
+  const prose = dates === undefined ? [] : String(text).match(YEAR_G) || []
+  if (!eds.length && !own.length && !prose.length) return null
   if (eds.length && a.ed.ed && !eds.includes(a.ed.ed)) return false
-  return !(years.length && a.ed.years.length && !years.some((y) => a.ed.years.includes(y)))
+  if (own.length) return !(a.ed.years.length && !own.some((y) => a.ed.years.includes(y)))
+  if (prose.length && a.ed.years.length && !prose.some((y) => a.ed.years.includes(y))) return 'prose'
+  return eds.length ? true : null
+}
+// The citation's own date parenthetical in the words after a link (fifth review): the first
+// parenthetical there, when nothing but citation material (volume, reporter, pages, section,
+// edition: no lower-case word of three letters or more, no sentence punctuation) stands before
+// it; and any parenthetical in the link's words. '' when there is none.
+const datesOf = (w, after) => {
+  const s = String(after)
+  const i = s.indexOf('(')
+  const pre = i >= 0 ? s.slice(0, i) : ''
+  const first = i >= 0 && pre.length <= 120 && !/[;:!?]/.test(pre) && !/(?:^|[\s,])[a-z]{3,}(?![a-z.])/.test(pre) ? (s.slice(i).match(/^\([^()\n]{0,200}\)/) || [''])[0] : ''
+  return [first, ...(String(w).match(/\([^()\n]{0,200}\)/g) || [])].join(' ')
 }
 const SHORT_LOOSE = /\b(\d{1,3})\s+([A-Z][A-Za-z0-9.' ]{0,18}?)\s*,?\s+at\s+(\d{1,5})\b/g // "411 F.3d at 52" too
 const shortAuth = (vol, rep, page) => {
@@ -3867,10 +3895,12 @@ const identify = (label, after0) => {
   let cands = distinctAuths(byWords)
   // Editions and years decide between works that share a title, and rule out a work (a case too,
   // fourth review: '(9th Cir. 2006)' after Fern of 2005) they contradict.
-  const fit = cands.filter((i) => edFits(authIdx[i], text) !== false)
+  const dates = datesOf(w, after)
+  if (cands.some((i) => edFits(authIdx[i], text, dates) === 'prose')) return { doubt: true }
+  const fit = cands.filter((i) => edFits(authIdx[i], text, dates) !== false)
   if (cands.length && !fit.length) return { doubt: true }
   if (fit.length > 1 && fit.every((i) => authIdx[i].title)) {
-    const sure = fit.filter((i) => edFits(authIdx[i], text) === true)
+    const sure = fit.filter((i) => edFits(authIdx[i], text, dates) === true)
     if (distinctAuths(sure).length !== 1) return { doubt: true }
     cands = distinctAuths(sure)
   } else cands = fit
@@ -3955,18 +3985,39 @@ const wordsOf = (md) => noAddr(md)
 const canonDest = (u) => linkDest(String(u)).replace(/ /g, '%20').replace(/</g, '%3C').replace(/>/g, '%3E').replace(/\\/g, '%5C').replace(/&(?=#?[A-Za-z0-9]{1,32};)/g, '\\&')
 // How much of a bare address, as GFM reads it on to the next space, is the address (fourth review,
 // bounded as Find a Cite bounds an address): the characters an address may hold (RFC 3986's, and
-// letters, digits and marks outside ASCII), up to '--' or a footnote reference '[^'; then closing
-// punctuation, and a closing bracket the address did not open, go back to the sentence. One pass,
-// with the brackets counted once, so it is linear in the address.
+// letters, digits and marks outside ASCII), up to a footnote reference '[^' or a '--' that no
+// letter or digit follows; then closing punctuation, and a closing bracket the address did not
+// open, go back to the sentence. A '--' with a letter or digit straight after it is part of the
+// address (fifth review: '/bulletins/2020--17' is one address, never '/2020' followed by text).
+// One pass, with the brackets counted once, so it is linear in the address.
 const ADDR_ASCII = /[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]/
 const ADDR_WIDE = /[\p{L}\p{N}\p{M}]/u
+const ALNUM_AT = (s, i) => i < s.length && (/[A-Za-z0-9]/.test(s[i]) || (s.charCodeAt(i) >= 128 && /[\p{L}\p{N}]/u.test(String.fromCodePoint(s.codePointAt(i)))))
+// Where an address written with a '--' run into what follows ('court.example--only') would be cut
+// for removal: the first such '--' after the host's start, not a punycode label's 'xn--'; -1 if none.
+const dashCut = (s) => {
+  const from = s.search(/:\/\/|^www\./i)
+  for (const m of s.matchAll(/-{2,}/g)) {
+    if (m.index <= from + 3 || !ALNUM_AT(s, m.index + m[0].length)) continue
+    if (/(?:^|[./])xn$/i.test(s.slice(Math.max(0, m.index - 3), m.index))) continue
+    return m.index
+  }
+  return -1
+}
 const addrPart = (s) => {
   let n = 0
   const opens = { ')': 0, ']': 0 }
   const closes = { ')': 0, ']': 0 }
   while (n < s.length) {
     const ch = String.fromCodePoint(s.codePointAt(n))
-    if ((ch === '-' && s[n + 1] === '-') || (ch === '[' && s[n + 1] === '^')) break
+    if (ch === '-' && s[n + 1] === '-') {
+      let e = n
+      while (s[e] === '-') e++
+      if (!ALNUM_AT(s, e)) break
+      n = e
+      continue
+    }
+    if (ch === '[' && s[n + 1] === '^') break
     if (!(ch.charCodeAt(0) < 128 ? ADDR_ASCII.test(ch) : ADDR_WIDE.test(ch))) break
     if (ch === '(') opens[')']++
     else if (ch === '[') opens[']']++
@@ -4064,9 +4115,11 @@ const decideRaw = (tok, sc, s) => {
   if (tok.kind === 'autolink' || tok.kind === 'ext') {
     // A bare address GFM reads on to the next space is cut to the address alone (fourth review,
     // as Find a Cite bounds it): it ends at a character no address holds (an em dash, a quotation
-    // mark), at '--' and at a footnote reference '[^', and closing punctuation goes back to the
-    // sentence. What follows it ('—especially the dissent', '.[^1]') stays as text. The whole
-    // address as GFM reads it is tried first, so a held address holding '--' is kept whole.
+    // mark), at a '--' no letter or digit follows and at a footnote reference '[^', and closing
+    // punctuation goes back to the sentence. What follows it ('—especially the dissent', '.[^1]',
+    // '-- as the court did') stays as text. The whole address as GFM reads it is tried first, so a
+    // held address holding '--' is kept whole; a '--' run into letters or digits is part of the
+    // address (fifth review), so a shorter address before it is never the one linked.
     let end = tok.b
     let url = tok.email ? '' : tok.url
     let a = url ? heldAddress(url) : null
@@ -4076,7 +4129,19 @@ const decideRaw = (tok, sc, s) => {
     }
     const tail = c.slice(end, tok.b)
     const shown = tok.email || (tok.www ? url.replace(/^http:\/\//, '') : url)
-    if (!a) return { phase: 2, edits: [{ a: tok.a, b: tok.b, t: REMOVED_WORDS + tail }], rec: ['removed', { url: shown, before: before(tok.a) }] }
+    if (!a) {
+      // An unheld address with a '--' run into what follows (fifth review): no shorter address is
+      // linked, held or not. The part before the '--' is taken out and the rest stays as words, so
+      // no word is lost ('court.example--only the dissent'); the list names that part, or the whole
+      // address as written when the run holds the part (what it does not hold is the whole).
+      const cut = tok.kind === 'ext' ? dashCut(c.slice(tok.a, end)) : -1
+      if (cut > 0) {
+        const part = c.slice(tok.a, tok.a + cut)
+        const listed = heldAddress((tok.www ? 'http://' : '') + part) ? shown : part
+        return { phase: 2, edits: [{ a: tok.a, b: tok.b, t: REMOVED_WORDS + c.slice(tok.a + cut, tok.b) }], rec: ['removed', { url: listed, before: before(tok.a) }] }
+      }
+      return { phase: 2, edits: [{ a: tok.a, b: tok.b, t: REMOVED_WORDS + tail }], rec: ['removed', { url: shown, before: before(tok.a) }] }
+    }
     const d = tieAddress(a.key, '', ctxAfter(c, end), a.how)
     if (d.other) return { phase: 2, edits: [{ a: tok.a, b: tok.b, t: REMOVED_WORDS + tail }], rec: ['other', { url: shown, words: before(tok.a) }] }
     // Kept: written as an inline link on its host, judged as a link in the next pass.
@@ -4229,9 +4294,12 @@ const neutralise = (text, withBlock) => {
   // A line's start: after indentation, quotation marks, list markers and a heading's marks (no
   // container is a special case; a heading cannot hold a definition, but it is escaped all the same).
   // Read in one left-to-right pass (fourth review: the nested repetition this replaced tried the
-  // same white space many ways and stalled on a line of leading spaces).
+  // same white space many ways and stalled on a line of leading spaces). Each line's start is
+  // found once (fifth review: every label on a long line searched back for the same newline).
+  const lineStart = new Int32Array(s.length + 1)
+  for (let i = 0, st = 0; i <= s.length; i++) { lineStart[i] = st; if (s[i] === '\n') st = i + 1 }
   const atLineStart = (k) => {
-    let i = s.lastIndexOf('\n', k - 1) + 1
+    let i = lineStart[k]
     for (;;) {
       while (i < k && (s[i] === ' ' || s[i] === '\t')) i++
       if (i >= k) return true
@@ -4444,11 +4512,11 @@ const vouch = keptInText ? `Each link kept in the text has an address that an ag
 // What the check does not establish; in every form of the block.
 const LINK_CAVEAT = "A link is counted as linking an authority only where its words and the citation after them name that authority alone and the run holds the link's address for it; the check does not establish that the page at an address is the right one for the source, or that the address still answers."
 // What recount_links.mjs needs to run this check again (written into links.recheck), and the
-// check reference the block ends with (fourth review): a hash of those authorities and addresses
-// and of the counts of what this check took out. A saved memo is this run's for a recount only
-// if it carries this run's block, reference included; two runs whose blocks would otherwise read
-// alike differ in it unless they hold the same authorities and addresses, when a recount comes out
-// the same with either run's output. A recount keeps the run's reference.
+// check reference the block ends with (fourth review): a hash of those authorities and addresses,
+// of the counts of what this check took out, and of the memo's text as the check left it (fifth
+// review). A saved memo is this run's for a recount only if it carries this run's reference (a
+// memo recounted after a hand edit carries it in its new block); two runs share one only if they
+// wrote the same memo from the same authorities and addresses. A recount keeps the run's reference.
 const recheckCore = LINKS_REF ? null : {
   authorities: tagged.map((t) => ({ citation: noAddr(t.citation), url: t.url || '', verdict: (t.v && t.v.verdict) || '', examined: !(t.v && t.v.examined === false), urls: [t.v && t.v.url, ...((t.v && Array.isArray(t.v.urls)) ? t.v.urls : [])].filter(Boolean) })),
   held: heldList.map((e) => ({ url: e.url, tier: e.tier, citation: noAddr(e.citation) })),
@@ -4459,7 +4527,10 @@ const fnv64 = (s) => {
   for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0; h2 = Math.imul(h2 ^ c, 0x01000195) >>> 0 }
   return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')
 }
-const linkRef = LINKS_REF || fnv64(JSON.stringify([recheckCore, linksRemoved.length + linksOther.length, linksRelative.length]))
+// The reference names the run, not only what it held (fifth review: two memos with the same
+// authorities, addresses and removal counts got one reference): the memo's text as this check
+// wrote it, which the memo carries and the output file keeps in the reference, is hashed with them.
+const linkRef = LINKS_REF || fnv64(JSON.stringify([recheckCore, linksRemoved.length + linksOther.length, linksRelative.length, fnv64(checkedText), checkedText.length]))
 const linkBlockCore = (() => {
   const K = linksRemoved.length
   const J = linksOther.length
