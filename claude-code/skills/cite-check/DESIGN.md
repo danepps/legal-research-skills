@@ -301,6 +301,20 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   not rechecked). A finding whose draft text was edited
   (a corrected quotation or cite) has no key in common with what a partial pass checked, so only
   a complete whole-draft run (`all`) resolves it.
+- **A finding fixed by deleting its text was 'not rechecked' forever (2026-12-11).** Nothing in a
+  later run can match a finding whose citation, sentence or footnote the author deleted, and the
+  app carries every 'not rechecked' finding into the next comparison, so it came back in every
+  report. `findings_diff.py --draft <snapshot>` now drops such a finding (`dropped_gone` in
+  `--json`, its own line and section in the block) only when that is positively established:
+  the draft is the snapshot the current run hashed (`snapshotSha256`) and differs from the
+  previous report's, it holds every quotation and find-string the current run itself reported,
+  the current run reports nothing of the finding's key, and none of the finding's locating text
+  is anywhere in the draft (body, footnotes, endnotes, tracked deletions and field codes; compared
+  without spaces, with any four consecutive words or a reporter citation's short form counting
+  as present). A finding whose locating text is too short or generic, a quotation whose source
+  gives no reporter citation, a metadata finding naming no source and any other kind are never
+  dropped. Without `--draft` the output is byte for byte what it was. The app (T17) does not pass
+  the draft yet, so until it does an app run drops nothing.
 
 **Why the whole-draft lists travel in a data module (1.6.41).** Narrowing in the workflow means
 the lead passes the same whole-draft `ledger`, `secondaryCites` and `supportUnits` on every pass,

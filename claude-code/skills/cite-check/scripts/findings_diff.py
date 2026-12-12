@@ -16,6 +16,7 @@ every time the author adds a note.
 Usage:
     python3 findings_diff.py PREVIOUS.json CURRENT.json        # Markdown block on stdout
     python3 findings_diff.py PREVIOUS.json CURRENT.json --json # machine-readable
+    python3 findings_diff.py PREVIOUS.json CURRENT.json --draft SNAPSHOT.docx  # drop findings whose text is gone
 
 Both files are the workflow's `findings` object: {"snapshotSha256": ..., "date": ...,
 "support": {"ran": bool, "scope": "pincited"|"all", "complete": bool, "read": [{"source", "claim"}, ...]},
@@ -101,12 +102,42 @@ A saved `key` is used as it is, except a metadata key that is a label hash the c
 1.6.43 wrote (1.6.41 saved keys explicitly: its kind and whole label, normalised, cut at 160; or
 the label cut at 200 first) on an item that names its source: that item is keyed again as it
 would be now, so an identical finding is not both new and resolved.
+
+Findings whose text is gone (2026-12-11). With `--draft PATH` (the snapshot the current run
+checked: .docx, or a .md/.txt draft), an earlier finding that would be listed as not rechecked is
+instead dropped, listed under `dropped_gone`, when the text it was about is positively gone from
+that draft. Without `--draft` the output is exactly as before (no new key, no new line). Gone
+means every locating text the finding carries is absent from the draft (its w:t text, tracked
+deletions and field codes included, footnotes and endnotes too), compared with the same
+normalising as `norm` (lower case, letters and digits only, accents folded) and with the spaces
+taken out, so a word split differently still counts as present. A locating text is present when
+the whole of it, any four consecutive words of it with two of substance, any reporter-style
+citation in it ('123 F.3d 456') or that citation's short form ('123 F.3d at') occurs. What must
+be absent, by kind: a quotation finding, the quoted words and its source's citation (a source with
+no reporter-style citation to look for is never dropped); form, its find-string; existence,
+history, treatment and case-metadata, the cite (and find-string if any); secondary, the source
+key; supra, 'Name, supra note N'; support, the claim sentence and the source; metadata, its
+source key (sourceKey or bracketed prefix) and find-string. Nothing is dropped: for any other
+kind or a metadata finding naming no source; when a required locating text is empty or too short
+or generic to prove anything (under 12 letters and digits or fewer than two words of substance,
+unless it is a reporter citation); when the current run reports any item of the finding's key
+(an item to confirm included) or the finding was matched by its legacy key; when the draft cannot
+be read, is in another format, is empty, its SHA-256 is not the current file's `snapshotSha256`
+(or that is missing), it is the same draft as the previous report's, or it lacks text the current
+run itself reported (a quotation's words or a find-string), which would mean the draft or this
+script's reading of it is not what the run checked. A partial run reads the whole snapshot, so it
+drops a finding the same way. Dropped findings are not in `not_rechecked`, so the app (which
+carries that list forward) does not carry them; the conservation check counts them.
 """
 import hashlib
+import io
 import json
 import os
 import re
 import sys
+import unicodedata
+import zipfile
+from xml.etree import ElementTree as ET
 
 # Raise when an earlier item would come out in no list, or in two (diff's conservation check). The
 # tests set it; in use, such an item is carried as not rechecked instead.
@@ -322,12 +353,187 @@ def covered(coverage, item, at=None):
     return False
 
 
-def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
+# ---- findings whose text is gone from the draft (2026-12-11) -------------------------------------
+FN_MARK = re.compile(r"\[\[FN:[^\]]*\]\]")
+# words that locate nothing on their own: signals, short-form words, articles
+GENERIC = {"id", "ibid", "supra", "infra", "note", "notes", "at", "see", "cf", "e", "g", "eg", "accord", "also",
+           "but", "compare", "with", "and", "the", "of", "a", "an", "in", "on", "to", "for", "by", "contra",
+           "generally", "n", "nn", "p", "pp", "hereinafter", "et", "al", "v", "vs"}
+# a reporter-style citation: volume, an abbreviation that starts with a capital, page
+_CORE = r"(?<![\w.])(\d{1,4})\s+((?:[A-Z][A-Za-z.&']*\.?\s*(?:\d[a-z]{1,2}\.?\s*)?){1,6}?)\s*(\d{1,6})(?!\w)"
+CORE = re.compile(_CORE)
+CORE_ANYCASE = re.compile(_CORE, re.I)
+WINDOW = 4
+
+
+def _fold(s):
+    s = unicodedata.normalize("NFKD", FN_MARK.sub(" ", str(s or "")))
+    return "".join(ch for ch in s if not unicodedata.combining(ch))
+
+
+def compact(s):
+    """`norm` with the spaces taken out (accents folded first): the form both sides are compared in."""
+    return re.sub(r"[^a-z0-9]+", "", _fold(s).lower())
+
+
+def _tokens(s):
+    return norm(_fold(s)).split()
+
+
+def _substance(tokens):
+    return [t for t in tokens if t not in GENERIC and (len(t) >= 3 or (t.isdigit() and len(t) >= 2))]
+
+
+def qualifies(anchor):
+    """Is this enough text for its absence to prove the finding's text is gone? A reporter-style
+    citation is (or a lower-case source key that is one whole: '34 yale lj 7'); otherwise at least
+    12 letters and digits and two words of substance."""
+    if not str(anchor or "").strip():
+        return False
+    if CORE.search(_fold(anchor)) or CORE_ANYCASE.fullmatch(_fold(anchor).strip()):
+        return True
+    return len(compact(anchor)) >= 12 and len(_substance(_tokens(anchor))) >= 2
+
+
+def probes(anchor):
+    """The compact strings any one of which, found in the draft, shows this text is still there:
+    the whole of it; every run of WINDOW consecutive words with two of substance; each
+    reporter-style citation in it and its short form ('<vol> <reporter> at')."""
+    out = set()
+    whole = compact(anchor)
+    if whole:
+        out.add(whole)
+    toks = _tokens(anchor)
+    for i in range(0, max(0, len(toks) - WINDOW) + 1):
+        w = toks[i:i + WINDOW]
+        if len(w) == WINDOW and len(_substance(w)) >= 2:
+            out.add("".join(w))
+    for m in CORE_ANYCASE.finditer(_fold(anchor)):
+        vol, rep, page = compact(m.group(1)), compact(m.group(2)), compact(m.group(3))
+        if vol and rep and page:
+            out.add(vol + rep + page)
+            out.add(vol + rep + "at")
+    return out
+
+
+def drop_anchors(item):
+    """The locating texts that must all be gone before this finding is dropped, or None when the
+    finding cannot be dropped (a kind the rule does not cover, or too little text to look for)."""
+    kind = item.get("kind") or ""
+    s = lambda f: str(item.get(f) or "").strip()
+    find = [s("find")] if s("find") else []
+    if kind == "quote":
+        # the quoted words and the citation of the source; `source` is the agent's description of
+        # the source, so only a reporter-style citation in it is evidence of the citation's absence
+        if not qualifies(s("quote")) or not CORE.search(_fold(s("source"))):
+            return None
+        return [s("quote"), s("source")] + find
+    if kind == "form":
+        return find if find and qualifies(find[0]) else None
+    if kind in ("existence", "history", "treatment", "case-metadata"):
+        return [s("cite")] + find if qualifies(s("cite")) else None
+    if kind == "secondary":
+        return [s("source")] + find if qualifies(s("source")) else None
+    if kind == "supra":
+        claims = s("claims")
+        if item.get("supraNote") in (None, "") or len(compact(claims)) < 4 or not _substance(_tokens(claims)):
+            return None
+        return ["%s supra note %s" % (claims, item.get("supraNote"))]
+    if kind in SUPPORT_KINDS:
+        return [s("claim"), s("source")] if qualifies(s("claim")) and qualifies(s("source")) else None
+    if kind == "metadata":
+        src = str(item.get("sourceKey") or "").strip() or label_prefix(item)
+        return [src] + find if qualifies(src) else None
+    return None
+
+
+def text_gone(item, hay):
+    """True only when the finding has enough locating text and none of it is in the draft."""
+    anchors = drop_anchors(item)
+    if not anchors:
+        return False
+    return not any(p in hay for a in anchors for p in probes(a))
+
+
+def _docx_text(data):
+    """Every piece of text in the draft's body, footnotes and endnotes: w:t, tracked deletions
+    (not yet accepted, so not gone) and field codes. Raises on anything unreadable."""
+    W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    z = zipfile.ZipFile(io.BytesIO(data))
+    names = set(z.namelist())
+    if "word/document.xml" not in names:
+        raise ValueError("no word/document.xml")
+    out = []
+    for part in ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml"):
+        if part not in names:
+            continue
+        for el in ET.fromstring(z.read(part)).iter():
+            if el.tag in (W + "t", W + "delText", W + "instrText", W + "delInstrText"):
+                out.append(el.text or "")
+            elif el.tag in (W + "tab", W + "br", W + "cr", W + "p"):
+                out.append(" ")
+            elif el.tag == W + "noBreakHyphen":
+                out.append("-")
+    return "".join(out)
+
+
+def read_draft(path, cur_meta, prev_meta=None):
+    """{"text": the draft's text, or None, "reason": why the check will not run, or None}. The
+    draft must be the one the current run checked: its SHA-256 is the current file's
+    snapshotSha256. It must also differ from the previous report's draft."""
+    refuse = lambda why: {"text": None, "reason": why}
+    if not path:
+        return refuse("no draft path was given")
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError as e:
+        return refuse("the draft could not be read (%s)" % e.__class__.__name__)
+    expected = str((cur_meta or {}).get("snapshotSha256") or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        return refuse("the current findings file gives no draft SHA-256 to check the draft against")
+    if hashlib.sha256(data).hexdigest() != expected:
+        return refuse("the draft given is not the one this run checked (its SHA-256 differs)")
+    if str((prev_meta or {}).get("snapshotSha256") or "").strip().lower() == expected:
+        return refuse("the draft is unchanged since the previous report")
+    low = str(path).lower()
+    try:
+        if low.endswith(".docx"):
+            text = _docx_text(data)
+        elif low.endswith((".md", ".markdown", ".txt")):
+            text = data.decode("utf-8")
+        else:
+            return refuse("the draft is not a .docx, .md or .txt file")
+    except Exception as e:  # a damaged file of any kind: drop nothing
+        return refuse("the draft could not be read (%s)" % e.__class__.__name__)
+    if not compact(text):
+        return refuse("the draft has no text")
+    return {"text": text, "reason": None}
+
+
+def _own_text_missing(groups, hay):
+    """The first text the current run itself reported (a quotation's words, a find-string) that is
+    not in the draft, or None. Such text came from the draft the run read, so its absence means
+    this is not that draft, or this script did not read all of it."""
+    for group in groups:
+        for items in group.values():
+            for it in items:
+                for f in (("quote", "find") if it.get("kind") == "quote" else ("find",)):
+                    t = str(it.get(f) or "")
+                    if len(compact(t)) >= 8 and compact(t) not in hay:
+                        return t
+    return None
+
+
+def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None):
     """Use per-unit support, per-citation history/treatment and (1.6.38) per-kind `coverage`
     to decide whether an absent finding was rechecked. Missing coverage is unknown, including
     in older exports, so the finding is not rechecked; support retains its legacy scope fallback.
     `cur_confirm` (1.6.43) holds the current file's items to confirm by key: an earlier metadata
-    finding that is absent from `cur` but has an item to confirm with its key is still open."""
+    finding that is absent from `cur` but has an item to confirm with its key is still open.
+    `draft` (2026-12-11) is read_draft's result, or None: given, an earlier finding that would be
+    not rechecked and whose text is gone from the draft is listed under `dropped_gone` instead,
+    and `drop_check` says whether the check ran; None leaves the result exactly as before."""
     cs = (cur_meta or {}).get("support") or {}
     ps = (prev_meta or {}).get("support") or {}
     read = cs.get("read") if isinstance(cs.get("read"), list) else None
@@ -492,13 +698,37 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
     for p in leftover:
         (resolved if seen_again(p) else not_rechecked).append(p)
     not_rechecked.extend(blocked)
+    may_drop = set()  # not rechecked, and the current run reports nothing of the key
     for k in P:
         if k in handled:
             continue
         rest = [i for i in P[k] if id(i) not in matched]
         # one outcome per key: resolved only if every finding with the key was checked again
         if rest:
-            (resolved if all(seen_again(i) for i in rest) else not_rechecked).extend(rest)
+            if all(seen_again(i) for i in rest):
+                resolved.extend(rest)
+            else:
+                not_rechecked.extend(rest)
+                # (a key the current run reports is handled above, so this holds today; it is kept
+                # so that no later change can drop a finding the current run may have reported)
+                if k not in C and k not in CF:
+                    may_drop.update(id(i) for i in rest)
+    # Findings whose text is gone (2026-12-11): only with a draft that read_draft accepted, only
+    # an item that would be not rechecked with no current item of its key, and only when every
+    # locating text it carries is absent from the draft (text_gone).
+    dropped, drop_check = [], None
+    if draft is not None:
+        hay = compact(draft.get("text") or "") if isinstance(draft, dict) else ""
+        reason = (draft.get("reason") if isinstance(draft, dict) else None) or (None if hay else "no draft text")
+        if reason is None:
+            own = _own_text_missing((C, CF), hay)
+            if own is not None:
+                reason = "the draft lacks text the current run reported (%s)" % own[:60]
+        if reason is None:
+            dropped = [p for p in not_rechecked if id(p) in may_drop and text_gone(p, hay)]
+            gone = {id(p) for p in dropped}
+            not_rechecked = [p for p in not_rechecked if id(p) not in gone]
+        drop_check = {"ran": reason is None, "reason": reason}
     # a finding moved only when both files give it a footnote (1.6.40): a metadata finding written
     # before 1.6.40 has none, and its first footnote is not a move. Every current item is compared
     # with the earlier item it stands for (above), so two findings of one key moved from notes 10
@@ -511,7 +741,7 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
     # Under STRICT (the tests) a breach raises; otherwise a missing item is carried as not rechecked
     # and an item listed twice is kept once, so nothing earlier ever silently vanishes.
     seen = {}
-    for p in [p for _, p in pairs.values()] + [p for p, _ in by_legacy] + resolved + not_rechecked:
+    for p in [p for _, p in pairs.values()] + [p for p, _ in by_legacy] + resolved + not_rechecked + dropped:
         seen[id(p)] = seen.get(id(p), 0) + 1
     earlier = [p for k in P for p in P[k]]
     missing = [p for p in earlier if id(p) not in seen]
@@ -524,8 +754,13 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None):
         # an item in two lists keeps the safer one: shown or not rechecked before resolved
         once = {id(p) for _, p in pairs.values()} | {id(p) for p, _ in by_legacy}
         not_rechecked = [p for p in not_rechecked if not (id(p) in once or once.add(id(p)))]
+        dropped = [p for p in dropped if not (id(p) in once or once.add(id(p)))]
         resolved = [p for p in resolved if not (id(p) in once or once.add(id(p)))]
-    return {"new": new, "still_open": still, "resolved": resolved, "not_rechecked": not_rechecked, "renumbered": moved}
+    out = {"new": new, "still_open": still, "resolved": resolved, "not_rechecked": not_rechecked, "renumbered": moved}
+    if drop_check is not None:
+        out["dropped_gone"] = dropped
+        out["drop_check"] = drop_check
+    return out
 
 
 def line(it):
@@ -553,9 +788,15 @@ def render(prev_meta, cur_meta, d):
             out.append("This run was a partial pass (footnotes " + ", ".join(str(n) for n in cov["footnotes"]) +
                        "): a finding it did not check again is listed as not rechecked, not as resolved.")
         out.append("")
+    if d.get("dropped_gone"):
+        out.append(f"{len(d['dropped_gone'])} earlier finding(s) were dropped because the text they were about is no longer "
+                   "in the draft; they are not carried forward.")
+        out.append("")
     sections = [("New since last report", d["new"]), ("Still open", d["still_open"]), ("Resolved (checked again, no longer reported)", d["resolved"])]
     if d.get("not_rechecked"):
         sections.append(("Not rechecked (coverage not established)", d["not_rechecked"]))
+    if d.get("dropped_gone"):
+        sections.append(("Dropped (text no longer in the draft)", d["dropped_gone"]))
     for title, items in sections:
         out.append(f"### {title}")
         out.extend([line(i) for i in items] or ["- none"])
@@ -568,13 +809,35 @@ def main(argv):
         print(__doc__.split("Usage:")[1], file=sys.stderr)
         return 2
     want_json = "--json" in argv
-    args = [a for a in argv if not a.startswith("--")]
+    # --draft PATH or --draft=PATH (2026-12-11): the snapshot the current run checked; absent, the
+    # comparison is exactly as before
+    draft_path, args, i = None, [], 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--draft":
+            nxt = argv[i + 1] if i + 1 < len(argv) else ""
+            draft_path = "" if nxt.startswith("--") else nxt
+            i += 1 if nxt.startswith("--") else 2
+            continue
+        if a.startswith("--draft="):
+            draft_path = a[len("--draft="):]
+        elif not a.startswith("--"):
+            args.append(a)
+        i += 1
+    if len(args) < 2:
+        print(__doc__.split("Usage:")[1], file=sys.stderr)
+        return 2
     prev_meta, prev = load(args[0])
     cur_confirm = {}
     cur_meta, cur = load(args[1], cur_confirm)
-    d = diff(prev, cur, prev_meta, cur_meta, cur_confirm)
+    draft = read_draft(draft_path, cur_meta, prev_meta) if draft_path is not None else None
+    d = diff(prev, cur, prev_meta, cur_meta, cur_confirm, draft=draft)
+    check = d.pop("drop_check", None)
+    if check is not None and not check["ran"]:
+        print("findings_diff: no finding was dropped as gone from the draft: %s" % check["reason"], file=sys.stderr)
     if want_json:
-        json.dump({"counts": {k: len(v) for k, v in d.items()}, **d}, sys.stdout, ensure_ascii=False, indent=2)
+        extra = {"drop_check": check} if check is not None else {}
+        json.dump({"counts": {k: len(v) for k, v in d.items()}, **d, **extra}, sys.stdout, ensure_ascii=False, indent=2)
         print()
     else:
         sys.stdout.write(render(prev_meta, cur_meta, d))
