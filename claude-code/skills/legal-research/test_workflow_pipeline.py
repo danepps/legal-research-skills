@@ -1701,7 +1701,30 @@ DASH_ROWS = (
     ("https://agency.example/tide--o'clock now", "X--o'clock now", "https://agency.example/tide", "https://agency.example/tide--o'clock", True),
     ("https://agency.example/tide--don't.", "X--don't.", "https://agency.example/tide", "https://agency.example/tide--don't", True),
     ("https://agency.example/tide--'quoted' now", "X' now", "https://agency.example/tide", "https://agency.example/tide--'quoted'", True),
+    ("https://agency.example/tide--isn't settled", "X--isn't settled", "https://agency.example/tide", "https://agency.example/tide--isn't", True),
+    ("https://agency.example/tide--won’t settle", "X--won’t settle", "https://agency.example/tide", "https://agency.example/tide--won’t", True),
 )
+# Sixth review, with Find a Cite: an address never holds '[^' (a footnote marker's start); it ends
+# before it, and the marker and the words after it stay. A '[' not followed by '^' is unchanged.
+# Each row: what follows 'See ', the text left when the address is not held, the address.
+MARK_ROWS = (
+    ("https://agency.example/rule[^1] for the text", "X[^1] for the text", "https://agency.example/rule"),
+    ("https://agency.example/rule/[^12] for the text", "X[^12] for the text", "https://agency.example/rule/"),
+    ("https://agency.example/rule[^note-3].", "X[^note-3].", "https://agency.example/rule"),
+    ("https://agency.example/a[1] here", "X here", "https://agency.example/a[1]"),
+)
+LEAD = "*Case v1-0*, 100 U.S. 10 (1990), holds it. See "
+for written, left, addr in MARK_ROWS:
+    r = spec(LEAD + written, [C(0)])
+    after = r["body"].split("holds it. See ", 1)[-1]
+    # The last pass escapes the placeholder's ']' where a '[' follows it, as any ']' before '['.
+    check(after == left.replace("X", GONE).replace("][", "\\][") and r["counts"]["linksRemoved"] == 1,
+          "(5.2t) %r, no address held: %r left (%s)" % (written, left, ascii(after)))
+    r = spec(LEAD + written, [C(0)], readUrls={"v1-0": addr})
+    kept = [k["url"] for k in r["links"]["kept"] if k.get("kind") == "link"]
+    rest = left[1:]
+    check(kept == [addr] and r["body"].endswith(rest),
+          "(5.2t) %r, %s held: linked, %r kept after it (%s, %s)" % (written, addr, rest, kept, ascii(r["body"][-50:])))
 LEAD = "*Case v1-0*, 100 U.S. 10 (1990), holds it. See "
 for written, left, shorter, whole, whole_links in DASH_ROWS:
     r = spec(LEAD + written, [C(0)])
@@ -1826,10 +1849,19 @@ for label, text, held, find, rep, why in (
         ("a whole inline link rewritten with #page=22", INL_ON(PDF5), PDF5, "[Fern v. Pines](%s)" % PDF5, "[Fern v. Pines](%s)" % PDF5.replace("=5", "=22"), PAIRING),
         ("a fragment added to a definition", REF_ON(F1U), F1U, "[f]: %s" % F1U, "[f]: %s#p5" % F1U, PAIRING),
         ("a fragment taken off a definition", REF_ON(PDF5), PDF5, "[f]: %s" % PDF5, "[f]: https://court.example/opinion.pdf", PAIRING),
-        ("a definition's address given a final slash", REF_ON(F1U), F1U, "[f]: %s" % F1U, "[f]: %s/" % F1U, PAIRING)):
+        ("a definition's address given a final slash", REF_ON(F1U), F1U, "[f]: %s" % F1U, "[f]: %s/" % F1U, PAIRING),
+        # A definition inside a quotation, which only the rendered reading resolves.
+        ("a quoted definition's #page=5 changed to #page=22", "> [Fern v. Pines][f], 411 F.3d 40 (9th Cir. 2005), holds it.\n>\n> [f]: %s" % PDF5, PDF5, "page=5", "page=22", PAIRING)):
     r = spec(text, [FERN1], verdictUrls={"411 F.3d 40": held}, edits=[{"find": find, "replace": rep, "why": "w"}])
     check(unap(r) == [(find, why)] and nums(r)[:2] == (1, 1) and held.split("#")[0] in r["body"] and rep not in r["memo"].replace(find, ""),
           "(6.1) %s is refused, and Fern stays linked to the address as written (%s, %s)" % (label, unap(r), nums(r)))
+# Links only the rendered reading finds (Pandoc renders both as links; the raw-text pattern stops
+# at the first ']' in the words): a fragment change is still refused.
+for label, words in (("a code span holding ']'", "Fern `v]` Pines"), ("brackets nested twice", "Fern [v [x]] Pines")):
+    text = "[%s](%s), 411 F.3d 40 (9th Cir. 2005), holds it." % (words, PDF5)
+    r = spec(text, [FERN1], verdictUrls={"411 F.3d 40": PDF5}, edits=[{"find": "page=5", "replace": "page=22", "why": "w"}])
+    check(unap(r) == [("page=5", PAIRING)] and "page=22" not in r["memo"],
+          "(6.1) a link whose words hold %s: its fragment changed is refused (%s)" % (label, unap(r)))
 for label, text, find, rep in (
         ("the blank line before a used definition removed (it becomes paragraph text)", REF_ON(F1U), "holds it.\n\n[f]:", "holds it.\n[f]:"),
         ("a used definition indented four spaces (indented code)", REF_ON(F1U), "[f]: https", "    [f]: https"),
@@ -1837,7 +1869,9 @@ for label, text, find, rep in (
         ("an inline link wrapped in backticks", INL_ON(F1U), "[Fern v. Pines](%s)" % F1U, "`[Fern v. Pines](%s)`" % F1U),
         ("an inline link put in an HTML comment", INL_ON(F1U), "[Fern v. Pines](%s)" % F1U, "<!-- [Fern v. Pines](%s) -->" % F1U),
         ("the link's paragraph indented four spaces", "Before.\n\n" + INL_ON(F1U), "Before.\n\n", "Before.\n\n    "),
-        ("an unclosed fence opened above the link", "Before.\n\n" + INL_ON(F1U), "Before.\n\n", "Before.\n\n```\n")):
+        ("an unclosed fence opened above the link", "Before.\n\n" + INL_ON(F1U), "Before.\n\n", "Before.\n\n```\n"),
+        # A footnote no text refers to renders nothing (Pandoc drops it), so the link in it goes.
+        ("the only reference to the footnote holding the link taken out", "Fern holds it.[^1]\n\n[^1]: See " + INL_ON(F1U), "Fern holds it.[^1]", "Fern holds it.")):
     r = spec(text, [FERN1], verdictUrls=F1V, edits=[{"find": find, "replace": rep, "why": "w"}])
     check(unap(r) == [(find, DROPS)] and r["counts"]["sourcesLinked"] == 1,
           "(6.2) %s: the link no longer renders, so the edit is refused and Fern stays linked (%s, %s)" % (label, unap(r), nums(r)))
@@ -1862,10 +1896,14 @@ print("links (sixth review): only the citation's own date parenthetical dates a 
 # letters or more that is not a month or 'supp.') is prose: it can withhold credit, never earn it.
 HART = "Robin Hart, [*The Law of Tides*](https://archive.example/tides) %s, says so."
 for paren in ("(discussing the flood of 2001)", "(noting the 2001 flood)", "(Discussing the flood of 2001)", "(citing a 2001 survey)",
-              "(as revised in 2001)", "(on the 2001 storms)", "(flood of 2001)"):
+              "(as revised in 2001)", "(on the 2001 storms)", "(flood of 2001)",
+              # an opener alone, with no other long lower-case word
+              "(Discussing 2001)", "(see 2001)", "(noting 2001)"):
     r = spec(HART % paren, [TIDES_A, TIDES_B], verdictUrls=TIDES_U)
     check(nums(r)[1] == 0, "(6.3) %s does not choose Arbor's 2001 book for a link on the shared title: no credit (%s)" % (paren, nums(r)))
-for paren in ("(2001)", "(Harbor Press 2001)", "(2d ed. 2001)", "(rev. ed. 2001)", "(Feb. 2001)", "(June 2001)", "(Supp. 2001)", "(Lena Arbor ed., 2001)"):
+for paren in ("(2001)", "(Harbor Press 2001)", "(2d ed. 2001)", "(rev. ed. 2001)", "(Feb. 2001)", "(June 2001)", "(Supp. 2001)", "(Lena Arbor ed., 2001)",
+              # a month or 'supp.' written in lower case is still date matter
+              "(june 2001)", "(supp. 2001)"):
     r = spec(HART % paren, [TIDES_A, TIDES_B], verdictUrls=TIDES_U)
     check(nums(r)[1] == 1, "(6.3) control: %s is the citation's own date: credited to Arbor (%s)" % (paren, nums(r)))
 for text, want in (("[Alder v. Vale](%s), 411 F.3d 40 (9th Cir. 2005), holds it." % AU, 1),
@@ -1908,7 +1946,15 @@ PARTS6 = ("Not linked:", "taken out of the memo because its address is not", "ta
 parts = [p for p in PARTS6 if code == 0 and p in rcf["block"]]
 check(code == 0 and code2 == 0 and parts == list(PARTS6) and rcf2["oldBlock"] == rcf["block"],
       "(6.4) control: a block with every kind of part, recounted after one edit and again after another, is accepted (%s)" % ((code, code2, parts, rcf2 if code2 else ""),))
-r6a = spec(INL_ON(F1U), [FERN1], verdictUrls=F1V)
+# Under each list, only rows of that list's own form: a line run on below a row is refused.
+for label, row in (("an address row", "\n- `"), ("a not-linked row", "\n- Lark")):
+    at = rcf["memo"].find(row) if code == 0 else -1
+    end = rcf["memo"].find("\n", at + 1) if at >= 0 else -1
+    memo = rcf["memo"][:end] + "\nThe new injunction expires Friday." + rcf["memo"][end:] if end >= 0 else rcf["memo"] if code == 0 else sf
+    code3, rc = recount(r6f, memo, edited=True)
+    check(at >= 0 and code3 == 3 and "The new injunction expires Friday." in rc and "not one the recount writes" in rc,
+          "(6.4) a line run on below %s: refused (exit 3) and named (%s)" % (label, (at, code3, rc[-120:] if code3 else rc["counts"])))
+r6a =spec(INL_ON(F1U), [FERN1], verdictUrls=F1V)
 sa6 = r6a["memo"].rstrip("\n") + "\n" + FOOT
 code, rca = recount(r6a, sa6.replace("holds it.", "holds it. The question is open."), edited=True)
 code2, rca2 = recount(r6a, rca["memo"].replace("The question is open.", "The question stays open.") if code == 0 else sa6, edited=True)

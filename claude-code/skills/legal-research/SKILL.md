@@ -499,7 +499,8 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   each then cut to what an address holds (a run of two or more hyphens ends it only when nothing
   but letters, or nothing, and closing punctuation follow, as in Find a Cite, an apostrophe
   between two letters counting as a letter ('don't'); such an end is uncertain, so nothing is
-  linked there and the words after the run stay);
+  linked there and the words after the run stay; and an address ends before '[^', a footnote
+  marker's start);
   bare email addresses (made inert, never listed); and HTML tags, whose destination is the `href`
   attribute alone, decoded once. Code spans (including one that begins on an earlier line), fenced
   and indented code blocks, and an unclosed fence are code, left as written. An ATX heading holds

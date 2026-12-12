@@ -4101,11 +4101,13 @@ const dashCut = (m, from) => {
     while (m[k] === '-') k++
     // Letters, which may hold an internal apostrophe, straight or curly (sixth review: 'don't'
     // and 'o'clock' are words, so '--don't rely' ends the address as '--only' does).
+    // The same steps as Find a Cite's dashCut: prevLetter says the character before was a letter.
+    let prevLetter = false
     while (k < m.length) {
       const ch = String.fromCodePoint(m.codePointAt(k))
-      if ((ch === "'" || ch === '’') && k > i && /\p{L}/u.test(m[k - 1] || '') && k + 1 < m.length && /\p{L}/u.test(String.fromCodePoint(m.codePointAt(k + 1)))) { k++; continue }
-      if (!/\p{L}/u.test(ch)) break
-      k += ch.length
+      if (/\p{L}/u.test(ch)) { prevLetter = true; k += ch.length; continue }
+      if ((ch === "'" || ch === '’') && prevLetter && k + 1 < m.length && /\p{L}/u.test(String.fromCodePoint(m.codePointAt(k + 1)))) { prevLetter = false; k += 1; continue }
+      break
     }
     let e = k
     while (e < m.length && CLOSING_CHAR.test(m[e])) e++
