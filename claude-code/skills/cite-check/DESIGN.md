@@ -285,20 +285,38 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   replacement quotation at the same pin says nothing about this one, a pin found unverifiable or
   left unjudged is not an entry, and a local or Zotero sweep match judges no pin and is left
   out; a current file without that list, or a finding without a pin or hash, resolves nothing.
+  Fourth review (2026-12-12): quoted words in the agent's line name the quotation, and a page
+  number in it only breaks a tie among occurrences of the same words (a line quoting the ferry
+  words and saying they 'actually appear at page 105' had been tied to the harbor quotation cited
+  at 105); words of two different quotations tie nothing. A verified entry needs a pin finding
+  that positively says the pin was judged (confirmed, the quotation found at or away from it, the
+  pin past the work's end) and none of the wording that says pagination could not be used
+  (unavailable, absent, no page numbers, unpaginated, cannot be verified, HTML copy): the verify
+  agent's schema has no structured field for it, so unrecognised wording is no judgment. A
+  `pincite_off` quotation finding is a pin complaint too: it carries the quotation's source key,
+  pin and hash and is resolved by the same entry, never by whole-draft quotation coverage. The
+  quotation hash keeps punctuation between digits ('1.5' is not '1–5'; dashes are one), and pins
+  are compared with their punctuation ('105, 107' is not '105–107').
   No renumbering is inferred (third review): a draft that repeats a complaint at several notes
   need not repeat it in either report, so findings that seem to have moved alike prove nothing,
   and an earlier finding is judged at its own footnote number; on a partial pass, one whose
-  footnote is outside the chosen notes is "not rechecked". Which earlier finding a current one
-  is (second review of the merge): the same label at the same place, else the same `field`
-  there (the element the workflow says the line is about), else the same label elsewhere; never
-  shared words or file order, and never two items that both give a pin (or a quotation hash)
-  that differs. An item to confirm with no field therefore stands for an earlier finding only
+  footnote is outside the chosen notes is "not rechecked". The one exception (fourth review): a
+  pin complaint whose source, pin and quotation hash stand at exactly one footnote in the earlier
+  file (items and verified entries) and at exactly one in the current file, both files giving the
+  verified list and the current run reading the whole draft, may be matched at another footnote
+  number, so an inserted footnote does not leave a re-judged complaint "not rechecked". Which
+  earlier finding a current one is (second review of the merge): the same label at the same
+  place, else the same `field` there (the element the workflow says the line is about), else the
+  same triple under that rule, else the same label elsewhere; never shared words or file order,
+  and never two items that both give a pin (or a quotation hash) that differs, the legacy-label
+  fallback included. An item to confirm with no field therefore stands for an earlier finding only
   when it has that finding's words. An earlier item that cannot be tied to a current one while
   some current item of the key stays untied is "not rechecked", so a reworded complaint shows
-  twice (still open and not rechecked) rather than resolving the wrong one. Two earlier items
+  twice (new and not rechecked) rather than resolving the wrong one; a current item that stands
+  for no earlier one is new even when its key was there before. Two earlier items
   that differ in any field (two pins under one label) are both kept, and a conservation check
-  puts every earlier item in exactly one list (in use, an item that would fall out is listed as
-  not rechecked). A finding whose draft text was edited
+  puts every earlier item in exactly one list and refuses any pair whose pins or hashes differ
+  (in use, an item that would fall out is listed as not rechecked). A finding whose draft text was edited
   (a corrected quotation or cite) has no key in common with what a partial pass checked, so only
   a complete whole-draft run (`all`) resolves it.
 - **A finding fixed by deleting its text was 'not rechecked' forever (2026-12-11).** Nothing in a

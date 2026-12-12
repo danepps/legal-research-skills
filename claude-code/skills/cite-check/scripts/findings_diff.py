@@ -47,7 +47,16 @@ cited: it is rechecked only when `metadata.verified` holds that quotation, {sour
 pin, quoteHash}: the same quotation (its words hashed) at that footnote, whose pin a verify agent
 affirmatively judged this run (a local or Zotero sweep match judges no pin and is never there).
 A finding with no footnote, source key, pin or quoteHash is never rechecked; a file without the
-list resolves no verify-pass finding (second and third reviews of the merge). On a partial
+list resolves no verify-pass finding (second and third reviews of the merge). A pincite_off
+quotation finding is the same kind of complaint and follows the same rule, never the quotation
+coverage (fourth review): the workflow gives it the quotation's sourceKey, pin and quoteHash, and
+one without them is never resolved. Pins are compared with their punctuation (pin_id: spaces out,
+every dash '-'), so '105, 107' is not '105–107'. The footnote number may differ only when the
+triple (source, pin, quoteHash) stands at exactly one footnote in the earlier file (its items and
+its coverage.metadata.verified) and at exactly one in the current file (items, items to confirm
+and verified entries), both files give the verified list, and the current run read the whole
+draft (fourth review: an inserted footnote had left a complaint whose quotation was judged again
+not rechecked); otherwise it declines, and no renumbering is inferred. On a partial
 pass, a finding whose footnote the run did not read is not rechecked, whatever the kind's list
 says; no renumbering is inferred, so that is its own footnote number. An item with no footnote is
 judged by its kind's list alone. A current file without `coverage` (every
@@ -67,9 +76,13 @@ earlier item only by an identity the files state, never by shared words or file 
 review of the merge): the one at its footnote and location with the same label (or the label the
 pre-1.6.40 export cut at 200 characters); else the one there with the same `field` (the element
 the workflow says the line is about: year, author, pin, ...), when it is the only one on each
-side; else one with its label at another note. An item to confirm with no field thus stands for
+side; else the one with the same source, pin and quoteHash at another note, under the uniqueness
+rule above, when it is the only one on each side and the fields do not differ; else one with its
+label at another note. An item to confirm with no field thus stands for
 an earlier finding only when it has that finding's words. Two items that both give a pin, or both
-a quoteHash, never pair when those differ (third review). An earlier item left unpaired while a
+a quoteHash, never pair when those differ (third review), and a conservation check of its own
+refuses any pair that does (fourth review). A current item that pairs with no earlier one is new,
+even when its key was there before (fourth review). An earlier item left unpaired while a
 current item of the key that could be it is unpaired too is not rechecked, unless both name
 their field and the fields differ or their pins differ; otherwise it is resolved if it was
 checked again and not rechecked if not. Every other kind's key is the complaint itself, so its
@@ -88,7 +101,8 @@ the two runs) and that matches nothing by its key is compared again by the key t
 item to confirm that no earlier finding matched by key; a match is one finding, still open, and
 each current item is claimed by one earlier finding at most. If the wording differs it does not
 match, which is no worse than before 1.6.43. The fallback is never used between two items that
-both name their source.
+both name their source, nor between two that both give a pin, or both a quoteHash, that differ
+(fourth review): the earlier item then has its own outcome and the current one is new.
 
 Items to confirm (kind `metadata-confirm`, 1.6.40) are left out of the comparison when a file is
 loaded, so on their own they are never new, still open, resolved or not rechecked. One exception
@@ -242,15 +256,23 @@ def key_of(item):
     return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:16]
 
 
-def _add(groups, k, it):
+def _body(a):
+    """An item's fields but `key`, as one comparable string (fourth review: a set of these makes
+    loading linear; comparing each item with its whole group had made it quadratic)."""
+    return json.dumps({f: v for f, v in a.items() if f != "key"}, sort_keys=True, ensure_ascii=False, default=repr)
+
+
+def _add(groups, k, it, seen=None):
     """Put an item in its key's list, unless the list already holds the same item, every field
     alike but `key` (which the app strips from the items it carries forward): a file that carries
     an item forward twice counts it once. Two items that differ in anything, a pin for one, are
-    both kept (third review of the merge: two pins under one label at one note had become one)."""
-    body = lambda a: {f: v for f, v in a.items() if f != "key"}
-    same = lambda a: body(a) == body(it)
+    both kept (third review of the merge: two pins under one label at one note had become one).
+    `seen` (a dict the caller keeps) holds the bodies already in each list."""
     group = groups.setdefault(k, [])
-    if not any(same(a) for a in group):
+    bodies = (seen if seen is not None else {}).setdefault(k, set() if seen is not None else {_body(a) for a in group})
+    b = _body(it)
+    if b not in bodies:
+        bodies.add(b)
         group.append(it)
 
 
@@ -261,7 +283,8 @@ def load(path, confirm=None):
     a dict as `confirm`, they are put there by key, the same way."""
     obj = json.load(open(path, encoding="utf-8"))
     items = obj.get("items") if isinstance(obj, dict) else obj
-    out = {}
+    out, seen_out = {}, {}
+    seen_conf = {k: {_body(a) for a in v} for k, v in confirm.items()} if confirm else {}
     for it in items or []:
         if not isinstance(it, dict):
             continue
@@ -270,9 +293,9 @@ def load(path, confirm=None):
             # items to confirm are not compared (1.6.40; see the module docstring), except to
             # stand for an earlier metadata finding on the same source (1.6.43)
             if confirm is not None:
-                _add(confirm, k, dict(it, key=k))
+                _add(confirm, k, dict(it, key=k), seen_conf)
             continue
-        _add(out, k, dict(it, key=k))
+        _add(out, k, dict(it, key=k), seen_out)
     return obj if isinstance(obj, dict) else {}, out
 
 
@@ -288,7 +311,116 @@ def _q(s, width):
     return norm(s)[:width].strip()
 
 
-def covered(coverage, item, at=None):
+# ---- pin complaints (fourth review) ----------------------------------------------------------
+DASHES = re.compile(r"[‐-―−﹘﹣－-]")
+
+
+def pin_id(s):
+    """A pin as identity: lower case, spaces taken out, every dash written '-', every other
+    character kept. '105, 107' (two pages) is not '105–107' (a range), and '105.107' is neither;
+    '105 – 107' and '105-107' are '105–107'. `norm` had made all of them '105 107'."""
+    return DASHES.sub("-", re.sub(r"\s+", "", str(s or "").lower()))
+
+
+def hash_id(s):
+    """A quotation hash as identity: the workflow writes it in hex; compared case-blind."""
+    return str(s or "").strip().lower()
+
+
+def pins_agree(p, c):
+    """Two items that both give a pin, or both a quotation hash, are the same complaint only if
+    those agree (third review of the merge: a pin finding at 804 is not the one at 105)."""
+    for f, ident in (("pin", pin_id), ("quoteHash", hash_id)):
+        a, b = ident(p.get(f)), ident(c.get(f))
+        if a and b and a != b:
+            return False
+    return True
+
+
+def _conflict(p, c):
+    """The conservation check's own test of a pair (written apart from pins_agree, so that a
+    pairing rule gone wrong cannot also vouch for itself): a pin or hash both give and differ."""
+    pa, pb, ha, hb = pin_id(p.get("pin")), pin_id(c.get("pin")), hash_id(p.get("quoteHash")), hash_id(c.get("quoteHash"))
+    return bool((pa and pb and pa != pb) or (ha and hb and ha != hb))
+
+
+def is_pin_complaint(item):
+    """A complaint about one quotation's pin: a verify-pass metadata finding (a pin past the last
+    page, a parenthetical) or a pincite_off quotation finding. Both are resolved on the same
+    evidence, an entry in coverage.metadata.verified (fourth review: the quotation finding had
+    fallen through to whole-draft quotation coverage, so a run that could not read the pin
+    resolved it while the metadata finding about the same pin stayed not rechecked)."""
+    kind = item.get("kind")
+    return (kind == "metadata" and meta_pass(item) == "verify") or (kind == "quote" and item.get("verdict") == "pincite_off")
+
+
+def triple(item):
+    """(source key, pin, quotation hash) of an item that gives all three, else None. A metadata
+    item's source is its sourceKey (else its bracketed prefix); a quotation finding's, its sourceKey."""
+    src = norm(item.get("sourceKey")) or (label_prefix(item) if str(item.get("kind") or "").startswith("metadata") else "")
+    t = (src, pin_id(item.get("pin")), hash_id(item.get("quoteHash")))
+    return t if all(t) else None
+
+
+def entry_triple(v):
+    """The same for a coverage.metadata.verified entry {source, footnote, pin, quoteHash}."""
+    if not isinstance(v, dict):
+        return None
+    t = (norm(str(v.get("source") or "")), pin_id(v.get("pin")), hash_id(v.get("quoteHash")))
+    return t if all(t) else None
+
+
+def _verified(meta):
+    cov = (meta or {}).get("coverage")
+    m = cov.get("metadata") if isinstance(cov, dict) else None
+    v = m.get("verified") if isinstance(m, dict) else None
+    return v if isinstance(v, list) else None
+
+
+def free_triples(prev_items, cur_items, prev_meta, cur_meta):
+    """The (source, pin, hash) triples whose footnote number may differ between the two files
+    (fourth review: an inserted footnote moved a quotation from note 1 to note 2, and a clean run
+    that judged the same words at the same pin left the old complaint not rechecked). A triple
+    qualifies only when it stands at exactly one footnote in the earlier file (its items and its
+    verified entries) and at exactly one in the current file (its items, items to confirm and
+    verified entries), both files give the verified list, and the current run read the whole
+    draft. Anything else declines: a triple at two notes on either side moves nothing, so no
+    renumbering is inferred from it."""
+    pv, cv = _verified(prev_meta), _verified(cur_meta)
+    cov = (cur_meta or {}).get("coverage")
+    if pv is None or cv is None or not isinstance(cov, dict) or cov.get("partial"):
+        return set()
+
+    def notes(items, entries):
+        out = {}
+        for it in items:
+            t = triple(it)
+            if t:
+                out.setdefault(t, set()).add(str(it.get("footnote") if it.get("footnote") is not None else ""))
+        for v in entries:
+            t = entry_triple(v)
+            if t:
+                out.setdefault(t, set()).add(str(v.get("footnote") if v.get("footnote") is not None else ""))
+        return out
+    before, now = notes(prev_items, pv), notes(cur_items, cv)
+    return {t for t, ns in before.items() if len(ns) == 1 and len(now.get(t, ())) == 1}
+
+
+def pin_verified(coverage, item, at=None, free=()):
+    """Was this pin complaint's quotation judged again? Only an entry in coverage.metadata.verified
+    with the same source, pin and quotation hash, at the finding's footnote, or at any footnote
+    when the triple is in `free` (see free_triples). A finding without all three, or a file
+    without the list, is never resolved."""
+    m = coverage.get("metadata") if isinstance(coverage, dict) else None
+    verified = m.get("verified") if isinstance(m, dict) else None
+    t = triple(item)
+    fn = str(at if at is not None else item.get("footnote") or "")
+    if not t or not fn or not isinstance(verified, list):
+        return False
+    return any(entry_triple(v) == t and (str(v.get("footnote") or "") == fn or t in free) for v in verified)
+
+
+def covered(coverage, item, at=None, free=()):
     """Was this earlier finding checked again by the current run? (1.6.38)
 
     `coverage` is the current findings file's `coverage` export: per kind, `all` (the pass covered
@@ -298,6 +430,9 @@ def covered(coverage, item, at=None):
     an item not in `checked` means not rechecked: such a finding is never called resolved."""
     if not coverage:
         return False
+    if is_pin_complaint(item):
+        # fourth review: one rule for a pin complaint in either list
+        return pin_verified(coverage, item, at, free)
     kind = item.get("kind") or ""
     cov = coverage.get(kind)
     if not isinstance(cov, dict):
@@ -315,24 +450,13 @@ def covered(coverage, item, at=None):
         # {source, footnote, pin, quoteHash}; a Zotero or local sweep match is never in it).
         # A file without that list resolves no verify-pass finding (second review of the merge:
         # metadata.all, and then a source-level list, had resolved a pin no one compared again).
+        # (a verify-pass finding is a pin complaint, judged above by pin_verified: the entry must
+        # be the same quotation, not only the same place; third review of the merge)
         checked = cov.get("checked")
         key = norm(item.get("sourceKey")) or label_prefix(item)
-        if meta_pass(item) == "existence":
-            if isinstance(checked, list):
-                return bool(key) and any(isinstance(c, str) and norm(c) == key for c in checked)
-            return cov.get("all") is True
-        verified = cov.get("verified")
-        # Third review of the merge: the entry must be the same quotation, not only the same place.
-        # The finding names its quotation by footnote, pin and quoteHash (a short hash of the
-        # quotation's words, which the workflow writes on both sides); an entry is written only
-        # where the pin was judged. A finding without a pin or a quoteHash (an older file, or one
-        # the workflow could not tie to one quotation) is never resolved.
-        fn = str(at if at is not None else item.get("footnote") or "")
-        pin, qh = norm(str(item.get("pin") or "")), str(item.get("quoteHash") or "").strip().lower()
-        return bool(key and fn and pin and qh) and isinstance(verified, list) and any(
-            isinstance(v, dict) and norm(str(v.get("source") or "")) == key and str(v.get("footnote") or "") == fn
-            and norm(str(v.get("pin") or "")) == pin and str(v.get("quoteHash") or "").strip().lower() == qh
-            for v in verified)
+        if isinstance(checked, list):
+            return bool(key) and any(isinstance(c, str) and norm(c) == key for c in checked)
+        return cov.get("all") is True
     if cov.get("all") is True:
         return True
     checked = cov.get("checked")
@@ -552,13 +676,15 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
             cite = norm(item.get("cite") or item.get("source"))
             return bool(cite) and any(norm(c.get("cite")) == cite and c.get(field) is True for c in cases)
         if item.get("kind") not in SUPPORT_KINDS:
-            return covered(coverage, item)
+            return covered(coverage, item, free=free)
         if read is None:
             return fallback
         src, claim = norm(item.get("source"))[:80], norm(item.get("claim"))[:160]
         return any(norm(r.get("source"))[:80] == src and norm(r.get("claim"))[:160] == claim for r in read)
 
     P, C, CF = _groups(prev), _groups(cur), _groups(cur_confirm)
+    # (fourth review) the triples whose footnote number may differ: see free_triples
+    free = free_triples([p for k in P for p in P[k]], [c for g in (C, CF) for k in g for c in g[k]], prev_meta, cur_meta)
     # an earlier metadata finding raised again this run only as an item to confirm is the same
     # finding, still open, shown by the current item (1.6.43)
     as_confirm = [k for k in P if k not in C and k in CF and any(i.get("kind") == "metadata" for i in P[k])]
@@ -577,18 +703,14 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
             if p.get("kind") != "metadata":
                 continue
             lk = legacy_key(p)
+            # (fourth review) the same label is not enough when both give a pin or a quotation
+            # hash and they differ: those are two complaints, each with its own outcome
             hit = next((it for it in pool if id(it) not in claimed and legacy_key(it) == lk
-                        and not (names_source(p) and names_source(it))), None)
+                        and not (names_source(p) and names_source(it)) and pins_agree(p, it)), None)
             if hit is not None:
                 claimed.add(id(hit))
                 matched.add(id(p))
                 by_legacy.append((p, hit))
-    new = [it for k in C if k not in P for it in C[k] if id(it) not in claimed]
-    # every current item of a key the earlier run had is listed, each with its own text, so a
-    # second problem with a source that already had one shows (under still open); an item to
-    # confirm is listed when it stands for an earlier finding (paired below)
-    still = [it for k in C if k in P for it in C[k]]
-    still += [it for _, it in by_legacy]
     resolved, not_rechecked = [], []
     where = lambda a: (str(a.get("footnote") or ""), str(a.get("location") or ""))
     read_notes = coverage.get("footnotes") if coverage and coverage.get("partial") else None
@@ -600,6 +722,9 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
     #   - else at its footnote and location with the same `field` (the bibliographic element the
     #     workflow says the complaint is about: year, author, pin, ...), when it is the only earlier
     #     and the only current item there with that field;
+    #   - else (fourth review) the earlier item with the same source, pin and quotation hash at
+    #     another footnote, when that triple stands at one footnote in each file (free_triples) and
+    #     it is the only earlier and the only current item of the key with it, fields not differing;
     #   - else an earlier item with its label at another place (one complaint, word for word, at
     #     notes 10 and 20 then 11 and 21: in file order, as many as both sides have).
     # Two items whose pins (or quotation hashes) differ never pair (third review of the merge).
@@ -608,24 +733,21 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
     # is about, an item to confirm) is not rechecked: the current item may be that complaint, so it
     # is neither resolved nor shown by the current item; only a current item whose field differs
     # from the earlier item's leaves it to be judged. Otherwise an unpaired earlier item is
-    # resolved when it was checked again and not rechecked when not. Every current finding of a
-    # key the earlier file gives is listed under still open; an item to confirm only when paired.
+    # resolved when it was checked again and not rechecked when not. A current finding is still
+    # open only when it pairs with an earlier one; one that pairs with none is new, even when its
+    # key was there before (fourth review). An item to confirm is listed only when paired.
     field = lambda a: str(a.get("field") or "").strip().lower()
-
-    def agree(p, c):
-        # Third review of the merge: two items that both give a pin, or both a quotation hash, are
-        # the same complaint only if those agree (a pin finding at 804 is not the one at 105).
-        for f in ("pin", "quoteHash"):
-            a, b = norm(str(p.get(f) or "")), norm(str(c.get(f) or ""))
-            if a and b and a != b:
-                return False
-        return True
 
     def same_label(p, c):
         # the same words; or an earlier label of exactly 200 characters that is the current label
         # cut there (the export before 1.6.40 cut every metadata label at 200)
         lp, lc = str(p.get("label") or ""), str(c.get("label") or "")
-        return agree(p, c) and (norm(lp) == norm(lc) or (len(lp) == 200 and len(lc) > 200 and norm(lc[:200]) == norm(lp)))
+        return pins_agree(p, c) and (norm(lp) == norm(lc) or (len(lp) == 200 and len(lc) > 200 and norm(lc[:200]) == norm(lp)))
+
+    # an unpaired current item may be any earlier item of its key, unless both name their field and
+    # the fields differ (a translator to confirm is not the earlier year finding) or both give a pin
+    # or quotation hash and they differ
+    could_be = lambda p, c: pins_agree(p, c) and not (field(c) and field(p) and field(c) != field(p))
 
     pairs, handled, leftover, blocked = {}, set(), [], []
     for k in P:
@@ -641,13 +763,13 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
             # same find-string and problem): every item of it is the same finding, so the items
             # pair at their place first and then in file order.
             for c in group:
-                there = [p for p in P[k] if id(p) not in paired and where(p) == where(c) and agree(p, c)]
+                there = [p for p in P[k] if id(p) not in paired and where(p) == where(c) and pins_agree(p, c)]
                 if there:
                     pair[id(c)] = there[0]
                     paired.add(id(there[0]))
             for c in group:
                 if id(c) not in pair:
-                    p = next((p for p in P[k] if id(p) not in paired and agree(p, c)), None)
+                    p = next((p for p in P[k] if id(p) not in paired and pins_agree(p, c)), None)
                     if p is not None:
                         pair[id(c)] = p
                         paired.add(id(p))
@@ -663,8 +785,17 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
             f = field(c)
             if id(c) in pair or not f:
                 continue
-            there = [p for p in P[k] if id(p) not in paired and where(p) == where(c) and field(p) == f and agree(p, c)]
+            there = [p for p in P[k] if id(p) not in paired and where(p) == where(c) and field(p) == f and pins_agree(p, c)]
             rivals = [x for x in group if id(x) not in pair and where(x) == where(c) and field(x) == f]
+            if len(there) == 1 and len(rivals) == 1:
+                pair[id(c)] = there[0]
+                paired.add(id(there[0]))
+        for c in group:
+            t = triple(c)
+            if id(c) in pair or t not in free:
+                continue
+            there = [p for p in P[k] if id(p) not in paired and triple(p) == t and could_be(p, c)]
+            rivals = [x for x in group if id(x) not in pair and triple(x) == t]
             if len(there) == 1 and len(rivals) == 1:
                 pair[id(c)] = there[0]
                 paired.add(id(there[0]))
@@ -678,15 +809,31 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
                 if p is not None:
                     pair[id(c)] = p
                     paired.add(id(p))
-        # an unpaired current item may be any earlier item of its key, unless both name their
-        # field and the fields differ (a translator to confirm is not the earlier year finding) or
-        # both give a pin or quotation hash and they differ
         loose = [c for c in group if id(c) not in pair]
-        could_be = lambda p, c: agree(p, c) and not (field(c) and field(p) and field(c) != field(p))
         for p in (p for p in P[k] if id(p) not in paired):
             (blocked if any(could_be(p, c) for c in loose) else leftover).append(p)
-        still.extend(c for c in soft if id(c) in pair)
         pairs.update({id(c): (c, pair[id(c)]) for c in group if id(c) in pair})
+    # Conservation, part one (fourth review): a pair is one complaint only if no pin or quotation
+    # hash that both give differs, checked here apart from the pairing rules, so that a wrong
+    # pairing cannot satisfy the check below. Under STRICT a breach raises; in use the pair is
+    # undone and the current item is new; the earlier item of a pair by key is not rechecked, and
+    # one matched by its legacy key is judged on its own with its key's other items, below.
+    wrong = [cid for cid, (c, p) in pairs.items() if _conflict(p, c)] + [i for i, (p, c) in enumerate(by_legacy) if _conflict(p, c)]
+    if wrong:
+        if STRICT:
+            raise AssertionError("findings_diff conservation: %d pair(s) join two different pins or quotations" % len(wrong))
+        print("findings_diff: %d pair(s) joined two different pins or quotations and were undone" % len(wrong), file=sys.stderr)
+        for cid in [cid for cid, (c, p) in pairs.items() if _conflict(p, c)]:
+            not_rechecked.append(pairs.pop(cid)[1])
+        for p, c in [x for x in by_legacy if _conflict(*x)]:
+            by_legacy.remove((p, c))
+            claimed.discard(id(c))
+            matched.discard(id(p))
+    # every current finding that stands for an earlier item is still open, each with its own text;
+    # one that stands for none is new (fourth review), whether or not its key was there before
+    new = [it for k in C for it in C[k] if id(it) not in claimed and id(it) not in pairs]
+    still = [it for k in C for it in C[k] if id(it) in pairs] + [it for _, it in by_legacy]
+    still += [c for k in CF for c in CF[k] if id(c) in pairs]
     # No renumbering is inferred (third review of the merge). A draft that repeats one complaint at
     # several notes need not repeat it in either report, so findings that appear to have moved
     # alike prove nothing about where an earlier note went: an earlier finding is judged at its own

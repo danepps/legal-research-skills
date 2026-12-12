@@ -53,11 +53,14 @@ cm, c = fd.load(cur)
 d = fd.diff(p, c, pm, cm)
 check("new = history item only", [i["kind"] for i in d["new"]] == ["history"])
 check("still open = renumbered quote + form", sorted(i["kind"] for i in d["still_open"]) == ["form", "quote"])
-check("resolved = q2 and existence", sorted(i["kind"] for i in d["resolved"]) == ["existence", "quote"])
+# (fourth review: q2 is a pincite_off finding with no pin or hash, a pin complaint that whole-draft
+# quotation coverage no longer resolves)
+check("resolved = existence; q2 (a pin complaint without pin) not rechecked",
+      sorted(i["kind"] for i in d["resolved"]) == ["existence"] and [i.get("verdict") for i in d["not_rechecked"]] == ["pincite_off"])
 check("renumbered detected", len(d["renumbered"]) == 1 and d["renumbered"][0][1]["footnote"] == 14)
 md = fd.render(pm, cm, d)
 check("render has the three sections", all(h in md for h in ("### New since last report", "### Still open", "### Resolved")))
-check("render counts line", "1 new, 2 still open, 2 resolved" in md)
+check("render counts line", "1 new, 2 still open, 1 resolved" in md)
 check("render uses the current footnote for a moved finding", "- n.14 [quote: mismatch]" in md)
 check("empty section says none", "- none" in fd.render(pm, cm, {"new": [], "still_open": [], "resolved": [], "renumbered": []}))
 print("support findings on re-runs (2026-10-25)")
@@ -127,8 +130,11 @@ d_old = fd.diff(POLD, {}, {}, {"support": {"ran": False}, "history": {"cases": [
 check("a current file without coverage (written before 1.6.38) resolves nothing",
       not d_old["resolved"] and len(d_old["not_rechecked"]) == len(OLD))
 d_whole = fd.diff(POLD, {}, {}, {"coverage": WHOLE})
-check("a complete whole-draft run (all:true) resolves every named kind, as before 1.6.38",
-      sorted(i["kind"] for i in d_whole["not_rechecked"]) == ["some-new-kind"] and len(d_whole["resolved"]) == len(OLD) - 1)
+# (fourth review: q2, a pincite_off finding, is a pin complaint, and with no source key, pin or
+# hash it is never resolved by whole-draft quotation coverage)
+check("a complete whole-draft run (all:true) resolves every named kind, as before 1.6.38, but a pin complaint",
+      sorted((i["kind"], i.get("verdict")) for i in d_whole["not_rechecked"]) == [("quote", "pincite_off"), ("some-new-kind", None)]
+      and len(d_whole["resolved"]) == len(OLD) - 2)
 # (the notes of the items it resolves are among the notes it read: on a partial pass a finding
 # outside them is not rechecked, whatever the kind's list says; Codex review of the merge)
 PART = {"partial": True, "footnotes": [3, 4, 7, 12],
@@ -209,8 +215,9 @@ _, _, d4 = run_files([dict(M1, field="year")], [dict(M2, field="year")], PART_M)
 check("4: the reworded finding with the same field on a partial pass is one finding, still open (%s)" % {k: len(v) for k, v in d4.items()},
       len(d4["still_open"]) == 1 and not d4["new"] and not d4["resolved"] and not d4["not_rechecked"])
 _, _, d4n = run_files([M1], [M2], {"partial": False, "metadata": {"all": True, "checked": [SK]}})
-check("4: reworded with no field, the source compared again: the current one still open, the earlier one not rechecked, not resolved (%s)" % {k: len(v) for k, v in d4n.items()},
-      len(d4n["still_open"]) == 1 and len(d4n["not_rechecked"]) == 1 and not d4n["resolved"] and not d4n["new"])
+# (fourth review: the current one pairs with no earlier item, so it is new, not still open)
+check("4: reworded with no field, the source compared again: the current one new, the earlier one not rechecked, not resolved (%s)" % {k: len(v) for k, v in d4n.items()},
+      len(d4n["new"]) == 1 and len(d4n["not_rechecked"]) == 1 and not d4n["resolved"] and not d4n["still_open"])
 M1, M2 = dict(M1, field="year"), dict(M2, field="year")
 pm5, cm5, d5 = run_files([M1], [dict(M2, kind="metadata-confirm")], PART_M)
 check("5: the finding back as an item to confirm is still open, shown by the item to confirm (%s)" % {k: len(v) for k, v in d5.items()},
@@ -317,8 +324,9 @@ check("pass: the legacy fallback still matches an older verify finding to the ne
 
 print("several findings with one key are all kept (1.6.43, after review)")
 _, _, dd1 = run_files([EX], [EX, EX2], PART_EX)
-check("dup: a second problem on a source with one already is listed with its own text (%s)" % [i["label"][len(SK) + 3:][:20] for i in dd1["still_open"]],
-      [i["label"] for i in dd1["still_open"]] == [EX["label"], EX2["label"]] and not dd1["new"])
+# (fourth review: the second problem pairs with no earlier item, so it is listed as new)
+check("dup: a second problem on a source with one already is listed with its own text, as new (%s)" % [i["label"][len(SK) + 3:][:20] for i in dd1["still_open"]],
+      [i["label"] for i in dd1["still_open"]] == [EX["label"]] and [i["label"] for i in dd1["new"]] == [EX2["label"]])
 _, _, dd2 = run_files([EX, EX2], [], PART_M)
 check("dup: neither of two earlier findings with one key is dropped when not rechecked", [i["label"] for i in dd2["not_rechecked"]] == [EX["label"], EX2["label"]])
 _, _, dd3 = run_files([EX, EX2], [], PART_EX)
@@ -433,8 +441,8 @@ _, _, db6 = run_files([dict(EX, field="year"), dict(EX2, field="author")], [dict
 check("place: no label match: the earlier item with the current one's field is the pair, the other judged on its own (%s)" % {k: len(v) for k, v in db6.items()},
       [i["label"] for i in db6["resolved"]] == [EX["label"]] and "Avery Cole" in db6["still_open"][0]["label"] and len(db6["still_open"]) == 1 and not db6["not_rechecked"])
 _, _, db6w = run_files([EX, EX2], [dict(EX2, label="[%s] The author is 'Avery Cole', not 'Avery Kole'." % SK)], FULLM)
-check("place: no label match and no field: words in common pair nothing; both earlier items not rechecked, neither resolved (%s)" % {k: len(v) for k, v in db6w.items()},
-      len(db6w["not_rechecked"]) == 2 and not db6w["resolved"] and len(db6w["still_open"]) == 1)
+check("place: no label match and no field: words in common pair nothing; both earlier items not rechecked, neither resolved, the current one new (%s)" % {k: len(v) for k, v in db6w.items()},
+      len(db6w["not_rechecked"]) == 2 and not db6w["resolved"] and len(db6w["new"]) == 1 and not db6w["still_open"])
 _, _, db6n = run_files([EX, EX2], [dict(EX2, label="[%s] Wrong edition cited." % SK)], PART_M)
 check("place: no label match and no word shared: no pair, both not rechecked (%s)" % {k: len(v) for k, v in db6n.items()},
       len(db6n["not_rechecked"]) == 2)
@@ -660,7 +668,7 @@ check("9: the 804 item reported again: it stands for the earlier 804, the 105 on
 B9 = dict(A9, field="pin")
 _, _, d9f = run_files([dict(B9, pin="105", label="Pin 105 is past the end")], [dict(B9, pin="804", label="Pin 804 is past the end")], P9)
 check("9: pairing by field needs the same pin: the current 804 complaint does not take up the earlier 105 one (%s)" % lp(d9f["not_rechecked"]),
-      lp(d9f["not_rechecked"]) == [(1, "105")] and lp(d9f["still_open"]) == [(1, "804")])
+      lp(d9f["not_rechecked"]) == [(1, "105")] and lp(d9f["new"]) == [(1, "804")] and not d9f["still_open"])
 _, _, d9r = run_files([dict(B9, pin="105", quoteHash="aaaa1111", label="Pin 105 is past the end")], [dict(B9, pin="804", label="Pin 804 is past the end")],
                       dict(P9, metadata={"all": False, "verified": [ENT()]}))
 check("9: nor does it hold the 105 complaint back: judged again at 105 and not reported, it resolves (%s)" % lp(d9r["resolved"]), lp(d9r["resolved"]) == [(1, "105")])
@@ -973,6 +981,199 @@ check("cli: --draft with no path still compares, and drops nothing", m3.returnco
 # the carry: the app carries only not_rechecked, so a dropped finding is not carried
 carried_d = [{k: v for k, v in i.items() if k != "key"} for i in o1["not_rechecked"]]
 check("carry: what the app would carry holds no dropped finding", not any(i.get("find") == KN["find"] or i.get("cite") == EF["cite"] for i in carried_d))
+
+print("Codex fourth review of the plugin fixes (2026-12-12)")
+
+
+def run_cov(prev_items, cur_items, cur_cov, prev_cov=None, draft=None):
+    """run_files, with the earlier file's coverage too (the footnote-independent rule reads both)."""
+    pp, cp = os.path.join(tmp, "prev_4.json"), os.path.join(tmp, "cur_4.json")
+    pobj = {"date": "2026-12-11", "items": prev_items, "snapshotSha256": "0" * 64}
+    if prev_cov is not None:
+        pobj["coverage"] = prev_cov
+    json.dump(pobj, open(pp, "w"))
+    cobj = {"date": "2026-12-12", "items": cur_items, "coverage": cur_cov}
+    dr = None
+    if draft is not None:
+        dp = os.path.join(tmp, "draft_4.md")
+        open(dp, "wb").write(draft.encode("utf-8"))
+        cobj["snapshotSha256"] = sha(draft.encode("utf-8"))
+    json.dump(cobj, open(cp, "w"))
+    pm_, p_ = fd.load(pp)
+    conf = {}
+    cm_, c_ = fd.load(cp, conf)
+    if draft is not None:
+        dr = fd.read_draft(dp, cm_, pm_)
+    return fd.diff(p_, c_, pm_, cm_, conf, draft=dr)
+
+
+AR = "arbor harbor article"
+HH, HF = "1a2b3c4d5e6f", "9f8e7d6c5b4a"     # the harbor and ferry quotations' hashes
+ENT4 = lambda n, pin="105", qh=HH, src=AR: {"source": src, "footnote": n, "pin": pin, "quoteHash": qh}
+WV = lambda *es: {"partial": False, "quote": {"all": True, "checked": []}, "metadata": {"all": True, "checked": [], "verified": list(es)}}
+PV = lambda *es: {"partial": False, "metadata": {"all": True, "checked": [], "verified": list(es)}}
+PINM = {"kind": "metadata", "pass": "verify", "sourceKey": AR, "footnote": 1, "pin": "105", "quoteHash": HH, "field": "pin",
+        "label": "The quotation is not at page 105. [source: https://journal.example/arbor]"}
+PINQ = {"kind": "quote", "footnote": 1, "verdict": "pincite_off", "quote": "the harbor closes when the bell rings at dusk.",
+        "source": "Avery Arbor, Harbor Law, 12 Example L. Rev. 100", "sourceKey": AR, "pin": "105", "quoteHash": HH,
+        "label": "pincite_off: the harbor closes"}
+cnt = lambda d: {k: len(v) for k, v in d.items() if k != "drop_check"}
+
+# 3. one rule for a pin complaint, whichever list it is in: a pincite_off quotation finding is
+# resolved by the same evidence as the verify-pass metadata finding on the same source and pin,
+# never by whole-draft quotation coverage
+d3n = run_cov([PINQ, PINM], [], WV())
+check("4th/3: the pin judged unverifiable (no entry), quote.all true: both pin complaints not rechecked, neither resolved (%s)" % cnt(d3n),
+      sorted(i["kind"] for i in d3n["not_rechecked"]) == ["metadata", "quote"] and not d3n["resolved"])
+d3y = run_cov([PINQ, PINM], [], WV(ENT4(1)))
+check("4th/3: the same quotation's pin judged again at its note: both resolved (%s)" % cnt(d3y),
+      sorted(i["kind"] for i in d3y["resolved"]) == ["metadata", "quote"] and not d3y["not_rechecked"])
+for name, cov in (("quote.checked holds its words", {"partial": False, "quote": {"all": False, "checked": [{"quote": fd.norm(PINQ["quote"])[:160], "source": fd.norm(PINQ["source"])[:80]}]}, "metadata": {"verified": []}}),
+                  ("another pin judged", WV(ENT4(1, pin="107"))), ("another quotation judged", WV(ENT4(1, qh=HF))), ("another note judged", WV(ENT4(3)))):
+    dx = run_cov([PINQ], [], cov)
+    check("4th/3: a pincite_off quotation finding, %s: not rechecked (%s)" % (name, cnt(dx)), len(dx["not_rechecked"]) == 1 and not dx["resolved"])
+OLDQ = {k: v for k, v in PINQ.items() if k not in ("sourceKey", "pin", "quoteHash")}
+d3o = run_cov([OLDQ], [], WV(ENT4(1)))
+check("4th/3: an older pincite_off finding without source key, pin or hash is never resolved, even on a complete run (%s)" % cnt(d3o),
+      len(d3o["not_rechecked"]) == 1 and not d3o["resolved"])
+MISQ = dict(OLDQ, verdict="mismatch")
+check("4th/3: a mismatch quotation finding still follows the quotation coverage", len(run_cov([MISQ], [], WV())["resolved"]) == 1)
+check("4th/3: covered() says the same for both kinds", fd.covered(WV(ENT4(1)), PINQ) and fd.covered(WV(ENT4(1)), PINM)
+      and not fd.covered(WV(), PINQ) and not fd.covered(WV(), PINM))
+
+# 4. pins keep their punctuation: a list is not a range, a decimal is not a dash
+R106 = dict(PINM, pin="105–107")
+check("4th/4: a check of pages '105, 107' does not cover a complaint about '105–107'", not fd.covered(PV(ENT4(1, pin="105, 107")), R106))
+check("4th/4: nor '105 107' / '105.107'", not fd.covered(PV(ENT4(1, pin="105 107")), R106) and not fd.covered(PV(ENT4(1, pin="105.107")), R106))
+check("4th/4: the same range written with a hyphen or spaced dash is the same pin",
+      fd.covered(PV(ENT4(1, pin="105-107")), R106) and fd.covered(PV(ENT4(1, pin="105 – 107")), R106) and fd.covered(PV(ENT4(1, pin="105–107")), R106))
+d4p = run_cov([dict(PINM, pin="105–107")], [dict(PINM, pin="105, 107")], PV())
+check("4th/4: an item at '105, 107' does not stand for the earlier '105–107' (%s)" % cnt(d4p), len(d4p["new"]) == 1 and len(d4p["not_rechecked"]) == 1)
+
+# 5. the legacy-label fallback keeps pin and hash agreement; each earlier item its own outcome
+LBL = "Pincite exceeds the final page."
+LEG5 = {"kind": "metadata", "footnote": 1, "pin": "105", "quoteHash": "aaaa", "label": LBL}
+CUR5 = {"kind": "metadata", "pass": "verify", "sourceKey": AR, "footnote": 20, "pin": "804", "quoteHash": "bbbb", "label": LBL}
+d5l = run_cov([LEG5], [CUR5], PV())
+check("4th/5: legacy item at 105/aaaa and current 804/bbbb with one label: earlier not rechecked, current new, no move (%s)" % cnt(d5l),
+      [i.get("pin") for i in d5l["not_rechecked"]] == ["105"] and [i.get("pin") for i in d5l["new"]] == ["804"]
+      and not d5l["still_open"] and not d5l["renumbered"])
+d5s = run_cov([LEG5], [dict(CUR5, footnote=1, pin="105", quoteHash="aaaa")], PV())
+check("4th/5: with the same pin and hash the legacy match still holds (%s)" % cnt(d5s), len(d5s["still_open"]) == 1 and not d5s["new"])
+d5h = run_cov([LEG5], [dict(CUR5, footnote=1, pin="105")], PV())
+check("4th/5: the same pin but another hash: no legacy match (%s)" % cnt(d5h), len(d5h["new"]) == 1 and len(d5h["not_rechecked"]) == 1)
+d5c = run_cov([LEG5], [dict(CUR5, kind="metadata-confirm")], PV())
+check("4th/5: nor with an item to confirm at another pin (%s)" % cnt(d5c), not d5c["still_open"] and len(d5c["not_rechecked"]) == 1)
+# the conservation check is not satisfied by a wrong pairing: break the pairing rule and it raises
+real_agree = fd.pins_agree
+fd.pins_agree = lambda p, c: True
+try:
+    try:
+        run_cov([LEG5], [CUR5], PV())
+        raised5 = False
+    except AssertionError:
+        raised5 = True
+    fd.STRICT = False
+    try:
+        d5w = run_cov([LEG5], [CUR5], PV())
+    finally:
+        fd.STRICT = True
+finally:
+    fd.pins_agree = real_agree
+fd.pins_agree = lambda p, c: True
+try:
+    try:
+        run_cov([dict(LEG5, quoteHash="aaaa")], [dict(CUR5, footnote=1, pin="105", quoteHash="bbbb")], PV())
+        raised5h = False
+    except AssertionError:
+        raised5h = True
+finally:
+    fd.pins_agree = real_agree
+check("4th/5: so does a pairing of one pin with two different quotation hashes", raised5h)
+check("4th/5: a pairing of two different pins fails the conservation check under STRICT", raised5)
+check("4th/5: in use, the wrongly paired earlier item is not rechecked and the current one new (%s)" % cnt(d5w),
+      [i.get("pin") for i in d5w["not_rechecked"]] == ["105"] and [i.get("pin") for i in d5w["new"]] == ["804"] and not d5w["still_open"] and not d5w["renumbered"])
+
+# 6. a current complaint that pairs with no earlier one is new, though its key was there before
+d6n = run_cov([dict(PINM, pin="105", field=None, label="Pin 105 past the end.")], [dict(PINM, pin="804", quoteHash=HF, field=None, label="Pin 804 past the end.")], PV())
+check("4th/6: Arbor 105 before, Arbor 804 now: 804 is new, 105 not rechecked, nothing still open (%s)" % cnt(d6n),
+      [i["pin"] for i in d6n["new"]] == ["804"] and [i["pin"] for i in d6n["not_rechecked"]] == ["105"] and not d6n["still_open"])
+d6q = run_cov([QD], [QD, dict(QD, footnote=9)], WHOLE)
+check("4th/6: any kind: a second occurrence of a reported quotation complaint is new (%s)" % cnt(d6q),
+      [i["footnote"] for i in d6q["still_open"]] == [3] and [i["footnote"] for i in d6q["new"]] == [9])
+
+# 7. an inserted footnote: the same source, words and pin at a new number, unique on both sides
+P7 = PV(ENT4(1), ENT4(20, pin="804", qh=HF))
+d7r = run_cov([PINM], [], PV(ENT4(2), ENT4(21, pin="804", qh=HF)), prev_cov=P7)
+check("4th/7: footnote inserted before it: the same quotation's pin judged at note 2, unique both sides: resolved (%s)" % cnt(d7r),
+      len(d7r["resolved"]) == 1 and not d7r["not_rechecked"])
+d7q = run_cov([PINQ, PINM], [], dict(PV(ENT4(2)), quote={"all": True}), prev_cov=P7)
+check("4th/7: the pincite_off quotation finding the same way (%s)" % cnt(d7q), len(d7q["resolved"]) == 2)
+d7p = run_cov([PINM], [dict(PINM, footnote=2, label="Reworded: page 105 does not hold the words.")], PV(ENT4(2)), prev_cov=P7)
+check("4th/7: the complaint repeated at note 2 in other words: one finding, still open, moved 1 to 2 (%s)" % cnt(d7p),
+      len(d7p["still_open"]) == 1 and not d7p["new"] and not d7p["not_rechecked"] and [(a["footnote"], b["footnote"]) for a, b in d7p["renumbered"]] == [(1, 2)])
+for name, cur_cov, prev_cov in (
+        ("the triple twice in the current file", PV(ENT4(2), ENT4(6)), P7),
+        ("the triple twice in the earlier file", PV(ENT4(2)), PV(ENT4(1), ENT4(5))),
+        ("an earlier file without a verified list", PV(ENT4(2)), {"partial": False}),
+        ("an earlier file without coverage", PV(ENT4(2)), None),
+        ("a partial current run, old and new notes both read", dict(PV(ENT4(2)), partial=True, footnotes=[1, 2]), P7),
+        ("another hash at note 2", PV(ENT4(2, qh=HF)), P7),
+        ("another pin at note 2", PV(ENT4(2, pin="106")), P7),
+        ("another source at note 2", PV(ENT4(2, src="other source")), P7)):
+    dd7 = run_cov([PINM], [], cur_cov, prev_cov=prev_cov)
+    check("4th/7: %s: declined, not rechecked (%s)" % (name, cnt(dd7)), len(dd7["not_rechecked"]) == 1 and not dd7["resolved"])
+d7i = run_cov([PINM, dict(PINM, footnote=5, label="Pin 105 again.")], [], PV(ENT4(2)), prev_cov=PV(ENT4(1)))
+check("4th/7: two earlier complaints with the triple: neither is moved by it (%s)" % cnt(d7i), len(d7i["not_rechecked"]) == 2 and not d7i["resolved"])
+d7c = run_cov([PINM], [dict(PINM, footnote=2, label="x"), dict(PINM, footnote=6, label="y")], PV(), prev_cov=P7)
+check("4th/7: two current complaints with the triple: no pair, both new, the earlier not rechecked (%s)" % cnt(d7c),
+      len(d7c["new"]) == 2 and len(d7c["not_rechecked"]) == 1 and not d7c["still_open"])
+d7f = run_cov([dict(PINM, field="pin")], [dict(PINM, footnote=2, field="parenthetical", label="The parenthetical misreads it.")], PV(ENT4(2)), prev_cov=P7)
+check("4th/7: a current complaint at the triple about another field is not the earlier one (%s)" % cnt(d7f),
+      len(d7f["new"]) == 1 and not d7f["still_open"])
+d7u = run_cov([dict(PINM, field="pin", label="A"), dict(PINM, field="parenthetical", label="B")], [dict(PINM, footnote=2, field=None, label="C")],
+              PV(ENT4(2)), prev_cov=P7)
+check("4th/7: two earlier complaints at one note with the triple, one fieldless current one at note 2: no pair (%s)" % cnt(d7u),
+      not d7u["still_open"] and len(d7u["new"]) == 1 and len(d7u["not_rechecked"]) == 2)
+NOH = {k: v for k, v in PINM.items() if k != "quoteHash"}
+d7h = run_cov([NOH], [dict(NOH, footnote=2, label="Reworded, no hash.")], PV(), prev_cov=PV())
+check("4th/7: items without a quotation hash never pair across footnotes by source and pin alone (%s)" % cnt(d7h),
+      not d7h["still_open"] and len(d7h["new"]) == 1 and len(d7h["not_rechecked"]) == 1)
+# the third report's findings-comparison inputs, replayed with the new rule in place
+d7a = run_cov([dict(PINM, footnote=20, pin="804", quoteHash=HF)], [], PV(ENT4(1)), prev_cov=P7)
+check("4th/7 replay: the ferry complaint at 20/804; only the harbor at 105 checked: not rechecked (%s)" % cnt(d7a), len(d7a["not_rechecked"]) == 1)
+d7b = run_cov([PINM], [], PV(ENT4(2, qh=HF)), prev_cov=P7)
+check("4th/7 replay: note 2 quotes other words under Id. at 105: note 1's complaint not rechecked (%s)" % cnt(d7b), len(d7b["not_rechecked"]) == 1)
+d7e = run_cov([dict(PINM, footnote=1, pin="105", field="pin", label="A"), dict(PINM, footnote=1, pin="804", quoteHash=HF, field="pin", label="B")],
+              [], PV(), prev_cov=P7)
+check("4th/7 replay: two same-place findings at 105 and 804, nothing judged: both survive (%s)" % cnt(d7e), len(d7e["not_rechecked"]) == 2)
+FR = lambda n: {"kind": "form", "footnote": n, "find": "Fern", "problem": "Italicize Fern", "label": "Italicize Fern"}
+d7g = run_cov([FR(4), FR(20), dict(FR(22), find="Rill", problem="Italicize Rill", label="Italicize Rill")], [FR(4), FR(5)],
+              {"partial": True, "footnotes": [4, 5, 6], "form": {"all": False}}, prev_cov=P7)
+check("4th/7 replay: repeated form complaints, only 4-6 rechecked: the note-22 complaint not rechecked (%s)" % cnt(d7g),
+      [i["footnote"] for i in d7g["not_rechecked"]] == [22])
+
+# 8. the dropped-text category: a finding resolved by the footnote-independent rule is not dropped
+GONE_DRAFT = "A body sentence about tides.[^1]\n\n[^1]: Some other article entirely, 9 Other J. 1 (2001).\n"
+PINF = dict(PINM, find="Avery Arbor, Harbor Law, 12 Example L. Rev. 100", sourceKey="12 example l rev 100")
+ENTF = lambda n: ENT4(n, src="12 example l rev 100")
+d8r = run_cov([PINF], [], PV(ENTF(2)), prev_cov=PV(ENTF(1)), draft=GONE_DRAFT)
+check("4th/8: resolved by the footnote-independent rule: resolved, not dropped (%s)" % cnt(d8r), len(d8r["resolved"]) == 1 and not d8r["dropped_gone"])
+d8g = run_cov([PINF], [], PV(), prev_cov=PV(ENTF(1)), draft=GONE_DRAFT)
+check("4th/8: the control, nothing judged and its source gone from the draft: dropped (%s)" % cnt(d8g), len(d8g["dropped_gone"]) == 1 and d8g["drop_check"]["ran"])
+d8p = run_cov([PINF], [dict(PINF, footnote=2, label="other words")], PV(ENTF(2)), prev_cov=PV(ENTF(1)), draft=GONE_DRAFT + "Avery Arbor, Harbor Law, 12 Example L. Rev. 100\n")
+check("4th/8: paired by the rule: still open, not dropped (%s)" % cnt(d8p), len(d8p["still_open"]) == 1 and not d8p["dropped_gone"])
+
+# quadratic loading: many complaints sharing one key load in linear time, duplicates still once
+import time  # noqa: E402
+many = [dict(PINM, pin=str(1000 + i), label="Pin %d past the end." % i) for i in range(4000)]
+mp = os.path.join(tmp, "many.json")
+json.dump({"items": many + many[:10]}, open(mp, "w"))
+t0 = time.time()
+_, mg = fd.load(mp)
+el = time.time() - t0
+check("load: 4000 complaints under one key, 10 repeated, load once each (%d) in %.2fs (< 1.5s)" % (sum(len(v) for v in mg.values()), el),
+      sum(len(v) for v in mg.values()) == 4000 and el < 1.5)
 
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)

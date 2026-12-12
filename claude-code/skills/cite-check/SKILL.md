@@ -705,14 +705,20 @@ support, findings, spend, … }`.
   `coverage` (1.6.38), `support.read` and `history.cases` say what it checked. Everything else is
   listed as "not rechecked", never resolved: on a partial pass, every finding outside the chosen
   notes; support findings when this run's support pass did not run or did not read that unit; a
-  verify-pass metadata finding (a pin, a parenthetical) unless this run's verify pass judged the
-  pin of the same quotation (same source, footnote, pin and quotation hash) at that footnote (an
-  article cited without a quotation gets none, a quotation at another note or another quotation
-  at the same pin says nothing about this one, and a finding with no pin or quotation hash is
-  never resolved); an earlier finding when the current run reports a reworded item on the same
-  source that the diff cannot tie to it. The diff never pairs findings by shared words, never
-  pairs two items whose pins differ, and infers no renumbering: an earlier finding is judged at
-  its own footnote number. `--draft` gives the diff the snapshot this run checked (step 2b; its
+  pin complaint (a verify-pass metadata finding about a pin or a parenthetical, or a
+  `pincite_off` quotation finding: one rule for both) unless this run's verify pass affirmatively
+  judged the pin of the same quotation (same source, footnote, pin and quotation hash; a reply
+  saying the pagination is unavailable, absent or unverifiable is no judgment) at that footnote
+  (an article cited without a quotation gets none, a quotation at another note or another
+  quotation at the same pin says nothing about this one, pages '105, 107' are not '105–107', and
+  a finding with no pin or quotation hash is never resolved); an earlier finding when the current
+  run reports a reworded item on the same source that the diff cannot tie to it (the current item
+  is then listed as new). The diff never pairs findings by shared words, never pairs two items
+  whose pins differ, and infers no renumbering: an earlier finding is judged at its own footnote
+  number, with one exception: when the same source, pin and quotation hash stand at exactly one
+  footnote in each file and this run read the whole draft (an inserted footnote moved the
+  quotation), the footnote number may differ. A current finding that stands for no earlier one is
+  new. `--draft` gives the diff the snapshot this run checked (step 2b; its
   SHA-256 must be the `snapshotSha256` you added): an earlier finding that would be "not
   rechecked" is instead **dropped**, listed under "Dropped (text no longer in the draft)" with a
   one-line count, when the text it was about is no longer anywhere in the draft and this run

@@ -408,5 +408,73 @@ with tempfile.TemporaryDirectory() as td:
         d = findings_diff.diff(prev, cur, pm, cm)
         check(len(d[want]) == 1, "12: the note-1 complaint, %s: %s (%s)" % (name, want, {k: len(x) for k, x in d.items()}))
 
+    # 13 (Codex fourth review, 2026-12-12)
+    print("the quoted words decide the quotation, not a page number in the line (fourth review)")
+    vitems = lambda res: [i for i in res["allItems"] if i["kind"] in ("metadata", "metadata-confirm") and i.get("pass") == "verify"]
+    CORR = ("The words “the ferry departs only after the last bell sounds” actually appear at page 105. "
+            "[source: https://journal.example/arbor]")
+    ci = vitems(arbor("correction", verdicts=JUDGED, lines=(CORR,)))
+    check(len(ci) == 1 and (ci[0].get("footnote"), ci[0].get("pin"), ci[0].get("quoteHash")) == (20, "804", by_note[20]["quoteHash"]),
+          "13: a line quoting the ferry words and naming page 105 goes out at the ferry quotation, note 20, pin 804 (%s)"
+          % [(i.get("footnote"), i.get("pin")) for i in ci])
+    TWO = ("The words the harbor closes when the bell and the bell rings twice before the tide are both at page 105. "
+           "[source: https://journal.example/arbor]")
+    ti = vitems(arbor("two-words", verdicts=JUDGED, lines=(TWO,)))
+    check(len(ti) == 1 and not any(k in ti[0] for k in ("footnote", "pin", "quoteHash")),
+          "13: a line repeating the words of two quotations ties neither, whatever page it names (%s)" % ti)
+    SAME = {1: (HARBOR, "105"), 2: (HARBOR, "106")}
+    si2 = vitems(arbor("same-words", quotes=SAME, verdicts=JUDGED, lines=(
+        "The words the harbor closes when the bell rings are not at 106. [source: https://journal.example/arbor]",)))
+    check(len(si2) == 1 and (si2[0].get("footnote"), si2[0].get("pin")) == (2, "106"),
+          "13: the same words at two notes: the pin breaks the tie (%s)" % [(i.get("footnote"), i.get("pin")) for i in si2])
+    sn = vitems(arbor("same-words-nopin", quotes=SAME, verdicts=JUDGED, lines=(
+        "The words the harbor closes when the bell rings are misquoted. [source: https://journal.example/arbor]",)))
+    check(len(sn) == 1 and "footnote" not in sn[0], "13: the same words at two notes and no pin to break the tie: tied to neither (%s)" % sn)
+
+    print("a verified entry needs affirmative pin wording (fourth review)")
+    NOT_JUDGED = ["Pagination unavailable in this edition.", "Page numbers are absent from the HTML copy.",
+                  "No page numbers in the copy fetched.", "Pin cannot be verified.", "The opinion is unpaginated.",
+                  "No star pagination.", "HTML copy has no pages.", "Pagination not available.",
+                  "The slip opinion has no reporter pages, so 105 could not be checked.", "Only the Westlaw headnotes were available.",
+                  "n/a", "See above.", "Pin 105 not confirmed.", "Not verifiable from the copy held; the quote is at 105 in another edition, unverified."]
+    JUDGED_WORDS = ["pin confirmed at 105", "quote sits at 107, cited 105", "Pin 105 verified.", "The quotation appears at page 105.",
+                    "pincite 105 is past the article's last page"]
+    for s in NOT_JUDGED + JUDGED_WORDS:
+        res = arbor("pin-%d" % (abs(hash(s)) % 10 ** 8), verdicts={1: {"pinciteFinding": s}, 2: JUDGED[2], 20: JUDGED[20]})
+        notes = sorted(e["footnote"] for e in res["coverage"]["metadata"].get("verified") or [])
+        want = [1, 2, 20] if s in JUDGED_WORDS else [2, 20]
+        check(notes == want, "13: pin finding %r: %s (%s)" % (s, "an entry" if 1 in want else "no entry", notes))
+
+    print("a pin complaint is resolved by the same evidence in either list (fourth review)")
+    PO = {1: {"verdict": "pincite_off", "pinciteFinding": "quote sits at 107, cited 105"}, 2: {"verdict": "misattributed", "pinciteFinding": "pin confirmed at 106"}, 20: JUDGED[20]}
+    po = arbor("pincite-off", verdicts=PO, lines=())
+    qi = [i for i in po["allItems"] if i["kind"] == "quote" and i.get("verdict") == "pincite_off" and i.get("footnote") == 1]
+    oq = [i for i in po["allItems"] if i["kind"] == "quote" and i.get("footnote") == 2]
+    check(len(oq) == 1 and not any(k in oq[0] for k in ("sourceKey", "pin", "quoteHash")),
+          "13: a quotation finding that is not about the pin (misattributed) carries no pin identity (%s)" % oq)
+    check(len(qi) == 1 and (qi[0].get("sourceKey"), qi[0].get("pin"), qi[0].get("quoteHash"), qi[0].get("footnote"))
+          == (by_note[1]["source"], "105", by_note[1]["quoteHash"], 1),
+          "13: the pincite_off quotation finding carries the source key, pin and hash of its verified entry (%s)" % qi)
+    mi = {"kind": "metadata", "pass": "verify", "sourceKey": by_note[1]["source"], "footnote": 1, "pin": "105",
+          "quoteHash": by_note[1]["quoteHash"], "label": "The harbor quotation is not at 105. [source: https://journal.example/arbor]"}
+    for name, cov, want in (("its pin unverifiable", u["coverage"], "not_rechecked"), ("its pin judged again", a["coverage"], "resolved")):
+        pp, cp = os.path.join(td, "p13.json"), os.path.join(td, "c13.json")
+        json.dump({"items": [qi[0] if qi else {}, mi]}, open(pp, "w"))
+        json.dump({"items": [], "coverage": cov}, open(cp, "w"))
+        pm, prev = findings_diff.load(pp)
+        cm, cur = findings_diff.load(cp)
+        d = findings_diff.diff(prev, cur, pm, cm)
+        check(sorted(i["kind"] for i in d[want]) == ["metadata", "quote"],
+              "13: %s: both pin complaints %s (%s)" % (name, want, {k: [i["kind"] for i in x] for k, x in d.items() if k != "renumbered"}))
+
+    print("the quotation hash keeps punctuation between digits (fourth review)")
+    hash_of = lambda tag, words: {e["footnote"]: e for e in arbor(tag, quotes={1: (words, "105")}, verdicts=JUDGED)["coverage"]["metadata"]["verified"]}[1]["quoteHash"]
+    h15, h1d, h1h = hash_of("h15", "The fee is 1.5 percent."), hash_of("h1d", "The fee is 1–5 percent."), hash_of("h1h", "The fee is 1-5 percent.")
+    check(h15 != h1d, "13: '1.5' and '1–5' are different quotations (%s, %s)" % (h15, h1d))
+    check(h1d == h1h, "13: an en dash and a hyphen between digits are the same (%s, %s)" % (h1d, h1h))
+    check(hash_of("hlist", "See pages 105, 107 of the record.") != hash_of("hrange", "See pages 105–107 of the record."),
+          "13: '105, 107' and '105–107' are different quotations")
+    check(hash_of("hcase", "the fee is 1.5 percent") == h15, "13: case and closing punctuation still do not matter")
+
 print("%d failure(s)" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)
