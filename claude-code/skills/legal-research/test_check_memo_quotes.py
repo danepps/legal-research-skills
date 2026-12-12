@@ -1588,6 +1588,12 @@ for note in ("Avery Cole, *Harbors, Bells, and Tides*, 12 Harbor L. Rev. 100, 10
              "*Harbors, Bells, and Tides*, 12 Harbor L. Rev. 100, 105 (2001).", "Cole, 12 Harbor L. Rev. 100, at 105."):
     out, rows = run_manifest(HQ1 + "[^1]: %s\n" % note, BL, {"a.txt": HOLDS})
     check(ok7(rows.get("n.1", {})), "W1: '%s' takes the article (%s)" % (note[:50], st(rows)))
+# a journal cite no copy gives, with the address of a copy kept by title: the part must name that whole title
+NT = [{"citation": "Harbor Tidal Notice", "url": "https://harbor.example/notice", "file": "n1.txt"}]
+out, rows = run_linked(HQ1 + "[^1]: Correction to Harbor Tidal Notice, 88 Fed. Reg. 7711, 7712 (2023), https://harbor.example/notice.\n", NT, {"n1.txt": HOLDS})
+check(nok(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "W1: the correction's words with the notice's address do not take the notice (%s)" % (st(rows),))
+out, rows = run_linked(HQ1 + "[^1]: Harbor Tidal Notice, 88 Fed. Reg. 7711, 7712 (2023), https://harbor.example/notice.\n", NT, {"n1.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "W1: the notice's own title with its address takes it (%s)" % (st(rows),))
 # an italic run is a title: the author's name in italics is not read as the author
 out, rows = run_linked(HQ1 + "[^1]: *Cole*, 12 Harbor L. Rev. 100, at 105.\n", BL, {"a.txt": HOLDS})
 check(nok(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "W1: '*Cole*' in italics names a title, not the author (%s)" % (st(rows),))
@@ -1709,6 +1715,8 @@ check(r.get("sources") == ["411 F.3d 40"] and r.get("status") == "not_found", "W
 check(out.get("duplicateFootnotes") == ["1"] and "defined more than once" in str(r.get("footnoteWarning") or ""), "W7: the duplicate is flagged (%s, %s)" % (out.get("duplicateFootnotes"), r.get("footnoteWarning")))
 out, rows = run_linked(HQ1 + "[^1]: Fern v. Pines, 411 F.3d 40, 42 (2005).\n\n[^1]: Rill v. Vane, 500 U.S. 80, 82 (2007).\n    More of the second.\n", FR2, {"fern.txt": HOLDS_NOT, "rill.txt": HOLDS})
 check(rows.get("n.1", {}).get("sources") == ["411 F.3d 40"], "W7: also with a blank line and a continuation under the second (%s)" % (st(rows),))
+_, qs = cmq.parse_memo('x "%s."[^1]\n\n[^1]: Fern v. Pines, 411 F.3d 40 (2005).\n[^1]: Rill v. Vane, 500 U.S. 80 (2007).\n    "words of the dropped note" here\n' % HW, {})
+check([q["quote"] for q in qs] == [HW + "."], "W7: the dropped definition's continuation is dropped with it, not read as body text (%s)" % [q["quote"] for q in qs])
 out, rows = run_linked('A "%s."[^A]\n\n[^a]: Rill v. Vane, 500 U.S. 80, 82 (2007).\n' % HW, FR2, {"fern.txt": HOLDS_NOT, "rill.txt": HOLDS})
 check(ok7(rows.get("n.a", {})), "W7: a footnote label matches in any case, as Pandoc reads it (%s)" % (sorted(rows),))
 # B1. The abbreviated brief form (fixed by 7f73e4a; kept here)
@@ -1722,7 +1730,8 @@ for label, before, want in (("after a thematic break", "para\n\n---\n", True), (
                             ("after a closing code fence", "```\ncode\n```\n", True), ("after a table", "| h |\n|---|\n| b |\n", True),
                             ("after a list item's line (its continuation)", "- item\n", False), ("after a block quote's line (its continuation)", "> quote\n", False),
                             ("after a footnote's line (its continuation)", "[^1]: note\n", False), ("after a paragraph's line", "Some words.\n", False),
-                            ("after a list and a blank line", "- item\n\n", True), ("after a code span alone on a line", "`code`\n", False)):
+                            ("after a list and a blank line", "- item\n\n", True), ("after a code span alone on a line", "`code`\n", False),
+                            ("after '===' that follows a blank line (a paragraph)", "para\n\n===\n", False), ("after a pipe line that is not a table", "| not a table\n", False)):
     _, ds = cmq.delink(before + DEF + "\n[a]\n")
     check((ds[:1] == ["https://x.example/a"]) == want, "B2: a definition %s %s (%s)" % (label, "is one" if want else "is not", ds))
 NS2 = [{"citation": "North Harbor Survey", "url": "https://harbor.example/n", "file": "north.txt"}]
@@ -1769,7 +1778,9 @@ ORDINARY = [
     ("article, roman title with commas", ["Avery Cole, Harbors, Bells, and Tides, 12 Harbor L. Rev. 100, 105 (2001)."], 1, [dict(BL[0], file="t.txt")]),
     ("article, a case name in italics inside the title", ["Lena Arbor, *Fern v. Pines* Revisited, 12 Harbor L. Rev. 100, 105 (2001)."], 1,
      [{"citation": "Lena Arbor, Fern v. Pines Revisited, 12 Harbor L. Rev. 100 (2001)", "file": "t.txt"}]),
-    ("article, subtitle",["Lena Arbor, *River Rights: A Reply*, 12 Harbor L. Rev. 100, 105 (2001)."], 1, [{"citation": "Lena Arbor, River Rights: A Reply, 12 Harbor L. Rev. 100 (2001)", "file": "t.txt"}]),
+    ("article, author with Jr.", ["Avery B. Cole, Jr., *Harbors, Bells, and Tides*, 12 Harbor L. Rev. 100, 105 (2001)."], 1,
+     [{"citation": "Avery B. Cole, Jr., Harbors, Bells, and Tides, 12 Harbor L. Rev. 100 (2001)", "file": "t.txt"}]),
+    ("article, subtitle", ["Lena Arbor, *River Rights: A Reply*, 12 Harbor L. Rev. 100, 105 (2001)."], 1, [{"citation": "Lena Arbor, River Rights: A Reply, 12 Harbor L. Rev. 100 (2001)", "file": "t.txt"}]),
     ("article, held by title only", ["Lena Arbor, *River Rights*, 12 Harbor L. Rev. 100, 105 (2001)."], 1, [{"citation": "River Rights, 12 Harbor L. Rev. 100 (2001)", "file": "t.txt"}]),
     ("article, address after it", ["Lena Arbor, *River Rights*, 12 Harbor L. Rev. 100, 105 (2001), https://harbor.example/arbor."], 1, [dict(ARB_E, url="https://harbor.example/arbor")]),
     ("article, short form by author", ["Lena Arbor, *River Rights*, 12 Harbor L. Rev. 100, 105 (2001).", "Arbor, 12 Harbor L. Rev. 100, at 106."], 2, [ARB_E]),

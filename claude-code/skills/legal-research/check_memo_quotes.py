@@ -63,7 +63,11 @@ not tell apart, or whose address names a copy the words exclude; a named short f
 no single full cite, or whose page falls outside that case; a filed paper whose title (with its
 exhibit and docket entry), case cites, caption or date differs from every kept copy's; an Id.
 whose antecedent note cites its case only in a parenthetical; a cite that stands only in a kept
-copy's subsequent history.
+copy's subsequent history, or after any words other than a parallel cite's pin; (fourth review) a
+title, in roman type or italics, that is not the kept copy's whole title; an address two kept copies
+share, unless the note names one's whole title; a paper filed in a case ('Appellee's Brief in
+Fern v. Pines') that the run kept no copy of. Of two definitions of one footnote label the first,
+the one a reader sees, is used, and the duplicate is reported (duplicateFootnotes).
 
 Stdlib only; needs pdftotext for PDFs. Uses fetch_page.py and cl_case_tools.py from this folder
 and ../cite-check/scripts/verify_quotes.py.
@@ -301,7 +305,7 @@ def title_words(s):
 # an author or the title's start gives two readings: with it and without it. A sub-run of the
 # title is never a reading. An italic run that ends the words (save a pin) is the title alone.
 _NAME_WORD = r"(?:[A-Z][\w'’\-]*\.?|(?:de|van|von|der|den|la|le|du|da|di|del|y|bin|ibn)(?=\s+[A-Z]))"
-_PERSON = re.compile(r"\s*%s(?:\s+%s)+(?:\s+et\s+al\.?)?\s*$" % (_NAME_WORD, _NAME_WORD))
+_PERSON = re.compile(r"\s*%s(?:\s+%s)+(?:,?\s+(?:Jr|Sr|II|III|IV)\.?)?(?:\s+et\s+al\.?)?\s*$" % (_NAME_WORD, _NAME_WORD))
 _JOINED = re.compile(r"\s*%s(?:\s+%s)*(?:\s*,?\s+(?:&|and)\s+%s(?:\s+%s)*)+\s*$" % ((_NAME_WORD,) * 4))
 _NAME_SUFFIX = re.compile(r"\s*(?:Jr|Sr|II|III|IV)\.?\s*$")
 _ITALIC_RUN = re.compile(r"(?<![*\w])\*([^*]+)\*(?![*\w])|(?<![_\w])_([^_]+)_(?![_\w])")
