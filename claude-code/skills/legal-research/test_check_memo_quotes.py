@@ -1435,5 +1435,136 @@ check(ok7(rows.get("n.1", {})), "7: the scheme and host compare in any case (%s)
 check(cmq.norm_url("HTTPS://Harbor.Example/A/B?Q=1.") == "https://harbor.example/A/B?Q=1" and cmq.norm_url("www.Example.org/P/") == "www.example.org/P",
       "7: norm_url lowercases the scheme and host only")
 
+print("Filed papers: an abbreviated title is its spelled-out words; 'the' does not count")
+FT = lambda title, tail="at 3, Gamma v. Delta, 603 U.S. 593 (2024) (No. 23-939)": cmq.filed_ident("%s %s" % (title, tail))
+for a, b in (("Br. for Resp't", "Brief for Respondent"), ("Brief for the Respondent", "Brief for Respondent"), ("Br. for the Resp't", "Brief for Respondent"),
+             ("Br. for Resp.", "Brief for Respondent"), ("Br. for Pet.", "Brief for Petitioner"), ("Reply Br. for Pet'r", "Reply Brief for the Petitioner"),
+             ("Br. for Resp'ts in Opp'n", "Brief for the Respondents in Opposition"), ("Pet. for Writ of Cert.", "Petition for Writ of Certiorari"),
+             ("Pet. for Reh'g", "Petition for Rehearing"), ("Br. for U.S. as Amicus Curiae", "Brief for the United States as Amicus Curiae"),
+             ("Gov't's Br.", "Government's Brief"), ("Tr. of Oral Arg.", "Transcript of Oral Argument"), ("Suppl. Br. for Pet'r", "Supplemental Brief for Petitioner"),
+             ("Mem. in Supp. of Defs.' Mot. to Dismiss", "Memorandum in Support of Defendants' Motion to Dismiss"),
+             ("Pl.'s Opp'n to Mot. for Summ. J.", "Plaintiff's Opposition to Motion for Summary Judgment"), ("Resp. to Mot. for Prelim. Inj.", "Response to Motion for Preliminary Injunction"),
+             ("Aplt. Br.", "Appellant Brief"), ("Aplee. Br.", "Appellee Brief"), ("Decl. of Vale", "Declaration of Vale"), ("Ex. 5 to Aff. of Vale", "Exhibit 5 to Affidavit of Vale"),
+             ("J.A.", "Joint Appendix"), ("Pet. App.", "Petition Appendix")):
+    check(FT(a) == FT(b) and FT(b) == FT(a), "same paper: '%s' and '%s' (%s)" % (a, b, FT(a)[0]))
+# the pairs that stay different: the other party, a reply, a memorandum in support of the motion,
+# a supplemental brief, another amicus or party; and an abbreviation that stands for two words
+# ("Supp.", "Op.", "Resp." alone, "App.", "Cert. of") is left as written and so matches neither
+for a, b in (("Br. for Pet'r", "Brief for Respondent"), ("Br. for Pet.", "Br. for Resp."), ("Br. for Appellant", "Brief for Appellee"), ("Aplt. Br.", "Aplee. Br."),
+             ("Br. for Resp't", "Reply Brief for Respondent"), ("Reply Br. for Resp't", "Brief for Respondent"),
+             ("Mot. to Dismiss", "Mem. in Supp. of Mot. to Dismiss"), ("Mem. in Supp. of Mot. to Dismiss", "Memorandum in Opposition to Motion to Dismiss"),
+             ("Br. for Resp't", "Supplemental Brief for Respondent"), ("Supp. Br. for Resp't", "Supplemental Brief for Respondent"), ("Supp. Br. for Resp't", "Support Brief for Respondent"),
+             ("Op. Br.", "Opening Brief"), ("Op. Br.", "Opinion Brief"), ("Resp. Br.", "Response Brief"), ("Resp. Br.", "Respondent Brief"),
+             ("App. Br.", "Appellant Brief"), ("App. Br.", "Appellee Brief"), ("Pet. for Reh'g", "Br. for Pet."), ("Cert. of Serv.", "Certiorari of Service"),
+             ("Br. of Cato Inst. as Amicus Curiae", "Br. of Rho Found. as Amicus Curiae"), ("Br. for Def. Rho", "Brief for Defendant Sigma"),
+             ("Ex. 5 to Decl. of Vale", "Exhibit 6 to Declaration of Vale"), ("Pl.'s Br.", "Defendant's Brief")):
+    check(FT(a)[0] != FT(b)[0], "different papers: '%s' and '%s' (%s / %s)" % (a, b, FT(a)[0], FT(b)[0]))
+# the rest of what identifies a paper is unchanged: the docket, the caption, the cites, the date
+check(not cmq._same_when(FT("Br. for Resp't", "at 5, Gamma v. Delta (No. 18-500)")[2], FT("Brief for Respondent", "at 12, Gamma v. Delta (No. 23-939)")[2])
+      and FT("Br. for Resp't")[1:] == FT("Brief for Respondent")[1:] and FT("Br. for Resp't", "at 3, Rho v. Sigma, 603 U.S. 593 (2024)")[3] == "rho v sigma",
+      "the docket, cites and caption of an abbreviated title are read as before")
+check(cmq.filed_ident("Doc. 45, Alder v. Birch, No. 22-66")[0] == "dkt45" and cmq.filed_ident("Dkt. 46, Alder v. Birch, No. 22-66")[0] == "dkt46", "docket entries are read as before")
+# nothing but a filed paper's title is read this way: an article's title words are as written
+check(cmq.title_words("Avery Cole, The Br. for the Resp't") == frozenset({"avery", "cole", "the", "br", "for", "resp", "t"}), "an ordinary source's title words are as before")
+# whole memos: the abbreviated note takes the spelled-out copy, and the reverse
+out, rows = run_manifest('The respondent argued "the invented rule reaches every federal officer without exception"[^1] Then "reaches every federal officer"[^2]\n\n'
+                         "[^1]: Br. for Resp't at 14, *Gamma v. Delta*, 603 U.S. 593 (2024) (No. 23-939).\n"
+                         "[^2]: Brief for the Respondent at 15, *Gamma v. Delta*, 603 U.S. 593 (2024) (No. 23-939).\n", BRIEF_ENT, {"brief.txt": BRIEF_TEXT})
+for n in ("n.1", "n.2"):
+    check(rows.get(n, {}).get("status") == "verbatim" and "Brief for Respondent" in (rows[n].get("checkedAgainst") or ""),
+          "%s: 'Br. for Resp't' and 'Brief for the Respondent' take the run's 'Brief for Respondent' (%s, %s)" % (n, rows.get(n, {}).get("status"), rows.get(n, {}).get("sources")))
+out, rows = run_manifest('The respondent argued "the invented rule reaches every federal officer without exception"[^1]\n\n'
+                         "[^1]: Brief for Respondent at 14, *Gamma v. Delta*, 603 U.S. 593 (2024) (No. 23-939).\n",
+                         [dict(BRIEF_ENT[0], citation="Br. for Resp't at 12, Gamma v. Delta, 603 U.S. 593 (2024) (No. 23-939)")], {"brief.txt": BRIEF_TEXT})
+check(rows.get("n.1", {}).get("status") == "verbatim" and "Br. for Resp't" in (rows["n.1"].get("checkedAgainst") or ""),
+      "'Brief for Respondent' takes the run's 'Br. for Resp't' (%s, %s)" % (rows.get("n.1", {}).get("status"), rows.get("n.1", {}).get("sources")))
+# two kept briefs: the abbreviated petitioner's note takes the petitioner's; a reply, a 'Supp.' brief
+# and the respondent's words under the petitioner's note are never verbatim against the respondent's
+PR = [{"citation": "Brief for Petitioner, Gamma v. Delta, 603 U.S. 593 (2024) (No. 23-939)", "file": "pet.txt"},
+      {"citation": "Brief for Respondent, Gamma v. Delta, 603 U.S. 593 (2024) (No. 23-939)", "file": "resp.txt"},
+      {"citation": "Gamma v. Delta, 603 U.S. 593 (2024)", "file": "case.txt"}]
+PR_TX = {"pet.txt": "Petitioner's brief. We say the petitioner alone wrote these invented words." + FILLER, "resp.txt": BRIEF_TEXT, "case.txt": BRIEF_TEXT}
+out, rows = run_manifest('A "the petitioner alone wrote these invented words"[^1] B "reaches every federal officer without exception"[^2] '
+                         'C "the invented rule reaches every federal officer"[^3] D "every federal officer without exception"[^4]\n\n'
+                         "[^1]: Br. for Pet'r at 4, *Gamma v. Delta*, 603 U.S. 593 (2024) (No. 23-939).\n"
+                         "[^2]: Reply Br. for Resp't at 3, *Gamma v. Delta*, 603 U.S. 593 (2024) (No. 23-939).\n"
+                         "[^3]: Supp. Br. for Resp't at 3, *Gamma v. Delta*, 603 U.S. 593 (2024) (No. 23-939).\n"
+                         "[^4]: Br. for Pet'r at 5, *Gamma v. Delta*, 603 U.S. 593 (2024) (No. 23-939).\n", PR, PR_TX)
+check(rows.get("n.1", {}).get("status") == "verbatim" and "Brief for Petitioner" in (rows["n.1"].get("checkedAgainst") or ""),
+      "'Br. for Pet'r' takes the petitioner's brief of the two (%s, %s)" % (rows.get("n.1", {}).get("status"), rows.get("n.1", {}).get("sources")))
+for n, what in (("n.2", "a reply brief"), ("n.3", "a 'Supp.' brief")):
+    check(not rows.get(n, {}).get("sources") and rows.get(n, {}).get("status") != "verbatim",
+          "%s the run did not keep: no source, never the respondent's brief or the case (%s, %s)" % (what, rows.get(n, {}).get("status"), rows.get(n, {}).get("sources")))
+check(rows.get("n.4", {}).get("status") != "verbatim" and "Brief for Respondent" not in (rows.get("n.4", {}).get("checkedAgainst") or ""),
+      "the respondent's words under 'Br. for Pet'r' are not confirmed against the respondent's brief (%s, %s)" % (rows.get("n.4", {}).get("status"), rows.get("n.4", {}).get("sources")))
+
+print("Filed papers: a certiorari petition's names, an amended complaint, a signal before the title")
+# a certiorari petition by its short and long names is one paper; "Cert." is certiorari only there
+for a, b in (("Pet. for Cert.", "Petition for a Writ of Certiorari"), ("Pet. for Writ of Cert.", "Petition for a Writ of Certiorari"),
+             ("Pet. for Cert.", "Petition for Writ of Certiorari"), ("Petition for Certiorari", "Petition for a Writ of Certiorari"),
+             ("Pet. for a Writ of Cert.", "Petition for Writ of Certiorari"), ("Cert. Pet.", "Certiorari Petition"),
+             ("Br. in Opp'n to Pet. for Cert.", "Brief in Opposition to Petition for a Writ of Certiorari"),
+             ("Am. Compl.", "Amended Complaint"), ("First Am. Compl.", "First Amended Complaint"), ("Pl.'s Am. Compl.", "Plaintiff's Amended Complaint"),
+             ("Am. Complaint", "Amended Complaint"),
+             # each other entry of the table, read where it stands alone
+             ("Mem. Op.", "Memorandum Opinion"), ("Br. for Att'y Gen.", "Brief for the Attorney General"), ("Decl. of Att'y Rho", "Declaration of Attorney Rho"),
+             ("Tr. of Hr'g", "Transcript of Hearing"), ("Appl. for Stay", "Application for Stay"), ("Mot. for Summ. Adjudication", "Motion for Summary Adjudication"),
+             ("Dep. of Vale", "Deposition of Vale"), ("Answer to Interrog.", "Answer to Interrogatory"), ("Req. for Judicial Notice", "Request for Judicial Notice"),
+             ("Stip. of Dismissal", "Stipulation of Dismissal"), ("Br. of Rho & Sigma", "Brief of Rho and Sigma")):
+    check(FT(a) == FT(b) and FT(b) == FT(a), "same paper: '%s' and '%s' (%s)" % (a, b, FT(a)[0]))
+# papers that differ in a word the table reads stay different; an ambiguous abbreviation is not read
+for a, b in (("Mot. to Dismiss", "Mot. for Summ. J."), ("Motion to Dismiss", "Motion for Summary Judgment"), ("Mot. to Dismiss", "Motion for Summary Judgment"),
+             ("Reply Br.", "Br."), ("Reply Brief for Petitioner", "Br. for Pet'r"), ("Opening Br.", "Reply Br."),
+             ("Pl.'s Mot. for Summ. J.", "Def.'s Mot. for Summ. J."), ("Pl.'s Br.", "Pls.' Br."), ("Def.'s Br.", "Defs.' Br."),
+             ("Am. Compl.", "Compl."), ("Am. Compl.", "Complaint"), ("Amended Complaint", "Compl."), ("Am. Compl.", "Second Am. Compl."), ("First Am. Compl.", "Second Amended Complaint"),
+             ("Opp'n to Mot. to Dismiss", "Mot. to Dismiss"), ("Pl.'s Opp'n to Def.'s Mot. for Summ. J.", "Def.'s Mot. for Summ. J."),
+             ("Pet. for Writ of Cert.", "Cross-Pet. for Writ of Cert."), ("Pet. for Cert.", "Br. in Opp'n to Pet. for Cert."), ("Pet. for Cert.", "Reply to Br. in Opp'n"),
+             ("Pet. for Cert.", "Petition for Certification"), ("Pet. for Cert.", "Pet. for Writ of Mandamus"), ("Pet. for Writ of Cert.", "Pet. for Reh'g"),
+             ("Pet. for Cert.", "Petition for Writ of Certiorari Before Judgment"),
+             ("Mot. for Class Cert.", "Motion for Class Certiorari"), ("Mot. for Class Cert.", "Motion for Class Certification"), ("Cert. of Serv.", "Certificate of Service"),
+             ("Am. Br.", "Amended Brief"), ("Am. Pet.", "Amended Petition"), ("Br. of Am. Ass'n", "Brief of Amended Ass'n"), ("Br. of Am. Ass'n", "Brief of Amicus Ass'n"),
+             ("Petition for a Writ", "Petition for Writ"), ("Br. for Petitioner", "Br. for Petitioners"),
+             # "for Pet." and "for Resp." after a word other than a brief's may be the paper, not the party
+             ("Mot. for Extension of Time for Resp.", "Motion for Extension of Time for Respondent"),
+             ("Mot. for Extension of Time for Pet.", "Motion for Extension of Time for Petitioner")):
+    check(FT(a)[0] != FT(b)[0], "different papers: '%s' and '%s' (%s / %s)" % (a, b, FT(a)[0], FT(b)[0]))
+# a pattern reads a whole abbreviation, never one inside a longer word
+check(cmq._filed_title("Decl. of Debr. Camot. Str. Hopp. Dept. Kopet. Reamot. Plt.") == "declaration of debr camot str hopp dept kopet reamot plt",
+      "no abbreviation is read inside a longer word (%s)" % cmq._filed_title("Decl. of Debr. Camot. Str. Hopp. Dept. Kopet. Reamot. Plt."))
+check(cmq._filed_title("Exhibit 5 to Plaintiff's Motion") == "exhibit 5 to plaintiff s motion" and cmq._filed_title("Amended Complaint") == "amended complaint",
+      "a word already spelled out is as written")
+# the a8d1b2a rules hold with abbreviations: a title naming its case after "in", a written date, docket numbers
+check(FT("Br. of Aplee. in Fern v. Pines", ", 411 F.3d 40 (2005)")[0] == "brief of appellee" and FT("Br. of Aplee. in Fern v. Pines", ", 411 F.3d 40 (2005)")[3] == "fern v pines"
+      and cmq.is_filed("Br. of Aplee. in Fern v. Pines, 411 F.3d 40 (2005)"), "'Br. of Aplee. in Fern v. Pines': title before 'in', caption after")
+check(cmq.filed_ident("Letter dated May 19, 2023, Fern v. Pines, No. 22-8 (D. Me. 2023)")[0] != cmq.filed_ident("Letter dated May 3, 2023, Fern v. Pines, No. 22-8 (D. Me. 2023)")[0],
+      "two letters on different written dates stay different")
+check(cmq.filed_ident("Pet. for Cert., Fern v. Pines, No. 23-9")[4] != cmq.filed_ident("Petition for a Writ of Certiorari, Fern v. Pines, No. 22-1")[4],
+      "a certiorari petition's docket number is still read")
+CP = [{"citation": "Petition for a Writ of Certiorari, Fern v. Pines, No. 22-1 (U.S. filed Jan. 3, 2023)", "file": "cp.txt"}]
+out, rows = run_manifest(HQ1 + "[^1]: Pet. for Cert. at 4, *Fern v. Pines*, No. 22-1 (U.S. filed Jan. 3, 2023).\n", CP, {"cp.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "'Pet. for Cert.' takes the run's 'Petition for a Writ of Certiorari' (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Pet. for Cert. at 4, *Fern v. Pines*, No. 23-9 (U.S. filed Jan. 3, 2023).\n", CP, {"cp.txt": HOLDS})
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "but not the petition in another docket (%s)" % (st(rows),))
+AC = [{"citation": "Amended Complaint, Fern v. Pines, No. 1:22-cv-8 (D. Me. 2022)", "file": "ac.txt"}]
+out, rows = run_manifest(HQ1 + "[^1]: Am. Compl. ¶ 12, *Fern v. Pines*, No. 1:22-cv-8 (D. Me. 2022).\n", AC, {"ac.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "'Am. Compl.' takes the run's 'Amended Complaint' (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Compl. ¶ 12, *Fern v. Pines*, No. 1:22-cv-8 (D. Me. 2022).\n", AC, {"ac.txt": HOLDS})
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "'Compl.' does not take the amended complaint (%s)" % (st(rows),))
+# a signal before a filed paper's title, italic or not, with its comma, is not part of the title
+for lead in ("*See* Br. for Resp't", "*See, e.g.*, Br. for Resp't", "*See generally* Br. for Resp't", "*See also* Brief for the Respondent",
+             "*But see* Br. for Resp.", "*Cf.* Br. for Resp't", "*E.g.*, Brief for Respondent", "See, e.g., Brief for Respondent", "*But see, e.g.*, Br. for Resp't"):
+    out, rows = run_manifest('A "reaches every federal officer without exception"[^1]\n\n[^1]: %s at 14, *Gamma v. Delta*, 603 U.S. 593 (2024) (No. 23-939).\n' % lead,
+                             BRIEF_ENT, {"brief.txt": BRIEF_TEXT})
+    check(ok7(rows.get("n.1", {})) and "Brief for Respondent" in (rows["n.1"].get("checkedAgainst") or ""), "'%s ...' takes the run's brief (%s)" % (lead, st(rows)))
+# and with only the case's opinion kept, the brief cited after a signal is never checked against it
+for lead in ("*See, e.g.*, Br. for Resp't", "*See generally* Brief for Respondent"):
+    out, rows = run_manifest('A "reaches every federal officer without exception"[^1]\n\n[^1]: %s at 14, *Gamma v. Delta*, 603 U.S. 593 (2024) (No. 23-939).\n' % lead,
+                             [{"citation": "Gamma v. Delta, 603 U.S. 593 (2024)", "file": "case.txt"}], {"case.txt": BRIEF_TEXT})
+    check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "'%s ...' with only the opinion kept: no source (%s)" % (lead, st(rows)))
+# a title whose first word merely looks like a signal keeps it: "Generally Applicable Order" is not "Applicable Order"
+out, rows = run_manifest(HQ1 + "[^1]: Generally Applicable Order at 3, *Fern v. Pines*, No. 22-1 (D. Me. 2023).\n",
+                         [{"citation": "Applicable Order, Fern v. Pines, No. 22-1 (D. Me. 2023)", "file": "ao.txt"}], {"ao.txt": HOLDS})
+check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "a title's own first word 'Generally' is kept: no source (%s)" % (st(rows),))
+
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

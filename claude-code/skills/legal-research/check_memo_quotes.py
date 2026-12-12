@@ -425,13 +425,59 @@ def is_filed(citation):
     return case_after
 
 
+# The abbreviations of the document words and party designations in a filed paper's title (Bluebook
+# table BT1, and a few of common practice: "Suppl.", "Memo.", "Opp.", the Tenth Circuit's "Aplt."
+# and "Aplee."), read as the words they stand for, so that "Br. for Resp't" and "Brief for
+# Respondent" are one title. An abbreviation that stands for two words a title can hold is read
+# only where its neighbours settle which: "Br. for Pet." is a brief for the petitioner and "Pet.
+# for" a petition; "Br. for Resp." a brief for the respondent and "Resp. to" or "Resp. in" a
+# response; "in Supp. of" support; "Summ. J." summary judgment; "J.A." the joint appendix; "Pet.
+# App." the petition appendix; "Mem. Op." a memorandum opinion; "Am. Compl." an amended complaint;
+# "Cert." certiorari only in a petition's name ("Pet. for Cert.", "Pet. for Writ of Cert.", "Cert. Pet."),
+# not in "Cert. of Service" or "Mot. for Class Cert.". Elsewhere it is left as written and so
+# matches only itself: "Supp." (supplemental or support), "Op." (opinion or opening), "App."
+# (appendix, appeal or appellant), "J." (judgment, judge or justice), "Am." (amended, American or
+# amicus), "Rep." (report or representative), "Cert." (certiorari, certificate or certification).
+# "for Pet." and "for Resp." after any other word ("Mot. for Extension of Time for Resp.") may be
+# the petition or response as well as the party, and are left as written. An abbreviation lost is a
+# check lost; one read wrongly could make two papers one. Every pattern but "&" begins on a word
+# boundary and ends on its own period, an apostrophe form's last letter or a word boundary, so no
+# abbreviation is read inside a longer word.
+_PET_FOR = r"(?:Pet\.|Petition)\s+for\s+(?:an?\s+)?(?:Writ\s+of\s+)?"
+FILED_ABBREV = [(re.compile(p, re.I), w) for p, w in (
+    (r"\bSumm\.\s?J\.", "summary judgment"), (r"\bJ\.\s?A\.", "joint appendix"), (r"\bPet\.\s+App\.", "petition appendix"),
+    (r"\bMem\.\s+Op\.", "memorandum opinion"), (r"\bAtt['’]y\s+Gen\.", "attorney general"),
+    (r"\b(" + _PET_FOR + r")Cert\.", r"\1certiorari"),
+    (r"\b(?:Cert\.|Certiorari)\s+(?:Pet\.|Petition\b)", "certiorari petition"), (r"\bAm\.(?=\s+(?:Compl\.|Complaint\b))", "amended"),
+    (r"\b((?:Br\.|Brief)\s+for\s+(?:the\s+)?)Pet\.(?!\s+for\b)", r"\1petitioner"), (r"\bPet\.(?=\s+for\b)", "petition"),
+    (r"\b((?:Br\.|Brief)\s+for\s+(?:the\s+)?)Resp\.", r"\1respondent"), (r"\bResp\.(?=\s+(?:to|in)\b)", "response"),
+    (r"\bin\s+Supp\.(?=\s+of\b)", "in support"),
+    (r"\bPet['’]r(s?)\b", r"petitioner\1"), (r"\bResp['’]t(s?)\b", r"respondent\1"), (r"\bPl(s?)\.", r"plaintiff\1"),
+    (r"\bDef(s?)\.", r"defendant\1"), (r"\bAplt\.", "appellant"), (r"\bAplee\.", "appellee"), (r"\bGov['’]t\b", "government"),
+    (r"\bAtt['’]y\b", "attorney"), (r"\bU\.\s?S\.", "united states"), (r"\bBr\.", "brief"), (r"\bMot\.", "motion"), (r"\bMemo?\.", "memorandum"),
+    (r"\bDecl\.", "declaration"), (r"\bAff\.", "affidavit"), (r"\bCompl\.", "complaint"), (r"\bOpp(?:['’]n\b|\.)", "opposition"),
+    (r"\bTr\.", "transcript"), (r"\bHr['’]g\b", "hearing"), (r"\bReh['’]g\b", "rehearing"), (r"\bArg\.", "argument"),
+    (r"\bAppl\.", "application"), (r"\bSuppl\.", "supplemental"), (r"\bSumm\.", "summary"),
+    (r"\bPrelim\.", "preliminary"), (r"\bInj\.", "injunction"), (r"\bEx\.", "exhibit"), (r"\bDep\.", "deposition"),
+    (r"\bInterrog\.", "interrogatory"), (r"\bReq\.", "request"), (r"\bStip\.", "stipulation"), (r"&", " and "))]
+# A petition for certiorari by any of its names, once read as words: "Petition for Certiorari",
+# "Petition for Writ of Certiorari" and "Petition for a Writ of Certiorari" are one paper (a
+# petition's "a" is dropped here only; elsewhere "a" and "an" are words of the title).
+CERT_PETITION = re.compile(r"\bpetition for (?:an? )?(?:writ of )?certiorari\b")
+
+
 def _filed_title(first):
     """A filed document's title without its pin, digits kept: "exhibit 5 to declaration of rho",
     "dkt 45", "brief for respondent". A number after "No.", "Exhibit" or a docket-entry word ("Dkt.
-    45", "ECF 45", "D.E. 45", "Doc. 45") names the paper, with a pin or without one."""
+    45", "ECF 45", "D.E. 45", "Doc. 45") names the paper, with a pin or without one. An abbreviation
+    is read as its words (FILED_ABBREV), "the" is dropped, and a certiorari petition has one name
+    (CERT_PETITION): "Br. for the Resp't" is "brief for respondent"."""
     first = DOCKET_TOKEN.sub(lambda m: " dkt%s " % m.group(1), first)
     t = re.sub(r"\bat\s+\*?\d.*$|¶.*$|(?<!No\.)(?<!Nos\.)(?<!Exhibit)(?<!Ex\.)\s\d+(?::\d+)?[a-z]?\s*$", "", first)
-    return " ".join(re.findall(r"[a-z0-9]+", t.lower()))
+    for pattern, words in FILED_ABBREV:
+        t = pattern.sub(words, t)
+    t = " ".join(w for w in re.findall(r"[a-z0-9]+", t.lower()) if w != "the")
+    return CERT_PETITION.sub("petition for writ of certiorari", t)
 
 
 def _caption(rest):
@@ -977,7 +1023,12 @@ def parse_memo(text, by_url=None):
                         owned[k].append(u)
         return owned
 
-    unsigned = lambda s: re.sub(r"^\W*(?:(?:see|also|cf\.?|but|accord|compare|contra|e\.g\.,?)\s+)*", "", " ".join(re.sub(r"[*_]", "", P(s)).split()), flags=re.I)
+    # The signals before a cite, italic or not, each with the comma that may follow it ("See, e.g.,",
+    # "But see, e.g.,") and "See generally" (2026-12-11: "See, e.g., Br. for Resp't at 14, Gamma v.
+    # Delta" had been read as the case and checked against its opinion). "Generally" alone is a
+    # title's word.
+    unsigned = lambda s: re.sub(r"^\W*(?:(?:see(?:\s+generally)?|also|cf\.?|but|accord|compare|contra|e\.g\.)(?:,\s*|\s+))*", "",
+                                " ".join(re.sub(r"[*_]", "", P(s)).split()), flags=re.I)
     # A note part as a filed document's citation is read: unsigned, and without any address after
     # it (a bare one, or one in angle brackets), which is not part of the document's title or case
     # (1.6.44 merge: with the address, a document identified by the words after its title missed its
