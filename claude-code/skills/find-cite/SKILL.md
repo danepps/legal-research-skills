@@ -133,13 +133,24 @@ chosen, and the counts. It comes early in the result, so the completion notice c
 
 **Links.** Every cite has a `Source:` line under its citation; the citation line itself carries
 no link, so it pastes cleanly into a draft. Code, not a model, picks the link: the address of the
-text the run read, else the record page that confirmed the citation, else `https://doi.org/` and
-the DOI from the record, else the address the search returned. That last is used only when the
-citation verified and the citation searched are the same string after trivial normalising (letter
-case, white space, Markdown emphasis marks, typographic quotation marks and dashes, one final
-period); nothing is dropped, so another parenthetical, date, subsection, volume, edition or author
-gives no link (`other_citation`), even when it is the same work written another way. A book is the
-one exception: when the strings differ, the address is still used if the searched citation reads
+text the run read, else the record page that confirmed the citation, else the one address the
+checking agent wrote in the citation itself (two different ones there give none), else
+`https://doi.org/` and the DOI from the record, else the address the search returned. That last
+is used only when the citation verified and the citation searched are the same string after
+trivial normalising (letter case, white space, Markdown emphasis marks, typographic quotation
+marks and dashes, one final period); an `*` or `_` inside a word, as in `AB_12`, is a literal
+character, not emphasis. The citation verified is compared as the checking agent wrote it: if
+cleaning took anything out of it (an address, a tag, link syntax, an escape), only that same
+string, as written, matches. Nothing is dropped, so another parenthetical, date, subsection,
+volume, edition or author gives no link (`other_citation`), even when it is the same work written
+another way. An article or note may differ in one way only: the journal's name spelled out on one
+side and abbreviated on the other, with authors, title, volume, first page and year the same
+string, and the names agreeing word for word (each the same, or one a standard abbreviation of
+the other from a fixed table: `L.` Law, `Rev.` Review, `J.` Journal, `U.`/`Univ.` University,
+`Int'l`, `Const.`, `Crim.`, `Pol'y`, `Q.` and the like; 'of', 'the', 'and', '&', 'on', 'for' and
+'in' set aside). The Source line then says the match was 'with the journal name abbreviated on
+one side'. A book is the
+other exception: when the strings differ, the address is still used if the searched citation reads
 as authors, then the verified title whole (subtitle included; punctuation, accents and `&` for
 'and' ignored), then one closing parenthetical holding exactly one year, the verified one. The
 rest of that parenthetical (publisher, edition, editors, translators) is not compared. The
@@ -152,7 +163,10 @@ after the date. The Source line then says the address was 'matched by authors, t
 Every other kind keeps the exact rule. The address
 is checked as a browser would resolve it: HTML character references (`&amp;`) are decoded once,
 the platform's URL parser removes dot segments (`/x/../api` is `/api`), and that normalised
-address is the one checked and printed. It is a link only if it is an http
+address is the one checked and printed; the API and search-page checks read its path with
+percent-escapes of letters, digits and `-._~` decoded and its query keys decoded (`/%61pi`,
+`&%71=`). A DOI with a dot segment, an encoded one included, or whose resolved address no longer
+begins with its prefix, is refused. It is a link only if it is an http
 or https address whose host name is plain ASCII, with no user name, password, white space or
 control character, a port (if any) from 1 to 65535, and is not a local file, CourtListener's API or a page of search results;
 other characters outside ASCII are percent-encoded, as the app does for a ChatGPT packet, and `&`
@@ -164,14 +178,21 @@ that the entry prints (citation fields, parenthetical, fit, basis, treatment, ga
 classifier's reason) is put on one line, and what a Markdown reader would make a link is dealt
 with until none is left: an address with a scheme, a `www.` address or an email address is
 replaced by `(address removed)` (in a citation field it goes without one), and only the address
-goes: it ends at white space or at a character no address holds, such as a dash, so the words
-after it stay. A real HTML tag (a known element name, attributes with values, a closing `>`) is
-taken out; any other `<` or `>`, as in 'x<y/2 and z>10', is escaped and kept. A Markdown link to
-an address keeps its words; other link syntax is made inert with one space. Nothing else is
+goes: it ends at white space, at a character no address holds, such as a dash, or at an ASCII
+double hyphen after its host, so the words after it stay. A real HTML tag (a known element name,
+attributes with values, a closing `>`) is taken out; any other `<` or `>`, as in 'x<y/2 and
+z>10', is escaped and kept. A Markdown link to an address keeps its words; a destination is one
+run of characters, so a parenthesis holding words and spaces is not one, and only the address
+in it goes. Other link syntax is made inert with one space. Nothing else is
 deleted: a bare host name such as `archive.example/folio` is left as text, since neither
 GitHub-style readers nor the app link it, and legal text like 'N.D.Cal/D.Mass' is kept. Each
-pattern reads a bounded distance (an address or attribute value 2,048 characters, a tag 32
-attributes), so the work is linear in the text's length. A pincite is printed only if it is a page reference; a pincite read from a quotation
+pattern reads a bounded distance (an address 2,048 characters after its scheme and `://`, its
+`//`, `www.`, a named scheme's `:` or an email's `@`, whose domain is also at most 32 labels; an
+attribute value 2,048 characters, a tag 32 attributes), so the work is linear in the text's
+length. In the parenthetical, fit, basis, treatment and shortfall, a sentence citing another
+authority by reporter citation is dropped, since only verified citations reach the entry; a
+sentence giving the source's own citation is kept unless it is that citation and nothing more.
+A pincite is printed only if it is a page reference; a pincite read from a quotation
 receipt is a single page, since the run holds no last page for the work. So the only links in
 `entry` are on the Source and Record lines. The `Checked:` line
 says how many cites carry a link, and `counts` has `linked` and `unlinked`.
@@ -200,7 +221,7 @@ A host program reads the same result from the workflow's output file: `entry` to
 its own heading, and `cites` (ordered best first; each with `kind`, `citation`, `pincite`,
 `url` (the chosen link's address, or empty), `link` {`kind`: text | record | doi | search | none,
 `url`, `host`, `recordUrl`, `recordHost`, `reason` (why there is no link: none_returned,
-not_web_address, search_page, unopened_text or other_citation; empty when there is a link), `refused` (each address field that failed the check and why, without the address)},
+not_web_address, search_page, unopened_text, other_citation or two_addresses; empty when there is a link), `refused` (each address field that failed the check and why, without the address)},
 `support` {`type`: quotation | paraphrase, `text`}, `paraphrase`, `quotationCheck`, `fit`,
 `supports`, `verification` {`level`: verified | partial, `basis`}, `treatment`, `studentNote`,
 `signal`, `opinionPart`) to show as a list.

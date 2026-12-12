@@ -172,8 +172,10 @@ const citeKey = (s) => {
 // matches, because what a pass leaves can join into a new address ('https www.a.example ://x'
 // loses its middle and closes up). What still matches after the limit is dropped whole.
 // Every pattern looks a bounded distance ahead, so no input costs more than linear time: an
-// address, a link's destination or an attribute value 2,048 characters, a link's words 256, a
-// scheme 32, an email's local part 64, a host label 63, a tag 32 attributes.
+// address is read for at most 2,048 characters after what marks it (a scheme and '://', a bare
+// '://', '//', 'www.', a named scheme's ':', an email's '@', whose domain is also at most 32
+// labels; Codex review 4); a link's destination or an attribute value 2,048 characters, a link's
+// words 256, a scheme 32, an email's local part 64, a host label 63, a tag 32 attributes.
 const ADDRESS_GONE = '(address removed)'
 const SCAN = 2048
 const MD_LINK_RX = new RegExp(`!?\\[([^\\]\\n]{0,256})\\]\\(([^)\\n]{0,${SCAN}})\\)`, 'gu')   // [text](dest), ![alt](src)
@@ -184,14 +186,16 @@ const HTML_NAMES = 'a|abbr|address|area|article|aside|audio|b|base|bdi|bdo|block
   'svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|u|ul|var|video|wbr'
 const HTML_ATTR = ` {1,8}[A-Za-z_:][A-Za-z0-9_.:-]{0,63} {0,8}= {0,8}(?:[^\\s"'=<>\`]{1,${SCAN}}|'[^'<>]{0,${SCAN}}'|"[^"<>]{0,${SCAN}}")`
 const HTML_TAG_RX = new RegExp(`<(?:(?:${HTML_NAMES})(?:${HTML_ATTR}){0,32} {0,8}\\/?|\\/(?:${HTML_NAMES}) {0,8})>`, 'giu')
-const EMAIL_RX = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,127}/gu
+const EMAIL_RX = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,31}/gu
 const ENTITY_RX = /(?<!\\)&(?=#?[A-Za-z0-9]{1,32};)/gu                     // the reader would decode &#58; and the like
 // What an address may hold: RFC 3986's characters, and letters, digits and marks outside ASCII.
 const ADDR_CHARS = "[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%\\p{L}\\p{N}\\p{M}]"
 const ADDRESS_RX = new RegExp([
   `\\b[a-z][a-z0-9]{0,31}:\\/\\/${ADDR_CHARS}{0,${SCAN}}`,
   `:\\/\\/${ADDR_CHARS}{0,${SCAN}}`,
-  `(?<![\\w/:])\\/\\/[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){1,127}${ADDR_CHARS}{0,${SCAN}}`,
+  // a protocol-relative address: '//', then a host label and a dot (looked for, not consumed, so
+  // the whole is read for at most SCAN characters after the '//')
+  `(?<![\\w/:])\\/\\/(?=[A-Za-z0-9-]{1,63}\\.[A-Za-z0-9-])${ADDR_CHARS}{1,${SCAN}}`,
   `\\bwww\\.${ADDR_CHARS}{1,${SCAN}}`,
   `\\b(?:mailto|xmpp|javascript|vbscript|data|file|zotero|tel|sms):${ADDR_CHARS}{1,${SCAN}}`,
 ].join('|'), 'giu')
@@ -201,11 +205,19 @@ const LINKED_DEST_RX = new RegExp([ADDRESS_RX, EMAIL_RX].map((r) => r.source).jo
 const ESCAPE_RX = /\\([!-%'-/:-@[-`{-~])/gu
 const HAS_ADDRESS_RX = new RegExp([ADDRESS_RX, HTML_TAG_RX, EMAIL_RX, ENTITY_RX, ESCAPE_RX].map((r) => r.source)
   .concat(['\\]\\(', '\\]\\[']).join('|'), 'iu')
-// The placeholder takes the address only: trailing sentence punctuation, and a closing bracket
-// the address did not open, go back after it. In a citation field the address goes with no
-// placeholder (a web source's citation often ends in its address; the link is on the Source line).
-const addressGone = (m, gone) => {
-  let end = m.length
+// The placeholder takes the address only: an ASCII double hyphen after the host ends it, as an
+// em dash does (the host itself may hold one: 'xn--'), and trailing sentence punctuation, and a
+// closing bracket the address did not open, go back after it. In a citation field the address
+// goes with no placeholder (a web source's citation often ends in its address; the link is on
+// the Source line). addressEnd gives where the address in a match ends.
+const addressEnd = (m) => {
+  const at = m.indexOf('://')
+  const from = at >= 0 ? at + 3 : m.startsWith('//') ? 2 : /^www\./i.test(m) ? 0 : -1
+  // a named scheme ('mailto:') has no host; otherwise the host runs to the first / ? or #
+  const slash = from < 0 ? -1 : m.slice(from).search(/[/?#]/)
+  const hostEnd = from < 0 ? m.indexOf(':') + 1 : slash < 0 ? m.length : from + slash
+  const cut = m.indexOf('--', hostEnd)
+  let end = cut >= 0 ? cut : m.length
   for (;;) {
     const c = m[end - 1]
     if (end > 1 && /[.,:;!?'"*_~]/.test(c)) { end--; continue }
@@ -213,14 +225,18 @@ const addressGone = (m, gone) => {
       const body = m.slice(0, end)
       if (body.split(c).length > body.split(c === ')' ? '(' : '[').length) { end--; continue }
     }
-    return gone + m.slice(end)
+    return end
   }
 }
+const addressGone = (m, gone) => gone + m.slice(addressEnd(m))
+// A Markdown link's destination is one run of characters, with white space at most around it
+// (Codex review 4): '[applies](even after the stay; see https://...)' is no link, and keeps its words.
+const linkDestination = (dest) => /^\s*\S+\s*$/.test(dest) && LINKED_DEST_RX.test(dest)
 const stripOnce = (t, gone) => t
   .replace(ESCAPE_RX, '$1')
   .replace(ENTITY_RX, '\\&')
   // a link to an address keeps its words; any other link is made inert just below
-  .replace(MD_LINK_RX, (m, words, dest) => (LINKED_DEST_RX.test(dest) ? words : m))
+  .replace(MD_LINK_RX, (m, words, dest) => (linkDestination(dest) ? words : m))
   .replace(/\]\(/g, '] (').replace(/\]\[/g, '] [')
   .replace(HTML_TAG_RX, '')
   .replace(ADDRESS_RX, (m) => addressGone(m, gone))
@@ -652,14 +668,32 @@ const sentences = (t) => {
 // The only addresses in the entry are the ones code chooses below, from the checking agent's
 // address fields or the search candidate's, each checked by webAddress. stripAddresses (with
 // the shared text above) takes the rest out of what agents wrote.
-const scrub = (s) => {
+// The source's own citation, for scrub: the reporter citations in it (as citeKey reads them) and
+// its words (with the agent's pincite).
+const tripleKey = (m) => `${m[1]} ${m[2].toLowerCase().replace(/[^a-z0-9]/g, '')} ${m[3]}`
+const wordsOf = (s) => String(s || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []
+const NO_OWN = { keys: new Set(), words: new Set() }
+const ownCitation = (v) => {
+  const c = renderCitation(v, '')
+  return { keys: new Set([...c.matchAll(CITE_TRIPLE)].map(tripleKey)), words: new Set(wordsOf(`${c} ${v.pincite || ''}`)) }
+}
+const scrub = (s, own = NO_OWN) => {
   // Free text from an agent: no double quotation marks (only checked quotations carry them),
   // no web address or Markdown link (T22), and no sentence that cites another authority with a
-  // reporter citation.
+  // reporter citation: the entry holds no citation that was not verified (1.6.11). A sentence
+  // whose only reporter citations are the source's own is kept (Codex review 4: 'The panel at
+  // 485 U.S. 58 expressly reserved review of harbor permits.'), unless it is that citation and
+  // nothing more (every word of it is a word of the citation), which says nothing.
   let t = oneLine(s)
   t = t.replace(/“/g, '‘').replace(/”/g, '’').replace(/"/g, "'")
+  const keep = (p) => {
+    const found = [...p.matchAll(CITE_TRIPLE)]
+    if (!found.length) return true
+    if (found.some((m) => !own.keys.has(tripleKey(m)))) return false
+    return !wordsOf(p).every((w) => own.words.has(w))
+  }
   // once more after the sentence filter, in case what it joined forms an address
-  return oneLine(sentences(t).filter((p) => !new RegExp(CITE_TRIPLE.source).test(p)).join(' '))
+  return oneLine(sentences(t).filter(keep).join(' '))
 }
 
 // webAddress: an address may become a link only if it is an http or https address with a real
@@ -691,6 +725,12 @@ const decodeRefs = (s) => s.replace(/&(?:#(\d{1,7})|#[xX]([0-9A-Fa-f]{1,6})|(amp
 // The characters percent-encoded in what is printed, so the destination cannot close the link or
 // open another ('( ) [ ]'), and as the app writes a ChatGPT packet's address ('{ } | ^').
 const DEST_ESCAPES = { '(': '%28', ')': '%29', '[': '%5B', ']': '%5D', '{': '%7B', '}': '%7D', '|': '%7C', '^': '%5E' }
+// A percent-escape of an unreserved character (letter, digit, - . _ ~) is that character to a
+// server, so the exclusions read it decoded; other escapes are left as they are.
+const unreserved = (s) => s.replace(/%([0-9A-Fa-f]{2})/g, (m, h) => {
+  const c = String.fromCharCode(parseInt(h, 16))
+  return /[A-Za-z0-9\-._~]/.test(c) ? c : m
+})
 function webAddress(raw) {
   const no = (why, reason = 'not_web_address') => ({ ok: false, reason, why })
   const given = typeof raw === 'string' ? raw.trim() : ''
@@ -727,6 +767,11 @@ function webAddress(raw) {
     if (/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path)) return no('a dot segment in the path')
     url = `${m[1].toLowerCase()}://${m[2].toLowerCase()}${m[3].replace(/[^\x00-\x7f]/gu, (ch) => encodeURIComponent(ch))}`
   }
+  // The exclusions read the path and the query, keys included, with percent-escapes of unreserved
+  // characters decoded (Codex review 4: '/%61pi', '/%73earch', '&%71=Fern'). What is printed is
+  // still the parser's form.
+  path = unreserved(path)
+  query = unreserved(query)
   if (/(?:^|\.)courtlistener\.com$/.test(host) && /^\/+api(?:\/|$)/i.test(path)) return no('the CourtListener API, not a page')
   if (isSearchPage(host, path, query)) return no('a page of search results', 'search_page')
   const at = url.indexOf('/', url.indexOf('//') + 2)
@@ -737,9 +782,13 @@ function webAddress(raw) {
 // checking agent returned.
 function doiAddress(raw) {
   const d = String(raw || '').trim().replace(/^(?:doi:\s*|https?:\/\/(?:dx\.)?doi\.org\/)/i, '')
-  // No query, fragment or dot segment: each would make the doi.org address something else.
-  if (!/^10\.\d{4,9}\/\S+$/.test(d) || /[?#]|(?:^|\/)\.\.?(?:\/|$)/.test(d)) return { ok: false, reason: 'not_web_address', why: 'not a DOI' }
-  return webAddress(`https://doi.org/${d}`)
+  // No query, fragment or dot segment, an encoded one included ('%2e%2e', Codex review 4): each
+  // would make the doi.org address something else.
+  if (!/^10\.\d{4,9}\/\S+$/.test(d) || /[?#]|(?:^|\/)\.\.?(?:\/|$)/.test(unreserved(d))) return { ok: false, reason: 'not_web_address', why: 'not a DOI' }
+  const w = webAddress(`https://doi.org/${d}`)
+  // and the address as resolved must still begin with the DOI's own prefix
+  if (w.ok && !w.url.startsWith(`https://doi.org/${d.slice(0, d.indexOf('/') + 1)}`)) return { ok: false, reason: 'not_web_address', why: 'a DOI whose address leaves its prefix' }
+  return w
 }
 // Markdown escaping. The destination has ( ) [ ] percent-encoded, so it cannot close the link or
 // open another; webAddress has already refused < > " \ ` and white space. The text is the host,
@@ -764,7 +813,9 @@ const NO_LINK = {
   search_page: 'The address returned for this source was a page of search results, not the source.',
   unopened_text: 'The only address returned was for a text the checking agent did not report opening.',
   other_citation: 'The only address held is a search result for a citation that does not match the one verified.',
+  two_addresses: 'The citation verified holds more than one address, so none was chosen.',
 }
+const MATCH_WORDS = { book: ', matched by authors, title and year', journal: ', matched with the journal name abbreviated on one side' }
 // The search candidate's address belongs to the citation the search returned. The checking agent
 // may have corrected that citation (its step 1 says to), so the address is used only when the
 // citation verified and the citation searched are the same string after trivial normalising
@@ -773,18 +824,24 @@ const NO_LINK = {
 // parenthetical, a date, a subsection, a volume, an edition or an author. Any other difference
 // gives no link (other_citation). Comparing reduced forms let a proposed rule, another order of
 // the same court, a sole author's book and a different subsection take a search address.
-// One exception, for a book only (approved 2026-12-11): a book's citation is often written with
+// Two exceptions. A book (approved 2026-12-11): a book's citation is often written with
 // another publisher, edition, editor or punctuation, so when the exact comparison fails the
 // address is still used if the searched citation is recognised, field by field, as the verified
 // book (sameBook below); the Source line then says the match was by authors, title and year.
-// Every other kind keeps the exact rule.
-const citationString = (s) => String(s || '').normalize('NFC').replace(/[*_]/g, '')
+// An article or note (Codex review 4): the same citation but for the journal's name, spelled out
+// on one side and abbreviated on the other (sameArticle). Every other kind keeps the exact rule,
+// and none applies when cleaning changed the citation verified (candidateMatches).
+// Only real emphasis is ignored (Codex review 4): a run of * or _ at the edge of a word. Inside
+// one ('AB_12', 'AB*12') it is a literal character and stays.
+const EMPHASIS_RX = /(?<![\p{L}\p{N}*_])[*_]+|[*_]+(?![\p{L}\p{N}*_])/gu
+const citationString = (s) => String(s || '').normalize('NFC').replace(EMPHASIS_RX, '')
   .replace(/[\u2018\u2019\u201A\u201B\u2032]/g, "'").replace(/[\u201C\u201D\u201E\u201F\u2033]/g, '"')
   .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim().replace(/\.$/, '').toLowerCase()
 // The book match. The searched citation is read as 'AUTHORS, TITLE (DATE PARENTHETICAL)' and
 // nothing else, after both sides are reduced to tokens (accents, case, emphasis marks,
 // apostrophes, hyphens and dashes dropped, so 'Smith-Jones' stays one word; '&' read as 'and', ';'
-// as ','; every other mark but commas and parentheses a space; letters outside ASCII kept):
+// as ','; an * or _ inside a word kept as a letter; every other mark but commas and parentheses
+// a space; letters outside ASCII kept):
 //   - it ends with one parenthetical; just before it, after a comma, is the verified title, whole
 //     (subtitle included, its punctuation ignored), so a longer title, a shorter one, a title
 //     inside another, and anything between the title and the parenthetical (a pincite, a section,
@@ -804,9 +861,9 @@ const citationString = (s) => String(s || '').normalize('NFC').replace(/[*_]/g, 
 // Every step is a split, a slice or a comparison of strings no longer than BOOK_MAX, so the work
 // is linear and nothing can backtrack.
 const BOOK_MAX = 1000
-const bookTokens = (s) => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-  .replace(/[*_'\u2018\u2019\u02BC\u2010-\u2015\u2212-]/g, '').replace(/&/g, ' and ').replace(/;/g, ',')
-  .replace(/([,()])/g, ' $1 ').replace(/[^\p{L}\p{N},()]+/gu, ' ').replace(/\s+/g, ' ').trim()
+const bookTokens = (s) => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(EMPHASIS_RX, '')
+  .replace(/['\u2018\u2019\u02BC\u2010-\u2015\u2212-]/g, '').replace(/&/g, ' and ').replace(/;/g, ',')
+  .replace(/([,()])/g, ' $1 ').replace(/[^\p{L}\p{N}*_,()]+/gu, ' ').replace(/\s+/g, ' ').trim()
 const BOOK_ROLE = new Set(['ed', 'eds', 'editor', 'editors', 'trans', 'translator', 'translators'])
 const NAME_SUFFIX = new Set(['jr', 'sr', 'ii', 'iii', 'iv'])
 const isYear = (t) => /^(?:1[5-9]|20)\d\d$/.test(t)
@@ -854,37 +911,92 @@ function sameBook(searchedRaw, v) {
     return true
   })
 }
+// The journal match (Codex review 4), for an article or a note only: the searched citation is the
+// verified one, after trivial normalising, everywhere but the journal's name (authors, title,
+// volume, first page, year, and nothing more), and the two names are the same word for word once
+// each is split at spaces, periods and commas ('L.J.' is 'L' 'J') and 'of', 'the', 'and', '&',
+// 'on', 'for' and 'in' are set aside: each word the same, or one a standard abbreviation of the
+// other in JOURNAL_ABBR (from the Bluebook's tables of abbreviations). Anything else refuses. The
+// work is a few slices and comparisons of strings no longer than BOOK_MAX.
+const JOURNAL_ABBR = new Map(Object.entries({
+  law: ['l'], review: ['rev'], journal: ['j'], university: ['u', 'univ'], international: ["int'l"], constitutional: ['const'],
+  criminal: ['crim'], policy: ["pol'y"], quarterly: ['q'], studies: ['stud'], economics: ['econ'], society: ["soc'y"],
+  american: ['am'], association: ["ass'n"], bulletin: ['bull'], business: ['bus'], comparative: ['comp'], contemporary: ['contemp'],
+  environmental: ['envtl', "env't"], federal: ['fed'], history: ['hist'], political: ['pol'], public: ['pub'], science: ['sci'],
+  social: ['soc'], national: ["nat'l"], government: ["gov't"], annual: ['ann'], survey: ['surv'], technology: ['tech'],
+  intellectual: ['intell'], property: ['prop'], practice: ['prac'], procedure: ['proc'], regulation: ['reg'], research: ['rsch'],
+  school: ['sch'], college: ['coll'], supreme: ['sup'], court: ['ct'], legislation: ['legis'], forum: ['f'],
+  harvard: ['harv'], stanford: ['stan'], columbia: ['colum'], chicago: ['chi'], california: ['cal'], michigan: ['mich'],
+  pennsylvania: ['pa'], virginia: ['va'], georgetown: ['geo'], northwestern: ['nw'], texas: ['tex'], vanderbilt: ['vand'],
+  minnesota: ['minn'], washington: ['wash'], illinois: ['ill'], wisconsin: ['wis'], florida: ['fla'], southern: ['s'],
+  new: ['n'], york: ['y'],
+}))
+const JOURNAL_SKIP = new Set(['of', 'the', 'and', '&', 'on', 'for', 'in'])
+const journalWords = (s) => s.replace(/[.,]/g, ' ').split(' ').filter((w) => w && !JOURNAL_SKIP.has(w))
+const abbreviates = (word, abbr) => (JOURNAL_ABBR.get(word) || []).includes(abbr)
+function sameJournal(a, b) {
+  const x = journalWords(a), y = journalWords(b)
+  return x.length > 0 && x.length === y.length && x.every((w, i) => w === y[i] || abbreviates(w, y[i]) || abbreviates(y[i], w))
+}
+function sameArticle(searchedRaw, v) {
+  if (String(searchedRaw || '').length > BOOK_MAX) return false
+  const [pre, post] = renderCitation({ ...v, journal: '\u0000' }, '').split('\u0000')
+  const s = citationString(searchedRaw), p = citationString(pre), x = citationString(post)
+  if (!s.startsWith(`${p} `) || !s.endsWith(` ${x}`)) return false
+  // (when the two overlap, what lies between is empty, and sameJournal refuses it)
+  return sameJournal(s.slice(p.length + 1, s.length - x.length - 1), citationString(v.journal))
+}
 // 'exact' when the citations are the same string, 'book' when a book is recognised by sameBook,
-// otherwise false.
-function candidateMatches(cand, v) {
+// 'journal' when an article or note is recognised by sameArticle, otherwise false. When cleaning
+// took anything out of the citation fields the checking agent wrote (an address, a tag, a link's
+// syntax, an escape; Codex review 4), the citation verified is what it wrote: only the same
+// string, compared before cleaning, matches. An address it wrote is offered as a link in its own
+// right, ahead of the search address (chooseLink).
+function candidateMatches(cand, v, cited) {
   const searched = citationString(cand.citation)
   if (!searched) return false
+  if (cited.cleaned) return searched === citationString(renderCitation({ ...v, ...cited.raw }, '')) ? 'exact' : false
   if (searched === citationString(renderCitation(v, ''))) return 'exact'
-  return v.kind === 'book' && sameBook(cand.citation, v) ? 'book' : false
+  if (v.kind === 'book' && sameBook(cand.citation, v)) return 'book'
+  return (v.kind === 'article' || v.kind === 'note') && sameArticle(cand.citation, v) ? 'journal' : false
 }
+// The addresses the checking agent wrote in the citation fields, each as far as addressEnd reads it.
+const citedAddresses = (raw) => [...new Set(CITATION_FIELDS.filter((f) => typeof raw[f] === 'string')
+  .flatMap((f) => [...raw[f].matchAll(ADDRESS_RX)].map((m) => m[0].slice(0, addressEnd(m[0])))))]
 // Code chooses the link, in this order, taking the first address webAddress accepts:
 //   1. textUrl, or url when textUrl is empty and the cite counts as opened: kind text;
 //   2. recordUrl, or url when the cite is not opened: kind record;
-//   3. the DOI, as https://doi.org/<DOI> (not for a case): kind doi;
-//   4. the search candidate's url, if the citation verified is the one the search returned, or
-//      (a book only) the same authors, title and year by sameBook: kind search;
-//   5. none, with the reason.
+//   3. the one address the checking agent wrote in the citation fields (Codex review 4): kind
+//      record, said to be the address given in the citation; two or more different ones: none;
+//   4. the DOI, as https://doi.org/<DOI> (not for a case): kind doi;
+//   5. the search candidate's url, if the citation verified is the one the search returned, or
+//      (a book only) the same authors, title and year by sameBook, or (an article or note only)
+//      the same citation with the journal's name abbreviated by sameArticle: kind search;
+//   6. none, with the reason.
 // With kind text, a different acceptable recordUrl is kept as a second link (the Record line).
-function chooseLink(v, cand, opened) {
+// cited: { raw, cleaned }, the citation fields as the agent wrote them and whether cleaning
+// changed any.
+function chooseLink(v, cand, opened, cited) {
   const str = (x) => (typeof x === 'string' ? x.trim() : '')
   const textUrl = str(v.textUrl), url = str(v.url), recordUrl = str(v.recordUrl)
   const doi = v.kind === 'case' ? '' : str(v.doi)
+  const inCitation = citedAddresses(cited.raw)
   const tries = []
   const refused = []
   if (opened) { if (textUrl) tries.push(['textUrl', 'text', textUrl]); else if (url) tries.push(['url', 'text', url]) }
   else if (textUrl) refused.push({ field: 'textUrl', why: 'given for a text the checking agent did not report opening', reason: 'unopened_text' })
   if (recordUrl) tries.push(['recordUrl', 'record', recordUrl])
   if (!opened && url) tries.push(['url', 'record', url])
+  if (inCitation.length) tries.push(['citation', inCitation.length === 1 ? 'cited' : 'ambiguous', inCitation[0]])
   if (doi) tries.push(['doi', 'doi', doi])
   if (str(cand.url)) tries.push(['candidate url', 'search', str(cand.url)])
   let chosen = null, matched = ''
   for (const [field, kind, raw] of tries) {
-    if (kind === 'search') matched = candidateMatches(cand, v)
+    if (kind === 'ambiguous') {
+      refused.push({ field, why: 'more than one address in the citation verified', reason: 'two_addresses' })
+      continue
+    }
+    if (kind === 'search') matched = candidateMatches(cand, v, cited)
     if (kind === 'search' && !matched) {
       refused.push({ field, why: 'a search result for a citation that does not match the one verified', reason: 'other_citation' })
       continue
@@ -908,8 +1020,11 @@ function chooseLink(v, cand, opened) {
   const tail = opened ? NO_TEXT_ADDRESS : null
   const words = chosen.kind === 'text' ? 'the text this run read'
     : chosen.kind === 'record' ? `the record that confirmed the citation; ${tail || NOT_OPENED_TEXT}`
-      : chosen.kind === 'doi' ? `${DOI_NOUN[v.kind] || DOI_NOUN.other}; ${tail || NOT_OPENED_TEXT}`
-        : `the address a search gave${matched === 'book' ? ', matched by authors, title and year' : ''}; ${tail || 'this run did not open it'}`
+      : chosen.kind === 'cited' ? `the address given in the citation verified; ${tail || NOT_OPENED_TEXT}`
+        : chosen.kind === 'doi' ? `${DOI_NOUN[v.kind] || DOI_NOUN.other}; ${tail || NOT_OPENED_TEXT}`
+          : `the address a search gave${MATCH_WORDS[matched] || ''}; ${tail || 'this run did not open it'}`
+  // an address from the citation is reported as kind record (the kinds the result documents)
+  if (chosen.kind === 'cited') chosen.kind = 'record'
   return {
     link: { kind: chosen.kind, url: chosen.url, host: chosen.host, recordUrl: record ? record.url : '', recordHost: record ? record.host : '',
       reason: '', refused: refused.map(({ field, why }) => ({ field, why })) },
@@ -1019,11 +1134,15 @@ function judge(x) {
   // citation is rendered from is taken out (a web source's citationText often ends in its URL;
   // the link goes on the Source line instead).
   // A line break in any of them is a space, so a field cannot add a line or a heading (A3).
+  // What the agent wrote is kept too (cited.raw), and whether cleaning changed it: the search
+  // address is compared with that (Codex review 4).
+  const cited = { raw: {}, cleaned: false }
   for (const f of CITATION_FIELDS) {
     if (typeof v[f] === 'string') {
       const before = v[f].replace(/\s+/g, ' ')
+      cited.raw[f] = before
       v[f] = oneLine(before, '')
-      if (v[f] !== before.trim()) v[f] = v[f].replace(/[\s,;:]+$/, '')
+      if (v[f] !== before.trim()) { v[f] = v[f].replace(/[\s,;:]+$/, ''); cited.cleaned = true }
     }
   }
   // These fields begin a citation line, where '[label]: dest' would be a Markdown definition
@@ -1071,21 +1190,24 @@ function judge(x) {
   const full = v.kind !== 'other' && opened && supportsOk && pinSeen
   const level = full ? 'verified' : 'partial'
   const deliveredPin = full ? pin : ''
-  const paraphrase = scrub(v.paraphrase)
+  // free text keeps a sentence that gives this source's own citation (Codex review 4)
+  const own = ownCitation(v)
+  const scrubbed = (s) => scrub(s, own)
+  const paraphrase = scrubbed(v.paraphrase)
   const support = qc.ok ? { type: 'quotation', text: String(v.quote).replace(TRIM_RX, '') } : { type: 'paraphrase', text: paraphrase }
   const quotationCheck = !String(v.quote || '').trim() ? 'no quotation proposed'
     : qc.ok ? qc.why : `proposed quotation not confirmed (${qc.why}); paraphrase given instead`
-  const basisBits = [scrub(v.basis).replace(/[.;,\s]+$/, '') || (opened ? 'source opened' : 'existence confirmed only')]
+  const basisBits = [scrubbed(v.basis).replace(/[.;,\s]+$/, '') || (opened ? 'source opened' : 'existence confirmed only')]
   if (!full) basisBits.push(opened ? (supportsOk ? (pinRefused ? 'the pincite returned was not a page reference, so none is given' : 'no pincite seen, so none is given') : 'support not established') : 'source not opened, so no pincite')
   if (pinNote && full) basisBits.push(pinNote)
   if (qc.ok) basisBits.push('quotation checked by script against the fetched text')
   const isCase = v.kind === 'case'
   const treatment = isCase
-    ? (v.treatmentChecked === true && scrub(v.treatment) ? scrub(v.treatment) : 'Treatment not checked.')
+    ? (v.treatmentChecked === true && scrubbed(v.treatment) ? scrubbed(v.treatment) : 'Treatment not checked.')
     : 'Treatment not checked (scholarship).'
-  let fit = scrub(v.fit)
+  let fit = scrubbed(v.fit)
   if (isCase && ['concurrence', 'dissent', 'plurality'].includes(v.opinionPart)) fit = `${fit ? fit + ' ' : ''}The supporting passage is in a ${v.opinionPart === 'plurality' ? 'plurality opinion' : v.opinionPart}, not the majority.`.trim()
-  const chosenLink = chooseLink(v, cand, opened)
+  const chosenLink = chooseLink(v, cand, opened, cited)
   judged.push({
     lane, slot, order: x.order,
     kind: v.kind,
@@ -1100,7 +1222,7 @@ function judge(x) {
     quotationCheck,
     fit,
     supports: supportsOk ? v.supports : 'unknown',
-    shortfall: scrub(v.shortfall),
+    shortfall: scrubbed(v.shortfall),
     verification: { level, basis: basisBits.filter(Boolean).join('; ') },
     treatment,
     treatmentChecked: isCase && v.treatmentChecked === true,
