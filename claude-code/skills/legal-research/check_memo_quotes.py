@@ -83,7 +83,17 @@ paper named by any party's possessive ('Alder’s Reply Br. in ...', 'Petitioner
 a filed paper. An Id. follows the note rendered just before each of its uses (every use of a label
 counts; a marker in code, an HTML comment or escaped does not), and stands for nothing when its uses
 follow notes of different sources. An address after a subsequent-history phrase ('aff'd') is the
-later decision's; a bare one there is given to neither decision.
+later decision's; a bare one there is given to neither decision. (seventh review) Only the first
+authority of a citation, before any history phrase, is a source for its note's quotation: the later
+decision is never tried for it. An Id. after a note whose own citation names more than one
+authority (a string cite, 'Compare A, with B') stands for none, unless all but one are in 'quoting'
+or 'citing' parentheticals. A filed paper's docket entries and exhibits are each found by a crude
+detector in any case ('ex. B', 'ecf no. 21', 'Exhibit Thirteen') and read by a separate reader; an
+element the reader cannot read whole ('Dkt. No. 21.2', 'ECF Nos. 21 and [22]', 'Exhibits A through
+C') matches only the same words in a copy, and exhibits must agree on both sides (a copy kept as
+an exhibit is not the declaration it is attached to). A party's paper is a filed paper whatever
+the party's name ('O’Brien’s brief in ...', 'Harbor, Inc.’s brief in ...'). A marker in code inside
+a block quote or a list item is no use.
 
 Stdlib only; needs pdftotext for PDFs. Uses fetch_page.py and cl_case_tools.py from this folder
 and ../cite-check/scripts/verify_quotes.py.
@@ -517,77 +527,172 @@ CASE_START = re.compile(r"\s*[*_]*\s*(?:In\s+re\b|Ex\s+parte\b|Matter\s+of\b|[A-
 NAME_GOES_ON = re.compile(r"\s*(?:Inc|Co|Corp|Ltd|LLC|L\.\s?L\.\s?C|L\.\s?P|LLP|N\.\s?A|P\.\s?C|S\.\s?A|Jr|Sr|Branch|Local|Lodge|AFL-CIO)\b")
 DOCKET_ENTRY = r"\b(?:Dkt\.?|Docket(?:\s+Entry)?(?:\s+No\.?)?|ECF(?:\s+(?:Doc\.?|No\.?))*|D\.\s?E\.|Doc(?:ument)?\.?(?:\s+No\.?)?)\s*(?:#\s*:?\s*)?\d+"
 # (sixth review) A filed paper's docket entries and exhibits are each read by one reader, which
-# also says when it saw such an element and could not read it. A docket entry: its word ("ECF",
-# "Dkt.", "D.E.", "Docket Entry", "Doc.", "Document", or "#" before a number), an optional "Doc.",
-# "Entry", "No." or "Nos.", an optional "#" or "#:", then one entry or a list of them joined by
-# commas, "and" or "&" ("ECF Nos. 45 and 46", "Dkt. #45", "Doc. #: 45"), each its number and an
-# attachment's after a hyphen or a dash ("45-2", "45–2"). "Docket No." before a docket number's
-# shape ("Docket No. 22-345", "Docket No. 1:22-cv-8") is the case's number (DOCKET_NO), not an
-# entry. Where an entry's word stands and no entry can be read after it ("ECF No. forty-five",
-# "Dkt. [21]", "ECF No. 21a"), the entry is unknown ("?"), and the paper matches no copy: before,
-# such a spelling read as no entry at all, which let any copy of the paper's title be taken.
+# also says when it saw such an element and could not read it. (seventh review) The detector and the
+# reader are now separate, and the detector is crude on purpose: the reader's own pattern had been
+# the detector too, so a spelling it missed ('ex. B', 'Exhibit Thirteen', 'ecf no. 21') was also
+# unseen, and the paper matched a copy of another exhibit or entry.
+#
+# Detectors, in any case. A docket entry: 'ECF', 'Dkt', 'Doc', 'Docket', 'Document' (or their
+# plurals), 'D.E.' or an attachment's 'Att.', 'Attach.' or 'Attachment' as a word, or '#' before a
+# number. An exhibit: 'ex', 'exh', 'exs', 'exhs',
+# 'exhibit' or 'exhibits' as a word ('ex parte', 'ex rel.', 'ex post', 'ex ante' and 'ex officio'
+# are words of a caption or of the law, not exhibits). Either may be followed by anything.
+ENTRY_DETECT = re.compile(r"(?<![\w'’])(?:ecf|dkts?|docs?|dockets?|documents?|d\.\s?e|att(?:ach(?:ment)?)?s?)(?![\w'’\-])\.?|(?<![\w&#])#(?=\s*(?::\s*)?\d)", re.I)
+EXHIBIT_DETECT = re.compile(r"(?<![\w'’])(?:exhibits?|exhs?|exs?)(?![\w'’\-])(?!\.?\s+(?:parte|rel|post|ante|officio)\b)\.?", re.I)
+# Readers, in any case, each one step at a time from the detector's word, so that no run of
+# whitespace is tried two ways (seventh review: 'Dkt. #' then 3,200 spaces took 91 ms). A docket
+# entry: an optional 'Doc.', 'Entry' or 'Entries', an optional 'No.' or 'Nos.', an optional '#' or
+# '#:', then one entry or a list joined by commas, 'and' or '&', each its number and an attachment's
+# after a hyphen or a dash ('45-2', '45–2'). An exhibit: an optional 'No.', then one designation or
+# a list ('A', '5', 'A-1'; a single lower-case letter too). 'Docket No.' before a docket number's
+# shape ('Docket No. 22-345') is the case's number (DOCKET_NO), and no element.
+_E_SUB = re.compile(r"(?:doc(?:ument)?\.?|entry|entries)(?![\w'’])", re.I)
+_E_NO = re.compile(r"(?:nos?|numbers?)(?![\w'’])\.?", re.I)
+_E_HASH = re.compile(r"#(?:\s*:)?")
 _ENTRY_ITEM = r"\d+(?:\s*[-–—]\s*\d+)?(?![\w\-–—:\[\]])"
-_ENTRY_MORE = r"(?:\s*,\s*(?:and\s+|&\s*)?|\s+and\s+|\s*&\s*)" + _ENTRY_ITEM + r"(?!\s+(?!and\b|at\b)[A-Za-z])"
-ENTRY_WORD = re.compile(r"\b(?:ECF|ecf|Dkt|dkt|DKT|D\.\s?E|Docket|Document|Doc)\b\.?|(?<![\w&#])#(?=\s*:?\s*\d)")
-ENTRY_AT = re.compile(r"(?:\b(?P<word>ECF|ecf|Dkt|dkt|DKT|D\.\s?E|Docket|Document|Doc)\b\.?|#(?=\s*:?\s*\d))"
-                      r"(?P<sub>\s+(?:Doc(?:ument)?\.?|Entry|Entries|entry))?(?:\s*(?:Nos?|Numbers?)\.?)?\s*(?:#\s*:?\s*)?"
-                      r"(?P<list>" + _ENTRY_ITEM + r"(?:" + _ENTRY_MORE + r")*)")
+_E_FIRST = re.compile(_ENTRY_ITEM)
+_E_MORE = re.compile(r"(?:\s*,\s*(?:and\s+|&\s*)?|\s+and\s+|\s*&\s*)(" + _ENTRY_ITEM + r")(?!\s+(?!and\b|at\b)[A-Za-z])", re.I)
+_EX_ITEM = r"(?:[A-Z]{1,3}|[a-z](?![A-Za-z])|\d{1,4})(?:[-–—.]?(?:\d{1,4}|[A-Z]))?(?![\w\-–—\[\]])"
+_X_FIRST = re.compile(_EX_ITEM)
+_X_MORE = re.compile(r"(?:\s*,\s*(?:and\s+|&\s*)?|\s+and\s+|\s*&\s*)(" + _EX_ITEM + r")")
+_WS = re.compile(r"\s*")
 # A docket number's shape after "Docket No.": a colon, a court's letters, or a hyphen.
-_DOCKET_SHAPE = re.compile(r"\s*(?:Nos?|Numbers?)\.?\s*\d+(?:[-–:]\s*\w|\s+(?:Civ|Cv|CV|Cr|Crim|MC|Misc)\b)")
-# An exhibit: "Ex.", "Exs.", "Exh.", "Exhibit", "Exhibits", then one designation or a list ("Ex. A",
-# "Exhibit 5", "Ex. A-1", "Exs. A and B"). An exhibit word with no designation it can read after
-# it ("Ex. Two") is an unknown exhibit ("?"). "Ex parte" is a caption, not an exhibit.
-_EX_ITEM = r"(?:[A-Z]{1,3}|\d{1,4})(?:[-–—.]?(?:\d{1,4}|[A-Z]))?(?![\w\-–—\[\]])"
-EXHIBIT_WORD = re.compile(r"\b(?:Exhibits?\b|Exhs?\.|Exs?\.)")
-EXHIBIT_AT = re.compile(r"\b(?:Exhibits?\b|Exhs?\.|Exs?\.)\s*(?P<list>" + _EX_ITEM + r"(?:(?:\s*,\s*(?:and\s+|&\s*)?|\s+and\s+|\s*&\s*)" + _EX_ITEM + r")*)")
+_DOCKET_SHAPE = re.compile(r"\s*(?:Nos?|Numbers?)\.?\s*\d+(?:[-–:]\s*\w|\s+(?:Civ|Cv|CV|Cr|Crim|MC|Misc)\b)", re.I)
+# A reading is complete when what follows it, up to the next comma, semicolon, parenthesis or
+# sentence end (a period before a space that does not close an abbreviation of these elements), is
+# nothing, a pin ('at 3', 'at 3 n.4'), a PageID, or another element's word; and, after an exhibit,
+# the paper it is attached to ('Ex. B to Decl. of Reed'). Anything else ('21.2', '21 and [22]',
+# 'A through C', 'Thirteen') leaves the element stated and unread.
+_BOUND = re.compile(r"[,;()]|(?<!\bno)(?<!\bnos)(?<!\bdoc)(?<!\bex)(?<!\bexh)(?<!\bexs)(?<!\bdkt)(?<!\bexhs)(?<!\batt)(?<!\battach)(?<!\bn)(?<!\bnn)(?<!\bd\.e)(?<!\bd\. e)\.(?=\s|$)", re.I)
+_QUICK_TAIL = re.compile(r"\s*(?:$|[,;()]|\.(?=\s|$)|(?:exhibits?|exhs?|exs?|ecf|dkts?|docs?|dockets?|documents?|d\.\s?e)(?![\w'’\-]))", re.I)
+_EX_TO = re.compile(r"\s+(?:to|attached\s+to)\s", re.I)
+_TAIL_OK = re.compile(r"\s*(?:at\s+\*?\d+(?:\s*[-–]\s*\d+)?(?:\s*nn?\.?\s*\d+)?\s*|page\s?id\S*\s*)?\.?\s*", re.I)
 
 
-def _element_tokens(s, word, at):
+def _read_list(s, i, first, more):
+    """(end, items) for a designation list read at i (first, then more joined), or None."""
+    m = first.match(s, i)
+    if not m:
+        return None
+    items, end = [m.group(0)], m.end()
+    while True:
+        m = more.match(s, end)
+        if not m:
+            return end, items
+        items.append(m.group(1))
+        end = m.end()
+
+
+def _read_entry(s, w):
+    """(end, items) for the docket entries read from detector match w, or None."""
+    i = w.start() + 1 if w.group(0) == "#" else w.end()
+    if w.group(0) != "#":
+        j = _WS.match(s, i).end()
+        m = _E_SUB.match(s, j)
+        i = m.end() if m else i
+        j = _WS.match(s, i).end()
+        m = _E_NO.match(s, j)
+        i = m.end() if m else i
+        j = _WS.match(s, i).end()
+        m = _E_HASH.match(s, j)
+        i = m.end() if m else i
+    else:
+        j = _WS.match(s, i).end()
+        i = j + 1 if s.startswith(":", j) else i
+    return _read_list(s, _WS.match(s, i).end(), _E_FIRST, _E_MORE)
+
+
+def _read_exhibit(s, w):
+    """(end, items) for the exhibits read from detector match w, or None."""
+    i = w.end()
+    j = _WS.match(s, i).end()
+    m = _E_NO.match(s, j)
+    i = m.end() if m else i
+    return _read_list(s, _WS.match(s, i).end(), _X_FIRST, _X_MORE)
+
+
+def _complete(s, end, exhibit):
+    """Whether a reading that ends at `end` accounts for everything up to the next comma,
+    semicolon, parenthesis or sentence end (_BOUND): what is left is nothing, a pin, a PageID or
+    another element; after an exhibit also the paper it is attached to ('to Decl. of Reed').
+    Returns (complete, where the words checked end). A parenthesis right after the reading, with
+    no space ('21(2)'), is part of the element, not the end of it."""
+    if s.startswith("(", end):
+        b = _BOUND.search(s, end + 1)
+        return False, b.start() if b else len(s)
+    if _QUICK_TAIL.match(s, end) or (exhibit and _EX_TO.match(s, end)):
+        return True, end
+    b = _BOUND.search(s, end)
+    stop = b.start() if b else len(s)
+    return bool(_TAIL_OK.fullmatch(s, end, stop)), stop
+
+
+def _unread_words(span, exhibit):
+    """An element stated and not read, as the words it was written in: the element's word made one
+    ('ex' for every exhibit word, 'dkt' for every entry word), 'No.' dropped, and a pin or the paper
+    it is attached to ('at 3', 'to Decl. of Reed') cut off. '?' marks it, so that it equals only the
+    same words on the other side ('Exhibit Thirteen' and 'Ex. Thirteen'), never a read element."""
+    words = re.findall(r"[a-z0-9]+", span.lower())
+    out = ["ex" if exhibit else "dkt"]
+    if not span.lstrip().startswith("#"):
+        # the element's own word, made one ('d.e.' is two of these words)
+        words = words[2:] if words[:2] == ["d", "e"] and not exhibit else words[1:]
+    for k, w in enumerate(words):
+        if w in ("to", "attached") or (w == "at" and k + 1 < len(words) and words[k + 1].isdigit()):
+            break
+        if w not in ("no", "nos", "number", "numbers"):
+            out.append(w)
+    return "?" + " ".join(out)
+
+
+def _element_tokens(s, detect, exhibit):
     """The spans of s where an element (a docket entry, or an exhibit) is stated: [(start, end,
-    items)], items the element's designations as written, or None where its word stands and no
-    designation can be read after it. One pass; a word inside a span already read is not read
-    again ("Dkt. #45" is one entry)."""
+    items, words)]. items are the element's designations as written when its reading is complete;
+    None when the detector saw the element and the reader could not read all of it, and then words
+    are its normalised words (_unread_words) and the span runs to the next comma, semicolon,
+    parenthesis or sentence end. One pass, linear: a detector match inside a span already taken is
+    not read again ("Dkt. #45" is one entry; 'Document says Document says ...' is one unread span)."""
     out, upto = [], 0
-    for w in word.finditer(s):
+    for w in detect.finditer(s):
         if w.start() < upto:
             continue
-        m = at.match(s, w.start())
-        if m:
-            if m.groupdict().get("word") == "Docket" and not m.group("sub") and _DOCKET_SHAPE.match(s, w.end()):
-                upto = w.end()
+        word = w.group(0).lower()
+        if word.startswith("docket") and not _E_SUB.match(s, _WS.match(s, w.end()).end()) and _DOCKET_SHAPE.match(s, w.end()):
+            # the case's docket number ('Docket No. 22-345'), not an entry
+            upto = w.end()
+            continue
+        # an attachment's word ('attach. 2', 'Att. 2') is detected and never read alone: the number
+        # after it is an attachment of the entry before it, which the reader does not pair with it
+        got = None if word.startswith("att") else (_read_exhibit if exhibit else _read_entry)(s, w)
+        if got:
+            done, stop = _complete(s, got[0], exhibit)
+            if done:
+                out.append((w.start(), got[0], got[1], None))
+                upto = got[0]
                 continue
-            items = re.split(r"\s*(?:,\s*(?:and\s+|&\s*)?|\s+and\s+|&)\s*", m.group("list").strip())
-            out.append((m.start(), m.end(), [i for i in items if i]))
-            upto = m.end()
-        elif w.group(0).startswith("Docket") and _DOCKET_SHAPE.match(s, w.end()):
-            upto = w.end()
-        elif w.group(0).startswith(("Document", "Doc")) and not re.match(r"\s*(?:Nos?\b|Numbers?\b|#|Entry|\d)", s[w.end():]):
-            # 'Doc' or 'Document' as a title's word ("Motion to Seal Document"), not an entry's
-            upto = w.end()
-        elif w.group(0).startswith("Exhibit") and re.match(r"\s+(?!(?:One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|First|Second|Third)\b)[A-Z][a-z]{2,}", s[w.end():]):
-            # 'Exhibit' as a title's word ("Joint Exhibit List"), not a designation: a spelled
-            # number ("Exhibit Two") is a designation this reader cannot read
-            upto = w.end()
         else:
-            out.append((w.start(), w.end(), None))
-            upto = w.end()
+            b = _BOUND.search(s, w.end())
+            stop = b.start() if b else len(s)
+        end = max(w.start() + len(s[w.start():stop].rstrip(" .")), w.end())
+        out.append((w.start(), end, None, _unread_words(s[w.start():end], exhibit)))
+        upto = max(end, stop)
     return out
 
 
 def entry_tokens(s):
-    """The docket entries s states: _element_tokens with ENTRY_WORD / ENTRY_AT."""
-    return _element_tokens(s, ENTRY_WORD, ENTRY_AT)
+    """The docket entries s states (_element_tokens with ENTRY_DETECT)."""
+    return _element_tokens(s, ENTRY_DETECT, False)
 
 
 def exhibit_tokens(s):
-    """The exhibits s states: _element_tokens with EXHIBIT_WORD / EXHIBIT_AT."""
-    return _element_tokens(s, EXHIBIT_WORD, EXHIBIT_AT)
+    """The exhibits s states (_element_tokens with EXHIBIT_DETECT)."""
+    return _element_tokens(s, EXHIBIT_DETECT, True)
 
 
 def blank_elements(s, entries=True, exhibits=True):
     """s with each docket entry and exhibit it states blanked to spaces of its length."""
     out = list(s)
-    for a, b, _ in (entry_tokens(s) if entries else []) + (exhibit_tokens(s) if exhibits else []):
+    for a, b, _, _ in (entry_tokens(s) if entries else []) + (exhibit_tokens(s) if exhibits else []):
         out[a:b] = " " * (b - a)
     return "".join(out)
 PIN = re.compile(r"\bat\s+\*?\d|¶|(?<!No\.)(?<!Nos\.)\s\d+[a-z]?\s*$")
@@ -662,7 +767,14 @@ _FILED_LEAD = (r"(?:(?:" + _PARTY + r"(?:['’]s|s['’]|['’]|s)?|Opening|Repl
 _PARTY_PAPER = (r"(?:[Bb]rief|[Bb]r\.|[Pp]etition|[Pp]et\.|[Rr]eply|[Mm]otion|[Mm]ot\.|[Mm]emorandum|[Mm]em\.|[Mm]emo\.|[Ll]etter|[Cc]omplaint|[Cc]ompl\."
                 r"|[Dd]eclaration|[Dd]ecl\.|[Aa]ffidavit|[Aa]ff\.|[Aa]nswer|[Rr]esponse|[Rr]esp\.|[Oo]pposition|[Oo]pp['’]n|[Nn]otice|[Ss]tipulation"
                 r"|[Aa]ppendix|[Aa]pplication|[Aa]ppl\.|[Ss]ubmission|[Ff]iling)(?![\w'’])")
-_POSSESSOR = r"(?:[A-Z][\w.&'’\-]*\s+(?:(?:and|&)\s+)?){0,4}[A-Z][\w.&\-]*?(?:['’]s|s['’]|['’])"
+# (seventh review) The party's name is any name: its last word may hold an apostrophe or a hyphen
+# ("O’Brien’s", "D’Angelo’s", "Smith-Jones’s"), its words may be initials, lower-case particles ("de
+# la Cruz’s"), joined by "and", "&", "d/b/a", "f/k/a" or "a/k/a", or run on past a corporate suffix
+# after a comma ("Harbor, Inc.’s"). Before, the last word could hold no apostrophe, so "O’Brien’s
+# brief in Alder v. Pine" was read as the case and checked against the opinion.
+_POSS_WORD = r"(?:[A-Z][\w.&'’\-/]*|(?:de|van|von|der|den|la|le|du|da|di|del|y|bin|ibn|al|el)(?=\s+(?:[A-Z]|[a-z]{1,3}\s+[A-Z])))"
+_POSSESSOR = (r"(?:" + _POSS_WORD + r"(?:,(?=\s*(?:Inc|LLC|L\.\s?L\.\s?C|Ltd|Co|Corp|L\.\s?P|LLP|N\.\s?A|P\.\s?C|S\.\s?A)\b))?\s+"
+              r"(?:(?:and|&|d/b/a|f/k/a|a/k/a|n/k/a)\s+)?){0,5}[A-Z][\w.&'’\-]*?(?:['’]s|s['’]|['’])")
 NAMED_PAPER = re.compile(r"\s*" + _POSSESSOR + r"\s+(?:[A-Za-z][\w.'’\-]*\s+){0,3}?" + _PARTY_PAPER)
 _IN_TITLE = re.compile(r"\s*(?:" + _FILED_LEAD + r")?(?:" + FILED_WORD.pattern + r")[^,]*")
 _IN_NAMED = re.compile(NAMED_PAPER.pattern + r"[^,]*")
@@ -828,7 +940,7 @@ def _filed_title(first):
     if re.search(r"[A-Za-z]", re.sub(r"\bat\s+\*?\d.*$|¶.*$", "", bare)):
         first = bare
     else:
-        first = "".join(" dkt%s " % " dkt".join(docket_norm(i) for i in items) if items else " dkt " for _, _, items in entry_tokens(first)) or first
+        first = "".join(" dkt%s " % " dkt".join(docket_norm(i) for i in items) if items else " dkt " for _, _, items, _ in entry_tokens(first)) or first
     t = re.sub(r"\bat\s+\*?\d.*$|¶.*$|(?<!No\.)(?<!Nos\.)(?<!Exhibit)(?<!Ex\.)\s\d+(?::\d+)?[a-z]?\s*$", "", first)
     for pattern, words in FILED_ABBREV:
         t = pattern.sub(words, t)
@@ -898,12 +1010,13 @@ def docket_entries(citation):
     anywhere ("ECF No. 45", "Dkt. #45", "ECF Nos. 45 and 46", "Doc. 45", "D.E. 45", "Docket No. 45",
     before or after the court's parenthetical: entry_tokens), outside a "(quoting ...)" or "(citing
     ...)" parenthetical (another paper's), each as its digits without leading zeros, an
-    attachment's after a hyphen or a dash ("45-2", "45–2"). (sixth review) "?" among them when an
-    entry's word stands where no entry can be read: the paper is then no copy's (filed_keys)."""
+    attachment's after a hyphen or a dash ("45-2", "45–2"). (sixth review) An entry stated and not
+    read whole (seventh review: 'Dkt. No. 21.2', 'ECF Nos. 21 and [22]', in any case) is its
+    normalised words marked '?' ('?dkt 21 2'), which equal only the same words in a copy (filed_keys)."""
     out = set()
-    for _, _, items in entry_tokens(drop_quoting(citation)):
+    for _, _, items, words in entry_tokens(drop_quoting(citation)):
         if items is None:
-            out.add("?")
+            out.add(words)
         else:
             out.update(docket_norm(i) for i in items)
     return frozenset(out)
@@ -913,11 +1026,12 @@ def filed_exhibits(citation):
     """The exhibits a filed paper's citation states for itself, anywhere outside a "(quoting ...)"
     or "(citing ...)" parenthetical ("Ex. A", "Exhibit 5", "(Ex. B)", "Exs. A and B", "Ex. B to
     Decl. of Reed": exhibit_tokens), each in lower case without its dashes or periods ("a-1" is
-    "a1"); "?" when an exhibit's word stands where no designation can be read ("Ex. Two")."""
+    "a1"); an exhibit stated and not read whole ('Ex. Two', 'Exhibit Thirteen', 'Exhibits A through
+    C') is its normalised words marked '?' ('?ex thirteen')."""
     out = set()
-    for _, _, items in exhibit_tokens(drop_quoting(citation)):
+    for _, _, items, words in exhibit_tokens(drop_quoting(citation)):
         if items is None:
-            out.add("?")
+            out.add(words)
         else:
             out.update(re.sub(r"[-–—.\s]", "", i).lower() for i in items)
     return frozenset(out)
@@ -954,13 +1068,16 @@ def filed_keys(citation):
     the note states must be the copy's: the same entries when both state them, and none taken when
     the note states one and the copy states none (the copy cannot be shown to be that entry). A
     copy that states an entry the note does not is taken, as a copy with a fuller date is.
-    (sixth review) An exhibit is compared as an entry is. An entry or an exhibit that cannot be
-    read ("?"), in the note or in the copy, takes no copy and is taken by no note: a note's "?"
-    equals no copy's entries but a "?" copy's, and a copy's "?" is refused outright."""
+    (seventh review) An entry or an exhibit stated and not read ('?...') equals only the same words
+    on the other side. Exhibits must be the same on both sides: a copy kept as an exhibit is not the
+    declaration it is attached to, nor is the declaration its exhibit (one side silent is no match
+    when the other names a different object). A copy whose entry is an attachment ('45-1') or is
+    unread is likewise taken only by a note that states it."""
     words, refs, when, caption, dockets, entries, exhibits = filed_ident(citation)
+    own_entry = lambda v: not any(e.startswith("?") or "-" in e for e in v[5])
     hits = [k for k, v in DOC_FILED.items() if v[:2] == (words, refs) and _same_when(when, v[2])
             and (not caption or not v[3] or caption == v[3]) and (not dockets or not v[4] or dockets == v[4])
-            and "?" not in v[5] and "?" not in v[6] and (not entries or entries == v[5]) and (not exhibits or exhibits == v[6])]
+            and (entries == v[5] or (not entries and own_entry(v))) and exhibits == v[6]]
     if len(hits) > 1:
         hits = [k for k in hits if DOC_FILED[k][2] == when]
     return hits if len(hits) == 1 else []
@@ -1210,6 +1327,7 @@ def page_ranges(text):
 
 
 DROPPED = object()  # the label of a footnote definition a reader never sees (a duplicate)
+POINTER = re.compile(r"\b(?:supra|infra)\W+note\W+(\w+)", re.I)  # a 'supra' or 'infra' pointer to a note
 
 
 def fold_label(label):
@@ -1223,6 +1341,8 @@ def markers(s):
 
 
 LIST_ITEM = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)")
+_QUOTE_MARK = re.compile(r" {0,3}> ?")
+_LIST_BEFORE_QUOTE = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)]) {1,4}(?=>)")
 HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
 
 
@@ -1237,25 +1357,72 @@ def rendered_refs(body):
     t = CODE_FENCE.sub(keep_lines, body)
     t = HTML_COMMENT.sub(keep_lines, t)
     t = CODE_SPAN.sub(keep_lines, t)
-    out, blank, code, in_list = [], True, False, False
+    # (seventh review) A line's containers are taken off before its indentation is read: its block
+    # quote markers ('>' and one space, tabs at four columns, as many as are nested) and a list
+    # marker before a block quote ('- >'). Checked with pandoc -f gfm 3.14: '>     code[^2]' and '-
+    # >     code[^2]' are code; '>\t code[^2]' (three columns) and a quoted paragraph's lazy line
+    # ('> text' then '>     more[^2]') are text; a list item's first line with five spaces or more
+    # after its marker ('-     code[^2]') is code; a fence inside a block quote is code. A block quote
+    # deeper than the line before starts a new block, as a blank line does. Before, '>     code[^2]'
+    # was read as text, and the marker displaced an Id.'s antecedent.
+    out, blank, code, in_list, depth_before, fence = [], True, False, 0, 0, None
     for line in t.split("\n"):
-        if not line.strip():
-            blank = True
-            continue
         exp = line.expandtabs(4)
+        depth, lead_list, pos = 0, False, 0
+        while True:
+            q = _QUOTE_MARK.match(exp, pos)
+            if q:
+                pos, depth = q.end(), depth + 1
+                continue
+            li = _LIST_BEFORE_QUOTE.match(exp, pos)
+            if li:
+                pos, lead_list = li.end(), True
+                continue
+            break
+        exp = exp[pos:]
+        if fence is not None:
+            # inside a fence opened in a block quote: it ends at its closing fence, or where the
+            # quote ends (the line is then read as any other)
+            if depth >= fence[1]:
+                if re.fullmatch(r" {0,3}%s+[ \t]*" % re.escape(fence[0][0]), exp) and len(exp.strip()) >= len(fence[0]):
+                    fence, depth_before, blank = None, depth, True
+                continue
+            fence = None
+        if depth:
+            f = re.match(r" {0,3}(`{3,}|~{3,})", exp)
+            if f:
+                fence, depth_before, blank = (f.group(1), depth), depth, False
+                continue
+        if not exp.strip():
+            blank, depth_before = True, depth
+            continue
+        if depth > depth_before or lead_list:
+            blank = True
+        # a line with fewer quote markers continues a quoted paragraph (lazily); after quoted code
+        # it does not ('>     code' then '    more' is code at the top level)
+        lazy = depth < depth_before and not blank and not code
+        depth_before = depth if not lazy else depth_before
         indent = len(exp) - len(exp.lstrip(" "))
-        if indent >= 4 and (code or (blank and not in_list)):
+        # code begins four columns past the list item's content (in_list: its column), or past the
+        # margin outside a list ('- item' then a blank line and six spaces is code in the item)
+        base = in_list if depth == 0 and in_list and indent >= in_list else 0
+        if not lazy and indent >= base + 4 and (code or blank):
             code, blank = True, False
             continue
+        li = re.match(r" {0,3}(?:[-*+]|\d{1,9}[.)])( +)(?=\S)", exp) if depth == 0 else None
+        if li and len(li.group(1)) >= 5:
+            # a list item whose first line has five spaces or more after its marker opens with code
+            code, blank, in_list = True, False, li.start(1) + 1
+            continue
         code = False
-        if LIST_ITEM.match(exp):
-            in_list = True
-        elif indent == 0 and blank:
-            in_list = False
+        if li:
+            in_list = li.end()
+        elif depth == 0 and indent == 0 and blank:
+            in_list = 0
         blank = False
-        for m in MARKER.finditer(line):
+        for m in MARKER.finditer(exp):
             j = m.start()
-            while j > 0 and line[j - 1] == "\\":
+            while j > 0 and exp[j - 1] == "\\":
                 j -= 1
             if (m.start() - j) % 2 == 0:
                 out.append(fold_label(m.group(1)))
@@ -1476,10 +1643,12 @@ def parse_memo(text, by_url=None, info=None):
         # reporter key, so its quotation is never checked against the opinion. Every pattern reads
         # a part as a reader sees it (P); a link's address names a source only for a part with no
         # cite of its own (key_free), and not at all when links is False.
+        # (seventh review) A reporter cite after a history phrase ('aff'd', 'rev'd', 'cert. denied')
+        # is the later decision's, and is never a source for the note's quotation (primary).
         t = P(s)
         parts = parts_of(s)
         filed = [p for p in parts if is_filed(paper(p))]
-        rest = [p for p in parts if p not in filed]
+        rest = [primary(p) for p in parts if p not in filed]
         keys = [key_of(*m.groups()) for p in rest for m in CITE.finditer(P(p))]
         for part, m in ((p, m) for p in rest for m in SHORT.finditer(P(p))):
             firsts = sorted(full.get((m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower())), ()))
@@ -1569,7 +1738,7 @@ def parse_memo(text, by_url=None, info=None):
             if is_filed(paper(part)):
                 continue
             named = part_addrs(part)
-            t = P(part)
+            t = P(primary(part))
             hit = False
             for m in JOURNAL.finditer(t):
                 ks = list(cites.get(triple_of(m), ()))
@@ -1630,6 +1799,48 @@ def parse_memo(text, by_url=None, info=None):
     def parts_of(s):
         """The note's parts (part_spans)."""
         return [s[a:b] for a, b in part_spans(s)]
+
+    def primary(part):
+        """(seventh review) A note part with everything from its first subsequent-history phrase on
+        ('aff'd', 'rev'd', 'cert. denied', spelled out after a comma: HISTORY), outside parentheses
+        and outside a 'quoting' or 'citing' parenthetical, blanked to spaces of its length. Only the
+        first authority of a citation, before any history, is a source for the note's quotation: the
+        sentence or note may attribute the words to the later decision, but the script cannot know
+        that, so a history decision is never a candidate. Before, the affirmance's copy verified words
+        the memo attributed to the district court ('verbatim' against Moss)."""
+        blank, depth = drop_quoting(part), 0
+        cut, at = None, 0
+        for m in HISTORY.finditer(blank):
+            for ch in blank[at:m.start()]:
+                depth = max(0, depth + {"(": 1, ")": -1}.get(ch, 0))
+            at = m.start()
+            if m.start() > 0 and not depth:
+                cut = m.start()
+                break
+        return part if cut is None else part[:cut] + " " * (len(part) - cut)
+
+    def authorities(s):
+        """(seventh review) How many authorities the note's own citation (s: its lead, with its
+        'quoting' and 'citing' parentheticals blanked) names: in each part, before any history
+        (primary), each run of a reporter cite and its parallels is one ('Compare A, with B' is two),
+        and a part with no reporter cite that looks like a citation is one, whether or not the run
+        kept a copy of it (a journal or short-form cite, a source the part resolves to, a pointer,
+        an Id., an address or link, an italic title, or a year in parentheses: 'Harbor Manual 4
+        (2001)'). A part of prose alone ('the court later relented') is none."""
+        n = 0
+        for p in parts_of(s):
+            t = P(primary(p))
+            found = list(CITE.finditer(t))
+            runs, i = 0, 0
+            while i < len(found):
+                i += len(parallel_run(t, found[i:]))
+                runs += 1
+            if runs:
+                n += runs
+            elif (JOURNAL.search(t) or SHORT.search(t) or POINTER.search(t) or is_id(p) or MARK_RE.search(p) or URL.search(t)
+                  or _ITALIC_RUN.search(t) or re.search(r"\((?:[^()]*\s)?(?:1[6-9]|20)\d\d\)", t) or keys_in(p, None) or by_cite(p) or by_name(p)):
+                n += 1
+        return n
 
     def urls_for(s, previous):
         """Which of the note's links belong to which key. A link belongs to the keys its part cites
@@ -1801,7 +2012,12 @@ def parse_memo(text, by_url=None, info=None):
         learn_names(n["raw"])
         # A note that cites something with no key (a memorandum by short name) ends the run: an
         # Id. after it means that source, not the last one that had a reporter cite.
-        carry[fid] = keys[0] if keys else None
+        # (seventh review) A note whose own citation names more than one authority (a string cite,
+        # 'Compare A, with B') is no Id.'s antecedent: an Id. after it stands for none, unless all
+        # but one are inside 'quoting' or 'citing' parentheticals (not in own), parallel cites of
+        # one case, or later history (authorities). Before, both paths took the first authority.
+        n["single"] = keys[0] if keys and authorities(lead) <= 1 else None
+        carry[fid] = n["single"]
     # "Supra note 12, at 4" (the form a renumbered Id. note takes) points at note 12's source. The
     # loop above has resolved a supra to an earlier note; this one takes an infra, and a pointer to
     # a note that had no keys when the loop reached it. An Id. note that had none because the note
@@ -1816,7 +2032,6 @@ def parse_memo(text, by_url=None, info=None):
     # note is finished once. Before, the whole pass repeated until nothing changed, and a forward
     # chain of N 'Infra note' pointers took N passes over every note (quadratic). An Id. whose uses
     # follow notes of different sources stands for none; a cycle of pointers resolves to nothing.
-    POINTER = re.compile(r"\b(?:supra|infra)\W+note\W+(\w+)", re.I)
 
     def deps_of(fid):
         n = notes[fid]
@@ -1840,17 +2055,22 @@ def parse_memo(text, by_url=None, info=None):
         got = supra_keys(lead, m) if m else []
         if got:
             n["own"] = list(got)
+            # one part of the target note (supra_keys): one authority, its parallels aside
+            n["single"] = got[0]
             n["keys"] = list(dict.fromkeys(got + n["keys"]))
             n["urls"] = n["urls"] or list(notes[fold_label(m.group(1))].get("urls") or [])
             n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (notes[fold_label(m.group(1))].get("urlsFor") or {}).items() if k in got}
         elif is_id(lead):
             a = antes.get(fid, set())
-            srcs = {(notes[x]["own"] or [None])[0] if x is not None else None for x in a}
+            # the single authority of each note rendered before a use (seventh review: not the first
+            # of a string cite's)
+            srcs = {notes[x].get("single") if x is not None else None for x in a}
             if len(srcs) != 1 or None in srcs:
                 return
             src = srcs.pop()
             lender = notes[next(x for x in a if x is not None)]
             n["own"] = [src]
+            n["single"] = src
             n["keys"] = list(dict.fromkeys([src] + n["keys"]))
             n["urls"] = n["urls"] or list(lender.get("urls") or [])
             n["urlsFor"] = n["urlsFor"] or {src: list((lender.get("urlsFor") or {}).get(src) or [])}

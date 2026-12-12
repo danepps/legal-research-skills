@@ -236,6 +236,18 @@ notes, _ = cmq.parse_memo(memo([], ["[^1]: *Alpha v. Beta*, 500 U.S. 10, 12, 111
 check("500 us 10" not in (notes["1"].get("urlsFor") or {}) and "111 sct 100" not in (notes["1"].get("urlsFor") or {}),
       "an address after the history phrase is not given back to the parallel cites before it (%s)" % notes["1"].get("urlsFor"))
 
+print("19. (seventh review) the later decision is never fetched as a source for the cited decision's quotation; an Id. after a string cite fetches nothing")
+for label, note in (("the review's linked affirmance", "%s, *aff’d*, [Moss v. Reed, 503 U.S. 70](%s) (2007)" % (V, UJ)),
+                    ("a spelled-out affirmance", "%s, affirmed, 503 U.S. 70 (2007)" % V),
+                    ("certiorari denied", "%s, *cert. denied*, 503 U.S. 70 (2007)" % V)):
+    rows, stub = run(memo([(QA, 1)], ["[^1]: %s." % note]), {UJ: PAGE_J, "https://static.case.law/us/503/html/0070-01.html": PAGE_J}, {"503 us 70": PAGE_J})
+    r = row_for(rows, 1)
+    check(r["status"] not in OK and not [c for c in stub.calls if c[0] == "503_us_70"],
+          "%s: the later decision is not fetched, and the quotation is not verified (%s, %s, %s)" % (label, r["status"], r.get("checkedAgainst"), stub.calls))
+rows, stub = run(memo([("words of one kind", 1), (QA, 2)], ["[^1]: %s; *see also* %s." % (A, C), "[^2]: *Id.* at 12."]), {}, {"500 f3d 10": PAGE_A, "510 f3d 200": PAGE_C})
+r = row_for(rows, 2)
+check(r["status"] not in OK and not r["sources"], "an Id. after a string cite stands for neither case (%s, %s)" % (r["status"], r["sources"]))
+
 print()
 print("%d failed" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)
