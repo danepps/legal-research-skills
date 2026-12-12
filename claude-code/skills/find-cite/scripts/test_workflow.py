@@ -24,7 +24,12 @@ Drives scripts/workflow_harness.mjs and asserts that:
   * every cite has a Source line (T22 Part A): code picks the link (text read, record, DOI, search
     address) and checks it, refuses what is not a usable web address and says why, escapes it,
     adds a Record line when both addresses are held, keeps the citation line plain, takes
-    addresses out of agents' own words, and counts linked and unlinked cites.
+    addresses out of agents' own words, and counts linked and unlinked cites;
+  * Codex review 4: the search address is compared with the citation as the checking agent wrote
+    it, an address in that citation is offered as the link, emphasis is only at a word's edge,
+    the exclusions read decoded escapes, a prose parenthesis keeps its words, a sentence giving
+    the source's own citation stays, a journal spelled out or abbreviated still matches, and every
+    address form is read for at most 2,048 characters after its marker.
 Skipped without node.
 """
 from __future__ import annotations
@@ -1079,6 +1084,216 @@ for raw, why in (("https://archive.example/doc?a=&lt;b&gt;", "a character that w
     check(out["cites"][0]["link"]["refused"] == [{"field": "textUrl", "why": why}], "4: %r is refused: %s (%s)" % (raw, why, out["cites"][0]["link"]["refused"]))
 if not PANDOC:
     print("  (pandoc is not installed: the Markdown reader checks were skipped)")
+
+# ---------------------------------------------------------------------------------------
+print("Codex review 4 (2026-12-12): compare before cleaning, literal identifiers, decoded checks, words kept, the source's own cite, journal names, bounds")
+BUL = "Harbor Commission, Guidance Bulletin"
+CIT_ADDR = SRC + "[harbor.example](https://harbor.example/final) (the address given in the citation verified; no usable address was returned for the text this run read)"
+
+
+def one_other(searched, cited, cand_url, **kw):
+    ov = {"exists": True, "kind": "other", "citationText": cited, "opened": True, "pincite": "4", "pinciteSeen": True,
+          "supports": "squarely", "paraphrase": "reporting the rule", "fit": "bulletin", "basis": "opened", "opinionPart": "n/a"}
+    ov.update(kw)
+    return run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(searched, kind="other", url=cand_url)]},
+                "verify": {searched: ov}})["out"]
+
+
+# 1. The citation verified is compared as the agent wrote it, before its address is taken out; an
+# address in it is itself a candidate for the link, ahead of the search address.
+out = one_other(BUL, BUL + ", https://harbor.example/final", "https://harbor.example/draft")
+check(lines_of(out, SRC) == [CIT_ADDR] and out["cites"][0]["link"]["kind"] == "record" and "/draft" not in out["entry"],
+      "R4-1: the bulletin verified at /final takes /final from its own citation, never the search's /draft (%s)" % lines_of(out, SRC))
+check(out["cites"][0]["citation"] == BUL, "R4-1: the citation line still loses the address")
+out = one_other(BUL, BUL + ", ftp://harbor.example/final", "https://harbor.example/draft")
+lk = out["cites"][0]["link"]
+check(lk["kind"] == "none" and "/draft" not in out["entry"] and {"field": "candidate url", "why": "a search result for a citation that does not match the one verified"} in lk["refused"],
+      "R4-1: an address in the citation verified that is not a web address still keeps the search address out (%s)" % lk)
+out = one_other(BUL, BUL + ", https://harbor.example/a, https://harbor.example/b", "https://harbor.example/a")
+check(out["cites"][0]["link"]["kind"] == "none" and "harbor.example/" not in out["entry"] and out["cites"][0]["link"]["reason"] == "two_addresses"
+      and lines_of(out, SRC) == [SRC + "no link. The citation verified holds more than one address, so none was chosen."],
+      "R4-1: two different addresses in the citation verified: neither is taken, nor the search address, and the entry says why")
+out = one_other(BUL, "<b>Harbor Commission</b>, Guidance Bulletin", "https://harbor.example/draft")
+check(out["cites"][0]["link"]["kind"] == "none" and out["cites"][0]["link"]["reason"] == "other_citation",
+      "R4-1: an HTML tag the cleaning took out of the citation verified also keeps the search address out")
+out = one_other(BUL + " [2023]", BUL + " \\[2023\\]", "https://harbor.example/draft")
+check(out["cites"][0]["link"]["kind"] == "none", "R4-1: so do backslashes the cleaning undid")
+out = one_other(BUL + " x<y", BUL + " x<y", "https://harbor.example/draft")
+check(out["cites"][0]["link"]["kind"] == "search", "R4-1: the citations as written, the same string: the search address")
+out = one_other(BUL + ", https://harbor.example/draft", BUL + ", https://harbor.example/draft", "https://harbor.example/draft")
+check(out["cites"][0]["link"]["kind"] == "record" and out["cites"][0]["url"] == "https://harbor.example/draft",
+      "R4-1: an address in both citations, the same: taken from the citation verified")
+out = one_other(BUL, BUL + ", https://harbor.example/final", "https://harbor.example/draft", textUrl="https://harbor.example/text")
+check(out["cites"][0]["link"]["kind"] == "text" and out["cites"][0]["url"] == "https://harbor.example/text",
+      "R4-1: the text read still comes before an address in the citation")
+out = one_other(BUL, "[Harbor Commission, Guidance Bulletin](https://harbor.example/final)", "https://harbor.example/draft")
+check(lines_of(out, SRC) == [CIT_ADDR], "R4-1: a Markdown link in the citation verified gives its address (%s)" % lines_of(out, SRC))
+out = one_case(vcase("Alpha v. Beta https://harbor.example/final", "485 U.S. 58", "1988", opened=False, url=""), url="https://example.org/alpha")
+check(out["cites"][0]["url"] == "https://harbor.example/final" and "example.org/alpha" not in out["entry"],
+      "R4-1: in a case's fields too")
+
+# 2. Only real emphasis is ignored: an underscore or asterisk inside a word is a literal character.
+for searched, cited, kind in (("Arbor Code AB_12", "Arbor Code AB12", "none"), ("Arbor Code AB*12", "Arbor Code AB12", "none"),
+                              ("Arbor Code AB12", "Arbor Code AB_12", "none"), ("Arbor Code AB_12", "Arbor Code AB_12", "search"),
+                              ("Arbor Code AB**12", "Arbor Code AB*12", "none"), ("Arbor Code AB__12", "Arbor Code AB_12", "none"),
+                              ("*Arbor Code AB12*", "Arbor Code AB12", "search"), ("_Arbor Code_ AB12", "Arbor Code AB12", "search"),
+                              ("**Arbor Code** AB_12.", "arbor code ab_12", "search"), ("Arbor *Code AB_12*", "Arbor Code AB_12", "search")):
+    out = one_other(searched, cited, "https://agency.example/ab")
+    check(out["cites"][0]["link"]["kind"] == kind, "R4-2: %r searched, %r verified -> %s (%s)" % (searched, cited, kind, out["cites"][0]["link"]["kind"]))
+for cit, ti, kind in (("Lena Arbor, Harbor Rules AB_12 (2d ed. 2010)", "Harbor Rules AB12", "none"),
+                      ("Lena Arbor, Harbor Rules AB12 (2d ed. 2010)", "Harbor Rules AB_12", "none"),
+                      ("Lena Arbor, Harbor Rules AB_12 (2d ed. 2010)", "Harbor Rules AB 12", "none"),
+                      ("Lena Arbor, Harbor Rules AB_12 (2d ed. 2010)", "Harbor Rules AB_12", "search"),
+                      ("Lena Arbor, _Harbor Rules_ (2d ed. 2010)", "Harbor Rules", "search"),
+                      ("Lena Arbor, **Harbor Rules** (2d ed. 2010)", "Harbor Rules", "search")):
+    out = one_book(cit, "Lena Arbor", ti, "2010")
+    check(out["cites"][0]["link"]["kind"] == kind, "R4-2: book match, %r against title %r -> %s" % (cit, ti, kind))
+
+# 3. The exclusions are applied after percent-escapes of unreserved characters are decoded.
+for doi in ("10.1234/%2e%2e/other-record", "10.1234/%2E%2E/other-record", "10.1234/a/%2e%2e/%2e%2e/x", "10.1234/%2e/a", "10.1234/.%2e/x"):
+    out = one_article(opened=False, url="", doi=doi)
+    check(lines_of(out, SRC) == [NOT_WEB] and "doi.org" not in out["entry"], "R4-3: an encoded dot segment in a DOI is refused: %s" % doi)
+for doi, want in (("10.1234/abc%2Fdef", "https://doi.org/10.1234/abc%2Fdef"), ("10.1234/a.b..c", "https://doi.org/10.1234/a.b..c")):
+    out = one_article(opened=False, url="", doi=doi)
+    check(out["cites"][0]["url"] == want, "R4-3: a DOI with no dot segment is kept: %s (%s)" % (doi, out["cites"][0]["url"]))
+for page in ("https://www.courtlistener.com/?type=o&%71=Fern", "https://www.courtlistener.com/?%71=Fern",
+             "https://www.google.com/%73earch?q=x", "https://www.google.com/%73%65arch?q=x", "https://papers.ssrn.com/sol3/%72esults.cfm?x=1",
+             "https://scholar.google.com/%73cholar?q=x"):
+    out = one_case(vcase(*A, opened=False, url=""), url=page)
+    check(lines_of(out, SRC) == [SEARCH_PAGE], "R4-3: a search-results page with an encoded letter is refused: %s (%s)" % (page, lines_of(out, SRC)))
+for api in ("https://www.courtlistener.com/%61pi/rest/v4/clusters/1/", "https://www.courtlistener.com/%41PI/rest/"):
+    out = one_case(vcase(*A, url="", textUrl=api), url="")
+    check(lines_of(out, SRC) == [NOT_WEB], "R4-3: the CourtListener API with an encoded letter is refused: %s" % api)
+for fine in ("https://www.courtlistener.com/?type=o&qq=Fern", "https://www.courtlistener.com/opinion/1/%61lpha/", "https://example.org/a%2Fb?q=1"):
+    out = one_case(vcase(*A, opened=False, url=""), url=fine)
+    check(out["cites"][0]["link"]["kind"] == "search", "R4-3: not refused: %s" % fine)
+
+# 4. Only the address goes: a parenthesis holding prose is not a link destination, and an ASCII
+# double hyphen ends an address as the em dash does.
+for txt, want in (("The holding [applies](even after the stay; see https://clerk.example/order) on appeal.",
+                   "The holding [applies] (even after the stay; see (address removed)) on appeal."),
+                  ('see [the order](https://clerk.example/order "the stay order") now', "see [the order] ((address removed) 'the stay order') now"),
+                  ("see [the order]( https://clerk.example/order ) now", "see the order now"),
+                  ("See https://harbor.example/brief--especially the dissent.", "See (address removed)--especially the dissent."),
+                  ("See https://harbor.example/brief---especially the dissent.", "See (address removed)---especially the dissent."),
+                  ("see https://xn--bcher-kva.example/a now", "see (address removed) now"),
+                  ("see https://xn--bcher-kva.example now", "see (address removed) now"),
+                  ("see //note here, and 1990//1991", "see //note here, and 1990//1991"),
+                  ("see www.a--b.example/x--the note", "see (address removed)--the note"),
+                  ("see //a--b.example/x--the note", "see (address removed)--the note"),
+                  ("see https://harbor.example/a-b-c now", "see (address removed) now"),
+                  ("write mailto:clerk@harbor.example--the clerk", "write (address removed)--the clerk")):
+    out = one_case(vcase(*A, fit=txt))
+    check(fit_of(out) == want and not linkable_outside_links(out), "R4-4: %r -> %r (%r)" % (txt, want, fit_of(out)))
+
+# 5. A sentence giving the source's own citation is kept; one citing another authority still goes,
+# and a bare restatement of the citation, saying nothing about the source, goes.
+for txt, want in (("The panel at 485 U.S. 58 expressly reserved review of harbor permits. Its discussion concerns private claims.",
+                   "The panel at 485 U.S. 58 expressly reserved review of harbor permits. Its discussion concerns private claims."),
+                  ("Alpha v. Beta, 485 U.S. 58, 62, holds the rule narrowly.", "Alpha v. Beta, 485 U.S. 58, 62, holds the rule narrowly."),
+                  ("The panel at 485 U.S. 58 followed Omega v. Psi, 999 U.S. 1 (2020). Its discussion concerns private claims.",
+                   "Its discussion concerns private claims."),
+                  ("Alpha v. Beta, 485 U.S. 58 (1988). Canonical cite.", "Canonical cite."),
+                  ("Alpha v. Beta, 485 U.S. 58, 62 (1988). Canonical cite.", "Canonical cite."),
+                  ("485 U.S. 58. Canonical cite.", "Canonical cite."),
+                  ("Canonical cite. Followed in Omega v. Psi, 999 U.S. 1 (2020).", "Canonical cite.")):
+    out = one_case(vcase(*A, fit=txt))
+    check(fit_of(out) == want, "R4-5: %r -> %r (%r)" % (txt, want, fit_of(out)))
+    ok, stray = entry_matches_cites(out)
+    check(ok, "R4-5: and the entry holds no other reporter citation (%s)" % stray)
+out = one_case(vcase(*A, paraphrase="holding, at 485 U.S. 58, that the rule applies", treatment="485 U.S. 58 has not been limited in the probe."))
+check("(holding, at 485 U.S. 58, that the rule applies)." in out["entry"] and "Treatment: 485 U.S. 58 has not been limited in the probe." in out["entry"],
+      "R4-5: the parenthetical and the treatment keep the source's own cite too")
+out = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(ART, kind="article")]},
+           "verify": {ART: varticle("Avery Cole & Robin Hart", "Synthetic Title of the Article", "12", "Example L. Rev.", "100", "1990",
+                                    fit="At 12 Example L. Rev. 100 the authors concede the point. Compare 13 Other L. Rev. 5.")}})["out"]
+check(fit_of(out) == "At 12 Example L. Rev. 100 the authors concede the point.", "R4-5: an article's own cite is kept, another journal's is not (%r)" % fit_of(out))
+
+# 6. An article or note whose journal is spelled out on one side and abbreviated on the other.
+SEARCH_JOURNAL = SRC + "[repo.example.edu](https://repo.example.edu/cand) (the address a search gave, matched with the journal name abbreviated on one side; this run did not open it)"
+
+
+def one_journal(searched, journal, kind="article", authors="Lena Arbor", title="River Rights", vol="12", first="100", year="2001"):
+    c = cand(searched, kind=kind, url="https://repo.example.edu/cand")
+    v = varticle(authors, title, vol, journal, first, year, kind=kind, opened=False, url="")
+    return run({"args": args(authorityType="scholarship"), "search": {"scholarship": [c]}, "verify": {searched: v}})["out"]
+
+
+for searched, journal in (("Lena Arbor, River Rights, 12 Harbor Law Review 100 (2001)", "Harbor L. Rev."),
+                          ("Lena Arbor, *River Rights*, 12 Harbor L. Rev. 100 (2001)", "Harbor Law Review"),
+                          ("Lena Arbor, River Rights, 12 Yale Law Journal 100 (2001)", "Yale L.J."),
+                          ("Lena Arbor, River Rights, 12 Journal of Legal Studies 100 (2001)", "J. Legal Stud."),
+                          ("Lena Arbor, River Rights, 12 University of Chicago Law Review 100 (2001)", "U. Chi. L. Rev."),
+                          ("Lena Arbor, River Rights, 12 Harvard Law Review 100 (2001)", "Harv. L. Rev."),
+                          ("Lena Arbor, River Rights, 12 Journal of Law and Economics 100 (2001)", "J.L. & Econ."),
+                          ("Lena Arbor, River Rights, 12 International Journal of Constitutional Law 100 (2001)", "Int’l J. Const. L."),
+                          ("Lena Arbor, River Rights, 12 Criminal Law Quarterly 100 (2001)", "Crim. L.Q."),
+                          ("Lena Arbor, River Rights, 12 Yale Law & Policy Review 100 (2001)", "Yale L. & Pol'y Rev."),
+                          ("Lena Arbor, River Rights, 12 Southern California Law Review 100 (2001).", "S. Cal. L. Rev."),
+                          ("Lena Arbor, River Rights, 12 New York University Law Review 100 (2001)", "N.Y.U. L. Rev."),
+                          ("Lena Arbor, River Rights, 12 Harbor Univ. L. Rev. 100 (2001)", "Harbor University Law Review")):
+    out = one_journal(searched, journal)
+    check(out["cites"][0]["link"]["kind"] == "search" and lines_of(out, SRC) == [SEARCH_JOURNAL],
+          "R4-6: %r searched, journal %r verified: the search address, said so (%s)" % (searched, journal, lines_of(out, SRC)))
+out = one_journal("Note, River Rights, 12 Harbor Law Review 100 (2001)", "Harbor L. Rev.", kind="note", authors="")
+check(out["cites"][0]["link"]["kind"] == "search" and lines_of(out, SRC) == [SEARCH_JOURNAL], "R4-6: a note too")
+out = one_journal("Lena Arbor, River Rights, 12 Harbor L. Rev. 100 (2001)", "Harbor L. Rev.")
+check(lines_of(out, SRC) == [SRC + "[repo.example.edu](https://repo.example.edu/cand) (the address a search gave; this run did not open it)"],
+      "R4-6: the same journal spelled the same way is the plain exact match")
+for searched, journal, kw, why in (
+        ("Lena Arbor, River Rights, 12 Harbor Law Journal 100 (2001)", "Harbor L. Rev.", {}, "another journal"),
+        ("Lena Arbor, River Rights, 12 Harbor Review 100 (2001)", "Harbor L. Rev.", {}, "a word missing"),
+        ("Lena Arbor, River Rights, 12 Harbor Law Review Online 100 (2001)", "Harbor L. Rev.", {}, "a word added"),
+        ("Lena Arbor, River Rights, 12 Harbour Law Review 100 (2001)", "Harbor L. Rev.", {}, "another word, not an abbreviation"),
+        ("Lena Arbor, River Rights, 12 Harbor Lawyer Review 100 (2001)", "Harbor L. Rev.", {}, "L. is not Lawyer"),
+        ("Lena Arbor, River Rights, 12 Harbor Legal Review 100 (2001)", "Harbor L. Rev.", {}, "L. is not Legal"),
+        ("Lena Arbor, River Rights, 12 Law Harbor Review 100 (2001)", "Harbor L. Rev.", {}, "the words in another order"),
+        ("Lena Arbor, River Rights, 12 Harbor Law Review 100 (2001)", "Harbor L. Rev.", {"vol": "13"}, "another volume"),
+        ("Lena Arbor, River Rights, 12 Harbor Law Review 100 (2001)", "Harbor L. Rev.", {"first": "101"}, "another first page"),
+        ("Lena Arbor, River Rights, 12 Harbor Law Review 100 (2001)", "Harbor L. Rev.", {"year": "2002"}, "another year"),
+        ("Lena Arbor, River Rights, 12 Harbor Law Review 100 (2001)", "Harbor L. Rev.", {"title": "River Wrongs"}, "another title"),
+        ("Lena Arbor, River Rights, 12 Harbor Law Review 100 (2001)", "Harbor L. Rev.", {"authors": "Mira Vale"}, "another author"),
+        ("Lena Arbor, River Rights, 12 Harbor Law Review 100, 105 (2001)", "Harbor L. Rev.", {}, "a pincite searched"),
+        ("Lena Arbor, River Rights, 12 Harbor Law Review 100 (2001) (arguing x)", "Harbor L. Rev.", {}, "a parenthetical after the date"),
+        ("Lena Arbor, River Rights, 12 Harbor Law Review 100 (2001)", "Harbor L. Rev. 7", {}, "a number in the verified journal"),
+        ("Lena Arbor, River Rights, 12 Harbor Law Review 100 (2001)", "", {}, "no journal verified"),
+        ("Lena Arbor, River Rights, 12 Harbor Law Review 100 (2001)", "Harbor L.", {}, "the verified journal shorter"),
+        ("Lena Arbor, River Rights, 12 Harbor Law Review 100 (2001)", "of the", {}, "a verified journal of dropped words only"),
+        ("Lena Arbor, River Rights, 12 The 100 (2001)", "Of the", {}, "both journals of dropped words only"),
+        ("Lena Arbor, River Rights, 12 Harbor Law 100 (2001)", "Harbor L. Rev.", {}, "the searched journal shorter"),
+        ("Lena Arbor, River Rights, 12 L.J. 100 (2001)", "Lawyer's Journal", {}, "L. against a word it does not abbreviate"),
+        ("Lena Arbor, River Rights, 12 " + "Harbor Law Review " * 60 + "100 (2001)", "Harbor L. Rev. " * 60, {}, "a searched citation over 1,000 characters")):
+    out = one_journal(searched, journal, **kw)
+    lk = out["cites"][0]["link"] if out["cites"] else {"kind": "dropped", "reason": "other_citation"}
+    check(lk["kind"] in ("none", "dropped") and lk["reason"] == "other_citation", "R4-6: journal names, %s: no link (%s)" % (why, lk["kind"]))
+out = one_book("Lena Arbor, River Rights, 12 Harbor Law Review 100 (2001)", "Lena Arbor", "River Rights", "2001")
+check(out["cites"][0]["link"]["kind"] == "none", "R4-6: the journal rule is not used for a book")
+out = one_other("Lena Arbor, River Rights, 12 Harbor Law Review 100 (2001)", "Lena Arbor, River Rights, 12 Harbor L. Rev. 100 (2001)", "https://repo.example.edu/cand")
+check(out["cites"][0]["link"]["kind"] == "none", "R4-6: nor for an 'other' source")
+
+# 7. Every address form is read for at most 2,048 characters after its marker (the scheme and
+# '://', a bare '://', '//', 'www.', a named scheme's ':', an email's '@'); the rest stays as text.
+LBL = "ab." * 1000 + "z"   # 3,001 characters of host labels
+for kept, marker, why in (("", "https://", "a scheme address"), ("x ", "://", "a bare ://"), ("x ", "//", "a protocol-relative address"),
+                          ("", "www.", "a www. address"), ("", "mailto:", "a named scheme")):
+    out = one_case(vcase(*A, fit="see " + kept + marker + LBL + " now"))
+    got = fit_of(out) or ""
+    want = "see " + kept + GONE + LBL[2048:] + " now"
+    check(got == want and not linkable_outside_links(out), "R4-7: %s is read for 2,048 characters after %r, the rest left as text (%d characters read)"
+          % (why, marker, len(LBL) - (len(got) - len("see " + kept + GONE + " now"))))
+DOM = ("a" * 63 + ".") * 40 + "z"    # 40 labels of 63 characters
+out = one_case(vcase(*A, fit="write x@" + DOM + " now"))
+check(fit_of(out) == "write " + GONE + DOM[2047:] + " now" and not linkable_outside_links(out),
+      "R4-7: an email's domain is read for at most 32 labels, 2,047 characters after its '@' (%r)" % (fit_of(out) or "")[:40])
+out = one_case(vcase(*A, fit="write x@" + "ab." * 600 + "z now"))
+check(fit_of(out) == "write " + GONE + ("ab." * 600 + "z")[95:] + " now", "R4-7: so 600 short labels are read only to the 32nd")
+txt = "see //" + "harbor." * 80 + "example/a now"
+got = fit_of(one_case(vcase(*A, fit=txt))) or ""
+check(got == "see " + GONE + " now", "R4-7: Codex's 80-label protocol-relative address (%d characters) is within the bound and removed" % len("harbor." * 80 + "example/a"))
+txt = "see //" + "harbor." * 400 + "example/a now"
+got = fit_of(one_case(vcase(*A, fit=txt))) or ""
+check(got == "see " + GONE + ("harbor." * 400 + "example/a")[2048:] + " now",
+      "R4-7: a 400-label one is read for 2,048 characters after '//' and no further (%r)" % got[:60])
 
 # ---------------------------------------------------------------------------------------
 print("invariants over every run above")
