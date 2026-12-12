@@ -1795,6 +1795,19 @@ for note, held in (("Pet'r's Br. in *Alder v. Vale*, 411 F.3d 40 (2005)", "Petit
                    ("Pl.'s Mot. for Summ. J. in Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)", "Plaintiff's Motion for Summary Judgment, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)")):
     out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": held, "file": "b.txt"}], {"b.txt": HOLDS})
     check(ok7(rows.get("n.1", {})), "R5-2: '%s' takes the copy kept as '%s' (%s)" % (note[:30], held[:30], st(rows)))
+# of several "in"s the last that leaves a caption names the case; the title keeps its own "in"
+check(cmq.in_caption("Brief in Opposition in Alder v. Vale") == ("Brief in Opposition", "Alder v. Vale")
+      and cmq.in_caption("Memorandum in Support in In re Lark") == ("Memorandum in Support", "In re Lark")
+      and cmq.in_caption("Pl.'s Mot. in Supp. of Summ. J. in Alder, Inc. v. Vale")[1] == "Alder, Inc. v. Vale"
+      and cmq.in_caption("Def.'s Br. in Alder v. Vale") == ("Defendant's Brief", "Alder v. Vale")
+      and cmq.in_caption("Alder v. Vale") is None and cmq.in_caption("Notes in Alder v. Vale") is None,
+      "R5-2: in_caption splits at the last 'in' that leaves a caption, reading the title's abbreviations")
+for note, held in (("Brief in Opposition in *Alder v. Vale*, No. 22-45 (2024)", "Brief in Opposition, Alder v. Vale, No. 22-45 (2024)"),
+                   ("Pl.'s Mot. in Supp. of Summ. J. in Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)", "Plaintiff's Motion in Support of Summary Judgment, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023)")):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": held, "file": "b.txt"}], {"b.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})), "R5-2: '%s' takes the copy kept as '%s' (%s)" % (note[:34], held[:30], st(rows)))
+out, rows = run_manifest(HQ1 + "[^1]: Brief in Opposition in Alder v. Vale, No. 22-45 (2024).\n", [{"citation": "Brief, Alder v. Vale, No. 22-45 (2024)", "file": "b.txt"}], {"b.txt": HOLDS})
+check(rows.get("n.1", {}).get("status") == "no_source", "R5-2: the brief in opposition is not a brief kept as 'Brief' (%s)" % (st(rows),))
 out, rows = run_manifest(HQ1 + "[^1]: Pet'r's Br. in Alder v. Vale, 411 F.3d 40 (2005).\n", [{"citation": "Brief for Petitioner, Alder v. Vale, 411 F.3d 40 (2005)", "file": "b.txt"}], {"b.txt": HOLDS})
 check(rows.get("n.1", {}).get("status") == "no_source", "R5-2: 'Pet'r's Br.' and 'Brief for Petitioner' stay different titles (owner's decision) (%s)" % (st(rows),))
 # R5-3. Id. follows the note a reader sees before it (first reference in the body), not definition order
@@ -1841,6 +1854,9 @@ for note, held in (("Lena Vale, After *Alder v. Vale*, 17 Harbor L. Rev. 42, 44 
 check(cmq.title_reading("Final Rule, Harbor Fees, ")[0] == {("final", "rule", "harbor", "fees")}
       and cmq.title_reading("Lena Vale, After *Alder v. Vale*, ")[0] == {("lena", "vale", "after", "alder", "v", "vale"), ("after", "alder", "v", "vale")},
       "W: title_reading: 'Final Rule' is no author; 'After' is the title's word")
+check(cmq.title_reading("*See* *Harbors, Bells, and Tides*, ")[0] == {("harbors", "bells", "and", "tides")}, "W: an italic signal before an italic title leaves the title whole")
+out, rows = run_manifest(HQ1 + "[^1]: *See* *Harbors, Bells, and Tides*, 12 Harbor L. Rev. 100, 105 (2001).\n", ART("Bells, and Tides, 12 Harbor L. Rev. 100 (2001)"), {"a.txt": HOLDS})
+check(rows.get("n.1", {}).get("status") == "no_source", "W: '*See* *Harbors, Bells, and Tides*' is not a copy titled 'Bells, and Tides' (%s)" % (st(rows),))
 check(cmq.title_reading("On Harbor Tides, Fees and Tolls, ")[0] == {("on", "harbor", "tides", "fees", "and", "tolls")}
       and cmq.title_reading("Interim Guidance & Harbor Notes, Fees, ")[0] == {("interim", "guidance", "harbor", "notes", "fees")}
       and cmq.title_reading("Avery A. Cole, Harbor Fees, ")[0] == {("avery", "a", "cole", "harbor", "fees"), ("harbor", "fees")},

@@ -156,7 +156,7 @@ def _table_lines(lines):
     for i, line in enumerate(lines):
         if "|" not in line or not line.strip():
             table = False
-        elif not table and i and "|" in lines[i - 1] and lines[i - 1].strip() and "-" in line and TABLE_DELIM.fullmatch(line):
+        elif not table and i and "|" in lines[i - 1] and lines[i - 1].strip() and TABLE_DELIM.fullmatch(line):
             table = True
         out[i] = table
     return out
@@ -529,15 +529,17 @@ def _filed_head(citation):
 
 # A paper's title that names the case it was filed in after "in", inside one comma part: "Brief of
 # Appellee in Fern v. Pines", "Reply Brief in In re Lark" (third review of the merge: the brief had
-# been read as the case and checked against the opinion). Group 1 is the title, group 2 the caption.
+# been read as the case and checked against the opinion). _IN_TITLE is the title, _IN_CASE the
+# caption, each read whole by in_caption (fifth review: one pattern for both had split a title
+# holding "in" at its first "in").
 # (fourth review) The title may open with a party's possessive or a brief's kind ("Appellee's Brief
 # in Fern v. Pines", "Opening Brief of Appellant in ...", "Appellant's Reply Brief in ..."), and the
 # caption may run on past a party's corporate suffix ("in Fern, Inc. v. Pines").
 _PARTY = r"(?:Appellee|Appellant|Petitioner|Respondent|Plaintiff|Defendant|Government|Intervenor|Movant|Debtor|Relator|Claimant|Cross-Appellant|Cross-Appellee|Amicus|Amici|State|United\s+States)"
 _FILED_LEAD = (r"(?:(?:" + _PARTY + r"(?:['’]s|s['’]|['’]|s)?|Opening|Reply|Answering|Principal|Response|Responsive|Supplemental|Joint|Corrected"
                r"|Amended|Final|Initial|Merits|Combined|Consolidated|Second|Third)\s+){1,3}")
-IN_CAPTION = re.compile(r"\s*((?:" + _FILED_LEAD + r")?(?:" + FILED_WORD.pattern + r")[^,]*?)\s+in\s+((?:In\s+re|Ex\s+parte|Matter\s+of)\b(?:[^,]|" + _GOES_ON + r")*"
-                        r"|[A-Z](?:[^,]|" + _GOES_ON + r")*?\sv\.?\s(?:[^,]|" + _GOES_ON + r")*)$")
+_IN_TITLE = re.compile(r"\s*(?:" + _FILED_LEAD + r")?(?:" + FILED_WORD.pattern + r")[^,]*")
+_IN_CASE = re.compile(r"(?:In\s+re|Ex\s+parte|Matter\s+of)\b(?:[^,]|" + _GOES_ON + r")*|[A-Z](?:[^,]|" + _GOES_ON + r")*?\sv\.?\s(?:[^,]|" + _GOES_ON + r")*")
 # A case's docket number: one with a hyphen or colon ("No. 22-8", "No. 1:20-cv-123") or a court's
 # letters ("No. 23 Civ. 1234"); not a paper's own number ("Pretrial Order No. 5") nor a docket
 # entry ("ECF No. 45", which DOCKET_TOKEN reads first).
@@ -650,32 +652,34 @@ CERT_PETITION = re.compile(r"\b(?:petition for (?:an? )?(?:writ of )?certiorari|
 # (fifth review) What recognition reads: the abbreviations of a paper's words and its party's, read
 # as their words with capitals, before a title that names its case after "in" is looked for
 # ("Pet'r's Br. in Fern v. Pines" is "Petitioner's Brief in Fern v. Pines"; it had been read as the
-# case, and checked against the opinion). "U.S." and "&", which a caption holds, are left as written.
-_RECOG = [(p, w) for p, w in FILED_ABBREV if w not in ("united states", " and ")]
+# case, and checked against the opinion). Only the title is so read; the caption stays as written.
 _SMALL = {"for", "of", "to", "in", "on", "a", "an", "the", "and", "or", "by", "with"}
 
 
 def _expanded(s):
-    """s with each FILED_ABBREV abbreviation but "U.S." and "&" read as its words, capitalised."""
+    """s with each FILED_ABBREV abbreviation read as its words, capitalised."""
     cap = lambda t: re.sub(r"\b[a-z][a-z'’]*", lambda w: w.group(0) if w.group(0) in _SMALL else w.group(0)[0].upper() + w.group(0)[1:], t)
-    for p, w in _RECOG:
+    for p, w in FILED_ABBREV:
         s = p.sub(lambda m, w=w: cap(m.expand(w)), s)
     return s
 
 
 def in_caption(first):
-    """(title, caption) when a title part names the case it was filed in after "in" (IN_CAPTION):
-    as written, or with its own words' abbreviations read (_expanded: "Def.'s Br. in Fern v.
-    Pines", "Pl.'s Mot. in ..."), the caption kept as written; else None. Only the first eight
-    "in"s are tried."""
-    m = IN_CAPTION.match(first)
-    if m:
-        return m.group(1), m.group(2)
-    for sep in list(re.finditer(r"\s+in\s+", first))[:8]:
-        head, tail = _expanded(first[: sep.start()]), first[sep.end():]
-        m = IN_CAPTION.match(head + " in " + tail)
-        if m and m.group(2) == tail:
-            return m.group(1), tail
+    """(title, caption) when a title part names the case it was filed in after "in" (_IN_TITLE, _IN_CASE),
+    the title as written or with its own words' abbreviations read (_expanded: "Def.'s Br. in Fern
+    v. Pines", "Pl.'s Mot. in ..."), the caption as written; else None. (fifth review) Of several
+    "in"s the last that leaves a caption is the one: a title holds "in" far more often than a
+    caption does ("Brief in Opposition in Fern v. Pines" is the brief in opposition, filed in Fern
+    v. Pines; IN_CAPTION alone had made the title "Brief" and the caption "Opposition in Fern v.
+    Pines"). Only the last eight "in"s are tried."""
+    for sep in list(re.finditer(r"\s+in\s+", first))[::-1][:8]:
+        head, tail = first[: sep.start()], first[sep.end():]
+        if not _IN_CASE.fullmatch(tail):
+            continue
+        if _IN_TITLE.fullmatch(head):
+            return head.strip(), tail
+        if _IN_TITLE.fullmatch(_expanded(head)):
+            return _expanded(head).strip(), tail
     return None
 
 
