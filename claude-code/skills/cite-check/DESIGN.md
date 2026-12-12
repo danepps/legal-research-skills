@@ -345,7 +345,8 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   puts every earlier item in exactly one list and refuses any pair whose pins or hashes differ
   (in use, an item that would fall out is listed as not rechecked). A finding whose draft text was edited
   (a corrected quotation or cite) has no key in common with what a partial pass checked, so only
-  a complete whole-draft run (`all`) resolves it.
+  a whole-draft run resolves it, and since the seventh review only with evidence that the
+  corrected text was checked (below).
   Sixth review (2026-12-12): each of these rules had read an identifying element from one field
   and treated anything it could not read as absent. Now the unknown case declines. A footnote is
   read from `footnote` or from a location naming one ('n.8', which is all the form export had
@@ -364,12 +365,34 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   agent's metadata line, single quotation marks (curly or straight, an apostrophe inside a word
   not counting), guillemets and low-high marks name the quotation as double marks do, and a mark
   the rule cannot pair up ties nothing. `coverage.metadata.occurrences` has one row per quotation
-  unit, not per occurrence: `prepare_units.py` folds a quotation repeated at one note (a body
-  quotation and its footnote, or two body uses) into one unit, and the export folds rows that are
-  identical. Neither changes at how many footnotes a quotation stands, which is what uniqueness is
-  judged by (a quotation at two notes is two units). Existence-pass metadata is the one exception
+  unit, not per occurrence: `prepare_units.py` folds a quotation repeated word for word at one
+  note (a body quotation and its footnote, or two body uses) into one unit. That does not change
+  at how many footnotes a quotation stands, which is what uniqueness is judged by (a quotation at
+  two notes is two units). Existence-pass metadata is the one exception
   to 'never on a partial run': it is about a cited source, its footnote is only where the run first
   met the source, and it is rechecked only when this run compared that source's citation again.
+  Seventh review (2026-12-12): 'resolved' rests on positive evidence for every kind, never on
+  `all` alone. An italicised `supra` the extractor did not read made the current run silent about
+  an unchanged broken reference, and whole-draft supra coverage resolved it. Now: a quotation is
+  resolved by the same words and source on `quote.checked` (or, on a whole-draft run, by the
+  source's own words that the earlier finding carried, `sourceText`, judged as a quotation of that
+  source with no complaint now); a case or secondary source by its cite or key on `checked`; a
+  case name or year by the same cite's field compared again (with a corrected value only on a
+  whole-draft run with no complaint about that field now); a supra reference only on a whole-draft
+  run given the extractor's `supraRefs` with none unreadable (`supra.all`) and a reference by that
+  name read and judged right (`supra.checked`, {footnote, name}); a form finding only on a
+  whole-draft linter pass (none of its notes or paragraphs unread, its short-form list not cut
+  off) with `--draft` showing the find-string still there; an existence-pass metadata finding only
+  with `metadata.checked`; support only with `support.read` (the 'pass ran, same scope' fallback is
+  gone). A pin complaint at its own footnote is resolved only when every occurrence of that
+  quotation and pin in the current whole draft was judged right, so a partial run resolves none
+  (an inserted note repeating the words and pin had taken the number). The occurrence list has
+  one row per unit, with the unit's id: rows had been folded when two units' words hashed alike,
+  and a quotation standing twice at a note looked unique. An item with no place is not at another
+  item's place on a partial run, and places are compared as written but for spaces ('fn. A' is
+  not 'fn. a'). In the agent's metadata line any quotation mark left unpaired, a closing one
+  too, ties nothing, and an opening mark followed by an ellipsis opens a span; a plural possessive
+  ('the authors’ pincite') cannot be told from a stray closing mark and also ties nothing.
 - **A finding fixed by deleting its text was 'not rechecked' forever (2026-12-11).** Nothing in a
   later run can match a finding whose citation, sentence or footnote the author deleted, and the
   app carries every 'not rechecked' finding into the next comparison, so it came back in every
@@ -396,7 +419,17 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   Markdown draft is also read with character entities decoded (`&nbsp;` had compared as the
   letters 'nbsp'); a supra finding's probe is 'Name, supra note' without the number. A quotation
   finding whose source the agent gave only as a URL stays not rechecked when deleted: nothing in
-  it can show the source is gone, and that is the declining answer.
+  it can show the source is gone, and that is the declining answer. Seventh review: the Markdown
+  readings above had missed a link whose address holds parentheses and emphasis around 'supra';
+  both the extractor and the drop check now read a Markdown note through one function,
+  `md_render.py` (emphasis, code spans, escapes, links and images whose address holds one level
+  of parentheses or angle brackets, reference links, autolinks, footnote markers, tags, comments,
+  entities), tested against Pandoc, and the earlier readings are kept beside it. A supra finding's probe is the name's last word followed by
+  'supra', so 'n.', 'nn.' and 'fn.' keep it as 'note' does. A quotation whose source the agent
+  gave as a URL is looked for by the source's ledger key (`ledgerKey`, exported with the finding)
+  when that is a reporter-style key. Every probe of every earlier finding, every form find-string
+  and every text the current run reported are found in one pass over the draft (Aho-Corasick,
+  `find_all`), so the time grows with the draft plus the probes, not their product.
 
 **Why the whole-draft lists travel in a data module (1.6.41).** Narrowing in the workflow means
 the lead passes the same whole-draft `ledger`, `secondaryCites` and `supportUnits` on every pass,

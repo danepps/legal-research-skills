@@ -418,14 +418,26 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   and page that two kept documents share, unless the footnote's words name one of them; a short
   form whose name matches no single case cited in full, or whose page falls outside that case; a
   filed paper whose title, exhibit, docket entry, caption or date differs from the kept copy's;
-  a filed paper whose docket entry or exhibit the script sees but cannot read ('ECF No.
-  forty-five', 'Ex. Two'); a paper filed by a named party ('Alder’s Reply Br. in ...',
-  'Petitioner’s brief in ...') with no copy of its own, which is never checked against the
-  opinion; an `Id.` whose uses follow notes of different sources;
+  a filed paper whose docket entry or exhibit the script sees, in any spelling or letter case,
+  but cannot read whole ('ECF No. forty-five', 'Dkt. No. 21.2', 'ECF Nos. 21 and [22]',
+  'Exhibit Thirteen', 'Exhibits A through C'), unless the kept copy states it in the same words;
+  a declaration cited without an exhibit when the kept copy is one of its exhibits, or the
+  reverse; a note citing no docket entry when the kept copy is an attachment ('ECF No. 21-1');
+  a paper filed by a named party ('Alder’s Reply Br. in ...', 'Petitioner’s brief in ...',
+  'O’Brien’s brief in ...', 'Harbor, Inc.’s brief in ...') with no copy of its own, which is
+  never checked against the opinion; an `Id.` whose uses follow notes of different sources; an
+  `Id.` after a note whose own citation names more than one authority (a string cite, 'Compare
+  A, with B'), unless all but one are in 'quoting' or 'citing' parentheticals (the script does
+  not count the parts after the one holding such a parenthetical, so an `Id.` after 'A (quoting
+  B); see also C' is still checked against A: check that one by hand);
   an `Id.` after a note whose only case sits in a parenthetical; a note citing only the decision
-  in a kept copy's subsequent history.
+  in a kept copy's subsequent history. The later decision in a citation's own subsequent history
+  ('aff'd', 'rev'd', 'withdrawn') is never tried for the note's quotation; only the first
+  authority, before the history phrase, is, so a quotation the memo gives to the lower court is
+  not confirmed from the affirmance.
   An `Id.` follows the note rendered just before it, counting every use of a footnote and no
-  marker a reader does not see (in code, in an HTML comment, or escaped). In a part of a note
+  marker a reader does not see (in code, including code inside a block quote or a list item, in
+  an HTML comment, or escaped). In a part of a note
   that holds a subsequent-history phrase ('aff'd', 'rev'd'), a link belongs to the decision whose
   cite it stands with, so one after the phrase is the later decision's, never the cited case's,
   and a bare address in that part is given to neither.
@@ -455,7 +467,8 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   run's sources]'. An HTML comment renders nothing and was taken out. `links.untied` lists links that were kept but that code could not tie to a
   listed source: its words and the citation after them name no listed authority, or leave a doubt
   which one (a short form, Id., ordinary words, a party name two listed cases share, a caption or
-  cite or edition that differs from the listed one), or the run holds its address for no source.
+  cite or edition that differs from the listed one, an author before it who is not the work's), or
+  the run holds its address for no source.
   `links.html` lists links written as an HTML anchor to an address the run holds; each was
   rewritten as a Markdown link and judged like any other (third review of 1.6.44).
   `links.unlinked` entries with `reason` `not-used` give an address the run holds for that source
@@ -488,7 +501,11 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   holds only lines the recount writes itself (sixth review): put nothing of your own between them.
   A line there that the recount would not write (a section, a sentence added to the block's first
   paragraph, a row added to one of its lists) is refused with exit status 3 and named in the
-  message, never deleted; move it above '**Links to sources.**' or after the reference line and
+  message, never deleted. A row is checked against this run, not only by its form (seventh
+  review): a 'Not linked' row must be word for word the row one of the run's authorities would get,
+  and an address row must hold, as the block writes it, an address the run holds (in the list of
+  addresses taken out as not the run's, one it does not hold); the words after an address row are
+  not compared; move it above '**Links to sources.**' or after the reference line and
   recount again. Without `--edited`, any change to the memo's text before the block or to the
   block is refused, and so is text after the block that adds a citation or link the block would
   count, or that the check would change, for a memo from plugin 1.6.44 too (sixth review); text
@@ -526,12 +543,24 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   authority's caption, a party name that is its short form, its title, or its citation (words that
   contain one or are contained in one name nothing), the citation counted with them starts
   directly after the link with nothing but a comma or space between, and the run holds the address
-  for that authority. A year read from the citation dates the work only from the citation's own
-  date parenthetical: a year alone, or a court, edition, month, supplement or publisher with a
-  year (sixth review); a parenthetical that explains ('discussing the flood of 2001', 'noting',
-  'citing', or any other lowercase word of four or more letters) does not date it, and its year
-  can only withhold credit, never earn it. A statute keys on its whole section, subsections included; editions are read
-  inside or outside parentheses ('2nd ed.' is '2d ed.'), and two records that differ only by
+  for that authority. An author written before a link to a work cited by title ('Robin Hart,'
+  then a link on '*The Law of Tides*'; 'Hart's'; 'See R. Hart,') must be one of that work's listed authors
+  (same surname, and the same first initial when one is given); a named author who is not, or
+  any author before a work listed with none, withholds credit whatever the date says, and words
+  there that do not read as names ('As Robin Hart explains,') count only if they are the work's
+  author's words exactly (seventh review). A year read from the citation dates the work only from
+  the citation's own date parenthetical: a year alone, or a court, edition, month, supplement or
+  publisher with a year (sixth review); a parenthetical that explains ('discussing the flood of
+  2001', 'noting', 'citing', or any other lowercase word of two or more letters that is not date,
+  edition or format matter, such as 'pre-2001 law', seventh review) does not date it, and its year
+  can only withhold credit, never earn it. A statute keys on its whole section, subsections
+  included. Editions are read inside or outside parentheses, each in full (seventh review): a
+  number or ordinal before 'ed.', 'edn.' or 'edition' ('2nd ed.', 'Second Edition' are '2d ed.')
+  is that edition, 'rev. ed.' the revised one; editors' names before 'ed.,' and format words
+  (paperback, hardcover, reprint, Kindle, e-book) are not an edition, so '(paperback ed. 2001)'
+  fits a work that states no edition; any other edition ('Student ed.', 'First American ed.',
+  '2d ed. rev.') is stated but not read and fits only a listed work that gives it in the same
+  words, never a numbered edition or a work that states none. Two records that differ only by
   edition are two works. Anything doubtful is kept untied. When the words give a cite the
   address's own source lacks, or name a listed source the address is not held for, the link is
   taken out (`other-source`). Last, a pass that does not depend on that reading: outside code, and
@@ -544,7 +573,17 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   definition run into a paragraph or indented into code, a link put in backticks or a comment) or
   change any part of its address, a fragment such as `#page=5` or a final slash included, is
   refused and reported in `unappliedEdits`, as is one where that reading and a plain reading of
-  the Markdown disagree.
+  the Markdown disagree. An HTML anchor's visible words are part of its link (seventh review). A
+  pin inside a link's words may be corrected while its address stays the same ('411 F.3d 40, 44'
+  to '45', 'at 44' to 'at 45'); a change to the volume, reporter or first page is still refused.
+  The guard also compares the references to footnotes that hold a link (seventh review): an edit
+  may not add or remove a reference to such a note, re-point one outside the passage it replaces,
+  or leave a marker on a different sentence. A sentence moved together with its marker is
+  allowed; the edit counts as a move only when each marker's sentence is at least half alike (in
+  shared words) to the sentence the same note's marker stood after, more like it than like any
+  other note's sentence, and no less like it than like any nearby sentence. When the guard cannot
+  tell a move from a swap it refuses. Cutting trailing punctuation and unmatched ')' from an address takes time in
+  proportion to the address, so a long run of closers does not slow the check (seventh review).
 - **Say how Finalize ran** in `Production details`: the Finalize model, and whether the
   session-model call-in ran, was not needed, or failed (`finalize.callIn`). If it reads `failed`
   or `skipped (budget)` while `finalize.callInAuthorities` is not empty, the cheaper model made
@@ -627,7 +666,8 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   included; a link to anything but an http or https address is written as its words, an HTML
   anchor as its words and an image as its alt text; each line of a fenced or indented code block,
   in a list item or quotation too, is printed as written in Consolas, nothing in it read as
-  Markdown); or Google Drive via the connector. If the user asked for .docx up front, just produce it.
+  Markdown, its blank lines and trailing spaces kept, and a fence indented four spaces or more is
+  a line of the block, not its end (seventh review)); or Google Drive via the connector. If the user asked for .docx up front, just produce it.
 - Offer a follow-up pass on any weak/unverified point, or an output-style switch.
 
 ## Claim calibration (v7)

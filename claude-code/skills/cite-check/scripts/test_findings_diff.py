@@ -47,7 +47,9 @@ json.dump({"snapshotSha256": "a" * 64, "date": "2026-10-01", "items": [q1, q2, f
 # 1.6.38: an absent finding resolves only with the current run's coverage; a whole-draft run
 # that completed every pass exports all:true for each kind.
 WHOLE = {k: {"all": True} for k in ("quote", "form", "existence", "case-metadata", "secondary", "supra", "metadata")}
-json.dump({"snapshotSha256": "b" * 64, "date": "2026-10-19", "items": [q1_renum, f1, h1], "coverage": dict(WHOLE, partial=False, footnotes=None)}, open(cur, "w"))
+# (seventh review: `all` alone resolves nothing; the existence pass lists the cite it checked)
+json.dump({"snapshotSha256": "b" * 64, "date": "2026-10-19", "items": [q1_renum, f1, h1],
+           "coverage": dict(WHOLE, existence={"all": True, "checked": ["03 U.S. 95"]}, partial=False, footnotes=None)}, open(cur, "w"))
 pm, p = fd.load(prev)
 cm, c = fd.load(cur)
 d = fd.diff(p, c, pm, cm)
@@ -71,11 +73,16 @@ C = {fd.key_of(q1): dict(q1, key=fd.key_of(q1))}
 d_off = fd.diff(P, C, {"support": {"ran": True, "scope": "pincited"}}, {"support": {"ran": False}})
 check("support pass off this run -> support items not rechecked, not resolved", len(d_off["resolved"]) == 0 and len(d_off["not_rechecked"]) == 2)
 d_on = fd.diff(P, C, {"support": {"ran": True, "scope": "pincited"}}, {"support": {"ran": True, "scope": "pincited"}})
-check("support pass ran at the same scope -> absent support items resolved", len(d_on["resolved"]) == 2 and not d_on["not_rechecked"])
+# (seventh review) the legacy fallback 'pass ran, same scope' rested on absence alone: without the
+# list of units read, nothing shows these units were read again
+check("support pass ran at the same scope, no list of units read -> not rechecked (seventh review)", not d_on["resolved"] and len(d_on["not_rechecked"]) == 2)
+READ_SP = [{"source": "Doe", "claim": "X"}, {"source": "Roe", "claim": "Y"}]
+d_on = fd.diff(P, C, {"support": {"ran": True, "scope": "pincited"}}, {"support": {"ran": True, "scope": "pincited", "read": READ_SP}})
+check("support pass ran and read both units again -> absent support items resolved", len(d_on["resolved"]) == 2 and not d_on["not_rechecked"])
 d_scope = fd.diff(P, C, {"support": {"ran": True, "scope": "all"}}, {"support": {"ran": True, "scope": "pincited"}})
 check("scope narrowed -> not rechecked", len(d_scope["not_rechecked"]) == 2)
-d_first = fd.diff(P, C, {}, {"support": {"ran": True, "scope": "pincited"}})
-check("previous file without support meta -> resolved when this run ran the pass", len(d_first["resolved"]) == 2)
+d_first = fd.diff(P, C, {}, {"support": {"ran": True, "scope": "pincited", "read": READ_SP}})
+check("previous file without support meta -> resolved when this run read the units", len(d_first["resolved"]) == 2)
 md2 = fd.render({"date": "a"}, {"date": "b"}, d_off)
 check("render lists the not-rechecked section", "### Not rechecked" in md2 and "NOT rechecked" in md2)
 check("quote item absent with pass off is still resolved", all(i["kind"] != "quote" for i in d_off["not_rechecked"]))
@@ -90,7 +97,8 @@ check("a corrected year changes the key (the item resolves)", fd.key_of(cmy) != 
 check("a new lookup caption alone does not reset the item", fd.key_of(cmn) == fd.key_of(dict(cmn, resolved="Thomas v. State of Arizona")))
 P2 = {fd.key_of(i): dict(i, key=fd.key_of(i)) for i in (cmn, cmy)}
 C2 = {fd.key_of(cmy): dict(cmy, key=fd.key_of(cmy), footnote=5)}
-d_cm = fd.diff(P2, C2, {}, {"coverage": {"case-metadata": {"all": True}}})
+# (seventh review) the run compared the cite's name again, with the corrected draft name
+d_cm = fd.diff(P2, C2, {}, {"coverage": {"case-metadata": {"all": True, "checked": [{"cite": "356 U.S. 396", "name": "Thomas v. Arizona"}]}}})
 check("fixing the name resolves the name item and keeps the year item open", [i["field"] for i in d_cm["resolved"]] == ["name"] and [i["field"] for i in d_cm["still_open"]] == ["year"])
 check("render labels the kind and verdict", "[case-metadata: year-mismatch]" in fd.render({}, {}, d_cm))
 
@@ -130,11 +138,23 @@ d_old = fd.diff(POLD, {}, {}, {"support": {"ran": False}, "history": {"cases": [
 check("a current file without coverage (written before 1.6.38) resolves nothing",
       not d_old["resolved"] and len(d_old["not_rechecked"]) == len(OLD))
 d_whole = fd.diff(POLD, {}, {}, {"coverage": WHOLE})
+# (seventh review) `all` alone is no evidence that a complaint was looked at again: nothing resolves
+check("a whole-draft run's all:true alone resolves nothing (seventh review)",
+      not d_whole["resolved"] and len(d_whole["not_rechecked"]) == len(OLD))
+WHOLE_EV = dict(WHOLE, partial=False, footnotes=None,
+                quote={"all": True, "checked": [{"quote": fd.norm(q1["quote"])[:160], "source": fd.norm(q1["source"])[:80]}]},
+                existence={"all": True, "checked": ["03 U.S. 95"]},
+                **{"case-metadata": {"all": True, "checked": [{"cite": "356 U.S. 396", "name": "Sherman v. United States"}, {"cite": "287 U.S. 435", "year": "1934"}]}},
+                secondary={"all": True, "checked": ["doe a title 10 harv l rev 100"]},
+                supra={"all": True, "checked": [{"footnote": 8, "name": "Smith"}]},
+                metadata={"all": True, "checked": ["k"]})
+d_whole = fd.diff(POLD, {}, {}, {"coverage": WHOLE_EV})
 # (fourth review: q2, a pincite_off finding, is a pin complaint, and with no source key, pin or
-# hash it is never resolved by whole-draft quotation coverage)
-check("a complete whole-draft run (all:true) resolves every named kind, as before 1.6.38, but a pin complaint",
-      sorted((i["kind"], i.get("verdict")) for i in d_whole["not_rechecked"]) == [("quote", "pincite_off"), ("some-new-kind", None)]
-      and len(d_whole["resolved"]) == len(OLD) - 2)
+# hash it is never resolved by whole-draft quotation coverage; seventh review: a form finding needs
+# the draft to show its text is still there)
+check("a whole-draft run with each thing checked again resolves each, but a pin complaint and a form finding without the draft",
+      sorted((i["kind"], i.get("verdict")) for i in d_whole["not_rechecked"]) == [("form", None), ("quote", "pincite_off"), ("some-new-kind", None)]
+      and len(d_whole["resolved"]) == len(OLD) - 3)
 # (the notes of the items it resolves are among the notes it read: on a partial pass a finding
 # outside them is not rechecked, whatever the kind's list says; Codex review of the merge)
 PART = {"partial": True, "footnotes": [3, 4, 7, 12],
@@ -255,9 +275,16 @@ VTXT = "The draft gives volume 12; the record shows volume 13 and first page 101
 LEG = {"kind": "metadata", "label": VTXT[:200]}                       # written before 1.6.43: no sourceKey, no prefix
 NEW = {"kind": "metadata", "label": VTXT, "footnote": 4, "find": "Cole & Hart, 12 Example L. Rev. 100", "sourceKey": "12 example l rev 100", "pass": "verify"}
 check("legacy: the older item and the new one have different keys", fd.key_of(LEG) != fd.key_of(NEW) and fd.is_legacy(LEG) and not fd.is_legacy(NEW))
-_, _, dl = run_files([LEG], [NEW], PART_M)
-check("legacy: matched by its label, one finding still open (%s)" % {k: len(v) for k, v in dl.items()},
+# (seventh review) the older item gives no place; on a partial run the current item at note 4 is not
+# taken to be at the place the older one was (no place is not a place shared with note 4); on a
+# whole-draft run it may be, as before
+WM = {"partial": False, "footnotes": None, "secondary": {"all": True, "checked": []}, "metadata": {"all": True}}
+_, _, dl = run_files([LEG], [NEW], WM)
+check("legacy: matched by its label on a whole-draft run, one finding still open (%s)" % {k: len(v) for k, v in dl.items()},
       dl["still_open"] == [dict(NEW, key=fd.key_of(NEW))] and not dl["new"] and not dl["resolved"] and not dl["not_rechecked"])
+_, _, dl = run_files([LEG], [NEW], PART_M)
+check("legacy: on a partial run the older item without a place is not paired: not rechecked, the current one new (%s)" % {k: len(v) for k, v in dl.items()},
+      len(dl["new"]) == 1 and len(dl["not_rechecked"]) == 1 and not dl["still_open"] and not dl["resolved"])
 _, _, dlw = run_files([LEG], [dict(NEW, label="The record lists volume 13, not 12. [source: https://example.org/record]")], PART_M)
 check("legacy: different wording does not match, as before 1.6.43 (%s)" % {k: len(v) for k, v in dlw.items()},
       len(dlw["new"]) == 1 and len(dlw["not_rechecked"]) == 1 and not dlw["still_open"])
@@ -267,12 +294,12 @@ _, _, dl2 = run_files([LA, LB], [NEW], PART_M)
 check("legacy: two older items and one current item: only one claims it (%s)" % {k: len(v) for k, v in dl2.items()},
       len(dl2["still_open"]) == 1 and [i.get("footnote") for i in dl2["not_rechecked"]] == [9] and not dl2["new"])
 PUNCT = "Volume " + ". " * 100 + "the record shows 13. [source: https://example.org/record]"  # the cut falls in the dots
-_, _, dlp = run_files([{"kind": "metadata", "label": PUNCT[:200]}], [dict(NEW, label=PUNCT)], PART_M)
+_, _, dlp = run_files([{"kind": "metadata", "label": PUNCT[:200]}], [dict(NEW, label=PUNCT)], WM)
 check("legacy: a label the older export cut at 200 characters still matches the whole label", len(dlp["still_open"]) == 1 and not dlp["new"])
 _, _, dlk = run_files([LEG], [{"kind": "form", "label": VTXT, "find": "Cole & Hart", "problem": "volume"}], PART_M)
 check("legacy: never matches across kinds (%s)" % {k: len(v) for k, v in dlk.items()},
       [i["kind"] for i in dlk["new"]] == ["form"] and [i["kind"] for i in dlk["not_rechecked"]] == ["metadata"] and not dlk["still_open"])
-_, _, dlc = run_files([LEG], [dict(NEW, kind="metadata-confirm")], PART_M)
+_, _, dlc = run_files([LEG], [dict(NEW, kind="metadata-confirm")], WM)
 check("legacy: matched by an item to confirm with its label, still open", [i["kind"] for i in dlc["still_open"]] == ["metadata-confirm"] and not dlc["not_rechecked"])
 MA = {"kind": "metadata", "label": VTXT, "sourceKey": "12 example l rev 100", "pass": "verify"}
 MB = {"kind": "metadata", "label": VTXT, "sourceKey": "34 other l j 7", "pass": "verify"}
@@ -363,7 +390,8 @@ _, _, dq = run_files([QD, dict(QD, footnote=9)], [QD, dict(QD, footnote=9)], WHO
 check("dup: a quotation finding with one key in two footnotes is two items (%s)" % {k: len(v) for k, v in dq.items()}, len(dq["still_open"]) == 2)
 FD1 = {"kind": "form", "find": "Id. at 5", "problem": "Id. after a string cite", "label": "Id. follows a note citing two sources"}
 _, _, dfm = run_files([dict(FD1, location="p. 3"), dict(FD1, location="p. 9")], [], WHOLE)
-check("dup: two form findings with one key at two locations are two items (%s)" % {k: len(v) for k, v in dfm.items()}, len(dfm["resolved"]) == 2)
+# (seventh review: without the draft a form finding is not resolved; the two are still two items)
+check("dup: two form findings with one key at two locations are two items (%s)" % {k: len(v) for k, v in dfm.items()}, len(dfm["not_rechecked"]) == 2)
 
 print("a partial re-run reports one of two findings with one key (1.6.43, third review)")
 V10, V20 = dict(VF, footnote=10), dict(VF, footnote=20)
@@ -393,16 +421,23 @@ check("renumbered: one reported again under a new number, the other not read: bo
       len(dr5["new"]) == 1 and len(dr5["not_rechecked"]) == 2 and not dr5["resolved"])
 # (fifth review) an entry says what was judged: 'confirmed' is the pin judged right
 VER = lambda *notes, pin="205", qh="0a1b2c3d4e5f": [{"source": SK, "footnote": n, "pin": pin, "quoteHash": qh, "judgment": "confirmed"} for n in notes]
-WHOLE_V = dict(WHOLE, metadata={"all": True, "verified": VER(10, 20, 30)})
+# (seventh review) a confirmed entry at the complaint's own note resolves it only with the current
+# draft's occurrence list showing every occurrence of that quotation and pin judged right
+OCCV = lambda es: [{k: e.get(k) for k in ("source", "footnote", "pin", "quoteHash")} for e in es]
+MV = lambda es, **kw: {"metadata": dict(kw, verified=es, occurrences=OCCV(es))}
+WHOLE_V = dict(WHOLE, metadata={"all": True, "verified": VER(10, 20, 30), "occurrences": OCCV(VER(10, 20, 30))})
 _, _, dr6 = run_files([V10, V20], [V10], WHOLE_V)
 check("whole draft: one of the two reported again, the other's pin checked again and not reported: resolved (%s)" % {k: len(v) for k, v in dr6.items()},
       [i["footnote"] for i in dr6["still_open"]] == [10] and [i["footnote"] for i in dr6["resolved"]] == [20] and not dr6["not_rechecked"] and not dr6["new"])
 _, _, dr6w = run_files([V10, V20], [V10], WHOLE)
 check("whole draft: without metadata.verified, the other is not rechecked (%s)" % {k: len(v) for k, v in dr6w.items()},
       [i["footnote"] for i in dr6w["not_rechecked"]] == [20] and not dr6w["resolved"])
-_, _, dr7 = run_files([V10, V20], [V10], dict(PQ, footnotes=[10, 20], metadata={"all": True, "verified": VER(10, 20)}))
-check("partial: the other note read too and its finding not reported: resolved, not carried (%s)" % {k: len(v) for k, v in dr7.items()},
-      [i["footnote"] for i in dr7["resolved"]] == [20] and not dr7["not_rechecked"])
+_, _, dr7 = run_files([V10, V20], [V10], dict(PQ, footnotes=[10, 20], metadata={"all": True, "verified": VER(10, 20), "occurrences": OCCV(VER(10, 20))}))
+# (seventh review) a partial run cannot show that every occurrence of the quotation and pin in the
+# draft was judged (the notes it did not read may hold another), so the confirmed entry at note 20
+# no longer resolves the note-20 complaint: not rechecked
+check("partial: the other note read too and its finding not reported: not rechecked on a partial run (seventh review) (%s)" % {k: len(v) for k, v in dr7.items()},
+      [i["footnote"] for i in dr7["not_rechecked"]] == [20] and not dr7["resolved"])
 _, _, dr7b = run_files([QD, dict(QD, footnote=9)], [QD], dict(PQ, footnotes=[3, 9]))
 check("partial: a quotation finding in notes 3 and 9, both read, note 9's words on the quote list and not reported: resolved (%s)" % {k: len(v) for k, v in dr7b.items()},
       [i["footnote"] for i in dr7b["resolved"]] == [9] and not dr7b["not_rechecked"])
@@ -466,7 +501,10 @@ for name, prev_items in (("in file order", [V10, V310]), ("reversed", [V310, V10
           sorted(fnl(dl1["not_rechecked"])) == [(10, "Pincite 205"), (20, "Pincite 310")] and fnl(dl1["new"]) == [(12, "Pincite 205")]
           and not dl1["resolved"] and mv(dl1) == [])
     _, _, dl2 = run_files(prev_items, [V12], {"partial": False, "metadata": {"all": True, "checked": [], "verified": VER(12) + VER(20, pin="310", qh="9f8e7d6c5b4a")}})
-    check("label: the same on a whole-draft run without occurrence lists: the note-20 item resolved, the note-10 one not rechecked (%s)" % fnl(dl2["resolved"]),
+    check("label: the same on a whole-draft run without occurrence lists: nothing resolved (seventh review) (%s)" % fnl(dl2["not_rechecked"]),
+          not dl2["resolved"] and sorted(fnl(dl2["not_rechecked"])) == [(10, "Pincite 205"), (20, "Pincite 310")])
+    _, _, dl2 = run_files(prev_items, [V12], {"partial": False, **MV(VER(12) + VER(20, pin="310", qh="9f8e7d6c5b4a"), all=True, checked=[])})
+    check("label: the same with the current draft's occurrence list only: the note-20 item resolved, the note-10 one not rechecked (%s)" % fnl(dl2["resolved"]),
           fnl(dl2["resolved"]) == [(20, "Pincite 310")] and fnl(dl2["not_rechecked"]) == [(10, "Pincite 205")])
 _, _, dl5 = run_files([V10, dict(VF, footnote=11), V310], [V12, dict(VF, footnote=14)], dict(P12, footnotes=[12, 14]))
 check("label: two items at new numbers on a partial run stand for no earlier item (%s)" % fnl(dl5["not_rechecked"]),
@@ -474,7 +512,7 @@ check("label: two items at new numbers on a partial run stand for no earlier ite
 # with neither the place nor the label matching, nothing pairs (second review: file order had
 # decided before); both earlier items are not rechecked, even on a whole-draft run
 _, _, dl3 = run_files([V10, V310], [dict(V12, label="The pin falls outside the article. [source: https://example.org/a.pdf]")],
-                      {"partial": False, "metadata": {"all": True, "verified": VER(10, 12, 20)}})
+                      {"partial": False, **MV(VER(10, 12, 20), all=True)})
 # (fifth review: the note-12 item cannot be the note-10 complaint (another footnote, and the triple
 # stands at notes 10 and 12 of this draft), so it no longer holds it back; note 10's own quotation
 # was judged right at note 10, which resolves it on its own evidence. Note 20's pin 310 was not judged.)
@@ -516,7 +554,7 @@ OTHER = {"partial": True, "footnotes": [8], "secondary": {"all": False, "checked
 check("cov: a checked list holding another source's key does not resolve this one, even with this one in secondary.checked", not fd.covered(OTHER, EX))
 OLDCOV = {"partial": True, "footnotes": [8], "secondary": {"all": False, "checked": [SK]}, "metadata": {"all": False}}
 check("cov: an older export without metadata.checked: not rechecked on a partial pass, whatever secondary.checked holds", not fd.covered(OLDCOV, EX))
-check("cov: an older whole-draft export without the list: metadata.all decides, as before", fd.covered({"metadata": {"all": True}}, EX))
+check("cov: an older whole-draft export without the list: not rechecked, whatever metadata.all says (seventh review)", not fd.covered({"metadata": {"all": True}}, EX))
 check("cov: a whole-draft export with the list: the list decides for an existence-pass finding",
       not fd.covered({"metadata": {"all": True, "checked": ["34 other l j 7"]}}, EX) and fd.covered({"metadata": {"all": True, "checked": [SK]}}, EX))
 check("cov: without metadata.verified (an older file), a verify-pass finding is never covered, metadata.all true or not (second review)",
@@ -527,14 +565,16 @@ print("Codex review of the merge (T19)")
 check("3b: with metadata.verified, a verify-pass finding on a source the verify pass did not read is not covered, even with all true",
       not fd.covered({"metadata": {"all": True, "checked": [SK], "verified": [{"source": "robin hart another title", "footnote": 10}]}}, VF))
 check("3b: and one on a source it read at the finding's own footnote is covered",
-      fd.covered({"metadata": {"all": False, "checked": [], "verified": VER(10)}}, VF))
+      fd.covered(MV(VER(10), all=False, checked=[]), VF))
+check("3b: (seventh review) but not without the occurrence list to show that occurrence was the one judged",
+      not fd.covered({"metadata": {"all": False, "checked": [], "verified": VER(10)}}, VF))
 check("3b: metadata.verified does not touch an existence-pass finding",
       fd.covered({"metadata": {"all": False, "checked": [SK], "verified": []}}, EX))
 # (c), second review: what was compared is one occurrence (footnote and pin), not the source
 check("c: a quotation verified at note 1 of the same article does not cover the pin finding at note 10",
       not fd.covered({"metadata": {"verified": [{"source": SK, "footnote": 1, "pin": "105"}]}}, VF))
 check("c: a pin finding that gives its pin is covered only by that pin at its note",
-      not fd.covered({"metadata": {"verified": VER(10, pin="105")}}, VF) and fd.covered({"metadata": {"verified": VER(10)}}, VF))
+      not fd.covered(MV(VER(10, pin="105")), VF) and fd.covered(MV(VER(10)), VF))
 check("c: the source-level list an earlier build wrote (bare ledger keys) covers nothing",
       not fd.covered({"metadata": {"verified": [SK]}}, VF))
 check("c: a verify-pass finding with no footnote cannot be placed and is not covered",
@@ -573,8 +613,12 @@ _, _, d3v = run_files([QF20, QG, VMOVE], [dict(QF20, footnote=4), dict(QG, footn
 check("c: two findings moved by 16, a verify-pass finding at old note 20, its quotation verified at note 4: not rechecked (no move inferred) (%s)" % {k: len(v) for k, v in d3v.items()},
       kinds_nr(d3v) == ["form", "form", "metadata"] and not d3v["resolved"])
 _, _, d3vn = run_files([QF20, QG, VMOVE], [dict(QF20, footnote=4), dict(QG, footnote=9)], dict(P49, footnotes=[4, 9, 20], metadata={"all": False, "verified": VER(20)}))
-check("c: the same with that quotation verified at note 20 of the new draft and note 20 read: judged at its own number, resolved (%s)" % {k: len(v) for k, v in d3vn.items()},
-      [i["kind"] for i in d3vn["resolved"]] == ["metadata"] and kinds_nr(d3vn) == ["form", "form"])
+# (seventh review: a partial run cannot show every occurrence of the quotation and pin was judged)
+check("c: the same with that quotation verified at note 20 of the new draft and note 20 read: judged at its own number, but a partial run: not rechecked (%s)" % {k: len(v) for k, v in d3vn.items()},
+      not d3vn["resolved"] and kinds_nr(d3vn) == ["form", "form", "metadata"])
+_, _, d3vw = run_files([QF20, QG, VMOVE], [dict(QF20, footnote=4), dict(QG, footnote=9)], {"partial": False, "footnotes": None, "form": {"all": True}, **MV(VER(20), all=False)})
+check("c: the same on a whole-draft run with the occurrence list: judged at its own number, resolved (%s)" % {k: len(v) for k, v in d3vw.items()},
+      [i["kind"] for i in d3vw["resolved"]] == ["metadata"])
 VL = dict(VF, label="Year is 1990, the article says 1991.")
 _, _, d3l = run_files([QA, dict(VL, footnote=20), dict(VL, footnote=25)], [dict(VL, footnote=4), dict(VL, footnote=9)], dict(P49, metadata={"all": False, "verified": []}))
 check("b: one label at two notes before and two others now pairs only by guess, so it is no evidence of a move: the quotation at note 20 not rechecked (%s)" % {k: len(v) for k, v in d3l.items()},
@@ -647,7 +691,7 @@ lp = lambda items: [(i.get("footnote"), i.get("pin")) for i in items]
 # 8: a verify-pass finding resolves only on an entry for the same quotation (source, footnote, pin, hash)
 A8 = {"kind": "metadata", "pass": "verify", "sourceKey": AK3, "footnote": 1, "pin": "105", "quoteHash": "aaaa1111", "label": "Pin 105 exceeds the last page."}
 ENT = lambda **kw: dict({"source": AK3, "footnote": 1, "pin": "105", "quoteHash": "aaaa1111", "judgment": "confirmed"}, **kw)
-W8 = lambda *es: {"partial": False, "metadata": {"all": True, "verified": list(es)}}
+W8 = lambda *es: {"partial": False, "metadata": {"all": True, "verified": list(es), "occurrences": OCCV(es)}}
 _, _, d8 = run_files([A8], [], W8(ENT()))
 check("8: the same quotation (source, note, pin, hash) judged again and not reported: resolved (%s)" % lp(d8["resolved"]), lp(d8["resolved"]) == [(1, "105")])
 _, _, d8b = run_files([A8], [], W8(ENT(quoteHash="bbbb2222")))
@@ -665,7 +709,7 @@ check("8: a finding with no pin is not resolved even by an entry with no pin",
       not fd.covered({"metadata": {"verified": [{k: v for k, v in ENT().items() if k != "pin"}]}}, {k: v for k, v in A8.items() if k != "pin"}))
 check("8: nor one with no hash by an entry with no hash",
       not fd.covered({"metadata": {"verified": [{k: v for k, v in ENT().items() if k != "quoteHash"}]}}, {k: v for k, v in A8.items() if k != "quoteHash"}))
-check("8: the hash compares case-blind (both written by the workflow)",fd.covered({"metadata": {"verified": [ENT(quoteHash="AAAA1111")]}}, A8))
+check("8: the hash compares case-blind (both written by the workflow)", fd.covered(MV([ENT(quoteHash="AAAA1111")]), A8))
 # 9: two earlier items that differ only in their pin are both kept; pairing never crosses pins
 A9 = {"kind": "metadata", "pass": "verify", "sourceKey": AK3, "footnote": 1, "label": "Pincite falls outside the article"}
 P9 = {"partial": True, "footnotes": [1], "metadata": {"all": False, "verified": []}}
@@ -680,7 +724,8 @@ _, _, d9f = run_files([dict(B9, pin="105", label="Pin 105 is past the end")], [d
 check("9: pairing by field needs the same pin: the current 804 complaint does not take up the earlier 105 one (%s)" % lp(d9f["not_rechecked"]),
       lp(d9f["not_rechecked"]) == [(1, "105")] and lp(d9f["new"]) == [(1, "804")] and not d9f["still_open"])
 _, _, d9r = run_files([dict(B9, pin="105", quoteHash="aaaa1111", label="Pin 105 is past the end")], [dict(B9, pin="804", label="Pin 804 is past the end")],
-                      dict(P9, metadata={"all": False, "verified": [ENT()]}))
+                      {"partial": False, "footnotes": None, **MV([ENT()], all=False)})
+# (seventh review: on a whole-draft run with the occurrence list; a partial run resolves no pin complaint)
 check("9: nor does it hold the 105 complaint back: judged again at 105 and not reported, it resolves (%s)" % lp(d9r["resolved"]), lp(d9r["resolved"]) == [(1, "105")])
 _, _, d9l = run_files([dict(A9, pin="105")], [dict(A9, pin="804", footnote=3)], dict(P9, footnotes=[1, 3]))
 check("9: nor does the same label at another note with another pin (%s)" % lp(d9l["not_rechecked"]), lp(d9l["not_rechecked"]) == [(1, "105")])
@@ -910,9 +955,13 @@ check("the current run's own text is in the draft: the check goes ahead (%s)" % 
 # a partial run still reads the whole draft (the snapshot it hashed), so a gone finding is dropped
 _, _, d7p = drop_run(ALL7, [], DEL_CITE, coverage=dict(PARTIAL_D, footnotes=[2]))
 check("a partial run with the whole snapshot: gone findings are dropped as on a whole-draft run", kinds_of(d7p["dropped_gone"]) == ["existence", "form"])
-# resolved stays resolved: a whole-draft run that checked the form pass again resolves the deleted Knowlton finding
-_, _, d7r = drop_run([KN], [], DEL_CITE, coverage={"partial": False, "form": {"all": True}})
+# resolved stays resolved: a whole-draft run that checked the cite again resolves the deleted
+# Ferris existence finding. (seventh review) A form finding whose text is gone is no longer
+# resolved by a whole-draft form pass (the pass cannot have read text that is not there): dropped.
+_, _, d7r = drop_run([EF], [], DEL_CITE, coverage={"partial": False, "existence": {"all": True, "checked": ["903 U.S. 95"]}})
 check("a finding the run resolves is resolved, not dropped", len(d7r["resolved"]) == 1 and not d7r["dropped_gone"])
+_, _, d7r = drop_run([KN], [], DEL_CITE, coverage={"partial": False, "form": {"all": True}})
+check("a form finding whose text is gone, whole-draft form pass: dropped, not resolved (seventh review)", len(d7r["dropped_gone"]) == 1 and not d7r["resolved"])
 # 8. a .docx draft: footnotes, a tracked deletion, a non-breaking hyphen
 WNS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 
@@ -1050,7 +1099,10 @@ d3o = run_cov([OLDQ], [], WV(ENT4(1)))
 check("4th/3: an older pincite_off finding without source key, pin or hash is never resolved, even on a complete run (%s)" % cnt(d3o),
       len(d3o["not_rechecked"]) == 1 and not d3o["resolved"])
 MISQ = dict(OLDQ, verdict="mismatch")
-check("4th/3: a mismatch quotation finding still follows the quotation coverage", len(run_cov([MISQ], [], WV())["resolved"]) == 1)
+# (seventh review: the quotation coverage's checked list, not `all`)
+WVQ = dict(WV(), quote={"all": True, "checked": [{"quote": fd.norm(MISQ["quote"])[:160].strip(), "source": fd.norm(MISQ["source"])[:80].strip()}]})
+check("4th/3: a mismatch quotation finding still follows the quotation coverage", len(run_cov([MISQ], [], WVQ)["resolved"]) == 1
+      and len(run_cov([MISQ], [], WV())["not_rechecked"]) == 1)
 check("4th/3: covered() says the same for both kinds", fd.covered(WV(ENT4(1)), PINQ) and fd.covered(WV(ENT4(1)), PINM)
       and not fd.covered(WV(), PINQ) and not fd.covered(WV(), PINM))
 
@@ -1242,7 +1294,7 @@ _, _, d5q = drop_run([QL], [], MD5 % 'Vale said "the harbor [closes](https://x.e
 check("5th/1: a quotation with a link and emphasis inside it is present (%s)" % cnt(d5q), d5q["dropped_gone"] == [])
 
 # 2/3. a verified entry resolves a pin complaint only when the pin was judged right
-check("5th/3: an entry judged confirmed covers the complaint", fd.covered(C5([E5(1)]), PINM) and fd.covered(C5([E5(1)]), PINQ))
+check("5th/3: an entry judged confirmed covers the complaint", fd.covered(C5([E5(1)], occ=[O5(1)]), PINM) and fd.covered(C5([E5(1)], occ=[O5(1)]), PINQ))
 check("5th/3: an entry judged elsewhere (the pin wrong) covers nothing", not fd.covered(C5([E5(1, j="elsewhere", foundAt="107")]), PINM)
       and not fd.covered(C5([E5(1, j="elsewhere")]), PINQ))
 OLDE = lambda n: {k: v for k, v in ENT4(n).items() if k != "judgment"}
@@ -1423,13 +1475,17 @@ for name, prev, cur in (("the earlier file has no target identity (written befor
     d61b = run_cov([prev], [cur], WS6)
     check("6th/1: %s, a current complaint about the same name: declined, not rechecked, never resolved (%s)" % (name, cnt(d61b)),
           len(d61b["not_rechecked"]) == 1 and not d61b["resolved"])
+# (seventh review: a resolution needs the run to have read an Arbor reference and judged it right)
+WS6R = {"partial": False, "supra": {"all": True, "checked": [{"footnote": 4, "name": "Arbor"}]}}
+d61c = run_cov([SUP3], [dict(SUP4, claims="Vale", label="vale")], WS6R)
+check("6th/1: control: the only complaint now names another author, an Arbor reference read right: the Arbor complaint resolved (%s)" % cnt(d61c), len(d61c["resolved"]) == 1)
 d61c = run_cov([SUP3], [dict(SUP4, claims="Vale", label="vale")], WS6)
-check("6th/1: control: the only complaint now names another author: the Arbor complaint resolved (%s)" % cnt(d61c), len(d61c["resolved"]) == 1)
+check("6th/1: the same without an Arbor reference read right: not rechecked (seventh review) (%s)" % cnt(d61c), len(d61c["not_rechecked"]) == 1)
 d61g = run_cov([SUP3, dict(SUP3, footnote=7, label="second")], [SUP4, dict(SUP4, footnote=8, targetHash="6b6b6b6b6b6b6b6b", label="other")], WS6)
 check("6th/1: two earlier references to one target, one paired now, another current one about the name unpaired: the second earlier one not rechecked (%s)" % cnt(d61g),
       len(d61g["still_open"]) == 1 and len(d61g["not_rechecked"]) == 1 and not d61g["resolved"])
-d61d = run_cov([SUP3], [], WS6)
-check("6th/1: control: no supra complaint now, whole run: resolved (%s)" % cnt(d61d), len(d61d["resolved"]) == 1)
+d61d = run_cov([SUP3], [], WS6R)
+check("6th/1: control: no supra complaint now, whole run, the Arbor reference read right: resolved (%s)" % cnt(d61d), len(d61d["resolved"]) == 1)
 MD61 = "Intro.[^1] Body.[^2] More.[^3] Last.[^4]\n\n[^1]: A new first note.\n[^2]: An older note.\n[^3]: Nova Vale, Ferry Rights, 12 Example L. Rev. 100 (2001).\n[^4]: %s\n"
 PS61 = {"partial": True, "footnotes": [1], "supra": {"all": False}}
 for name, note4 in (("'Arbor, supra note 3'", "Arbor, supra note 3."), ("emphasis", "Arbor, *supra* note 3."),
@@ -1524,6 +1580,158 @@ check("6th/scale: Moves for one quotation at 500 / 1000 / 2000 pins: %.3f / %.3f
 ts = [_t(lambda k=k: list(fd.CORE_ANYCASE.finditer("2024 Arbor" + " " * k + "!"))) for k in (400, 800, 1600, 3200)]
 check("6th/scale: '2024 Arbor', 400 / 800 / 1600 / 3200 spaces and '!': %s s (about linear)" % ["%.4f" % x for x in ts],
       ts[3] < 0.02 and ts[3] < 6 * max(ts[1], 0.001))
+
+print("Codex seventh review of the plugin fixes (2026-12-12)")
+# 7th/1. 'Resolved' rests on positive evidence that this run examined the same thing and found it
+# right, for every kind; a whole-draft pass that simply does not mention a complaint is not that.
+W7 = lambda **kw: dict({"partial": False, "footnotes": None}, **kw)
+P7 = lambda notes, **kw: dict({"partial": True, "footnotes": list(notes)}, **kw)
+RIVER_BAD, RIVER = "the river bends slowly toward the old mill before it reaches the sea", "the river turns slowly toward the old mill before it reaches the sea"
+VALE7 = "Vera Vale, River Law, 30 Example L. Rev. 100"
+QM7 = {"kind": "quote", "footnote": 1, "verdict": "mismatch", "quote": RIVER_BAD, "source": VALE7, "label": "mismatch"}
+QC = lambda q, src=VALE7: {"quote": fd.norm(q)[:160].strip(), "source": fd.norm(src)[:80].strip()}
+for name, cov, want in (
+        ("quote: whole-draft pass, the quotation not in checked", W7(quote={"all": True, "checked": []}), "not_rechecked"),
+        ("quote: the same words and source judged again", W7(quote={"all": True, "checked": [QC(RIVER_BAD)]}), "resolved"),
+        ("quote: the same words judged again on a partial run of its note", P7([1], quote={"all": False, "checked": [QC(RIVER_BAD)]}), "resolved"),
+        ("quote: another source's quotation judged", W7(quote={"all": True, "checked": [QC(RIVER_BAD, "Mason Moss, Harbor Custom")]}), "not_rechecked")):
+    d71 = run_cov([QM7], [], cov)
+    check("7th/1: %s: %s (%s)" % (name, want, cnt(d71)), len(d71[want]) == 1)
+QM7S = dict(QM7, sourceText="As the survey shows, " + RIVER + ".")
+for name, cov, want in (
+        ("the corrected words (the source's own, as the finding gave them) judged on a whole-draft pass", W7(quote={"all": True, "checked": [QC(RIVER)]}), "resolved"),
+        ("the corrected words judged, partial run", P7([1], quote={"all": False, "checked": [QC(RIVER)]}), "not_rechecked"),
+        ("other words of the source judged", W7(quote={"all": True, "checked": [QC("the mill stood idle for many years before the flood came")]}), "not_rechecked"),
+        ("the corrected words judged against another source", W7(quote={"all": True, "checked": [QC(RIVER, "Mason Moss, Harbor Custom")]}), "not_rechecked")):
+    d71 = run_cov([QM7S], [], cov)
+    check("7th/1: quote with the source's words: %s: %s (%s)" % (name, want, cnt(d71)), len(d71[want]) == 1)
+d71 = run_cov([QM7S], [dict(QM7, quote=RIVER, verdict="pincite_off", label="pincite_off now")], W7(quote={"all": True, "checked": [QC(RIVER)]}))
+check("7th/1: quote with the source's words: the corrected words judged, but a complaint about them now: not resolved (%s)" % cnt(d71),
+      not d71["resolved"] and len(d71["not_rechecked"]) == 1)
+d71 = run_cov([dict(QM7S, sourceText="As the survey shows, the river.")], [], W7(quote={"all": True, "checked": [QC("the river")]}))
+check("7th/1: quote with the source's words: a checked quotation under 20 characters inside them is no evidence (%s)" % cnt(d71),
+      not d71["resolved"])
+EX7 = {"kind": "existence", "cite": "903 U.S. 95", "label": "unconfirmed: 903 U.S. 95"}
+SC7 = {"kind": "secondary", "source": "vale river law 30 example", "label": "not found"}
+for item, kind in ((EX7, "existence"), (SC7, "secondary")):
+    ident = item.get("cite") or item.get("source")
+    d71 = run_cov([item], [], W7(**{kind: {"all": True, "checked": []}}))
+    check("7th/1: %s: whole-draft pass, not in checked: not rechecked (%s)" % (kind, cnt(d71)), len(d71["not_rechecked"]) == 1 and not d71["resolved"])
+    d71 = run_cov([item], [], W7(**{kind: {"all": True, "checked": [ident]}}))
+    check("7th/1: %s: checked again: resolved (%s)" % (kind, cnt(d71)), len(d71["resolved"]) == 1)
+CMY7 = {"kind": "case-metadata", "field": "year", "cite": "178 U.S. 41", "draft": "1901", "footnote": 1, "label": "year 1901"}
+for name, cov, cur, want in (
+        ("whole-draft pass, nothing compared", W7(**{"case-metadata": {"all": True, "checked": []}}), [], "not_rechecked"),
+        ("the same draft year compared", W7(**{"case-metadata": {"all": False, "checked": [{"cite": "178 U.S. 41", "year": "1901"}]}}), [], "resolved"),
+        ("the cite's year compared, now 1900, whole draft, no complaint", W7(**{"case-metadata": {"all": True, "checked": [{"cite": "178 U.S. 41", "year": "1900"}]}}), [], "resolved"),
+        ("the cite's year compared, now 1900, partial run", P7([1], **{"case-metadata": {"all": False, "checked": [{"cite": "178 U.S. 41", "year": "1900"}]}}), [], "not_rechecked"),
+        ("the cite's year compared, but a year complaint about the cite now", W7(**{"case-metadata": {"all": True, "checked": [{"cite": "178 U.S. 41", "year": "1902"}]}}),
+         [dict(CMY7, draft="1902", label="year 1902")], "not_rechecked"),
+        ("only the name compared", W7(**{"case-metadata": {"all": True, "checked": [{"cite": "178 U.S. 41", "name": "Knowlton v. Moore"}]}}), [], "not_rechecked")):
+    d71 = run_cov([CMY7], cur, cov)
+    check("7th/1: case-metadata: %s: %s (%s)" % (name, want, cnt(d71)), len(d71[want]) == 1)
+SU7 = {"kind": "supra", "footnote": 3, "claims": "Arbor", "supraNote": 2, "targetHash": "5a5a5a5a5a5a5a5a", "label": "supra"}
+SCK = lambda *names: [{"footnote": 3, "name": n} for n in names]
+for name, cov, cur, want in (
+        ("whole-draft pass, no list of references read", W7(supra={"all": True}), [], "not_rechecked"),
+        ("whole-draft pass, Arbor's reference not among those read right", W7(supra={"all": True, "checked": SCK("Vale")}), [], "not_rechecked"),
+        ("an Arbor reference read and judged right, every reference read", W7(supra={"all": True, "checked": SCK("Arbor")}), [], "resolved"),
+        ("an Arbor reference judged right, but a reference could not be read", W7(supra={"all": False, "checked": SCK("Arbor")}), [], "not_rechecked"),
+        ("an Arbor reference judged right on a partial run", P7([3], supra={"all": False, "checked": SCK("Arbor")}), [], "not_rechecked"),
+        ("an Arbor reference judged right, another Arbor reference broken now", W7(supra={"all": True, "checked": SCK("Arbor")}),
+         [dict(SU7, footnote=5, targetHash="6b6b6b6b6b6b6b6b", label="other")], "not_rechecked")):
+    d71 = run_cov([SU7], cur, cov)
+    check("7th/1: supra: %s: %s (%s)" % (name, want, cnt(d71)), len(d71[want]) == 1)
+FM7 = {"kind": "form", "footnote": 1, "find": "See Knowlton v. Moore, 178 U.S. 41", "problem": "signal not italic", "label": "signal not italic"}
+d71 = run_cov([FM7], [], W7(form={"all": True}))
+check("7th/1: form: whole-draft pass, no draft given: not rechecked (%s)" % cnt(d71), len(d71["not_rechecked"]) == 1 and not d71["resolved"])
+d71 = run_cov([FM7], [], W7(form={"all": True}), draft=DRAFT1)
+check("7th/1: form: whole-draft pass, the find-string still in the draft the linter read: resolved (%s)" % cnt(d71), len(d71["resolved"]) == 1)
+d71 = run_cov([FM7], [], P7([1], form={"all": False}), draft=DRAFT1)
+check("7th/1: form: partial run, the find-string in the draft: not rechecked (%s)" % cnt(d71), len(d71["not_rechecked"]) == 1)
+d71 = run_cov([FM7], [], W7(form={"all": True}), draft=DRAFT1.replace("See Knowlton v. Moore, 178 U.S. 41, 45 (1900).", "The record below."))
+check("7th/1: form: whole-draft pass, the find-string gone: dropped, not resolved (%s)" % cnt(d71), len(d71["dropped_gone"]) == 1 and not d71["resolved"])
+MX7 = {"kind": "metadata", "pass": "existence", "sourceKey": "12 example l rev 100", "footnote": 3, "field": "year", "label": "[12 example l rev 100] Year should be 1991."}
+d71 = run_cov([MX7], [], W7(metadata={"all": True}))
+check("7th/1: existence-pass metadata: a file without the compared list: not rechecked, whatever `all` says (%s)" % cnt(d71), len(d71["not_rechecked"]) == 1)
+d71 = run_cov([MX7], [], W7(metadata={"all": True, "checked": ["12 example l rev 100"]}))
+check("7th/1: existence-pass metadata: its source compared again: resolved (%s)" % cnt(d71), len(d71["resolved"]) == 1)
+SP7 = {fd.key_of(sp): dict(sp, key=fd.key_of(sp))}
+d71 = fd.diff(SP7, {}, {"support": {"ran": True, "scope": "pincited"}}, {"support": {"ran": True, "scope": "pincited", "complete": True}})
+check("7th/1: support: a current file without the list of units read: not rechecked (%s)" % cnt(d71), len(d71["not_rechecked"]) == 1 and not d71["resolved"])
+d71 = fd.diff(SP7, {}, {}, {"support": {"ran": True, "scope": "pincited", "read": [{"source": "Doe", "claim": "X"}]}})
+check("7th/1: support: the unit read again: resolved (%s)" % cnt(d71), len(d71["resolved"]) == 1)
+
+# 7th/2. An absent location is not a place shared with a stated one; distinct unread locations are
+# distinct (no lowercasing).
+FA7 = {"kind": "form", "location": "appendix ?", "find": "Arbor v Vale", "problem": "missing period after v", "label": "missing period"}
+FB7 = {k: v for k, v in FA7.items() if k != "location"}
+PF7 = P7([2], form={"all": False})
+for name, prev, cur in (("old 'appendix ?', current absent", FA7, FB7), ("old absent, current 'appendix ?'", FB7, FA7),
+                        ("'fn. A' then 'fn. a'", dict(FA7, location="fn. A"), dict(FA7, location="fn. a"))):
+    d72 = run_cov([prev], [cur], PF7)
+    check("7th/2: partial run, %s: not paired; one new, one not rechecked (%s)" % (name, cnt(d72)),
+          not d72["still_open"] and len(d72["new"]) == 1 and len(d72["not_rechecked"]) == 1)
+d72 = run_cov([FA7], [dict(FA7)], PF7)
+check("7th/2: control: the same location on both sides: still open (%s)" % cnt(d72), len(d72["still_open"]) == 1)
+
+# 7th/3. The unchanged-pin branch needs the quotation once in each draft too: an inserted note 1
+# repeating the words and pin, judged right, says nothing about the original moved to note 2.
+P8047 = dict(PINQ, pin="804")
+pc7 = C5([], occ=[O5(1, pin="804")])
+d73 = run_cov([P8047], [], C5([E5(1, pin="804")], occ=[O5(1, pin="804"), O5(2, pin="804")]), prev_cov=pc7)
+check("7th/3: the same words and pin at notes 1 and 2 now, only note 1 judged right: not resolved (%s)" % cnt(d73),
+      not d73["resolved"] and len(d73["not_rechecked"]) == 1)
+d73 = run_cov([P8047], [], C5([E5(1, pin="804")], occ=[O5(1, pin="804")]), prev_cov=pc7)
+check("7th/3: control: the quotation once in each draft, judged right at its note: resolved (%s)" % cnt(d73), len(d73["resolved"]) == 1)
+d73 = run_cov([P8047], [], C5([E5(1, pin="804")], occ=[O5(1, pin="804")], partial=True, footnotes=[1]), prev_cov=pc7)
+check("7th/3: the same, on a partial run: not rechecked (%s)" % cnt(d73), len(d73["not_rechecked"]) == 1)
+d73 = run_cov([P8047], [], C5([E5(1, pin="804")], occ=[O5(1, pin="804"), O5(1, pin="804")]), prev_cov=pc7)
+check("7th/3: the same words and pin twice at note 1, one entry: not resolved (%s)" % cnt(d73), not d73["resolved"])
+d73 = run_cov([P8047], [], C5([E5(1, pin="804"), E5(2, pin="804")], occ=[O5(1, pin="804"), O5(2, pin="804")]), prev_cov=pc7)
+check("7th/3: at notes 1 and 2, both judged right: whichever is the complaint's, it was judged right: resolved (%s)" % cnt(d73), len(d73["resolved"]) == 1)
+
+# 7th/4. The drop probe reads Markdown as rendered and any spelling of the note word.
+MD7 = "Body.[^1] More.[^2] Last.[^3]\n\n[^1]: Lena Birch, Tides, 9 Example L. Rev. 1 (1999).\n[^2]: Nova Vale, Ferry Rights, 30 Example L.J. 5 (2010).\n[^3]: %s\n"
+PS7 = P7([1], supra={"all": False})
+for note3 in ("[Arbor](https://court.example/A_(B)), supra note 3.", "Arbor, supra n. 3.", "Arbor, supra nn. 3–4.", "Arbor, *supra*, note 3.",
+              "Arbor, supra fn. 3.", "[Arbor](<https://court.example/a b>), supra note 3.", "Arbor, supra n.3."):
+    d74 = run_cov([dict(SU7, supraNote=3)], [], PS7, draft=MD7 % note3)
+    check("7th/4: partial run, note 3 reads %r: not dropped (%s)" % (note3, cnt(d74)), d74["dropped_gone"] == [] and len(d74["not_rechecked"]) == 1 and d74["drop_check"]["ran"])
+d74 = run_cov([dict(SU7, supraNote=3)], [], PS7, draft=MD7 % "Vale, supra n. 3.")
+check("7th/4: control: Arbor gone from the reference: dropped (%s)" % cnt(d74), len(d74["dropped_gone"]) == 1)
+MOSSQ = "custom binds the harbor master more firmly than any written rule of the port"
+QU7 = {"kind": "quote", "footnote": 3, "verdict": "mismatch", "quote": MOSSQ, "source": "https://journal.example/moss", "ledgerKey": "40 example l j 200", "label": "mismatch"}
+MDQ = "Vale wrote that it matters.[^1]\n\n[^1]: Vera Vale, River Law, 30 Example L. Rev. 100, 104 (2010).\n"
+d74 = run_cov([QU7], [], P7([1], quote={"all": False, "checked": []}), draft=MDQ)
+check("7th/4: a quotation whose source is a URL, with its ledger key: words and key gone: dropped (%s)" % cnt(d74), len(d74["dropped_gone"]) == 1)
+d74 = run_cov([QU7], [], P7([1], quote={"all": False, "checked": []}), draft=MDQ + "More.[^2]\n\n[^2]: Mason Moss, Harbor Custom, 40 Example L.J. 200 (2015).\n")
+check("7th/4: the same, the source still cited: not dropped (%s)" % cnt(d74), d74["dropped_gone"] == [])
+d74 = run_cov([{k: v for k, v in QU7.items() if k != "ledgerKey"}], [], P7([1], quote={"all": False, "checked": []}), draft=MDQ)
+check("7th/4: a URL source and no ledger key: never dropped, as before (%s)" % cnt(d74), d74["dropped_gone"] == [])
+d74 = run_cov([dict(QU7, ledgerKey="moss harbor custom")], [], P7([1], quote={"all": False, "checked": []}), draft=MDQ)
+check("7th/4: a URL source and a ledger key that is not a reporter citation: never dropped (%s)" % cnt(d74), d74["dropped_gone"] == [])
+
+# 7th/5. Scaling: the drop check and the draft's own-text check search the draft once for every
+# probe together, so the time grows with the draft plus the probes, not with their product.
+import random  # noqa: E402
+rnd = random.Random(7)
+VOC = ["harbor", "tide", "mill", "river", "court", "ferry", "bell", "dusk", "port", "rule", "custom", "survey"]
+
+
+def _scale(n):
+    words = " ".join(rnd.choice(VOC) for _ in range(n * 60))
+    draft = "Body.[^1]\n\n[^1]: %s\n" % words
+    prev = [{"kind": "supra", "footnote": 1, "claims": "Zq%05dx" % i, "supraNote": 2, "label": "s%d" % i} for i in range(n)]
+    cur = [{"kind": "form", "footnote": 1, "find": " ".join(words.split()[i * 7:i * 7 + 6]), "problem": "p%d" % i, "label": "f%d" % i} for i in range(n)]
+    return lambda: run_cov(prev, cur, P7([1], supra={"all": False}, form={"all": False}), draft=draft)
+
+
+t75 = [_t(_scale(n)) for n in (300, 600, 1200)]
+check("7th/5: %d / %d / %d distinct absent probes over a draft growing alike: %.2f / %.2f / %.2f s (linear: the last under 6x the first)"
+      % ((300, 600, 1200) + tuple(t75)), t75[2] < 6 * max(t75[0], 0.05))
+check("7th/5: one search finds every probe: the batch answers as the probes one by one would",
+      fd.find_all("abcdefgh|xyz", ["cde", "zz", "xyz", "h|x", "abcdefgh", ""]) == {"cde", "xyz", "h|x", "abcdefgh"})
 
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)

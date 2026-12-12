@@ -142,15 +142,29 @@ is found by where it ends, not by a list of what may follow it. A `(quoting ...)
 date parenthetical (the first parenthetical holding only a date, before any semicolon, signal,
 history word such as `aff'd` anywhere in a part, or parenthetical holding an address or another
 citation), and after it (or, with no date parenthetical, after the citation's first part) only
-through a pin, a parallel citation without its own date, the source's own address (bare or after
-'available at') and the source's own closing parentheticals (`(plurality opinion)`, `(Vale, J.,
-dissenting)`, `(unpublished)`, `(available at ...)`, `(last visited ...)` and the like). It ends
-where anything else begins: `judgment aff'd`, `(see ...)`, `and`, a second citation with its own
-date, a phrase never seen before. An address after that point is not used (`other_authority`).
+through a pin, a parallel citation without its own date, the source's own address and the
+source's own closing parentheticals (`(plurality opinion)`, `(Vale, J., dissenting)`,
+`(unpublished)`, `(available at ...)`, `(last visited ...)` and the like). The source's own
+address may be bare, in angle brackets (`<https://...>`), after 'available at', 'retrieved from'
+or 'at', and followed by punctuation that ends the citation or a sentence (a period, comma,
+semicolon, colon or a closing parenthesis it did not open); a sentence after it ends the
+source's part there. It ends where anything else begins: `judgment aff'd`, `(see ...)`, `and`, a
+second citation with its own date, a phrase never seen before. An address after that point is not
+used (`other_authority`). A Markdown link in the citation counts as the source's address only when
+its words are the address itself, generic words ('here', 'link', 'available here'), or the
+source's own title: a case's name or one of its own reporter cites, an article's or book's title,
+and for an 'other' source a link that begins the citation or is a whole part of it whose words
+the searched citation holds (so `Harbor Commission, Mooring Guidance (2021)` with a link on
+'Mooring Guidance', searched as `Harbor Commission, Mooring Guidance (2021)`, links). A link on a
+reporter citation in an 'other' source counts only before its date parenthetical. Any other link
+(`Harbor Guidance, implementing Mooring Act` with a link on 'Mooring Act') is another authority's:
+its address is never used, it counts as a sign of a
+second authority, and when it is the citation's only address the reason is `other_authority`.
 In a citation with no date parenthetical whose one address lies past its first part, the address
-is used only when the citation shows no sign of a second authority (no semicolon, signal, history
-word, parenthetical holding an address or citation, or second reporter citation); otherwise none
-is used (`source_part_unclear`). An address in the source's part that ends at a double hyphen
+is used only when it is bare or a link of the kinds above and the citation shows no sign of a
+second authority (no semicolon, signal, history word, link on other words, parenthetical holding
+an address or citation, or second reporter citation); otherwise none is used
+(`source_part_unclear`). An address in the source's part that ends at a double hyphen
 followed only by letters (an apostrophe between letters included, as in `don't`), or by nothing
 (`/draft--final`, `/a--`), is never linked, since where it ends is not certain
 (`address_end_unclear`). The search
@@ -183,9 +197,17 @@ as authors, then the verified title whole (subtitle included; punctuation, accen
 rest of that parenthetical (publisher, editors, translators) is not compared, nor an edition
 stated on one side only; but when both sides state an edition they must state the same one
 (`2nd ed.` and `Second Edition` agree, `1st ed.` and `2d ed.` do not, nor `rev. ed.` and `2d
-ed.`, nor `2020 ed.` and `2d ed.`). An `ed.` or `edition` whose words cannot be read
-(`Anniversary ed.`, `Golden Jubilee Edition`) is still an edition stated, and matches only the same
-words on the other side; only `ed.,` after a name (`Mira Reed ed., 2020`) is an editor. The
+ed.`, nor `2020 ed.` and `2d ed.`). Any `ed.`, `eds.`, `edn.` or `edition` in a segment of
+that parenthetical (segments are split at commas) is read whole: the qualifiers from the
+segment's start (ordinals, a year, 'rev.', 'abridged' and the like), then the noun, then at most
+the year. A segment with any other word (`Anniversary ed.`, `Anniversary 2d ed.`, `First American
+ed.`, `2d ed. reprint`) is still an edition stated, and matches only the same words on the other
+side (each ordinal read as its number, so `Anniversary 2d ed.` and `Anniversary Second Edition`
+agree, but `Anniversary 2d ed.` and `2d ed.` do not). Only the editor's form is an editor:
+`ed.,` or `eds.,` after two or more capitalised name words (`Mira Reed ed., 2020`, `J. R. Reed
+ed.,`, `Mira van der Reed ed.,`, `Mira Reed & Lena Arbor eds.,`), none of them a number, an
+ordinal, an edition word or a descriptor such as `American`, `Student` or `Anniversary`; when it
+is not certain, it is an edition stated. The
 authors must be the verified ones, as many and in the same order, each with the same surname and
 given names that agree (the same, or one an initial of the other); a role such as `ed.` and a
 suffix such as `Jr.` are set aside, and `et al.` must be on both or neither. A volume searched must

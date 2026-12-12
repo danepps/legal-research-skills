@@ -301,8 +301,79 @@ doc, rels, err = convert("- Example:\n\n  ```\n  [Alder](https://press.example/x
 check(doc is not None and links_of(doc, rels) == [] and "[Alder](https://press.example/x) and https://press.example/y" in text_of(doc) and "<w:i/>" in doc,
       "(6.7) control: a link in such a block is still no hyperlink, and emphasis after the block is read again (%s)" % (links_of(doc, rels) if doc else err))
 
+print("seventh review: a code block's fences, blank lines and trailing spaces")
+# A closing fence is indented at most three spaces (CommonMark, Pandoc): one indented four or more is
+# a line of the block, and the block runs on. Blank lines and trailing white space inside a code
+# block are part of it and are kept. Pandoc's GFM reader was run on each input when the tests were
+# written: every line listed is in one code block, in the order given.
+def paras_of(doc):
+    return ["".join(t.text or "" for t in p.iter(W + "t")) for p in ET.fromstring(doc).iter(W + "p")]
+
+
+for label, md, want in (
+        ("a tilde fence 'closed' by four spaces and '~~~'", "~~~\nfirst\n    ~~~\n12. The order is binding.\n~~~\n", ["~~~", "first", "    ~~~", "12. The order is binding.", "~~~"]),
+        ("a backtick fence 'closed' by four spaces", "```\nfirst\n    ```\n12. The order is binding.\n```\n", ["```", "first", "    ```", "12. The order is binding.", "```"]),
+        ("a fence 'closed' by six spaces and a longer run", "~~~\nfirst\n      ~~~~\n- not a bullet\n~~~\n", ["~~~", "first", "      ~~~~", "- not a bullet", "~~~"]),
+        ("a fence 'closed' by a tab", "~~~\nfirst\n\t~~~\n# not a heading\n~~~\n", ["~~~", "first", "\t~~~", "# not a heading", "~~~"])):
+    doc, rels, err = convert(md)
+    paras = paras_of(doc) if doc else []
+    check(doc is not None and paras == want and "•" not in text_of(doc) and 'w:val="Heading1"' not in doc and 'w:val="ListBullet"' not in doc,
+          "(7.9) %s: the block runs on to the real closing fence, every line printed as written (%s)" % (label, [ascii(p) for p in paras] if doc else err))
+doc, rels, err = convert("~~~\nfirst\n   ~~~\n12. The order is binding.\n")
+paras = paras_of(doc) if doc else []
+check(doc is not None and paras[:3] == ["~~~", "first", "~~~"] and any(p.startswith("•") for p in paras),
+      "(7.9) control: a closing fence indented three spaces closes the block, and the next line is read again (%s)" % ([ascii(p) for p in paras],))
+for label, md, want in (
+        ("a blank line inside a fence", "```\nfirst\n\nthird\n```\n", ["```", "first", "", "third", "```"]),
+        ("trailing spaces inside a fence", "```\nfirst  \nthird\t\n```\n", ["```", "first  ", "third\t", "```"]),
+        ("two blank lines and a line of spaces inside a fence", "~~~\na\n\n   \n\nb\n~~~\n", ["~~~", "a", "", "   ", "", "b", "~~~"]),
+        ("a blank line inside an indented code block", "Before.\n\n    first\n\n    third  \n\nAfter.\n", ["Before.", "first", "", "third  ", "After."]),
+        ("a blank line inside a list item's fence", "- Example:\n\n  ```\n  first\n\n  third\n  ```\n", ["Example:", "```", "first", "", "third", "```"])):
+    doc, rels, err = convert(md)
+    paras = paras_of(doc) if doc else []
+    check(doc is not None and paras == want, "(7.9) %s: kept (%s)" % (label, [ascii(p) for p in paras] if doc else err))
+doc, rels, err = convert("Before.\n\n    code\n\n\n\nAfter.\n")
+paras = paras_of(doc) if doc else []
+check(paras == ["Before.", "code", "After."], "(7.9) control: blank lines after an indented code block are not part of it (%s)" % ([ascii(p) for p in paras],))
+# The reading of reference definitions follows the same fences: a definition-shaped line after a
+# fence 'closed' by four spaces is inside the block and defines nothing.
+for close in ("    ```", "     ```", "\t```"):
+    doc, rels, err = convert("See [Alder][a].\n\n```\nfirst\n%s\n\n[a]: https://press.example/alder\n```\n" % close)
+    check(doc is not None and links_of(doc, rels) == [], "(7.9) a definition after a fence 'closed' by %r defines nothing: no hyperlink (%s)" % (close, links_of(doc, rels) if doc else err))
+doc, rels, err = convert("See [Alder][a].\n\n```\nfirst\n   ```\n\n[a]: https://press.example/alder\n")
+check(doc is not None and [l[:2] for l in links_of(doc, rels)] == [("Alder", "https://press.example/alder")], "(7.9) control: after a fence closed by three spaces the definition counts (%s)" % (links_of(doc, rels) if doc else err))
+
+
+def pandoc_code(md):
+    """The text of each code block Pandoc's GFM reader reads from md, or None without pandoc."""
+    if not PANDOC:
+        return None
+    import json
+    out = []
+
+    def walk(x):
+        if isinstance(x, list):
+            for y in x:
+                walk(y)
+        elif isinstance(x, dict):
+            if x.get("t") == "CodeBlock":
+                out.append(x["c"][1])
+            for v in x.values():
+                walk(v)
+    walk(json.loads(subprocess.run([PANDOC, "-f", "gfm", "-t", "json"], input=md, capture_output=True, text=True).stdout)["blocks"])
+    return out
+
+
+# The same inputs read by Pandoc, where installed: the lines between the fences (spaces for a tab
+# aside, which Pandoc expands) are the block's text.
+for md in ("~~~\nfirst\n    ~~~\n12. The order is binding.\n~~~\n", "```\nfirst\n\nthird\n```\n", "```\nfirst  \nthird \n```\n", "~~~\na\n\n   \n\nb\n~~~\n"):
+    pc = pandoc_code(md)
+    doc, rels, err = convert(md)
+    mine = paras_of(doc)[1:-1] if doc else None
+    check(pc is None or pc == ["\n".join(mine)], "(7.9) Pandoc reads the same block from %r (%s, %s)" % (md, pc, mine))
+
 print("a document with no link is unchanged")
-MD = "# Venue for Claims\n\nThe rule is **settled** in *Alpha v. Beta*, 500 U.S. 1 (1991).[^1]\n\n- a `code` item\n1. numbered\n\n> quoted\n\n---\n\n[^1]: *Id.* at 2; see snake_case_word and a [bracket] (paren) and [sic](1990).\n"
+MD ="# Venue for Claims\n\nThe rule is **settled** in *Alpha v. Beta*, 500 U.S. 1 (1991).[^1]\n\n- a `code` item\n1. numbered\n\n> quoted\n\n---\n\n[^1]: *Id.* at 2; see snake_case_word and a [bracket] (paren) and [sic](1990).\n"
 check(hashlib.sha256(md2docx.build(MD, "Title").encode()).hexdigest() == "4d37ce801fb37e26b0bc8a25819052cbbd3e9374675482026d3f18fae80b2365",
       "document.xml is byte for byte what plugin 1.6.43's converter wrote")
 check(md2docx.document_rels() == md2docx.DOC_RELS and hashlib.sha256(md2docx.DOC_RELS.encode()).hexdigest() == "3c88d29deb60d83e15c90dc5517753df9d7f5784873aa28ffd5f8102940cb0e1",

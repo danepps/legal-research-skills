@@ -32,17 +32,18 @@ by the workflow (and recomputed here if absent) so the two sides agree. Stdlib o
 Every other kind (1.6.38) follows `coverage`, which the current run exports beside `support`
 and `history`: {"partial": bool, "footnotes": [n, ...]|null, "<kind>": {"all": bool,
 "checked": [...]}, ...}. An absent finding is resolved only if the current run checked that
-thing again: `all` true (the pass covered the whole draft and everything it was given reached a
-verdict) or a `checked` entry with the same identity, independent of the footnote number. The
+thing again: a `checked` entry with the same identity, independent of the footnote number
+(before the seventh review, `all` true, the pass covered the whole draft, was enough by itself;
+it no longer is: see 'Seventh review' below). The
 entries are, by kind: quote {quote, source} (normalised, as in the key, without the verdict);
 existence and secondary, the cite or source key; case-metadata {cite, name?, year?} (the draft's
-own name or year that was compared). supra and form carry `all` alone, so on a partial pass
-their absent findings are not rechecked. metadata (1.6.43) carries `all` and `checked`, the source
+own name or year that was compared). supra carries `all` and (seventh review) `checked`; form
+carries `all` alone; on a partial pass their absent findings are not rechecked. metadata (1.6.43) carries `all` and `checked`, the source
 keys whose citation the existence pass compared with the source's own record on the web this run: an
 existence-pass metadata finding (its `pass` is 'existence', or it has no `pass` and its label
 opens with its source key in brackets) is rechecked only when that list holds its source key, on a
-whole-draft run as on a partial one; a file without the list (written before it) falls back to
-`all`. A verify-pass metadata finding (a pin, a parenthetical) is about one place the source is
+whole-draft run as on a partial one; a file without the list (written before it) resolves none
+(seventh review; it had fallen back to `all`). A verify-pass metadata finding (a pin, a parenthetical) is about one place the source is
 cited: it is rechecked only when `metadata.verified` holds that quotation, {source, footnote,
 pin, quoteHash, judgment}: the same quotation (its words hashed) at that footnote, whose pin a
 verify agent judged RIGHT this run (fifth review: judgment 'confirmed', from the verify schema's
@@ -138,10 +139,10 @@ taken out, so a word split differently still counts as present. A locating text 
 the whole of it, any four consecutive words of it with two of substance, any reporter-style
 citation in it ('123 F.3d 456') or that citation's short form ('123 F.3d at') occurs. What must
 be absent, by kind: a quotation finding, the quoted words and its source's citation (a source with
-no reporter-style citation to look for is never dropped); form, its find-string; existence,
-history, treatment and case-metadata, the cite (and find-string if any); secondary, the source
-key; supra, 'Name, supra note' with any number (sixth review: an inserted note renumbers the
-reference); support, the claim sentence and the source; metadata, its
+no reporter-style citation to look for, and no reporter-style ledger key, is never dropped);
+form, its find-string; existence, history, treatment and case-metadata, the cite (and find-string
+if any); secondary, the source key; supra, the name's last word and 'supra' (sixth review: an
+inserted note renumbers the reference; seventh: any note word); support, the claim sentence and the source; metadata, its
 source key (sourceKey or bracketed prefix) and find-string. Nothing is dropped: for any other
 kind or a metadata finding naming no source; when a required locating text is empty or too short
 or generic to prove anything (under 12 letters and digits or fewer than two words of substance,
@@ -163,6 +164,27 @@ corrected-pin rule at the same footnote number needs the quotation once in each 
 another number. A legacy metadata item without source, pin or hash crosses notes only to a current
 item giving none of them. The drop check also reads a Word draft as before its pending tracked
 changes, and a Markdown draft with character entities decoded.
+
+Seventh review (2026-12-12). 'Resolved' rests on positive evidence that the current run examined
+the same thing and found it right, for every kind; `all` (a whole-draft pass) only ever narrows,
+and an absent finding the run is merely silent about is not rechecked. By kind (covered): quote,
+the same words and source in `quote.checked`, or, on a whole-draft run, the finding's own
+`sourceText` (the source's words) holding a checked quotation of the same source (20 characters at
+least) that no current item complains of; existence and secondary, `checked`; case-metadata, the
+same cite's field compared with the same draft value, or (whole-draft run) with another value
+and no current complaint about that cite's field; supra, `supra.all` (a whole-draft run given
+the extractor's supraRefs, none unread) and a `supra.checked` entry {footnote, name} with the
+claimed name, and no unpaired current complaint about the name; form, a whole-draft linter pass
+and, with --draft, the find-string still in the draft; existence-pass metadata,
+`metadata.checked` (no `all` fallback); support, `support.read` (no 'pass ran, same scope'
+fallback); history and treatment, the per-cite true flags, as before. A pin complaint at its own
+footnote needs every occurrence of its (source, pin, hash) in the current whole draft judged
+right (Moves.all_judged), so a partial run or a file without occurrences resolves none. A place
+is compared as written but for spaces; an item with no place is not at another's place on a
+partial run. The drop check reads Markdown through md_render (shared with extract_cites.py); a
+supra probe is '<name's last word> supra'; a quotation whose source is a URL is probed by its
+`ledgerKey` (or `sourceKey`) when that is a reporter-style key; every probe is found in one
+find_all pass (Aho-Corasick), linear in the draft plus the probes.
 """
 import hashlib
 import html
@@ -174,6 +196,11 @@ import sys
 import unicodedata
 import zipfile
 from xml.etree import ElementTree as ET
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+import md_render  # noqa: E402  (Markdown as a reader sees it; shared with extract_cites.py)
 
 # Raise when an earlier item would come out in no list, or in two (diff's conservation check). The
 # tests set it; in use, such an item is carried as not rechecked instead.
@@ -434,12 +461,13 @@ def place(a):
     """Where an item is, for the may_cross rule: its footnote; else, when it gives a location that
     names no footnote (a body paragraph '¶3', or anything the rule cannot read), that location as
     written, so two different such places are two places, never 'no place' (sixth review: unread
-    is not absent); '' only when the item gives neither."""
+    is not absent); '' only when the item gives neither. (seventh review) The location is kept as
+    written but for runs of spaces: 'fn. A' and 'fn. a' are two places, not one after lowercasing."""
     fn = _fn(a)
     if fn:
         return fn
-    loc = str(a.get("location") or "").strip() if isinstance(a, dict) else ""
-    return "@" + loc.lower() if loc else ""
+    loc = re.sub(r"\s+", " ", str(a.get("location") or "")).strip() if isinstance(a, dict) else ""
+    return "@" + loc if loc else ""
 
 
 def where(a):
@@ -531,6 +559,22 @@ class Moves:
     def _rows_q(ix, q):
         return len(ix["keyed"].get(q, [])) + len(ix["loose"].get(q[1], []))
 
+    def all_judged(self, t, fn, right_at):
+        """(seventh review) Was every occurrence of the triple in the CURRENT whole draft judged
+        right? Each footnote where the occurrence list places it must hold it once and have a
+        confirmed entry (`right_at`, the footnotes with one), and fn must be among them. Then the
+        complaint's occurrence, wherever the edits put it, was judged right; otherwise an inserted
+        note repeating the words and pin may be what was judged while the original, moved on, was
+        not. A partial run, or a file without the occurrence list, declines."""
+        if self.partial or self.cur_occ is None or not t:
+            return False
+        cache = self.__dict__.setdefault("_ix", {})
+        if "cur" not in cache:
+            cache["cur"] = self._index(self.cur_occ)
+        notes = self._notes_t(cache["cur"], t)
+        q = (t[0], t[2])
+        return fn in notes and all(n in right_at and self.rows_at("cur", q, n).count(t[1]) == 1 for n in notes)
+
     def rows_at(self, which, q, fn):
         """The pins of the (source, hash) occurrences at footnote fn in one file, or None."""
         occ = self.prev_occ if which == "prev" else self.cur_occ
@@ -586,12 +630,19 @@ def may_cross(p, c, ctx, by="triple"):
     ('n.8', as the form export writes it), else any other location as written (place()); two
     items at different places of either sort are at different places. A legacy item without pin
     or hash crosses only to a current item that gives neither and names no source either: against
-    one that does, what the legacy item was about cannot be compared, so it declines."""
+    one that does, what the legacy item was about cannot be compared, so it declines.
+    Seventh review: an item that gives no place is not at the place the other item gives (an
+    earlier 'appendix ?' and a current item with no location had paired on a partial run as one
+    complaint); only two items that both give no place are not this rule's business. On a
+    whole-draft current run an item with no place (a metadata finding written before 1.6.40) may
+    still be any item of its key, as before: every note was read, and the rules below apply."""
     fp, fc = place(p), place(c)
-    if not fp or not fc or fp == fc:
+    if fp == fc:
         return True
     if ctx is None:
         return False
+    if (not fp or not fc) and not ctx.partial:
+        return True
     if is_existence_meta(p) and is_existence_meta(c):
         return True
     if ctx.partial:
@@ -658,13 +709,23 @@ def pin_verified(coverage, item, at=None, free=()):
     fn = str(at if at is not None else item.get("footnote") or "")
     if not t or not fn or not isinstance(verified, list):
         return False
-    ctx = free if isinstance(free, Moves) else Moves(triples=free or ())
+    ctx = free if isinstance(free, Moves) else Moves(cur_meta={"coverage": coverage}, triples=free or ())
     if not isinstance(free, Moves):
         ctx.partial = bool(coverage.get("partial"))
     by_t, by_q = _verified_index(verified)
     here = dict(item, footnote=fn)
-    if any(judged_right(v) and may_cross(here, _as_item(item, v), ctx) for v in by_t.get(t, ())):
-        return True
+    right_at = {_fn(v) for v in by_t.get(t, ()) if judged_right(v)}
+    for v in by_t.get(t, ()):
+        if not judged_right(v):
+            continue
+        if _fn(v) == fn:
+            # (seventh review) at the same number only when the occurrence judged must be the
+            # complaint's: every occurrence of the triple in the current whole draft judged right
+            # (Moves.all_judged)
+            if ctx.all_judged(t, fn, right_at):
+                return True
+        elif may_cross(here, _as_item(item, v), ctx):
+            return True
     if not changed_pin_ok(item):
         return False
     q = (t[0], t[2])
@@ -693,7 +754,9 @@ def covered(coverage, item, at=None, free=()):
     the whole draft and everything it was given reached a verdict) and, where a finding of the
     kind has a per-item identity, `checked` (what reached a verdict, keyed like key_of without
     the verdict). No coverage export (a file written before 1.6.38), a kind it does not name, or
-    an item not in `checked` means not rechecked: such a finding is never called resolved."""
+    an item not in `checked` means not rechecked: such a finding is never called resolved.
+    Seventh review: every kind needs positive evidence (see the branches); `all` only ever
+    narrows. `free` (diff's Moves) also carries `cur_quotes`, `cur_cm` and `present`."""
     if not coverage:
         return False
     if is_pin_complaint(item):
@@ -718,28 +781,62 @@ def covered(coverage, item, at=None, free=()):
         # metadata.all, and then a source-level list, had resolved a pin no one compared again).
         # (a verify-pass finding is a pin complaint, judged above by pin_verified: the entry must
         # be the same quotation, not only the same place; third review of the merge)
+        # (seventh review) the list is required: a file without it resolves no existence-pass
+        # finding (metadata.all had stood in for it, an absence-based answer)
         checked = cov.get("checked")
         key = norm(item.get("sourceKey")) or label_prefix(item)
-        if isinstance(checked, list):
-            return bool(key) and any(isinstance(c, str) and norm(c) == key for c in checked)
-        return cov.get("all") is True
-    if cov.get("all") is True:
-        return True
+        return isinstance(checked, list) and bool(key) and any(isinstance(c, str) and norm(c) == key for c in checked)
+    # Seventh review: positive evidence for every kind. `all` (the pass covered the whole draft)
+    # no longer resolves anything by itself: a whole-draft pass that simply does not mention a
+    # complaint has not shown that it looked at that thing and found it right (an italicised
+    # 'supra' the extractor missed had resolved an unchanged complaint that way).
+    whole = cov.get("all") is True and not coverage.get("partial")
     checked = cov.get("checked")
-    if not isinstance(checked, list):
-        return False
+    checked = checked if isinstance(checked, list) else []
     if kind == "quote":
+        # the same words of the same source judged again; or, for a complaint about the words, on a
+        # whole-draft pass, the source's own words at that place (the finding's sourceText) judged
+        # as a quotation of the same source, with no complaint about that quotation now: the
+        # misquotation was corrected to what the source says
         quote, source = _q(item.get("quote"), 160), _q(item.get("source"), 80)
-        return bool(quote) and any(isinstance(c, dict) and _q(c.get("quote"), 160) == quote
-                                   and _q(c.get("source"), 80) == source for c in checked)
+        if not quote:
+            return False
+        if any(isinstance(c, dict) and _q(c.get("quote"), 160) == quote and _q(c.get("source"), 80) == source for c in checked):
+            return True
+        said = norm(item.get("sourceText"))
+        if not (whole and said and item.get("verdict") != "pincite_off"):
+            return False
+        busy = getattr(free, "cur_quotes", set())
+        return any(isinstance(c, dict) and _q(c.get("source"), 80) == source and len(_q(c.get("quote"), 160)) >= 20
+                   and _q(c.get("quote"), 160) in said and (_q(c.get("quote"), 160), source) not in busy for c in checked)
     if kind in ("existence", "secondary"):
         cite = norm(item.get("cite") or item.get("source"))
         return bool(cite) and any(isinstance(c, str) and norm(c) == cite for c in checked)
     if kind == "case-metadata":
+        # the same cite's field compared again with the draft's same value; or, on a whole-draft
+        # pass, compared with another value (the draft was corrected) and no complaint about that
+        # cite's field now
         field, cite, draft = item.get("field") or "", norm(item.get("cite")), norm(item.get("draft"))
-        return bool(cite) and field in ("name", "year") and any(
-            isinstance(c, dict) and norm(c.get("cite")) == cite and c.get(field) is not None
-            and norm(str(c.get(field))) == draft for c in checked)
+        if not cite or field not in ("name", "year"):
+            return False
+        mine = [c for c in checked if isinstance(c, dict) and norm(c.get("cite")) == cite and c.get(field) is not None]
+        if any(norm(str(c.get(field))) == draft for c in mine):
+            return True
+        return bool(whole and mine) and (cite, field) not in getattr(free, "cur_cm", set())
+    if kind == "supra":
+        # a whole-draft run that read every supra reference (`all`: none it could not read) and
+        # read one by this name and judged its target right (`checked`); diff also holds back any
+        # complaint while the current run reports one about the same name (supra_rival)
+        name = norm(item.get("claims"))
+        return bool(whole and name) and any(isinstance(c, dict) and norm(c.get("name")) == name for c in checked)
+    if kind == "form":
+        # a whole-draft linter pass (every note read, nothing cut off) over a draft that still
+        # holds the find-string: the linter read that text and no longer complains of it. Without
+        # the draft (--draft) whether the text is still there is unknown, so not rechecked; text
+        # that is gone is the drop check's business, never 'resolved'.
+        present = getattr(free, "present", None)
+        find = str(item.get("find") or "")
+        return bool(whole and present and len(compact(find)) >= 8 and present(find))
     return False
 
 
@@ -819,10 +916,18 @@ def drop_anchors(item):
     find = [s("find")] if s("find") else []
     if kind == "quote":
         # the quoted words and the citation of the source; `source` is the agent's description of
-        # the source, so only a reporter-style citation in it is evidence of the citation's absence
-        if not qualifies(s("quote")) or not CORE.search(_fold(s("source"))):
+        # the source, so only a reporter-style citation in it is evidence of the citation's absence.
+        # Seventh review: when it holds none (the agent named the source by a URL), the ledger key
+        # of the source as the draft cites it ('40 example l j 200', the workflow's `ledgerKey`, or
+        # `sourceKey`) stands in, if it is a reporter-style key; otherwise never dropped, as before.
+        if not qualifies(s("quote")):
             return None
-        return [s("quote"), s("source")] + find
+        if CORE.search(_fold(s("source"))):
+            return [s("quote"), s("source")] + find
+        key = s("ledgerKey") or s("sourceKey")
+        if key and CORE_ANYCASE.fullmatch(_fold(key).strip()):
+            return [s("quote"), key] + find
+        return None
     if kind == "form":
         return find if find and qualifies(find[0]) else None
     if kind in ("existence", "history", "treatment", "case-metadata"):
@@ -833,10 +938,13 @@ def drop_anchors(item):
         claims = s("claims")
         if item.get("supraNote") in (None, "") or len(compact(claims)) < 4 or not _substance(_tokens(claims)):
             return None
-        # (sixth review) 'Name, supra note' without the number: an inserted note renumbers the
-        # reference ('supra note 2' becomes 'supra note 3') while it still points at the same
-        # wrong target, so the old number's absence proves nothing
-        return ["%s supra note" % claims]
+        # (sixth review) without the number: an inserted note renumbers the reference ('supra note
+        # 2' becomes 'supra note 3') while it still points at the same wrong target, so the old
+        # number's absence proves nothing. (seventh review) 'Name supra' alone, the name's last
+        # word of substance: the note word may be spelt 'n.', 'nn.', 'fn.' or 'note', and a link or
+        # emphasis around the name or 'supra' must not make the reference look gone.
+        last = _substance(_tokens(claims))
+        return ["%s supra" % last[-1]] if last else None
     if kind in SUPPORT_KINDS:
         return [s("claim"), s("source")] if qualifies(s("claim")) and qualifies(s("source")) else None
     if kind == "metadata":
@@ -845,11 +953,70 @@ def drop_anchors(item):
     return None
 
 
+def find_all(hay, needles):
+    """The needles that occur in `hay`, found in ONE pass over it (Aho-Corasick; seventh review: each
+    distinct probe had searched the whole draft, so the time grew with the draft times the probes).
+    Time is linear in the draft plus the needles' total length. An empty needle is never found."""
+    goto, fail, out = [{}], [0], [None]
+    for n in set(needles):
+        if not n:
+            continue
+        s = 0
+        for ch in n:
+            nxt = goto[s].get(ch)
+            if nxt is None:
+                goto.append({})
+                fail.append(0)
+                out.append(None)
+                nxt = len(goto) - 1
+                goto[s][ch] = nxt
+            s = nxt
+        out[s] = n
+    # breadth-first fail links; `link[s]` is the nearest state on s's fail chain that ends a needle
+    link = [0] * len(goto)
+    queue = list(goto[0].values())
+    for s in queue:
+        fail[s] = 0
+    qi = 0
+    while qi < len(queue):
+        r = queue[qi]
+        qi += 1
+        for ch, s in goto[r].items():
+            queue.append(s)
+            f = fail[r]
+            while f and ch not in goto[f]:
+                f = fail[f]
+            fail[s] = goto[f].get(ch, 0) if goto[f].get(ch, 0) != s else 0
+            link[s] = fail[s] if out[fail[s]] is not None else link[fail[s]]
+    found, seen = set(), [False] * len(goto)
+    s = 0
+    for ch in hay:
+        while s and ch not in goto[s]:
+            s = fail[s]
+        s = goto[s].get(ch, 0)
+        t = s if out[s] is not None else link[s]
+        while t and not seen[t]:
+            seen[t] = True
+            found.add(out[t])
+            t = link[t]
+    return found
+
+
+def item_probes(item):
+    """Every probe text_gone may look for on behalf of this finding (for one batch search)."""
+    out = set()
+    for a in drop_anchors(item) or ():
+        out |= probes(a) | {compact(a)}
+    out.discard("")
+    return out
+
+
 def text_gone(item, hay, cache=None):
     """True only when the finding has enough locating text and none of it is in the draft. `hay`
     is the compact draft (its readings joined by '|', which no probe contains); `cache` (a dict the
     caller keeps) remembers each probe's answer, so a probe shared by many findings is searched for
-    once (fifth review: the check had searched the whole draft for every probe of every finding)."""
+    once (fifth review: the check had searched the whole draft for every probe of every finding).
+    Seventh review: diff fills the cache for every probe of every finding in one find_all pass."""
     anchors = drop_anchors(item)
     if not anchors:
         return False
@@ -945,14 +1112,17 @@ MD_RENDER = [
 
 def _md_texts(text):
     """The Markdown draft as rendered: what a reader sees (a link destination is not seen, so words
-    left only in an address keep nothing)."""
+    left only in an address keep nothing). Seventh review: the first reading is md_render's, the
+    one function the extractor uses too (links with parentheses or angle brackets in the address,
+    emphasis, code spans, escapes, entities; tested against Pandoc). The earlier readings are kept
+    after it, since a reading can only add presence, never take it away."""
     shown = text
     for rx, rep in MD_RENDER:
         shown = rx.sub(rep, shown)
     # (sixth review) a character entity renders as its character: 'supra note&nbsp;2' shows a
     # no-break space, and '&nbsp;' had compared as the letters 'nbsp'. The reading as written is
     # kept too (a reading can only add presence, never take it away).
-    return [html.unescape(shown), shown]
+    return [md_render.render_document(text), html.unescape(shown), shown]
 
 
 def read_draft(path, cur_meta, prev_meta=None):
@@ -1002,18 +1172,28 @@ def draft_hay(draft):
     return "|".join(c for c in (compact(t) for t in texts) if c)
 
 
-def _own_text_missing(groups, hay):
-    """The first text the current run itself reported (a quotation's words, a find-string) that is
-    not in the draft, or None. Such text came from the draft the run read, so its absence means
-    this is not that draft, or this script did not read all of it."""
+def _own_texts(groups):
+    """Every text the current run itself reported (a quotation's words, a find-string) long enough
+    to look for (8 letters and digits), in file order."""
+    out = []
     for group in groups:
         for items in group.values():
             for it in items:
                 for f in (("quote", "find") if it.get("kind") == "quote" else ("find",)):
                     t = str(it.get(f) or "")
-                    if len(compact(t)) >= 8 and compact(t) not in hay:
-                        return t
-    return None
+                    if len(compact(t)) >= 8:
+                        out.append(t)
+    return out
+
+
+def _own_text_missing(groups, hay):
+    """The first text the current run itself reported (a quotation's words, a find-string) that is
+    not in the draft, or None. Such text came from the draft the run read, so its absence means
+    this is not that draft, or this script did not read all of it. (diff searches for them all in
+    one find_all pass; this is kept for callers.)"""
+    own = _own_texts(groups)
+    found = find_all(hay, {compact(t) for t in own})
+    return next((t for t in own if compact(t) not in found), None)
 
 
 def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None):
@@ -1030,8 +1210,8 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
     read = cs.get("read") if isinstance(cs.get("read"), list) else None
     # Per item when the current run exported what it read: the prior finding was rechecked
     # only if a unit with the same source and claim was actually read this run. Without that
-    # list (older findings files), fall back to "pass ran, same scope, and complete".
-    fallback = bool(cs.get("ran")) and (not ps or cs.get("scope") == ps.get("scope")) and cs.get("complete", True) is not False
+    # list (older findings files) it is not rechecked (seventh review: the fallback "pass ran,
+    # same scope, and complete" rested on absence alone).
 
     coverage = (cur_meta or {}).get("coverage")
     coverage = coverage if isinstance(coverage, dict) else None
@@ -1045,7 +1225,9 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
         if item.get("kind") not in SUPPORT_KINDS:
             return covered(coverage, item, free=free)
         if read is None:
-            return fallback
+            # (seventh review) without the list of units read, nothing shows this unit was read:
+            # the legacy 'pass ran, same scope, complete' fallback resolved on absence alone
+            return False
         src, claim = norm(item.get("source"))[:80], norm(item.get("claim"))[:160]
         return any(norm(r.get("source"))[:80] == src and norm(r.get("claim"))[:160] == claim for r in read)
 
@@ -1271,6 +1453,30 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
     # On a partial pass, a finding whose footnote the run did not read was not checked again,
     # whether or not the current file still reports its key (Codex review of the merge). An item
     # with no footnote (a metadata finding written before 1.6.40) is judged by its kind's coverage.
+    # (seventh review) The draft is read, and every text the comparison may look for in it (each
+    # earlier finding's drop probes, each form find-string, each text the current run reported) is
+    # searched for in one pass (find_all), before any finding is judged: a form complaint is
+    # resolved only with its find-string still in the draft (covered), and the drop check below
+    # reads the same answers.
+    hay, reason, found, needles = "", None, set(), set()
+    if draft is not None:
+        hay = draft_hay(draft)
+        reason = (draft.get("reason") if isinstance(draft, dict) else None) or (None if hay else "no draft text")
+        if reason is None:
+            own = _own_texts((C, CF))
+            needles = {compact(t) for t in own}
+            for p in prev_all:
+                needles |= item_probes(p)
+                if p.get("kind") == "form":
+                    needles.add(compact(p.get("find")))
+            needles.discard("")
+            found = find_all(hay, needles)
+            missing = next((t for t in own if compact(t) not in found), None)
+            if missing is not None:
+                reason = "the draft lacks text the current run reported (%s)" % missing[:60]
+    free.present = (lambda s: bool(compact(s)) and compact(s) in found) if draft is not None and reason is None else None
+    free.cur_quotes = {(_q(c.get("quote"), 160), _q(c.get("source"), 80)) for c in cur_all if c.get("kind") == "quote"}
+    free.cur_cm = {(norm(c.get("cite")), c.get("field") or "") for c in cur_all if c.get("kind") == "case-metadata"}
     seen_again = lambda p: rechecked(p) and (read_notes is None or not where(p)[0] or where(p)[0] in read_notes)
     # (sixth review) A supra complaint left unpaired while the current run reports an unpaired
     # complaint about the same name is not rechecked, never resolved: the current one may be the
@@ -1303,14 +1509,8 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
     # locating text it carries is absent from the draft (text_gone).
     dropped, drop_check = [], None
     if draft is not None:
-        hay = draft_hay(draft)
-        reason = (draft.get("reason") if isinstance(draft, dict) else None) or (None if hay else "no draft text")
         if reason is None:
-            own = _own_text_missing((C, CF), hay)
-            if own is not None:
-                reason = "the draft lacks text the current run reported (%s)" % own[:60]
-        if reason is None:
-            probe_cache = {}
+            probe_cache = {p: p in found for p in needles}
             dropped = [p for p in not_rechecked if id(p) in may_drop and text_gone(p, hay, probe_cache)]
             gone = {id(p) for p in dropped}
             not_rechecked = [p for p in not_rechecked if id(p) not in gone]
