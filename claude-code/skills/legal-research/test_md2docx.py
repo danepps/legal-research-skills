@@ -251,6 +251,36 @@ doc, rels, err = convert(md)
 check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://archive.example/f", "https://archive.example/l"] and len(ET.fromstring(doc).findall(".//" + W + "p")) == 2,
       "(4.6) the joins are the same as before: lines a span runs across are one paragraph, the next line its own (%s)" % (links_of(doc, rels) if doc else err))
 
+print("fifth review: fenced code nested in a container; many links in one paragraph")
+# A fenced block opened inside a block quote or a list item is code, as Pandoc reads it: a link in
+# it is printed as written, never a hyperlink.
+for label, md in (("a block quote", "> ```\n> [Alder](https://press.example/not-a-link)\n> ```\n"),
+                  ("a list item", "- Example:\n\n  ```\n  [Alder](https://press.example/not-a-link)\n  ```\n"),
+                  ("a numbered item, tilde fence", "1. Example:\n\n   ~~~\n   [Alder](https://press.example/not-a-link)\n   ~~~\n"),
+                  ("a quoted list item, never closed", "> - Example:\n>\n>   ```\n>   <https://press.example/not-a-link> and https://press.example/bare\n"),
+                  ("a block quote, the definition it holds", "> ```\n> [r]: https://press.example/not-a-link\n> ```\n\nSee [Alder][r].\n"),
+                  ("a block quote, an address in the info string", "> ~~~ https://press.example/not-a-link\n> text\n> ~~~\n")):
+    doc, rels, err = convert(md)
+    check(doc is not None and links_of(doc, rels) == [] and "press.example/not-a-link" in text_of(doc) and pandoc_links(md) in (None, []),
+          "(5.6) a fenced block in %s is code, as Pandoc shows it: printed as written, no hyperlink (%s)" % (label, (links_of(doc, rels), pandoc_links(md)) if doc else err))
+md = "> ```\n> code\n> ```\n> See [Alder](https://press.example/a).\n\n- ```\n  x\n  ```\n- See [Lark](https://press.example/l).\n"
+doc, rels, err = convert(md)
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://press.example/a", "https://press.example/l"] and pandoc_links(md) in (None, ["https://press.example/a", "https://press.example/l"]),
+      "(5.6) control: a link after the nested fence closes is a hyperlink again, as Pandoc shows it (%s)" % (((links_of(doc, rels), pandoc_links(md)) if doc else err),))
+
+
+def timed_links(n):
+    md = " ".join("[Order %d](https://court.example/o%d)" % (k, k) for k in range(n)) + "\n"
+    t0 = time.time()
+    md2docx.build(md, "")
+    return time.time() - t0
+
+
+l4, l16 = timed_links(400), timed_links(1600)
+check(l16 < 8 * max(l4, 0.005), "(5.6) one paragraph of 1,600 links builds in about four times the time of 400, not sixteen (400: %.3fs, 1,600: %.3fs)" % (l4, l16))
+md2docx.build(" ".join("[Order %d](https://court.example/o%d) `c%d`" % (k, k, k) for k in range(50)) + "\n", "")
+check(len(md2docx.LINKS) == 50 and md2docx.LINKS[49][1] == "https://court.example/o49", "(5.6) and every one of them is a hyperlink, code spans between them (%d)" % len(md2docx.LINKS))
+
 print("a document with no link is unchanged")
 MD = "# Venue for Claims\n\nThe rule is **settled** in *Alpha v. Beta*, 500 U.S. 1 (1991).[^1]\n\n- a `code` item\n1. numbered\n\n> quoted\n\n---\n\n[^1]: *Id.* at 2; see snake_case_word and a [bracket] (paren) and [sic](1990).\n"
 check(hashlib.sha256(md2docx.build(MD, "Title").encode()).hexdigest() == "4d37ce801fb37e26b0bc8a25819052cbbd3e9374675482026d3f18fae80b2365",
