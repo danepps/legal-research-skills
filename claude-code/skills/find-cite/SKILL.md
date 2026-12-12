@@ -135,11 +135,18 @@ chosen, and the counts. It comes early in the result, so the completion notice c
 no link, so it pastes cleanly into a draft. Code, not a model, picks the link: the address of the
 text the run read, else the record page that confirmed the citation, else the one address the
 checking agent wrote in the citation itself (two different ones there give none), else
-`https://doi.org/` and the DOI from the record, else the address the search returned. That last
-is used only when the citation verified and the citation searched are the same string after
+`https://doi.org/` and the DOI from the record, else the address the search returned. The
+address in the citation counts only from the source's own part: the first citation, not its
+subsequent history (`aff'd`, `rev'd`, `cert. denied`, `on reh'g`, `overruled by`, `superseded by`,
+`repealed by` and the like, abbreviated or spelled out) and not a `(quoting ...)` or `(citing
+...)` parenthetical, which name other authorities. An address that runs into a word after a
+double hyphen (`/draft--final`) is never linked, since where it ends is not certain. The search
+address is used only when the citation verified and the citation searched are the same string after
 trivial normalising (letter case, white space, Markdown emphasis marks, typographic quotation
 marks and dashes, one final period); an `*` or `_` inside a word, as in `AB_12`, is a literal
-character, not emphasis. The citation verified is compared as the checking agent wrote it: if
+character, not emphasis, and letter case counts in a subsection identifier, the parenthesised
+part after a section or rule number: `§ 4(A)` is not `§ 4(a)`, `(I)` is not `(i)` (the code's
+name, a reporter abbreviation and the section number itself still fold). The citation verified is compared as the checking agent wrote it: if
 cleaning took anything out of it (an address, a tag, link syntax, an escape), only that same
 string, as written, matches. Nothing is dropped, so another parenthetical, date, subsection,
 volume, edition or author gives no link (`other_citation`), even when it is the same work written
@@ -147,13 +154,19 @@ another way. An article or note may differ in one way only: the journal's name s
 side and abbreviated on the other, with authors, title, volume, first page and year the same
 string, and the names agreeing word for word (each the same, or one a standard abbreviation of
 the other from a fixed table: `L.` Law, `Rev.` Review, `J.` Journal, `U.`/`Univ.` University,
-`Int'l`, `Const.`, `Crim.`, `Pol'y`, `Q.` and the like; 'of', 'the', 'and', '&', 'on', 'for' and
-'in' set aside). The Source line then says the match was 'with the journal name abbreviated on
-one side'. A book is the
+`St.` State or Saint, `Int'l`, `Const.`, `Crim.`, `Pol'y`, `Admin.`, `Hum.`, `Rts.`, `Q.` and the
+like). The small words between them ('of', 'the', 'and' or '&', 'on', 'for', 'in', 'at') must agree
+too, so 'Journal of Law in Society' is not 'Journal of Law and Society'; only when one name is
+an abbreviation may 'of', 'the', 'in' and 'at' be missing from it, as abbreviations drop them
+('J. Legal Stud.'), while '&', 'on' and 'for' must still be there ('Harv. J. on Legis.'). The
+Source line then says the match was 'with the journal name abbreviated on one side'. A book is the
 other exception: when the strings differ, the address is still used if the searched citation reads
 as authors, then the verified title whole (subtitle included; punctuation, accents and `&` for
 'and' ignored), then one closing parenthetical holding exactly one year, the verified one. The
-rest of that parenthetical (publisher, edition, editors, translators) is not compared. The
+rest of that parenthetical (publisher, editors, translators) is not compared, nor an edition
+stated on one side only; but when both sides state an edition they must state the same one
+(`2nd ed.` and `Second Edition` agree, `1st ed.` and `2d ed.` do not, nor `rev. ed.` and `2d
+ed.`, nor `2020 ed.` and `2d ed.`). The
 authors must be the verified ones, as many and in the same order, each with the same surname and
 given names that agree (the same, or one an initial of the other); a role such as `ed.` and a
 suffix such as `Jr.` are set aside, and `et al.` must be on both or neither. A volume searched must
@@ -178,8 +191,11 @@ that the entry prints (citation fields, parenthetical, fit, basis, treatment, ga
 classifier's reason) is put on one line, and what a Markdown reader would make a link is dealt
 with until none is left: an address with a scheme, a `www.` address or an email address is
 replaced by `(address removed)` (in a citation field it goes without one), and only the address
-goes: it ends at white space, at a character no address holds, such as a dash, or at an ASCII
-double hyphen after its host, so the words after it stay. A real HTML tag (a known element name,
+goes: it ends at white space or at a character no address holds, such as a dash. An ASCII
+double hyphen followed only by letters, or by nothing, before the address ends
+(`https://court.example--only the dissent`, `/a-- the dissent`) is prose, and the address ends
+before it, so the words after it stay; one followed by anything else (`/bulletins/2020--17`,
+`xn--`) is part of the address. A real HTML tag (a known element name,
 attributes with values, a closing `>`) is taken out; any other `<` or `>`, as in 'x<y/2 and
 z>10', is escaped and kept. A Markdown link to an address keeps its words; a destination is one
 run of characters, so a parenthesis holding words and spaces is not one, and only the address
@@ -192,6 +208,8 @@ attribute value 2,048 characters, a tag 32 attributes), so the work is linear in
 length. In the parenthetical, fit, basis, treatment and shortfall, a sentence citing another
 authority by reporter citation is dropped, since only verified citations reach the entry; a
 sentence giving the source's own citation is kept unless it is that citation and nothing more.
+A citation in the source's subsequent history or in a quoting or citing parenthetical is not its
+own, so a sentence about the affirming decision goes.
 A pincite is printed only if it is a page reference; a pincite read from a quotation
 receipt is a single page, since the run holds no last page for the work. So the only links in
 `entry` are on the Source and Record lines. The `Checked:` line
@@ -221,7 +239,7 @@ A host program reads the same result from the workflow's output file: `entry` to
 its own heading, and `cites` (ordered best first; each with `kind`, `citation`, `pincite`,
 `url` (the chosen link's address, or empty), `link` {`kind`: text | record | doi | search | none,
 `url`, `host`, `recordUrl`, `recordHost`, `reason` (why there is no link: none_returned,
-not_web_address, search_page, unopened_text, other_citation or two_addresses; empty when there is a link), `refused` (each address field that failed the check and why, without the address)},
+not_web_address, search_page, unopened_text, other_citation, two_addresses or address_end_unclear; empty when there is a link), `refused` (each address field that failed the check and why, without the address)},
 `support` {`type`: quotation | paraphrase, `text`}, `paraphrase`, `quotationCheck`, `fit`,
 `supports`, `verification` {`level`: verified | partial, `basis`}, `treatment`, `studentNote`,
 `signal`, `opinionPart`) to show as a list.
