@@ -9,16 +9,20 @@ are retained together. An incomplete/narrower rerun cannot silently resolve issu
 from __future__ import annotations
 
 import argparse
-from md_render import render_inline
-from supra import read_supras
-import findings_comparison as comparison
-from quotation_coverage import collect, named_quote, place_of, text_hash
 import hashlib
 import json
 from pathlib import Path
 import re
 import sys
 import unicodedata
+
+# Isolated Python omits the script directory. Import only this package's helpers.
+if sys.flags.isolated:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import findings_comparison as comparison
+from md_render import render_inline
+from quotation_coverage import collect, named_quote, place_of, text_hash
+from supra import read_supras
 
 
 def norm(value):
@@ -326,7 +330,12 @@ def diff(previous, current, draft=None):
                        for row in cov.get("metadata", {}).get("compared", []))
         if kind == "quote" and not comparison.is_pin_complaint(item):
             occurrences = cov.get("metadata", {}).get("occurrences")
-            checked = cov.get("quote", {}).get("checked", [])
+            quote_coverage = cov.get("quote")
+            if not isinstance(quote_coverage, dict):
+                return None
+            checked = quote_coverage.get("checked")
+            if not isinstance(checked, list):
+                return None
             if any(isinstance(row, dict) and row.get("quote") for row in checked):
                 return None  # Current receipts explicitly identify the checked words and source.
             if not isinstance(occurrences, list) or not comparison.place(item) or not any(
@@ -338,7 +347,7 @@ def diff(previous, current, draft=None):
                         and row.get("source") == item.get("source") and comparison.place(row) == comparison.place(item)
                         and comparison.pin_id(row.get("pin")) == comparison.pin_id(item.get("pin")))
             occurrences_here = sum(bool(same_occurrence(row)) for row in occurrences)
-            checked_here = sum(1 for row in cov.get("quote", {}).get("checked", [])
+            checked_here = sum(1 for row in checked
                                if same_occurrence(row) and (not row.get("pin") or row.get("judgment") == "confirmed"))
             if occurrences_here:
                 return checked_here == occurrences_here
@@ -381,6 +390,7 @@ def main():
         if check and not check["ran"]:
             print("findings_diff: no finding was dropped as gone from the draft: " + check["reason"], file=sys.stderr)
         if args.json:
+            changes.pop("dropped_words", None)
             counts = {k: len(rows) for k, rows in changes.items() if isinstance(rows, list)}
             text = json.dumps({"counts": counts, **changes}, ensure_ascii=False, indent=2) + "\n"
         else:

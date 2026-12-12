@@ -4,6 +4,9 @@ import hashlib
 import re
 import unicodedata
 
+WORD_VERDICTS = {"mismatch", "not_found_in_sources", "quote_mismatch", "not_found_in_sources_checked"}
+MISSED_WORD_VERDICTS = WORD_VERDICTS | {"misattributed"}
+
 
 def words(text):
     parts = re.split(r"([^\w]+|_+)", unicodedata.normalize("NFKC", text).casefold())
@@ -42,6 +45,7 @@ def collect(prepared, checks, units, sources, verdicts):
     for check in checks:
         by_quote[check.get("prepared_unit_id")].append(check)
     occurrences, verified, units_quotes = [], [], defaultdict(list)
+    missed_quotes = defaultdict(set)
     known = {row.get("prepared_unit_id") for row in prepared or []}
     complete = prepared is not None and by_quote.keys() <= known and len(known) == len(prepared or [])
     for row in prepared or []:
@@ -81,11 +85,19 @@ def collect(prepared, checks, units, sources, verdicts):
                 judgment = "elsewhere"
         verified.append(dict(occ, judgment=judgment,
                              **({"foundAt": check["pinFoundAt"]} if judgment == "elsewhere" and check.get("pinFoundAt") else {})))
-        assessed = (source.get("status") == "retrieved" and verdict.get("status") in {"verified", "mismatch"}
-                    and (matched or check.get("status") == "not_found"))
+        assessed = matched and verdict.get("status") in {"verified", "mismatch"}
+        if (source.get("status") == "retrieved" and check.get("status") == "not_found"
+                and verdict.get("status") == "mismatch" and verdict.get("category") in MISSED_WORD_VERDICTS):
+            missed_quotes[unit["unit_id"]].add(occ["unit"])
         units_quotes[unit["unit_id"]].append(dict(occ, quote=quote, assessed=assessed,
                                                   matched=matched and verdict.get("status") == "verified",
                                                   judgment=judgment))
+    # A search miss needs a judgment about these words. One unit verdict cannot
+    # establish coverage for every missed quotation attached to that citation.
+    for uid, missed in missed_quotes.items():
+        judged = named_quote(verdicts[uid].get("evidence") or "", units_quotes[uid])
+        if judged and judged["unit"] in missed:
+            judged["assessed"] = True
     return occurrences if complete else None, verified, units_quotes
 
 

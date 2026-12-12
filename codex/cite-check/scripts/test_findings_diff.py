@@ -10,6 +10,89 @@ from quotation_coverage import collect, named_quote, text_hash
 
 
 class DiffTests(unittest.TestCase):
+    def test_saved_word_complaint_in_native_snapshots(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            quote = "the crossing stays open during flood season"
+            source = "410 F.3d 10"
+            item = dict(kind="quote", quote=quote, source=source, verdict="quote_mismatch")
+            old = {"items": [item], "snapshotSha256": "0" * 64}
+            draft = run / "draft.txt"
+            draft.write_text("The crossing closes during floods. " + source)
+            manifest = dict(scope="standard", status="complete",
+                            draft_sha256=hashlib.sha256(draft.read_bytes()).hexdigest())
+            (run / "run-manifest.json").write_text(json.dumps(manifest))
+            corrected = "The crossing closes during floods"
+            row = dict(prepared_unit_id="P", quote=corrected, footnote_number=2)
+            unit = dict(unit_id="U", source_id="S", footnote_number=2)
+            for name, record in (("citation-units", unit), ("prepared-units", row),
+                                 ("source-ledger", dict(source_id="S", canonical_citation=source, status="retrieved")),
+                                 ("verdicts", dict(unit_id="U", status="verified", category="verified_quote")),
+                                 ("quote-checks", dict(row, unit_id="U", source_id="S", status="verbatim"))):
+                (run / (name + ".jsonl")).write_text(json.dumps(record))
+            new = f.snapshot(run)
+            self.assertIs(new["coverage"]["quote"]["all"], True)
+            reading = comparison.read_draft(draft, new, old)
+            for verdict in ("quote_mismatch", "not_found_in_sources_checked"):
+                item["verdict"] = verdict
+                with self.subTest(verdict=verdict):
+                    result = f.diff(old, new, reading)
+                    self.assertEqual([i["quote"] for i in result["dropped_gone"]], [quote])
+                    self.assertIn("the quoted words, as saved", f.render(old, new, result))
+
+            # Two candidate quotations in one old unit never identify the offending words.
+            item["quotes"] = [quote, "the crossing closes during floods"]
+            item["quote"] = "\n".join(item["quotes"])
+            self.assertEqual(len(f.diff(old, new, reading)["not_rechecked"]), 1)
+            del item["quotes"]
+            item["quote"] = quote
+            for category in ("misattributed", "pincite_off", "syllabus_quote", "superseded_source"):
+                item["verdict"] = category
+                self.assertEqual(len(f.diff(old, new, reading)["not_rechecked"]), 1)
+            item["verdict"] = "quote_mismatch"
+            for scope in ({"partial": True}, {"partial": None}, {}):
+                current = dict(new, coverage=dict(scope, quote={"all": True}))
+                self.assertEqual(len(f.diff(old, current, reading)["not_rechecked"]), 1)
+            current = dict(new, coverage={"partial": False, "quote": None})
+            self.assertEqual(len(f.diff(old, current, reading)["not_rechecked"]), 1)
+            for previous in ({}, {"snapshotSha256": "unknown"}, {"snapshotSha256": new["snapshotSha256"]}):
+                prior = dict(previous, items=[item])
+                unproven_change = comparison.read_draft(draft, new, prior)
+                self.assertEqual(len(f.diff(prior, new, unproven_change)["not_rechecked"]), 1)
+            (run / "prepared-units.jsonl").write_text(json.dumps({"prepared_unit_id": "unassessed", "quote": quote}))
+            incomplete = f.snapshot(run)
+            self.assertIs(incomplete["coverage"]["quote"]["all"], False)
+            self.assertEqual(len(f.diff(old, incomplete, reading)["not_rechecked"]), 1)
+
+    def test_word_probes_require_two_substantive_words_even_in_a_reporter_cite(self):
+        item = dict(kind="quote", verdict="mismatch", quote="the and the and the and 1 U.S. 2")
+        self.assertFalse(comparison.word_probes(item))
+        item["quote"] = "a" * 20
+        self.assertFalse(comparison.word_probes(item))
+        item["quote"] = "abcdefghij klmnopqrst"
+        self.assertEqual(comparison.word_probes(item), {"abcdefghijklmnopqrst"})
+        item["quote"] = "abcdefghijkl . . . mnopqrst"
+        self.assertIn("abcdefghijkl", comparison.word_probes(item))
+        self.assertNotIn("mnopqrst", comparison.word_probes(item))
+
+    def test_a_source_miss_needs_a_verdict_on_that_quotation_for_whole_pass_coverage(self):
+        unit = {"source_id": "S", "unit_id": "U", "footnote_number": 4}
+        source = {"status": "retrieved", "canonical_citation": "Aster on Tides"}
+        row = dict(prepared_unit_id="P", quote="The ferry runs throughout the year")
+        second = dict(row, prepared_unit_id="P2", quote="Floods close the northern crossing")
+
+        def assessed(rows, category, evidence=""):
+            checks = [dict(r, unit_id="U", source_id="S", status="not_found") for r in rows]
+            verdict = dict(status="mismatch", category=category, evidence=evidence)
+            _, _, by_unit = collect(rows, checks, {"U": unit}, {"S": source}, {"U": verdict})
+            return [q["assessed"] for q in by_unit["U"]]
+
+        self.assertEqual(assessed([row], "quote_mismatch"), [True])
+        self.assertEqual(assessed([row], "metadata_error"), [False])
+        self.assertEqual(assessed([row, second], "quote_mismatch"), [False, False])
+        self.assertEqual(assessed([row, second], "quote_mismatch", '“Floods close” is wrong'), [False, True])
+
     def test_occurrence_export_and_changed_pin(self):
         unit = {"source_id": "S", "unit_id": "U", "pincite": "17", "footnote_number": 8}
         source = {"status": "retrieved", "canonical_citation": "Aster on Tides"}

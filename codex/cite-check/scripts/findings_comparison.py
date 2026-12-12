@@ -17,6 +17,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 import md_render  # noqa: E402  (Markdown as a reader sees it; shared with extract_cites.py)
+from quotation_coverage import WORD_VERDICTS
 
 # Raise when an earlier item would come out in no list, or in two (diff's conservation check). The
 # tests set it; in use, such an item is carried as not rechecked instead.
@@ -840,9 +841,26 @@ def locating_texts(item):
     return anchors
 
 
+ELLIPSIS = re.compile(r"…|\.\s*\.\s*\.")
+
+
+def word_probes(item):
+    """Saved wording of one quotation. Every substantial part must disappear."""
+    if item.get("kind") != "quote" or item.get("verdict") not in WORD_VERDICTS:
+        return set()
+    quote = item.get("quote")
+    if not isinstance(quote, str) or ("quotes" in item and item["quotes"] != [quote]):
+        # Legacy Codex units can join several candidate quotations in the quote field.
+        return set()
+    whole = compact(quote)
+    if len(whole) < 20 or len(_substance(_tokens(quote))) < 2:
+        return set()
+    return {part for part in map(compact, ELLIPSIS.split(quote)) if len(part) >= 12}
+
+
 def item_probes(item):
-    """Every probe text_gone may look for on behalf of this finding (for one batch search)."""
-    out = set()
+    """Every locating text and word probe for the shared draft search."""
+    out = word_probes(item)
     for a in locating_texts(item) or ():
         if not isinstance(a, str):
             continue
@@ -1024,7 +1042,8 @@ def read_draft(path, cur_meta, prev_meta=None):
         return refuse("the current findings file gives no draft SHA-256 to check the draft against")
     if hashlib.sha256(data).hexdigest() != expected:
         return refuse("the draft given is not the one this run checked (its SHA-256 differs)")
-    unchanged = str((prev_meta or {}).get("snapshotSha256") or "").strip().lower() == expected
+    previous = str((prev_meta or {}).get("snapshotSha256") or "").strip().lower()
+    unchanged = previous == expected if re.fullmatch(r"[0-9a-f]{64}", previous) else None
     low = str(path).lower()
     try:
         if low.endswith(".docx"):
@@ -1386,13 +1405,27 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None,
     # Findings whose text is gone (2026-12-11): only with a draft that read_draft accepted, only
     # an item that would be not rechecked with no current item of its key, and only when every
     # locating text it carries is absent from the draft (text_gone).
-    dropped, drop_check = [], None
+    dropped, dropped_words, drop_check = [], [], None
     if draft is not None:
         if isinstance(draft, dict) and draft.get("unchanged") and reason is None:
             reason = "the draft is unchanged since the previous report"
         if reason is None:
             probe_cache = {n: n in found for n in needles}
-            dropped = [p for p in not_rechecked if id(p) in may_drop and text_gone(p, hay, probe_cache)]
+            quote_coverage = (coverage or {}).get("quote")
+            # An agent's echo can silently differ from a live misquotation. Only a
+            # whole pass judging every quote would report that complaint again.
+            check_words = (draft.get("unchanged") is False and (coverage or {}).get("partial") is False
+                           and isinstance(quote_coverage, dict) and quote_coverage.get("all") is True)
+            for item in not_rechecked:
+                if id(item) not in may_drop:
+                    continue
+                if text_gone(item, hay, probe_cache):
+                    dropped.append(item)
+                elif check_words:
+                    parts = word_probes(item)
+                    if parts and parts.isdisjoint(found):
+                        dropped.append(item)
+                        dropped_words.append(item)
             gone = {id(p) for p in dropped}
             not_rechecked = [p for p in not_rechecked if id(p) not in gone]
         drop_check = {"ran": reason is None, "reason": reason}
@@ -1427,6 +1460,7 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None,
     if drop_check is not None:
         out["dropped_gone"] = dropped
         out["drop_check"] = drop_check
+        out["dropped_words"] = dropped_words  # Markdown line detail, excluded from --json
     return out
 
 
@@ -1436,8 +1470,25 @@ def line(it):
     return f"- {loc} [{it.get('kind')}{(': ' + it['verdict']) if it.get('verdict') else ''}] {(it.get('label') or '')[:160]}"
 
 
+def not_comparable(item):
+    if item.get("kind") != "quote":
+        return ""
+    if is_pin_complaint(item):
+        if triple(item):
+            return ""
+        return "not comparable. It was saved without its source key, pin and quotation hash. Check the pin by hand."
+    if norm(item.get("sourceText")):
+        return ""
+    note = ("not comparable. It was saved without the source's words, as in Claude Code plugin 1.6.44 or earlier. "
+            "A corrected quotation cannot be matched to this finding.")
+    if word_probes(item):
+        note += " A whole-draft re-run given the draft (--draft) that judges every quotation drops it once the saved words are gone."
+    return note
+
+
 def render(prev_meta, cur_meta, d):
     out = ["## Since the last report", ""]
+    details = {id(item): not_comparable(item) for item in d.get("not_rechecked", [])}
     pd, cd = prev_meta.get("date") or "?", cur_meta.get("date") or "?"
     out.append(f"Previous report: {pd} (draft SHA-256 {str(prev_meta.get('snapshotSha256') or '?')[:12]}); "
                f"this report: {cd} (draft SHA-256 {str(cur_meta.get('snapshotSha256') or '?')[:12]}).")
@@ -1454,6 +1505,10 @@ def render(prev_meta, cur_meta, d):
         elif cov.get("partial") and cov.get("footnotes"):
             out.append("This run was a partial pass (footnotes " + ", ".join(str(n) for n in cov["footnotes"]) +
                        "): a finding it did not check again is listed as not rechecked, not as resolved.")
+        stuck = sum(bool(note) for note in details.values())
+        if stuck:
+            out.append(f"{stuck} of them cannot be resolved by this comparison from a correction alone. "
+                       "Their entries below explain what was missing from the saved finding.")
         out.append("")
     if d.get("dropped_gone"):
         out.append(f"{len(d['dropped_gone'])} earlier finding(s) were dropped because the text they were about is no longer "
@@ -1464,8 +1519,15 @@ def render(prev_meta, cur_meta, d):
         sections.append(("Not rechecked (coverage not established)", d["not_rechecked"]))
     if d.get("dropped_gone"):
         sections.append(("Dropped (text no longer in the draft)", d["dropped_gone"]))
+    for item in d.get("dropped_words", []):
+        details[id(item)] = ("the quoted words, as saved, are no longer in the draft. "
+                             "The source was not compared with them again.")
     for title, items in sections:
         out.append(f"### {title}")
-        out.extend([line(i) for i in items] or ["- none"])
+        for item in items:
+            detail = details.get(id(item))
+            out.append(line(item) + (f" — {detail}" if detail else ""))
+        if not items:
+            out.append("- none")
         out.append("")
     return "\n".join(out)

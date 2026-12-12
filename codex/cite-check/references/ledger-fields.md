@@ -328,6 +328,28 @@ helper's exact re-run block before **Needs your attention**. Completion with
 limits or focused coverage cannot resolve an absent previous finding. Keep all
 JSON artifacts hidden unless the user requests their publication.
 
+### Comparing saved quotation words
+
+For a `quote` finding, the wording verdicts are `quote_mismatch` and
+`not_found_in_sources_checked` in Codex, and `mismatch` and `not_found_in_sources`
+in a companion export. With `--draft`, these findings can enter `dropped_gone`
+even while the citation remains. This requires a hash-matched draft that differs
+from the previous one, contains the text reported by the current run, and a
+current run with no finding of the same key. Pending deletions and the reading
+before pending changes both count as present.
+
+The saved words must identify one quotation and contain at least 20 letters
+and digits and two words of substance. Compare them using the ordinary drop
+check’s compaction. For an ellipsis such as “…” or “. . .”, look for each part
+with at least 12 letters and digits. At least one part must qualify and every
+qualifying part must be absent. A saved echo can silently change “&” to “and”,
+so only a whole-draft run with `coverage.partial` false and `coverage.quote.all`
+true can use this rule. That run judges the current wording and reports any
+continuing complaint. A failed search in an assigned source requires a verdict
+about that quotation’s words or attribution. A unit-level metadata complaint
+or a verdict about another quotation in the unit leaves coverage incomplete.
+Pin, attribution, syllabus and superseded-source findings
+continue to use the existing locating-text check.
 
 ## Opt-in support pass (schema v7)
 
