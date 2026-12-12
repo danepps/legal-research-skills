@@ -192,7 +192,7 @@ MEMO = """# Title
 
 ## 1. Analysis
 
-The Court said the statute's words are "taken in their ordinary sense."[^1] It then held that the rule "applies only where the text is truly unclear."[^2] The dissent said the Court "rewrites the statute."[^3] An older case says a penal law "is construed strictly, but not so as to defeat the plain intent."[^4] One opinion reportedly says "lenity is dead and buried in this circuit."[^1] A third case says "nothing can be known of this."[^5]
+The Court said the statute's words are "taken in their ordinary sense."[^1] It then held that the rule "applies only where the text is truly unclear."[^2] The dissent said the Court "rewrites the statute."[^3] An older case says a penal law "is construed strictly, but not so as to defeat the plain intent."[^4] A third case says "nothing can be known of this."[^5] One opinion reportedly says "lenity is dead and buried in this circuit."[^1]
 
 In the Court's words:[^2]
 
@@ -1458,7 +1458,8 @@ for a, b in (("Br. for Pet'r", "Brief for Respondent"), ("Br. for Pet.", "Br. fo
              ("App. Br.", "Appellant Brief"), ("App. Br.", "Appellee Brief"), ("Pet. for Reh'g", "Br. for Pet."), ("Cert. of Serv.", "Certiorari of Service"),
              ("Br. of Cato Inst. as Amicus Curiae", "Br. of Rho Found. as Amicus Curiae"), ("Br. for Def. Rho", "Brief for Defendant Sigma"),
              ("Ex. 5 to Decl. of Vale", "Exhibit 6 to Declaration of Vale"), ("Pl.'s Br.", "Defendant's Brief")):
-    check(FT(a)[0] != FT(b)[0], "different papers: '%s' and '%s' (%s / %s)" % (a, b, FT(a)[0], FT(b)[0]))
+    # (sixth review) the exhibit is its own element of the identity (filed_exhibits), not a title word
+    check((FT(a)[0], FT(a)[6]) != (FT(b)[0], FT(b)[6]), "different papers: '%s' and '%s' (%s / %s)" % (a, b, FT(a)[0::6], FT(b)[0::6]))
 # the rest of what identifies a paper is unchanged: the docket, the caption, the cites, the date
 check(not cmq._same_when(FT("Br. for Resp't", "at 5, Gamma v. Delta (No. 18-500)")[2], FT("Brief for Respondent", "at 12, Gamma v. Delta (No. 23-939)")[2])
       and FT("Br. for Resp't")[1:] == FT("Brief for Respondent")[1:] and FT("Br. for Resp't", "at 3, Rho v. Sigma, 603 U.S. 593 (2024)")[3] == "rho v sigma",
@@ -1531,8 +1532,11 @@ for a, b in (("Mot. to Dismiss", "Mot. for Summ. J."), ("Motion to Dismiss", "Mo
 # a pattern reads a whole abbreviation, never one inside a longer word
 check(cmq._filed_title("Decl. of Debr. Camot. Str. Hopp. Dept. Kopet. Reamot. Plt.") == "declaration of debr camot str hopp dept kopet reamot plt",
       "no abbreviation is read inside a longer word (%s)" % cmq._filed_title("Decl. of Debr. Camot. Str. Hopp. Dept. Kopet. Reamot. Plt."))
-check(cmq._filed_title("Exhibit 5 to Plaintiff's Motion") == "exhibit 5 to plaintiff s motion" and cmq._filed_title("Amended Complaint") == "amended complaint",
+check(cmq._filed_title("Plaintiff's Motion to Compel Discovery") == "plaintiff s motion to compel discovery" and cmq._filed_title("Amended Complaint") == "amended complaint",
       "a word already spelled out is as written")
+# (sixth review) an exhibit stated in the title is read as the exhibit, not as the title's words
+check(cmq._filed_title("Exhibit 5 to Plaintiff's Motion") == "plaintiff s motion" and cmq.filed_exhibits("Exhibit 5 to Plaintiff's Motion") == frozenset({"5"}),
+      "an exhibit in the title is the paper's exhibit (%s)" % cmq._filed_title("Exhibit 5 to Plaintiff's Motion"))
 # the a8d1b2a rules hold with abbreviations: a title naming its case after "in", a written date, docket numbers
 check(FT("Br. of Aplee. in Fern v. Pines", ", 411 F.3d 40 (2005)")[0] == "brief of appellee" and FT("Br. of Aplee. in Fern v. Pines", ", 411 F.3d 40 (2005)")[3] == "fern v pines"
       and cmq.is_filed("Br. of Aplee. in Fern v. Pines, 411 F.3d 40 (2005)"), "'Br. of Aplee. in Fern v. Pines': title before 'in', caption after")
@@ -1897,6 +1901,171 @@ def _best(n):
 _t1, _t4 = _best(1000), _best(4000)
 check(_t4 < 6 * _t1 + 0.02 and _t4 < 0.25, "C: 4,000 definitions after headings take %.0f ms, 1,000 take %.0f ms (linear)" % (_t4 * 1000, _t1 * 1000))
 
+print("Codex sixth review (ce88f35): a filing's identity read whole, unread elements refused; Id. in rendered order; history owns no address")
+# 2026-12-12. Every name and text is invented. HW's words are only in the file the probe says should not be used.
+# R6-1. Docket entries: one reader for every spelling; an entry-like token it cannot read matches no copy
+for note in ("Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-00008 (D. Me. 2023), ECF Nos. 45 and 46",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-00008 (D. Me. 2023), ECF Nos. 45, 46",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-00008 (D. Me. 2023), ECF Nos. 21 & 45",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-00008 (D. Me. 2023), Dkt. #45",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), Dkt. No. #45",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), Doc. #: 45",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), Document 45",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), Dkt. Entry 45",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF Doc. No. 45",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 21–2",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. forty-five",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), Dkt. [21]",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 21a"):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": MD, "file": "m.txt"}], {"m.txt": HOLDS})
+    check(rows.get("n.1", {}).get("status") == "no_source", "R6-1: '...%s' is not the motion kept as ECF No. 21 (%s)" % (note[-28:], st(rows)))
+for note in ("Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), Dkt. #21",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), Doc. #: 21",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), Document 21",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), Dkt. Entry 21",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF Doc. No. 21",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 21, at 3"):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": MD, "file": "m.txt"}], {"m.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})), "R6-1: '...%s' takes the motion kept as ECF No. 21 (%s)" % (note[-24:], st(rows)))
+M2 = "Motion to Dismiss, Alder v. Vale, No. 22-1 (D. Me. 2023), ECF No. %s"
+for note_e, held_e, want in (("45–2", "45–1", False), ("45–2", "45-2", True), ("45—2", "45-2", True), ("45-2", "45", False)):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % (M2 % note_e), [{"citation": M2 % held_e, "file": "m.txt"}], {"m.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})) == want, "R6-1: attachment '%s' %s the copy kept as '%s' (%s)" % (note_e, "takes" if want else "does not take", held_e, st(rows)))
+for note, want in (("Joint Motion, Alder v. Vale, No. 22-1 (D. Me. 2023), ECF Nos. 46, 45", True), ("Joint Motion, Alder v. Vale, No. 22-1 (D. Me. 2023), ECF No. 45", False)):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": "Joint Motion, Alder v. Vale, No. 22-1 (D. Me. 2023), ECF Nos. 45 and 46", "file": "m.txt"}], {"m.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})) == want, "R6-1: '%s' %s the copy kept as ECF Nos. 45 and 46 (%s)" % (note[-12:], "takes" if want else "does not take", st(rows)))
+check(cmq.docket_entries("Motion, Alder v. Vale, No. 22-1, ECF Nos. 45 and 46") == frozenset({"45", "46"})
+      and cmq.docket_entries("Motion, Alder v. Vale, Dkt. #45") == frozenset({"45"})
+      and cmq.docket_entries("Motion, Alder v. Vale, ECF No. 45–2") == frozenset({"45-2"})
+      and "?" in cmq.docket_entries("Motion, Alder v. Vale, ECF No. forty-five")
+      and "?" in cmq.docket_entries("Motion, Alder v. Vale, Dkt. [45]")
+      and cmq.docket_entries("Motion, Alder v. Vale, Docket No. 22-345") == frozenset(),
+      "R6-1: docket_entries reads lists, '#', en dashes; an unreadable entry is '?'; 'Docket No. 22-345' is the case's number")
+# a held copy whose entry cannot be read is taken by no note, not even one that states no entry
+out, rows = run_manifest(HQ1 + "[^1]: Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023).\n",
+                         [{"citation": "Motion to Dismiss, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. twenty-one", "file": "m.txt"}], {"m.txt": HOLDS})
+check(rows.get("n.1", {}).get("status") == "no_source", "R6-1: a copy kept with an entry that cannot be read is taken by no note (%s)" % (st(rows),))
+# R6-1b. An entry after a citing or quoting parenthetical is the paper's own: the note is not cut at '(citing' before it is read
+for note in ("Motion to Dismiss, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023) (citing Moss v. Reed, 420 F.3d 11 (2006)), ECF No. 45",
+             "Motion to Dismiss, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023) (quoting Moss v. Reed, 420 F.3d 11 (2006)), Dkt. 45",
+             "Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023) (citing Harbor Manual (2d ed. 2001)), ECF No. 21, Ex. B"):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": MD, "file": "m.txt"}], {"m.txt": HOLDS})
+    r = rows.get("n.1", {})
+    check(nok(r) and "m.txt" not in str(r.get("checkedAgainst")), "R6-1b: '...%s' is not the motion kept as ECF No. 21 (%s)" % (note[-30:], st(rows)))
+out, rows = run_manifest(HQ1 + "[^1]: Motion to Dismiss, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023) (citing Moss v. Reed, 420 F.3d 11 (2006)), ECF No. 21.\n",
+                         [{"citation": MD, "file": "m.txt"}], {"m.txt": HOLDS})
+check(ok7(rows.get("n.1", {})) and "m.txt" in str(rows["n.1"].get("checkedAgainst")), "R6-1b: the same entry after the parenthetical takes the motion (%s)" % (st(rows),))
+# R6-2. An exhibit's designation is part of the paper, wherever it is stated; one that cannot be read matches no copy
+DX = "Declaration of Reed, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 45, Ex. A"
+for note in ("Declaration of Reed, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 45, Ex. B",
+             "Declaration of Reed, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 45 (Ex. B)",
+             "Ex. B to Declaration of Reed, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 45",
+             "Declaration of Reed (Exhibit B), Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 45",
+             "Declaration of Reed, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 45, Exs. A and B",
+             "Declaration of Reed, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 45, Ex. Two"):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": DX, "file": "d.txt"}], {"d.txt": HOLDS})
+    check(rows.get("n.1", {}).get("status") == "no_source", "R6-2: '...%s' is not the declaration's Exhibit A (%s)" % (note[-26:], st(rows)))
+for note in ("Declaration of Reed, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 45, Exhibit A",
+             "Decl. of Reed (Ex. A), Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 45",
+             "Ex. A to Decl. of Reed, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 45",
+             "Declaration of Reed, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 45, Ex. A, at 3"):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": DX, "file": "d.txt"}], {"d.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})), "R6-2: '%s...' takes the declaration's Exhibit A (%s)" % (note[:30], st(rows)))
+check(cmq.filed_exhibits("Declaration, Alder v. Vale, ECF No. 45, Exs. A and B") == frozenset({"a", "b"})
+      and cmq.filed_exhibits("Ex. 5 to Declaration of Rho, Alder v. Vale") == frozenset({"5"})
+      and "?" in cmq.filed_exhibits("Declaration, Alder v. Vale, Ex. Two") and cmq.filed_exhibits("Declaration, Ex parte Vale") == frozenset(),
+      "R6-2: filed_exhibits reads letters, numbers and lists; an unreadable designation is '?'; 'Ex parte' is a caption")
+# R6-3. A party's brief, by any party's name or in lower case, is a filed paper: never the opinion
+for t in ("Alder’s Reply Br. in Alder v. Vale, 411 F.3d 40 (2005)", "Petitioner’s brief in Alder v. Vale, 411 F.3d 40 (2005)",
+          "Vale's Opening Brief in Alder v. Vale, 411 F.3d 40 (2005)", "Harbor Co.’s brief in Alder v. Vale, 411 F.3d 40 (2005)",
+          "Alder’s reply brief at 4, Alder v. Vale, 411 F.3d 40 (2005)", "Petitioner’s brief at 12, Alder v. Vale, 411 F.3d 40 (2005)",
+          "Alder and Moss’s Joint Mot. in Alder v. Vale, 411 F.3d 40 (2005)", "*See* Respondent’s memorandum in Alder v. Vale, 411 F.3d 40 (2005)"):
+    check(cmq.is_filed(t), "R6-3: a filed paper: %s" % t)
+    out, rows = run_linked(HQ1 + "[^1]: %s.\n" % t, [{"citation": "Alder v. Vale, 411 F.3d 40 (9th Cir. 2005)", "file": "op.txt"}], {"op.txt": HOLDS})
+    check(rows.get("n.1", {}).get("status") == "no_source", "R6-3: '%s' with only the opinion kept: no source (%s)" % (t[:34], st(rows)))
+for t in ("*See* the court's brief discussion in Alder v. Vale, 411 F.3d 40, 42 (2005)", "Judge Moss's opinion in Alder v. Vale, 411 F.3d 40, 42 (2005)",
+          "Alder v. Vale, 411 F.3d 40, 42 (2005)"):
+    out, rows = run_linked(HQ1 + "[^1]: %s.\n" % t, [{"citation": "Alder v. Vale, 411 F.3d 40 (9th Cir. 2005)", "file": "op.txt"}], {"op.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})), "R6-3: '%s' is still the opinion (%s)" % (t[:40], st(rows)))
+out, rows = run_manifest(HQ1 + "[^1]: Alder’s Reply Br. in Alder v. Vale, 411 F.3d 40 (2005).\n", [{"citation": "Alder's Reply Brief, Alder v. Vale, 411 F.3d 40 (2005)", "file": "b.txt"}], {"b.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "R6-3: 'Alder’s Reply Br. in ...' takes the copy kept as 'Alder's Reply Brief' (%s)" % (st(rows),))
+# R6-4. Id. follows the note rendered just before it: every use of a note counts, and a marker no reader sees
+# (in an HTML comment, an indented code block, escaped) counts for nothing
+out, rows = run_linked('A "first words here."[^1] B "other words here."[^2] C "third words here."[^1] D "%s."[^i]\n\n[^1]: %s\n[^2]: %s\n[^i]: Id. at 42.\n' % (HW, VALE, MOSS), VM, VM_TX)
+check(nok(rows.get("n.i", {})) and rows["n.i"].get("sources") == ["411 F.3d 40"], "R6-4: Vale, Moss, Vale again, then Id.: the Id. is Vale (%s)" % (st(rows, "n.i"),))
+# (each memo quotes HW at every use of the Id. note, so the row kept for 'n.i' is HW's)
+out, rows = run_linked('A "first words here."[^1] B "%s."[^i] C "other words here."[^2] D "%s."[^i]\n\n[^1]: %s\n[^2]: %s\n[^i]: Id. at 42.\n' % (HW, HW, VALE, MOSS), VM, VM_TX)
+check(nok(rows.get("n.i", {})) and not rows["n.i"].get("sources"), "R6-4: one Id. note rendered after Vale and after Moss stands for neither (%s)" % (st(rows, "n.i"),))
+out, rows = run_linked('A "first words here."[^2] B "%s."[^i] C "other words here."[^1] D "third words here."[^2] E "%s."[^i]\n\n[^1]: %s\n[^2]: %s\n[^i]: Id. at 12.\n' % (HW, HW, VALE, MOSS), VM, VM_TX)
+check(ok7(rows.get("n.i", {})) and rows["n.i"].get("sources") == ["420 F.3d 11"], "R6-4: one Id. note rendered twice, each time after Moss, is Moss (%s)" % (st(rows, "n.i"),))
+# the first memo's original order: the Id. note [^2] used after Alpha and again after Delta stands for neither
+notes_, _ = cmq.parse_memo('A "x y z."[^1] B "p q r."[^2] C "s t u."[^5] D "v w x."[^2]\n\n[^1]: *Alpha v. Beta*, 500 U.S. 10, 11 (1991).\n[^2]: *Id.* at 13.\n[^5]: *Delta v. Epsilon*, 300 U.S. 5, 6 (1937).\n')
+check(notes_["2"]["own"] == [], "R6-4: an Id. note used after Alpha and after Delta has no antecedent (%s)" % (notes_["2"]["own"],))
+for label, hidden in (("an HTML comment", " <!-- see[^2] -->"), ("an indented code block", "\n\n    code[^2]\n"), ("escaped", " \\[^2]"),
+                      ("an HTML comment over two lines", " <!-- see\nalso[^2] -->"), ("a fenced block", "\n\n```\n[^2]\n```\n")):
+    out, rows = run_linked('A "first words here."[^1]%s\n\nD "%s."[^i]\n\n[^1]: %s\n[^2]: %s\n[^i]: Id. at 42.\n' % (hidden, HW, VALE, MOSS), VM, VM_TX)
+    check(nok(rows.get("n.i", {})) and rows["n.i"].get("sources") == ["411 F.3d 40"], "R6-4: a marker in %s is not rendered; the Id. is Vale (%s)" % (label, st(rows, "n.i")))
+out, rows = run_linked('- A "first words here."[^1]\n\n    B "other words here."[^2]\n\nD "%s."[^i]\n\n[^1]: %s\n[^2]: %s\n[^i]: Id. at 12.\n' % (HW, VALE, MOSS), VM, VM_TX)
+check(ok7(rows.get("n.i", {})) and rows["n.i"].get("sources") == ["420 F.3d 11"], "R6-4: a list item's indented paragraph is not code: its marker counts, the Id. is Moss (%s)" % (st(rows, "n.i"),))
+check(cmq.rendered_refs('A[^1] <!-- [^2] --> \\[^2] `[^2]` B[^1] C[^3]\n\n    [^2]\n\n- x\n\n    y[^4]\n') == ["1", "1", "3", "4"],
+      "R6-4: rendered_refs lists every rendered use, in order, and no hidden one")
+# R6-5 (unusual). A table whose header and delimiter rows differ in width is no table (Pandoc 3.14 -f gfm):
+# a definition after it is that paragraph's text
+for label, before, want in (("after a 3-cell header over a 2-cell delimiter", "One | Two | Three\n--- | ---\nMotion | Denied\n", False),
+                            ("after a 2-cell header over a 1-cell delimiter", "| a | b |\n|---|\n", False),
+                            ("after a 2-cell header over a 3-cell delimiter", "a | b\n---|---|---\n", False),
+                            ("after a header with an escaped pipe (2 cells over 2)", "a \\| b | c\n---|---\nx | y\n", True),
+                            ("after a body row wider than the header", "| a | b |\n|---|---|\n| c | d | e |\n", True)):
+    _, ds = cmq.delink(before + DEF + "\n[a]\n")
+    check((ds[:1] == ["https://x.example/a"]) == want, "R6-5: a definition %s %s (%s)" % (label, "is one" if want else "is not", ds))
+out, rows = run_linked(HQ1 + "[^1]: [port circular][guide].\n\nOne | Two | Three\n--- | ---\nMotion | Denied\n[guide]: https://harbor.example/manual\n",
+                       [{"citation": "River Safety Manual", "url": "https://harbor.example/manual", "file": "a.txt"}], {"a.txt": HOLDS})
+check(nok(rows.get("n.1", {})), "R6-5: the review's malformed table: the definition is prose, the note takes no source (%s)" % (st(rows),))
+# R6-6 (minor regression). An institution named as author is an author, whatever document word it holds
+for held in ("Harbor Policy Institute, Tidal Rights, 17 Harbor L. Rev. 42 (2020)", "Harbor Standards Board, Tidal Rights, 17 Harbor L. Rev. 42 (2020)",
+             "Harbor Rules Council, Tidal Rights, 17 Harbor L. Rev. 42 (2020)", "Center for Policy Research, Tidal Rights, 17 Harbor L. Rev. 42 (2020)"):
+    out, rows = run_manifest(HQ1 + "[^1]: Tidal Rights, 17 Harbor L. Rev. 42, 44 (2020).\n", ART(held), {"a.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})), "R6-6: 'Tidal Rights' names the work kept as '%s' (%s)" % (held[:30], st(rows)))
+out, rows = run_manifest(HQ1 + "[^1]: Harbor Policy Institute, Tidal Rights, 17 Harbor L. Rev. 42, 44 (2020).\n", ART("Tidal Rights, 17 Harbor L. Rev. 42 (2020)"), {"a.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "R6-6: and the note naming the institution takes the copy kept by title (%s)" % (st(rows),))
+check(cmq.title_reading("Harbor Policy Institute, Tidal Rights, ")[0] == {("harbor", "policy", "institute", "tidal", "rights"), ("tidal", "rights")}
+      and cmq.title_reading("Final Rule, Harbor Fees, ")[0] == {("final", "rule", "harbor", "fees")},
+      "R6-6: an institution is an author; 'Final Rule' is still the title's start")
+# R6-7 (minor regression). The same entry in the title on one side and after the court on the other is one paper
+for note, held, want in (("Motion to Dismiss (ECF No. 45), Alder v. Vale, No. 22-1 (D. Me. 2023)", "Motion to Dismiss, Alder v. Vale, No. 22-1 (D. Me. 2023), ECF No. 45", True),
+                         ("Motion to Dismiss, Alder v. Vale, No. 22-1 (D. Me. 2023), ECF No. 45", "Motion to Dismiss (ECF No. 45), Alder v. Vale, No. 22-1 (D. Me. 2023)", True),
+                         ("Motion to Dismiss (Dkt. 45), Alder v. Vale, No. 22-1 (D. Me. 2023)", "Motion to Dismiss, Alder v. Vale, No. 22-1 (D. Me. 2023), ECF No. 45", True),
+                         ("Motion to Dismiss (ECF No. 46), Alder v. Vale, No. 22-1 (D. Me. 2023)", "Motion to Dismiss, Alder v. Vale, No. 22-1 (D. Me. 2023), ECF No. 45", False)):
+    out, rows = run_manifest(HQ1 + "[^1]: %s.\n" % note, [{"citation": held, "file": "m.txt"}], {"m.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})) == want, "R6-7: '%s' %s the copy kept as '%s' (%s)" % (note[:34], "takes" if want else "does not take", held[-14:], st(rows)))
+# Scale: the rendered reading order and a forward chain of 'Infra note N' are linear
+
+
+def _t_refs(n):
+    t = " ".join("w[^%d]" % i for i in range(n)) + "\n\n" + "".join("[^%d]: Fern v. Pines, 411 F.3d 40 (2005).\n" % i for i in range(n))
+    best = None
+    for _ in range(2):
+        a = _time.perf_counter()
+        cmq.parse_memo(t)
+        best = min(best or 9e9, _time.perf_counter() - a)
+    return best
+
+
+def _t_infra(n):
+    t = " ".join("w[^%d]" % i for i in range(n + 1)) + "\n\n" + "".join("[^%d]: Infra note %d.\n" % (i, i + 1) for i in range(n)) + "[^%d]: Fern v. Pines, 411 F.3d 40 (2005).\n" % n
+    best, notes_ = None, None
+    for _ in range(2):
+        a = _time.perf_counter()
+        notes_, _q = cmq.parse_memo(t)
+        best = min(best or 9e9, _time.perf_counter() - a)
+    return best, notes_
+
+
+_r1, _r4 = _t_refs(1000), _t_refs(4000)
+check(_r4 < 6 * _r1 + 0.05, "C: 4,000 distinct markers take %.0f ms, 1,000 take %.0f ms (linear)" % (_r4 * 1000, _r1 * 1000))
+(_i1, _), (_i4, _n4) = _t_infra(100), _t_infra(400)
+check(_i4 < 6 * _i1 + 0.05 and _n4["0"]["own"] == ["411 f3d 40"], "C: a forward chain of 400 'Infra note N' takes %.0f ms, 100 take %.0f ms (linear), and resolves (%s)" % (_i4 * 1000, _i1 * 1000, _n4["0"]["own"]))
+
 print("Ordinary footnote forms against their own held sources: every one still checked")
 # The risk of a round of refusals is refusing too much. Each form here is one a model writes for a lawyer;
 # the words quoted are only in the form's own source (t.txt), so each must be verbatim against it.
@@ -1988,6 +2157,27 @@ ORDINARY = [
      [{"citation": "Final Rule, Harbor Fees, 88 Fed. Reg. 100 (Jan. 3, 2023)", "file": "t.txt"}]),
     ("case quoting a linked manual", ["*Vale v. Alder*, 411 F.3d 40, 42 (9th Cir. 2005) (quoting [Harbor Manual](https://www.law.cornell.edu/harbor-manual))."], 1,
      [{"citation": "Vale v. Alder, 411 F.3d 40 (9th Cir. 2005)", "file": "t.txt"}, {"citation": "Harbor Manual", "url": "https://www.law.cornell.edu/harbor-manual", "file": "o1.txt"}]),
+    # (sixth review) the forms the review used, each against its own copy
+    ("motion at two entries", ["Mot. to Dismiss at 7, *Alder v. Vale*, No. 1:22-cv-8 (D. Me. 2023), ECF Nos. 45 and 46."], 1,
+     [{"citation": "Motion to Dismiss, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF Nos. 45, 46", "file": "t.txt"}]),
+    ("motion with 'Dkt. #'", ["Mot. to Dismiss at 7, *Alder v. Vale*, No. 1:22-cv-8 (D. Me. 2023), Dkt. #21."], 1,
+     [{"citation": "Motion to Dismiss, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 21", "file": "t.txt"}]),
+    ("attachment with an en dash", ["Mot. to Dismiss at 7, *Alder v. Vale*, No. 1:22-cv-8 (D. Me. 2023), ECF No. 21–2."], 1,
+     [{"citation": "Motion to Dismiss, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 21-2", "file": "t.txt"}]),
+    ("exhibit after the entry", ["Decl. of Reed, *Alder v. Vale*, No. 1:22-cv-8 (D. Me. 2023), ECF No. 45, Ex. A."], 1,
+     [{"citation": "Declaration of Reed, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 45, Ex. A", "file": "t.txt"}]),
+    ("named party's reply brief", ["Alder’s Reply Br. in *Alder v. Vale*, No. 04-1234 (1st Cir. 2004)."], 1,
+     [{"citation": "Alder's Reply Brief, Alder v. Vale, No. 04-1234 (1st Cir. 2004)", "file": "t.txt"}]),
+    ("entry after a citing parenthetical", ["Mot. to Dismiss at 7, *Alder v. Vale*, No. 1:22-cv-8 (D. Me. 2023) (citing *Moss v. Reed*, 420 F.3d 11 (2006)), ECF No. 21."], 1,
+     [{"citation": "Motion to Dismiss, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. 21", "file": "t.txt"}]),
+    ("entry in the title for a copy kept with it after the court", ["Motion to Dismiss (ECF No. 45), *Alder v. Vale*, No. 22-1 (D. Me. 2023)."], 1,
+     [{"citation": "Motion to Dismiss, Alder v. Vale, No. 22-1 (D. Me. 2023), ECF No. 45", "file": "t.txt"}]),
+    ("article by an institution, cited by title", ["*Tidal Rights*, 17 Harbor L. Rev. 42, 44 (2020)."], 1,
+     [{"citation": "Harbor Policy Institute, Tidal Rights, 17 Harbor L. Rev. 42 (2020)", "file": "t.txt"}]),
+    ("Id. after a case cited a second time", ["*Fern v. Pines*, 411 F.3d 40, 42 (1st Cir. 2005).", "*Rill v. Vane*, 500 U.S. 80, 82 (2007).", "*Fern*, 411 F.3d at 43.", "*Id.* at 44."], 4,
+     [FERN_E, {"citation": "Rill v. Vane, 500 U.S. 80 (2007)", "file": "o1.txt"}]),
+    ("case with its affirmance linked", ["*Pine v. Oak*, 300 F. Supp. 3d 10, 12 (D. Me. 2018), *aff'd*, [920 F.3d 5](https://www.govinfo.gov/pine-appeal) (1st Cir. 2019)."], 1,
+     [{"citation": "Pine v. Oak, 300 F. Supp. 3d 10 (D. Me. 2018)", "file": "t.txt"}]),
 ]
 
 

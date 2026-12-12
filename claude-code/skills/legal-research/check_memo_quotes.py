@@ -75,6 +75,15 @@ around an italic run ('After *Fern v. Pines*'), or whose document-word first par
 Fees'), the copy's title does not share. An Id. follows the note shown before it, in the order of
 first reference in the body; a note the body never references is nobody's antecedent. An address
 inside a 'quoting' or 'citing' parenthetical is that work's, for a held copy and for a fetch alike.
+(sixth review) A filed paper's identity is read as one structure: its title, case, docket number,
+date, docket entries (any spelling: 'ECF Nos. 45 and 46', 'Dkt. #45', '45–2') and exhibits ('Ex.
+B'), each element by one reader wherever it is stated, also after a citing parenthetical; an entry
+or exhibit the reader sees but cannot read ('ECF No. forty-five', 'Ex. Two') matches no copy. A
+paper named by any party's possessive ('Alder’s Reply Br. in ...', 'Petitioner’s brief in ...') is
+a filed paper. An Id. follows the note rendered just before each of its uses (every use of a label
+counts; a marker in code, an HTML comment or escaped does not), and stands for nothing when its uses
+follow notes of different sources. An address after a subsequent-history phrase ('aff'd') is the
+later decision's; a bare one there is given to neither decision.
 
 Stdlib only; needs pdftotext for PDFs. Uses fetch_page.py and cl_case_tools.py from this folder
 and ../cite-check/scripts/verify_quotes.py.
@@ -151,15 +160,32 @@ def _table_lines(lines):
     a header row, and each row after it, every one holding a '|', with or without outer pipes
     (fifth review: 'Issue | Result' / '--- | ---' / 'Motion | Denied' is a table). A line without
     a '|' ends the table (Pandoc 3.14 reads it as a new paragraph, so a definition after it is that
-    paragraph's text). One pass over the lines."""
+    paragraph's text). One pass over the lines. (sixth review) The header row and the delimiter row
+    must have the same number of cells, as Pandoc requires (checked with pandoc -f gfm 3.14: 'One |
+    Two | Three' over '--- | ---' is a paragraph, and a definition after it is its text); an
+    escaped pipe ('\\|') divides no cells. Before, any pipe above a delimiter row made a table."""
     out, table = [False] * len(lines), False
     for i, line in enumerate(lines):
         if "|" not in line or not line.strip():
             table = False
-        elif not table and i and "|" in lines[i - 1] and lines[i - 1].strip() and TABLE_DELIM.fullmatch(line):
+        elif not table and i and "|" in _unescaped(lines[i - 1]) and lines[i - 1].strip() and TABLE_DELIM.fullmatch(line) \
+                and _cells(lines[i - 1]) == _cells(line):
             table = True
         out[i] = table
     return out
+
+
+def _unescaped(line):
+    """A line with its escaped pipes ('\\|') removed."""
+    return re.sub(r"\\\|", "", line)
+
+
+def _cells(line):
+    """How many cells a table row has: its unescaped pipes, less an opening and a closing one."""
+    s = _unescaped(line).strip()
+    s = s[1:] if s.startswith("|") else s
+    s = s[:-1] if s.endswith("|") else s
+    return s.count("|") + 1
 
 
 def _block_closed(lines, i, held, tables):
@@ -345,9 +371,30 @@ _NOT_NAME = re.compile(r"^\s*(?:The|A|An|On|In|Of|After|Before|Toward|Towards|Ag
                        r"|Handbook)\b")
 
 
+# (sixth review) An institution named as author is an author whatever document word its name holds
+# ("Harbor Policy Institute", "Harbor Standards Board", "Center for Policy Research"): a part of
+# capitalised words (and "for", "of", "on", "and", "&", "the" between them) whose institution word
+# ends it or is followed by "for", "of" or "on". The fifth round's _NOT_NAME had made 'Policy' and
+# 'Standards' a title's words, and the copy kept under such an author was lost. A part that opens
+# like a title (a gerund, or _NOT_NAME's openers other than "The") is still a title.
+_INSTITUTION_WORD = (r"(?:Institute|Institution|Board|Commission|Comm['’]n|Council|Center|Centre|Foundation|Agency|Department|Dep['’]t|Office"
+                     r"|Association|Ass['’]n|Society|Committee|Bureau|Authority|Administration|Academy|Conference|Coalition|League|Union|Forum"
+                     r"|Project|Program|Trust|Fund|Panel|Service|Ministry|Secretariat|Caucus|Clinic)")
+_INSTITUTION = re.compile(r"\s*(?:The\s+)?[A-Z][\w.'’&\-]*(?:\s+(?:(?:for|of|on|and|the)\s+)*(?:&\s+)?[A-Z][\w.'’&\-]*)*\s*$")
+_INST_AT = re.compile(r"\b" + _INSTITUTION_WORD + r"(?:\s*$|\s+(?:for|of|on)\s)")
+
+
+def _institution(part):
+    """Whether a comma part may be an institution as author (_INSTITUTION, _INST_AT)."""
+    first = (part.split() or [""])[0]
+    return bool(_INSTITUTION.match(part) and _INST_AT.search(part)) and not first.endswith("ing") \
+        and not re.match(r"\s*(?:A|An|On|In|Of|After|Before|Toward|Towards|Against|Beyond|Beneath|Why|How|What|When|Where)\s", part)
+
+
 def _person(part):
-    """Whether a comma part may be one author's name (_PERSON), not a title's start (_NOT_NAME)."""
-    return bool(_PERSON.match(part)) and not _NOT_NAME.search(part)
+    """Whether a comma part may be one author's name (_PERSON), not a title's start (_NOT_NAME), or
+    an institution (_institution)."""
+    return (bool(_PERSON.match(part)) and not _NOT_NAME.search(part)) or _institution(part)
 
 
 def _joined(part):
@@ -468,12 +515,81 @@ PROSE_OPEN = re.compile(r"\s*(?:The|A|An|As|In|On|At|This|That|When|Where|While|
 CASE_START = re.compile(r"\s*[*_]*\s*(?:In\s+re\b|Ex\s+parte\b|Matter\s+of\b|[A-Z][^,]*?\sv\.?\s)")
 # The rest of a party's name after a comma: "Inc. v. Rho", "Branch 496 v. Austin".
 NAME_GOES_ON = re.compile(r"\s*(?:Inc|Co|Corp|Ltd|LLC|L\.\s?L\.\s?C|L\.\s?P|LLP|N\.\s?A|P\.\s?C|S\.\s?A|Jr|Sr|Branch|Local|Lodge|AFL-CIO)\b")
-DOCKET_ENTRY = r"\b(?:Dkt\.?|Docket(?:\s+Entry)?(?:\s+No\.?)?|ECF(?:\s+No\.?)?|D\.\s?E\.|Doc\.?(?:\s+No\.?)?)\s*\d+"
-# A docket-entry number in any of its spellings, read as one token ("Doc 46", "ECF No. 46" and "Dkt.
-# 46" are all "dkt46"), so that its digits are identity and are never taken for a pin (second
-# review of the merge: "Doc 46" took the kept "Doc. 45").
-# (fifth review) An attachment's number after a hyphen ("ECF No. 45-2") is part of the entry's.
-DOCKET_TOKEN = re.compile(r"\b(?:Dkt|Docket(?:\s+Entry)?|ECF|D\.\s?E|Doc)\.?(?:\s+No\.?)?\s*(\d+(?:-\d+)?)\b", re.I)
+DOCKET_ENTRY = r"\b(?:Dkt\.?|Docket(?:\s+Entry)?(?:\s+No\.?)?|ECF(?:\s+(?:Doc\.?|No\.?))*|D\.\s?E\.|Doc(?:ument)?\.?(?:\s+No\.?)?)\s*(?:#\s*:?\s*)?\d+"
+# (sixth review) A filed paper's docket entries and exhibits are each read by one reader, which
+# also says when it saw such an element and could not read it. A docket entry: its word ("ECF",
+# "Dkt.", "D.E.", "Docket Entry", "Doc.", "Document", or "#" before a number), an optional "Doc.",
+# "Entry", "No." or "Nos.", an optional "#" or "#:", then one entry or a list of them joined by
+# commas, "and" or "&" ("ECF Nos. 45 and 46", "Dkt. #45", "Doc. #: 45"), each its number and an
+# attachment's after a hyphen or a dash ("45-2", "45–2"). "Docket No." before a docket number's
+# shape ("Docket No. 22-345", "Docket No. 1:22-cv-8") is the case's number (DOCKET_NO), not an
+# entry. Where an entry's word stands and no entry can be read after it ("ECF No. forty-five",
+# "Dkt. [21]", "ECF No. 21a"), the entry is unknown ("?"), and the paper matches no copy: before,
+# such a spelling read as no entry at all, which let any copy of the paper's title be taken.
+_ENTRY_ITEM = r"\d+(?:\s*[-–—]\s*\d+)?(?![\w\-–—:\[\]])"
+_ENTRY_MORE = r"(?:\s*,\s*(?:and\s+|&\s*)?|\s+and\s+|\s*&\s*)" + _ENTRY_ITEM + r"(?!\s+(?!and\b|at\b)[A-Za-z])"
+ENTRY_WORD = re.compile(r"\b(?:ECF|ecf|Dkt|dkt|DKT|D\.\s?E|Docket|Document|Doc)\b\.?|(?<![\w&#])#(?=\s*:?\s*\d)")
+ENTRY_AT = re.compile(r"(?:\b(?P<word>ECF|ecf|Dkt|dkt|DKT|D\.\s?E|Docket|Document|Doc)\b\.?|#(?=\s*:?\s*\d))"
+                      r"(?P<sub>\s+(?:Doc(?:ument)?\.?|Entry|Entries|entry))?(?:\s*(?:Nos?|Numbers?)\.?)?\s*(?:#\s*:?\s*)?"
+                      r"(?P<list>" + _ENTRY_ITEM + r"(?:" + _ENTRY_MORE + r")*)")
+# A docket number's shape after "Docket No.": a colon, a court's letters, or a hyphen.
+_DOCKET_SHAPE = re.compile(r"\s*(?:Nos?|Numbers?)\.?\s*\d+(?:[-–:]\s*\w|\s+(?:Civ|Cv|CV|Cr|Crim|MC|Misc)\b)")
+# An exhibit: "Ex.", "Exs.", "Exh.", "Exhibit", "Exhibits", then one designation or a list ("Ex. A",
+# "Exhibit 5", "Ex. A-1", "Exs. A and B"). An exhibit word with no designation it can read after
+# it ("Ex. Two") is an unknown exhibit ("?"). "Ex parte" is a caption, not an exhibit.
+_EX_ITEM = r"(?:[A-Z]{1,3}|\d{1,4})(?:[-–—.]?(?:\d{1,4}|[A-Z]))?(?![\w\-–—\[\]])"
+EXHIBIT_WORD = re.compile(r"\b(?:Exhibits?\b|Exhs?\.|Exs?\.)")
+EXHIBIT_AT = re.compile(r"\b(?:Exhibits?\b|Exhs?\.|Exs?\.)\s*(?P<list>" + _EX_ITEM + r"(?:(?:\s*,\s*(?:and\s+|&\s*)?|\s+and\s+|\s*&\s*)" + _EX_ITEM + r")*)")
+
+
+def _element_tokens(s, word, at):
+    """The spans of s where an element (a docket entry, or an exhibit) is stated: [(start, end,
+    items)], items the element's designations as written, or None where its word stands and no
+    designation can be read after it. One pass; a word inside a span already read is not read
+    again ("Dkt. #45" is one entry)."""
+    out, upto = [], 0
+    for w in word.finditer(s):
+        if w.start() < upto:
+            continue
+        m = at.match(s, w.start())
+        if m:
+            if m.groupdict().get("word") == "Docket" and not m.group("sub") and _DOCKET_SHAPE.match(s, w.end()):
+                upto = w.end()
+                continue
+            items = re.split(r"\s*(?:,\s*(?:and\s+|&\s*)?|\s+and\s+|&)\s*", m.group("list").strip())
+            out.append((m.start(), m.end(), [i for i in items if i]))
+            upto = m.end()
+        elif w.group(0).startswith("Docket") and _DOCKET_SHAPE.match(s, w.end()):
+            upto = w.end()
+        elif w.group(0).startswith(("Document", "Doc")) and not re.match(r"\s*(?:Nos?\b|Numbers?\b|#|Entry|\d)", s[w.end():]):
+            # 'Doc' or 'Document' as a title's word ("Motion to Seal Document"), not an entry's
+            upto = w.end()
+        elif w.group(0).startswith("Exhibit") and re.match(r"\s+(?!(?:One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|First|Second|Third)\b)[A-Z][a-z]{2,}", s[w.end():]):
+            # 'Exhibit' as a title's word ("Joint Exhibit List"), not a designation: a spelled
+            # number ("Exhibit Two") is a designation this reader cannot read
+            upto = w.end()
+        else:
+            out.append((w.start(), w.end(), None))
+            upto = w.end()
+    return out
+
+
+def entry_tokens(s):
+    """The docket entries s states: _element_tokens with ENTRY_WORD / ENTRY_AT."""
+    return _element_tokens(s, ENTRY_WORD, ENTRY_AT)
+
+
+def exhibit_tokens(s):
+    """The exhibits s states: _element_tokens with EXHIBIT_WORD / EXHIBIT_AT."""
+    return _element_tokens(s, EXHIBIT_WORD, EXHIBIT_AT)
+
+
+def blank_elements(s, entries=True, exhibits=True):
+    """s with each docket entry and exhibit it states blanked to spaces of its length."""
+    out = list(s)
+    for a, b, _ in (entry_tokens(s) if entries else []) + (exhibit_tokens(s) if exhibits else []):
+        out[a:b] = " " * (b - a)
+    return "".join(out)
 PIN = re.compile(r"\bat\s+\*?\d|¶|(?<!No\.)(?<!Nos\.)\s\d+[a-z]?\s*$")
 FILED_PIN = re.compile(r"\bat\s+\*?\d|¶|" + DOCKET_ENTRY + r"|(?<!No\.)(?<!Nos\.)(?<!§)(?<!Exhibit)(?<!Ex\.)\s\d+(?::\d+)?[a-z]?\s*$")
 
@@ -538,7 +654,18 @@ def _filed_head(citation):
 _PARTY = r"(?:Appellee|Appellant|Petitioner|Respondent|Plaintiff|Defendant|Government|Intervenor|Movant|Debtor|Relator|Claimant|Cross-Appellant|Cross-Appellee|Amicus|Amici|State|United\s+States)"
 _FILED_LEAD = (r"(?:(?:" + _PARTY + r"(?:['’]s|s['’]|['’]|s)?|Opening|Reply|Answering|Principal|Response|Responsive|Supplemental|Joint|Corrected"
                r"|Amended|Final|Initial|Merits|Combined|Consolidated|Second|Third)\s+){1,3}")
+# (sixth review) A paper named by any party's possessive, before a party's paper word in either case
+# ("Alder’s Reply Br.", "Petitioner’s brief", "Harbor Co.’s brief", "Alder and Moss’s Joint Mot."),
+# is a filed paper too: the list of party designations above had let a named party's brief, or one
+# written in lower case, be read as the case and checked against the opinion. The words are those a
+# party files ('opinion' and 'order' are the court's: "Judge Moss's opinion in ..." is the case).
+_PARTY_PAPER = (r"(?:[Bb]rief|[Bb]r\.|[Pp]etition|[Pp]et\.|[Rr]eply|[Mm]otion|[Mm]ot\.|[Mm]emorandum|[Mm]em\.|[Mm]emo\.|[Ll]etter|[Cc]omplaint|[Cc]ompl\."
+                r"|[Dd]eclaration|[Dd]ecl\.|[Aa]ffidavit|[Aa]ff\.|[Aa]nswer|[Rr]esponse|[Rr]esp\.|[Oo]pposition|[Oo]pp['’]n|[Nn]otice|[Ss]tipulation"
+                r"|[Aa]ppendix|[Aa]pplication|[Aa]ppl\.|[Ss]ubmission|[Ff]iling)(?![\w'’])")
+_POSSESSOR = r"(?:[A-Z][\w.&'’\-]*\s+(?:(?:and|&)\s+)?){0,4}[A-Z][\w.&\-]*?(?:['’]s|s['’]|['’])"
+NAMED_PAPER = re.compile(r"\s*" + _POSSESSOR + r"\s+(?:[A-Za-z][\w.'’\-]*\s+){0,3}?" + _PARTY_PAPER)
 _IN_TITLE = re.compile(r"\s*(?:" + _FILED_LEAD + r")?(?:" + FILED_WORD.pattern + r")[^,]*")
+_IN_NAMED = re.compile(NAMED_PAPER.pattern + r"[^,]*")
 _IN_CASE = re.compile(r"(?:In\s+re|Ex\s+parte|Matter\s+of)\b(?:[^,]|" + _GOES_ON + r")*|[A-Z](?:[^,]|" + _GOES_ON + r")*?\sv\.?\s(?:[^,]|" + _GOES_ON + r")*")
 # A case's docket number: one with a hyphen or colon ("No. 22-8", "No. 1:20-cv-123") or a court's
 # letters ("No. 23 Civ. 1234"); not a paper's own number ("Pretrial Order No. 5") nor a docket
@@ -596,7 +723,7 @@ def is_filed(citation):
     # A paper known only by its number ("Pretrial Order No. 5") is one, unless the citation goes on
     # to publish it ("Exec. Order No. 13,769, 82 Fed. Reg. 8977").
     numbered = re.search(r"\bNos?\.\s*\d[\d,\-]*\s*$", first) and not JOURNAL.search(",".join(rest))
-    if not FILED_WORD.search(first):
+    if not (FILED_WORD.search(first) or NAMED_PAPER.match(first)):
         return False
     if PIN.search(first) or numbered:
         return True
@@ -680,6 +807,9 @@ def in_caption(first):
             return head.strip(), tail
         if _IN_TITLE.fullmatch(_expanded(head)):
             return _expanded(head).strip(), tail
+        # (sixth review) a paper named by any party's possessive, in either case (NAMED_PAPER)
+        if _IN_NAMED.fullmatch(head):
+            return head.strip(), tail
     return None
 
 
@@ -688,8 +818,17 @@ def _filed_title(first):
     "dkt 45", "brief for respondent". A number after "No.", "Exhibit" or a docket-entry word ("Dkt.
     45", "ECF 45", "D.E. 45", "Doc. 45") names the paper, with a pin or without one. An abbreviation
     is read as its words (FILED_ABBREV), "the" is dropped, and a certiorari petition has one name
-    (CERT_PETITION): "Br. for the Resp't" is "brief for respondent"."""
-    first = DOCKET_TOKEN.sub(lambda m: " dkt%s " % m.group(1), first)
+    (CERT_PETITION): "Br. for the Resp't" is "brief for respondent". (sixth review) A docket entry
+    or an exhibit stated in the title is not one of its words: each is compared on its own
+    (docket_entries, filed_exhibits), so "Motion to Dismiss (ECF No. 45)" and "Motion to Dismiss,
+    ..., ECF No. 45" are one title, and "Ex. A to Decl. of Reed" is the declaration's title with its
+    exhibit; a title that is nothing but an entry ("Dkt. 45, Alder v. Birch") is that entry."""
+    bare = blank_elements(first)
+    bare = re.sub(r"^\s*(?:to|of)\s+", "", bare) if bare.strip() != first.strip() else bare
+    if re.search(r"[A-Za-z]", re.sub(r"\bat\s+\*?\d.*$|¶.*$", "", bare)):
+        first = bare
+    else:
+        first = "".join(" dkt%s " % " dkt".join(docket_norm(i) for i in items) if items else " dkt " for _, _, items in entry_tokens(first)) or first
     t = re.sub(r"\bat\s+\*?\d.*$|¶.*$|(?<!No\.)(?<!Nos\.)(?<!Exhibit)(?<!Ex\.)\s\d+(?::\d+)?[a-z]?\s*$", "", first)
     for pattern, words in FILED_ABBREV:
         t = pattern.sub(words, t)
@@ -722,7 +861,9 @@ def filed_ident(citation):
     # court's parenthetical, is part of what the paper is (docket_entries): it is compared on its
     # own, and is never read as the court's date or the case's words
     entries = docket_entries(citation)
-    paren = re.search(r"\(([^)]*)\)", re.sub(r"\(\s*[,;]?\s*\)", " ", DOCKET_TOKEN.sub(" ", folded)))
+    # (sixth review) and so is an exhibit's designation (filed_exhibits), wherever it is stated
+    exhibits = filed_exhibits(citation)
+    paren = re.search(r"\(([^)]*)\)", re.sub(r"\(\s*[,;]?\s*\)", " ", blank_elements(folded)))
     # a month by its first three letters, so "June" and "Jun." agree. The paper's own date (in its
     # title's parenthetical: "Letter (Jan. 5, 2001), Alpha v. Beta, ...") and the court's (the first
     # parenthetical after the title) are kept apart and compared each with its own (fourth review:
@@ -732,7 +873,7 @@ def filed_ident(citation):
     when = (as_words(" ".join(dates)), as_words(paren.group(1) if paren else ""))
     head = _filed_head(citation)
     first, rest, _ = _filed_parts(citation)
-    rest = [DOCKET_TOKEN.sub(" ", seg) for seg in rest]
+    rest = [blank_elements(seg) for seg in rest]
     refs = {"%s %s %s" % triple_of(m) for m in JOURNAL.finditer(head)} | {key_of(*m.groups()) for m in CITE.finditer(head)}
     caption = _caption(rest)
     # "Brief of Appellee in Fern v. Pines": the title is the words before "in", the caption after;
@@ -748,16 +889,38 @@ def filed_ident(citation):
         refs = {" ".join(re.findall(r"[a-z0-9]+", rest_text.lower()))}
     # the docket numbers the citation gives anywhere (third review of the merge: two orders in
     # dockets 23-9 and 22-1 that both give the reporter cite are two papers)
-    dockets = frozenset(docket_norm(d) for d in DOCKET_NO.findall(DOCKET_TOKEN.sub(" ", _fold(citation))))
-    return _filed_title(first), frozenset(refs), when, caption, dockets, entries
+    dockets = frozenset(docket_norm(d) for d in DOCKET_NO.findall(blank_elements(_fold(citation), exhibits=False)))
+    return _filed_title(first), frozenset(refs), when, caption, dockets, entries, exhibits
 
 
 def docket_entries(citation):
     """The docket-entry numbers a filed paper's citation states for itself, in any spelling and
-    anywhere ("ECF No. 45", "Dkt. 45", "Doc. 45", "D.E. 45", "Docket No. 45", before or after the
-    court's parenthetical), outside a "(quoting ...)" or "(citing ...)" parenthetical (another
-    paper's), each as its digits without leading zeros, an attachment's after a hyphen ("45-2")."""
-    return frozenset("-".join(p.lstrip("0") or "0" for p in m.group(1).split("-")) for m in DOCKET_TOKEN.finditer(drop_quoting(citation)))
+    anywhere ("ECF No. 45", "Dkt. #45", "ECF Nos. 45 and 46", "Doc. 45", "D.E. 45", "Docket No. 45",
+    before or after the court's parenthetical: entry_tokens), outside a "(quoting ...)" or "(citing
+    ...)" parenthetical (another paper's), each as its digits without leading zeros, an
+    attachment's after a hyphen or a dash ("45-2", "45–2"). (sixth review) "?" among them when an
+    entry's word stands where no entry can be read: the paper is then no copy's (filed_keys)."""
+    out = set()
+    for _, _, items in entry_tokens(drop_quoting(citation)):
+        if items is None:
+            out.add("?")
+        else:
+            out.update(docket_norm(i) for i in items)
+    return frozenset(out)
+
+
+def filed_exhibits(citation):
+    """The exhibits a filed paper's citation states for itself, anywhere outside a "(quoting ...)"
+    or "(citing ...)" parenthetical ("Ex. A", "Exhibit 5", "(Ex. B)", "Exs. A and B", "Ex. B to
+    Decl. of Reed": exhibit_tokens), each in lower case without its dashes or periods ("a-1" is
+    "a1"); "?" when an exhibit's word stands where no designation can be read ("Ex. Two")."""
+    out = set()
+    for _, _, items in exhibit_tokens(drop_quoting(citation)):
+        if items is None:
+            out.add("?")
+        else:
+            out.update(re.sub(r"[-–—.\s]", "", i).lower() for i in items)
+    return frozenset(out)
 
 
 def docket_norm(d):
@@ -790,11 +953,15 @@ def filed_keys(citation):
     the same first parenthetical; none when it is still more than one. (fifth review) A docket entry
     the note states must be the copy's: the same entries when both state them, and none taken when
     the note states one and the copy states none (the copy cannot be shown to be that entry). A
-    copy that states an entry the note does not is taken, as a copy with a fuller date is."""
-    words, refs, when, caption, dockets, entries = filed_ident(citation)
+    copy that states an entry the note does not is taken, as a copy with a fuller date is.
+    (sixth review) An exhibit is compared as an entry is. An entry or an exhibit that cannot be
+    read ("?"), in the note or in the copy, takes no copy and is taken by no note."""
+    words, refs, when, caption, dockets, entries, exhibits = filed_ident(citation)
+    if "?" in entries or "?" in exhibits:
+        return []
     hits = [k for k, v in DOC_FILED.items() if v[:2] == (words, refs) and _same_when(when, v[2])
             and (not caption or not v[3] or caption == v[3]) and (not dockets or not v[4] or dockets == v[4])
-            and (not entries or entries == v[5])]
+            and "?" not in v[5] and "?" not in v[6] and (not entries or entries == v[5]) and (not exhibits or exhibits == v[6])]
     if len(hits) > 1:
         hits = [k for k in hits if DOC_FILED[k][2] == when]
     return hits if len(hits) == 1 else []
@@ -1056,6 +1223,46 @@ def markers(s):
     return [fold_label(x) for x in MARKER.findall(s)]
 
 
+LIST_ITEM = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)")
+HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
+
+
+def rendered_refs(body):
+    """(sixth review) The footnote labels the body references, folded, in the order a reader sees
+    them and once for each use: Pandoc renders a note at every reference to it, so a label used
+    twice is two notes, and an Id. follows the note rendered just before it (checked with pandoc
+    -f gfm 3.14: 'Vale[^1] Moss[^2] Vale[^1] Id.[^i]' renders Vale, Moss, Vale, Id.). A marker no
+    reader sees is none: in a fenced or indented code block, a code span, an HTML comment, or
+    escaped ('\\[^2]'). A list item's indented paragraph is not code. Linear in the body's length."""
+    keep_lines = lambda m: "\n" * m.group(0).count("\n") + " "
+    t = CODE_FENCE.sub(keep_lines, body)
+    t = HTML_COMMENT.sub(keep_lines, t)
+    t = CODE_SPAN.sub(keep_lines, t)
+    out, blank, code, in_list = [], True, False, False
+    for line in t.split("\n"):
+        if not line.strip():
+            blank = True
+            continue
+        exp = line.expandtabs(4)
+        indent = len(exp) - len(exp.lstrip(" "))
+        if indent >= 4 and (code or (blank and not in_list)):
+            code, blank = True, False
+            continue
+        code = False
+        if LIST_ITEM.match(exp):
+            in_list = True
+        elif indent == 0 and blank:
+            in_list = False
+        blank = False
+        for m in MARKER.finditer(line):
+            j = m.start()
+            while j > 0 and line[j - 1] == "\\":
+                j -= 1
+            if (m.start() - j) % 2 == 0:
+                out.append(fold_label(m.group(1)))
+    return out
+
+
 def drop_quoting(s):
     """s with each "(quoting ...)" and "(citing ...)" parenthetical, nested parentheses and all,
     blanked to spaces of its length (fourth review: an address there had been the note's own
@@ -1089,8 +1296,8 @@ def parse_memo(text, by_url=None, info=None):
     text, dests = delink(text)
     P = plain
 
-    def urls_in(s, links=True, own_parts=False):
-        """The addresses in a delinked string, in order: each bare address, and (links) each http
+    def urls_in(s, links=True, own_parts=False, bare=True):
+        """The addresses in a delinked string, in order: each bare address (unless not bare), and (links) each http
         or https link destination at its mark, except a link inside a quotation; with own_parts,
         only an address (bare or a link's) in a part of s that may take its source from one
         (link_gives: no cite of its own, not a filed paper). Second review of the merge: a bare
@@ -1108,6 +1315,8 @@ def parse_memo(text, by_url=None, info=None):
                 if i >= len(dests) or not links:
                     continue
                 d = dests[i]
+            elif not bare:
+                continue
             else:
                 d = m.group(0)
             if spans is not None and not any(a <= m.start() < b and link_gives(s[a:b], d) for a, b in spans):
@@ -1116,7 +1325,7 @@ def parse_memo(text, by_url=None, info=None):
                 out.append(d)
         return out
 
-    def addrs(part, links=True, gives=False):
+    def addrs(part, links=True, gives=False, bare=True):
         """The one rule for which addresses in a note part belong to which authority (fifth review:
         the fetch path had given the primary case an address inside its "(quoting ...)", which the
         held-copy path already refused). The part's own authority owns the addresses outside quoted
@@ -1124,7 +1333,7 @@ def parse_memo(text, by_url=None, info=None):
         one belongs to that parenthetical's work (paren_scopes), never to the part's. With gives,
         only an address in a part that may take its source from one (link_gives). Read by the
         held-copy path (part_addrs, the note's own addresses) and the fetch path (urls_for)."""
-        return urls_in(drop_quoting(part), links, own_parts=gives)
+        return urls_in(drop_quoting(part), links, own_parts=gives, bare=bare)
 
     def paren_scopes(part):
         """The words inside each top-level "(quoting ...)" or "(citing ...)" parenthetical of a part,
@@ -1212,21 +1421,31 @@ def parse_memo(text, by_url=None, info=None):
     # this order; a note not shown is read first, each alone, so that it can still be a supra
     # pointer's target, and it is nobody's antecedent. (Before, 'Id.' followed definition order, and
     # an unused definition between two notes became its antecedent.)
-    shown = []
-    for lab in MARKER.findall(CODE_SPAN.sub(" ", CODE_FENCE.sub(" ", "\n".join(body_lines)))):
-        lab = fold_label(lab)
-        if lab in notes and lab not in shown:
-            shown.append(lab)
-    unshown = set(order) - set(shown)
+    # (sixth review) Every rendered use counts (rendered_refs): an Id. follows the note rendered
+    # just before each of its uses ('antes'), not the note first referenced before it; a marker in
+    # an HTML comment, in code or escaped is no use. An Id. note used after notes of different
+    # sources stands for none of them. A set, not the growing list, says what is shown (the list's
+    # search had been quadratic in the number of notes).
+    refs = [lab for lab in rendered_refs("\n".join(body_lines)) if lab in notes]
+    shown = list(dict.fromkeys(refs))
+    shown_set = set(shown)
+    unshown = set(order) - shown_set
     order = [f for f in order if f in unshown] + shown
+    antes, before = {}, None
+    for lab in refs:
+        if before != lab:
+            antes.setdefault(lab, set()).add(before)
+        before = lab
     full, full_names = {}, {}
-    for m in CITE.finditer(P(text)):
+    # (sixth review, scaling) the memo's plain text once, not once per full cite
+    plain_text = P(text)
+    for m in CITE.finditer(plain_text):
         vr = (m.group(1), re.sub(r"[^a-z0-9]", "", m.group(2).lower()))
         full.setdefault(vr, set()).add(int(m.group(3)))
         # The case's name: the caption that stands right before the full cite ("Fern v. Pines, ",
         # "In re Lark, "), never the prose before it (second review of the merge: 'Unlike Rill,
         # Fern v. Pines, 411 F.3d 70' had taught "Rill" as a name of Fern).
-        lead_in = re.split(r"[;:\n]|\[\^[^\]]+\]", P(text)[max(0, m.start() - 200): m.start()])[-1]
+        lead_in = re.split(r"[;:\n]|\[\^[^\]]+\]", plain_text[max(0, m.start() - 200): m.start()])[-1]
         cap = CAPTION_END.search(re.sub(r"[*_]", "", lead_in))
         full_names.setdefault(vr + (int(m.group(3)),), set()).update(w.lower() for w in re.findall(r"[A-Za-z][A-Za-z'’\-]+", cap.group(1) if cap else ""))
 
@@ -1418,7 +1637,15 @@ def parse_memo(text, by_url=None, info=None):
         before any "(quoting" or "(citing": not to a case named only inside one, not to a case in
         another part, and not to either of two cases in one reporter in one part (the text does not
         say which the link follows). Keys in different reporters in one part are taken as parallel
-        cites of one case and share it."""
+        cites of one case and share it only when they stand side by side (parallel_run).
+        (sixth review) A part is read in segments cut where a history phrase begins ('aff'd',
+        'rev'd', 'cert. denied': HISTORY): the cites after the phrase are another decision's, and
+        an address belongs to its own segment's decision only. In a part with history, only a link
+        (an address on a label) is given, to the segment it stands in; a bare address there could be
+        either decision's and is given to none. Cites joined by words that are neither a parallel's
+        pin nor a history phrase ('on further review, 503 U.S. 70') share no address. Before, an
+        affirmance's linked page was given to the lower court's cite too, and its text checked as
+        the lower court's."""
         owned = {}
 
         def give(own, found):
@@ -1430,19 +1657,34 @@ def parse_memo(text, by_url=None, info=None):
                     if u not in owned.setdefault(k, []):
                         owned[k].append(u)
 
+        def side_by_side(text):
+            found = list(CITE.finditer(P(text)))
+            return len(parallel_run(P(text), found)) == len(found)
+
         for pi, part in enumerate(parts_of(s)):
-            seg = re.split(r"\((?:quoting|citing)\b", part, maxsplit=1, flags=re.I)[0]
-            own = keys_in(seg, None)
-            if not own and pi == 0:
-                if is_id(part):
-                    own = [previous] if previous else []
-                else:
-                    own = [k for k in (url_key(u, part) for u in addrs(part, gives=True)) if k] or by_name(seg)
-                own = list(dict.fromkeys(own))
-            # the part's own addresses to its own keys (addrs); an address inside a "(quoting ...)"
-            # or "(citing ...)" to the cite that parenthetical gives, by the same rule, never to the
-            # part's (fifth review)
-            give(own, addrs(part))
+            blank = drop_quoting(part)
+            depth, depths = 0, []
+            for ch in blank:
+                depths.append(depth)
+                depth = max(0, depth + {"(": 1, ")": -1}.get(ch, 0))
+            cuts = [m.start() for m in HISTORY.finditer(blank) if m.start() > 0 and not depths[m.start()]]
+            bounds = [0] + cuts + [len(part)]
+            history = len(bounds) > 2
+            for si in range(len(bounds) - 1):
+                seg_raw, seg = part[bounds[si]: bounds[si + 1]], blank[bounds[si]: bounds[si + 1]]
+                own = keys_in(seg, None)
+                if not own and pi == 0 and si == 0:
+                    if is_id(part):
+                        own = [previous] if previous else []
+                    else:
+                        own = [k for k in (url_key(u, part) for u in addrs(part, gives=True)) if k] or by_name(seg)
+                    own = list(dict.fromkeys(own))
+                if not side_by_side(seg):
+                    continue
+                # the part's own addresses to its own keys (addrs); an address inside a "(quoting
+                # ...)" or "(citing ...)" to the cite that parenthetical gives, by the same rule,
+                # never to the part's (fifth review)
+                give(own, addrs(seg_raw, bare=not history))
             for scope in paren_scopes(part):
                 give(keys_in(re.split(r"\((?:quoting|citing)\b", scope, maxsplit=1, flags=re.I)[0], None), addrs(scope))
         return owned
@@ -1493,19 +1735,33 @@ def parse_memo(text, by_url=None, info=None):
                 return bool(keys_in(part, None) or by_cite(part) or by_name(part))
         return False
 
-    previous, previous_unshown = None, False
+    def lead_of(raw):
+        """(lead, inner) of a note. What the note cites is outside every "(quoting ...)" and
+        "(citing ...)": a source named only inside one is a second place to look, and its page is
+        not this quotation's pin (on the second live memo "Id. at 192 (quoting Reno, 23 Op. O.L.C.
+        at 5)" was read as a cite to Reno, and so was the Id. after it: 18 quotations paired with
+        the wrong source). The lead is the note through the end of the part in which the first
+        such parenthetical stands, each parenthetical blanked to spaces (drop_quoting); inner is
+        what those parentheticals hold, then the note's later parts. (sixth review) Before, the
+        note was cut at the first "(citing", so a docket entry or an exhibit stated after it
+        ('..., (citing Moss v. Reed, ...), ECF No. 45') was never read and another entry's copy
+        was taken."""
+        m = re.search(r"\((?:quoting|citing)\b", raw, re.I)
+        if not m:
+            return raw, ""
+        end = next(b for a, b in part_spans(raw) if a <= m.start() < b)
+        head = drop_quoting(raw[:end])
+        held = "".join(raw[i] if head[i] != raw[i] else " " for i in range(m.start(), end)).strip()
+        return head, held + " " + raw[end:]
+
+    carry = {}  # a note -> the source an Id. after it stands for
     for fid in order:
         n = notes[fid]
-        if fid in unshown or previous_unshown:
-            # a note no reader sees has no antecedent and is none
-            previous = None
-        previous_unshown = fid in unshown
-        # What the note cites comes before any "(quoting ...)" or "(citing ...)". A source named
-        # only inside one is a second place to look, and its page is not this quotation's pin. On
-        # the second live memo "Id. at 192 (quoting Reno, 23 Op. O.L.C. at 5)" was read as a cite
-        # to Reno, and so was the Id. after it: 18 quotations paired with the wrong source.
-        lead = re.split(r"\((?:quoting|citing)\b", n["raw"], maxsplit=1, flags=re.I)[0]
-        inner = n["raw"][len(lead):]
+        # an Id. follows the note rendered just before it; a note no reader sees, or one used after
+        # notes of different kinds, has no antecedent (antes)
+        a = antes.get(fid, set())
+        previous = carry.get(next(iter(a))) if len(a) == 1 and None not in a else None
+        lead, inner = lead_of(n["raw"])
         keys = keys_in(lead, previous)
         # A source cited by volume, publication and page, in full or short form, wherever in the lead.
         keys = keys + [k for k in by_cite(lead) if k not in keys]
@@ -1544,12 +1800,9 @@ def parse_memo(text, by_url=None, info=None):
             n["urls"] = n["urls"] or list(lender.get("urls") or [])
             n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (lender.get("urlsFor") or {}).items() if k in keys}
         learn_names(n["raw"])
-        if keys:
-            previous = keys[0]
-        elif not is_id(lead):
-            # A note that cites something with no key (a memorandum by short name) ends the run:
-            # an Id. after it means that source, not the last one that had a reporter cite.
-            previous = None
+        # A note that cites something with no key (a memorandum by short name) ends the run: an
+        # Id. after it means that source, not the last one that had a reporter cite.
+        carry[fid] = keys[0] if keys else None
     # "Supra note 12, at 4" (the form a renumbered Id. note takes) points at note 12's source. The
     # loop above has resolved a supra to an earlier note; this one takes an infra, and a pointer to
     # a note that had no keys when the loop reached it. An Id. note that had none because the note
@@ -1557,36 +1810,69 @@ def parse_memo(text, by_url=None, info=None):
     # 'Id. at 43' after it).
     # An Id. inherits the note before it's own source, never one named only in its "(quoting ...)"
     # (second review of the merge: 'Brief ... (quoting Fern v. Pines, ...)' then 'Id. at 72' had
-    # been checked against Fern). The pass repeats until nothing changes, so a chain of pointers
-    # ('Infra note 3' to 'Infra note 4' to a case, and the Id. after the first) resolves.
-    for _ in range(len(order) + 1):
-        changed, prev, prev_unshown = False, None, False
-        for fid in order:
-            n = notes[fid]
-            if fid in unshown or prev_unshown:
-                prev = None
-            prev_unshown = fid in unshown
-            lead = re.split(r"\((?:quoting|citing)\b", n["raw"], maxsplit=1, flags=re.I)[0]
-            m = re.search(r"\b(?:supra|infra)\W+note\W+(\w+)", lead, re.I)
-            got = supra_keys(lead, m) if m and not n["own"] else []
-            if got:
-                n["own"] = list(got)
-                n["keys"] = list(dict.fromkeys(got + n["keys"]))
-                n["urls"] = n["urls"] or list(notes[fold_label(m.group(1))].get("urls") or [])
-                n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (notes[fold_label(m.group(1))].get("urlsFor") or {}).items() if k in got}
-                changed = True
-            elif not n["own"] and is_id(lead) and prev:
-                n["own"] = [prev[0]]
-                n["keys"] = list(dict.fromkeys([prev[0]] + n["keys"]))
-                n["urls"] = n["urls"] or list(prev[1].get("urls") or [])
-                n["urlsFor"] = n["urlsFor"] or {prev[0]: list((prev[1].get("urlsFor") or {}).get(prev[0]) or [])}
-                changed = True
-            if n["own"]:
-                prev = (n["own"][0], n)
-            elif not is_id(lead):
-                prev = None
-        if not changed:
-            break
+    # been checked against Fern). A chain of pointers ('Infra note 3' to 'Infra note 4' to a case,
+    # and the Id. after the first) resolves.
+    # (sixth review) One walk in dependency order: a note with no source of its own waits for the
+    # note its pointer names, or for the notes rendered before its Id.'s uses (antes), and each
+    # note is finished once. Before, the whole pass repeated until nothing changed, and a forward
+    # chain of N 'Infra note' pointers took N passes over every note (quadratic). An Id. whose uses
+    # follow notes of different sources stands for none; a cycle of pointers resolves to nothing.
+    POINTER = re.compile(r"\b(?:supra|infra)\W+note\W+(\w+)", re.I)
+
+    def deps_of(fid):
+        n = notes[fid]
+        if n["own"]:
+            return []
+        lead = lead_of(n["raw"])[0]
+        m = POINTER.search(lead)
+        if m:
+            t = fold_label(m.group(1))
+            return [t] if t in notes and t != fid else []
+        if is_id(lead):
+            return [a for a in antes.get(fid, ()) if a is not None]
+        return []
+
+    def finish(fid):
+        n = notes[fid]
+        if n["own"]:
+            return
+        lead = lead_of(n["raw"])[0]
+        m = POINTER.search(lead)
+        got = supra_keys(lead, m) if m else []
+        if got:
+            n["own"] = list(got)
+            n["keys"] = list(dict.fromkeys(got + n["keys"]))
+            n["urls"] = n["urls"] or list(notes[fold_label(m.group(1))].get("urls") or [])
+            n["urlsFor"] = n["urlsFor"] or {k: list(v) for k, v in (notes[fold_label(m.group(1))].get("urlsFor") or {}).items() if k in got}
+        elif is_id(lead):
+            a = antes.get(fid, set())
+            srcs = {(notes[x]["own"] or [None])[0] if x is not None else None for x in a}
+            if len(srcs) != 1 or None in srcs:
+                return
+            src = srcs.pop()
+            lender = notes[next(x for x in a if x is not None)]
+            n["own"] = [src]
+            n["keys"] = list(dict.fromkeys([src] + n["keys"]))
+            n["urls"] = n["urls"] or list(lender.get("urls") or [])
+            n["urlsFor"] = n["urlsFor"] or {src: list((lender.get("urlsFor") or {}).get(src) or [])}
+
+    state = {}  # a note -> 1 while its dependencies are walked, 2 once finished
+    for root in order:
+        stack = [root]
+        while stack:
+            fid = stack[-1]
+            if state.get(fid) == 2:
+                stack.pop()
+                continue
+            if fid not in state:
+                state[fid] = 1
+                pending = [d for d in deps_of(fid) if d not in state]
+                if pending:
+                    stack.extend(pending)
+                    continue
+            finish(fid)
+            state[fid] = 2
+            stack.pop()
 
     for n in notes.values():
         n["text"] = P(n["raw"])
