@@ -14,8 +14,13 @@ What a user will notice, in brief:
   sentence; Word export prints code blocks as written.
 - On a cite-check re-run an earlier finding is called resolved only on positive evidence that
   this run checked the same thing and found it right; otherwise it is listed as 'not rechecked'.
-  Findings saved by 1.6.44 or earlier carry no source words, so on the first re-run after
-  upgrading a misquotation that was corrected is listed as not rechecked, not resolved.
+  A misquotation the author corrected is dropped ('the quoted words are no longer in the draft')
+  by a whole-draft re-run that is given the draft and judges every quotation, even when the
+  finding was saved by 1.6.44 or earlier. Such an older finding records neither the source's
+  words nor the pin's identity, so it can never be called resolved: otherwise (a partial run, no
+  draft given, which is how the app runs the comparison today, or a pin complaint) it stays 'not
+  rechecked' on every re-run that carries it forward, and its line says it is not comparable and
+  should be checked by hand.
 
 Three changes Dan asked for on 2026-12-11 and 2026-12-12 (Find a Cite takes a book's search
 address when authors, title and year agree; the quotation check reads abbreviated filed-paper
@@ -35,7 +40,9 @@ Cite), and cfc4e22, ba8b0a0, c85fb49 and c108eb7 (memo links, recount, Word expo
 seventh review read those at c943a98 on 2026-12-12, and its findings led to commits 25042e0
 (quotation check), 79de860, f0c9c91, 87cb919 and ea043d9 (findings comparison, extraction and
 the cite-check export), abeac3a (Find a Cite), and b078861, a4a87b8, 65846dc, 5e86f39 and
-0468ddb (memo links, recount, Word export).
+0468ddb (memo links, recount, Word export). After it, 315c78c marks a quotation finding the
+findings comparison cannot resolve (one saved by 1.6.44 or earlier) as 'not comparable', and
+fe9998c drops a complaint about a quotation's words once those words are gone from the draft.
 Each section below describes the code as it now is. No eighth review has read it. No Codex skill
 changed; the companion Codex version stays **1.7.11**, and the Codex packages do not yet have
 these rules (among them the verify schema's `pinJudgment` and `pinFoundAt`,
@@ -475,10 +482,38 @@ what is true now, at the end of this entry. Not tested against a live run.
   finding, its source on `metadata.checked` (a file without that list resolves none; it had
   fallen back to `all`); support, the unit on `support.read` (the fallback 'pass ran, same scope,
   complete' is gone); a pin complaint, below; history and treatment as before. What a user sees:
-  a corrected misquotation is resolved only when the earlier finding carries `sourceText`, so
-  findings saved by 1.6.44 or earlier list it as not rechecked on the first re-run after
-  upgrading; a partial run resolves no pin complaint; a form complaint resolves only with
+  a corrected misquotation is resolved only when the earlier finding carries `sourceText`, so a
+  finding saved by 1.6.44 or earlier is never resolved by the correction: a whole-draft run given
+  the draft drops it once its words are gone (below), and otherwise it stays not rechecked on
+  every re-run that carries it forward (marked 'not comparable', below); a partial run resolves no pin complaint; a form complaint resolves only with
   `--draft`; a lead session whose `SKILL.md` does not pass `supraRefs` resolves no supra complaint.
+- **Not comparable (315c78c).** A quotation finding exported by 1.6.44 or earlier holds only its
+  kind, footnote, verdict, severity, the draft's words, the agent's description of the source and
+  a label; nothing in it says what the source says, so a corrected misquotation cannot be shown to
+  be that finding corrected, and a `pincite_off` finding has no source key, pin or hash. The rule
+  is not loosened for them. In the Markdown block, the 'Not rechecked' line of any quotation
+  finding without `sourceText` (for `pincite_off`, without source key, pin and quotation hash)
+  now ends 'not comparable' with the reason and asks for a check by hand (for a complaint about the
+  words, adding that a whole-draft re-run given the draft drops it once its words are gone), and
+  the count paragraph says how many such findings there are and that a re-run carrying them
+  forward lists them again. The `--json` output is unchanged.
+- **Dropped when the quoted words are gone (fe9998c).** A complaint about a quotation's words
+  (`mismatch`, `not_found_in_sources`) is dropped with `--draft` when the words it saved are no
+  longer in the draft, even with the source's citation still there: the author corrected the
+  quotation, and the thing complained of no longer exists (the rule below also wants the citation
+  gone, which a corrected quotation never satisfies). This applies to findings saved by 1.6.44 or
+  earlier as to new ones. The saved words are the resolve agent's echo of the quotation, not the
+  extractor's text, so: they must hold 20 letters and digits and two words of substance; an echo
+  cut short is probed whole; an echo elided with an ellipsis is dropped only when each part of 12
+  letters and digits or more is gone (with no such part, never). And the rule runs only on a
+  whole-draft run whose quotation pass judged every quotation (`coverage.quote.all`), which reports
+  the complaint again if it still stands, even if the echo was not the draft's exact words; a
+  partial run is excluded, since it would drop a complaint still standing at a note it did not
+  read. `pincite_off`, misattributed, syllabus_quote and superseded_source are not about the words
+  and keep the rule below. The finding's line under 'Dropped' says the quoted words as saved are
+  no longer in the draft and the source was not compared with them again; `--json` lists it in
+  `dropped_gone`, which the app does not carry. The app does not pass `--draft` today, so in the
+  app such a finding is still carried as 'not comparable'.
 - **Findings whose text is gone (7dffb5a, 72770d2, df2d9a2, f0c9c91).** `findings_diff.py` takes `--draft PATH`, the snapshot
   the current run checked. An earlier finding that would be 'Not rechecked', with no current item
   of its key, is listed under 'Dropped (text no longer in the draft)' (`dropped_gone` in `--json`,
@@ -497,7 +532,8 @@ what is true now, at the end of this entry. Not tested against a live run.
   compared without spaces,
   where any four consecutive words with two of substance, or a reporter citation or its short form
   ('123 F.3d at'), count as present. What must be gone: for a quotation, the quoted words and its
-  source's reporter citation, or, when the verify agent gave the source only as an address, the
+  source's reporter citation (for a complaint about the words on a whole-draft run, the words
+  alone suffice: above), or, when the verify agent gave the source only as an address, the
   source's ledger key as the draft cites it (`ledgerKey`, f0c9c91), if that is reporter-style; for
   a form finding, the find-string; for an existence, history,
   treatment or case-metadata item, the cite; for a secondary finding, the source key; for a supra
@@ -615,8 +651,8 @@ what is true now, at the end of this entry. Not tested against a live run.
 - `scripts/md_render.py` is new and ships beside `findings_diff.py` and `extract_cites.py`, which
   both import it. The extractor also lints a Markdown note's short forms as rendered, and counts
   body paragraphs whose typeface it did not read (`form_checks.unaligned_paras`).
-- `SKILL.md` and `DESIGN.md` state the changed rules (3b908f8, cb939c6, 87cb919).
-- Tests: `test_findings_diff.py` 205 checks to 498; `test_workflow_metadata_items.py` 84 to 150;
+- `SKILL.md` and `DESIGN.md` state the changed rules (3b908f8, cb939c6, 87cb919, 315c78c, fe9998c).
+- Tests: `test_findings_diff.py` 205 checks to 556; `test_workflow_metadata_items.py` 84 to 150;
   `test_extract_cites.py` now has 96 (its supra table: 24 of 24 ordinary references read right),
   `test_workflow_args.py` 54 and `test_workflow_partial.py` 41; and two new programs,
   `test_md_render.py` (44 checks, against Pandoc's output for its fixtures) and
@@ -816,7 +852,7 @@ written; where a sentence below and the code differ, the code at 1.6.45 is as st
     kinds': nor between two that both give a pin, or a hash, that differ.
   - 'Every earlier item in exactly one place (shown by a current item, matched by its legacy key,
     resolved, or not rechecked)': with `--draft`, also dropped.
-  - `test_findings_diff.py` has 498 checks, not 205.
+  - `test_findings_diff.py` has 556 checks, not 205.
 - The findings comparison (1.6.38):
   - Coverage records `all` 'when the pass covered the whole draft and everything it was given
     reached a verdict', and 'A complete whole-draft run resolves as before': `all` alone now
