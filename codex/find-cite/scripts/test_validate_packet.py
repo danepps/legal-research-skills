@@ -3,6 +3,11 @@
 
 from copy import deepcopy
 from datetime import date
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 
 from validate_packet import validate
 
@@ -59,6 +64,25 @@ def main() -> int:
     future["authorities"][0]["verification"]["checked_on"] = "9999-01-01"
     assert any("non-future" in error for error in validate(future, True))
 
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        authority = packet["authorities"][0]
+        (work/"packet.json").write_text(json.dumps(packet))
+        evidence = {"A1": {"verified": {"kind": "other", "citationText": authority["citation"],
+                                        "textUrl": "https://archive.example/text", "recordUrl": "https://archive.example/record"}}}
+        command = [sys.executable, str(Path(__file__).with_name("validate_packet.py")), str(work/"packet.json"),
+                   "--require-ready", "--output", str(work/"final.json")]
+        legacy = command[:-1] + [str(work/"legacy.json")]
+        assert subprocess.run(legacy, capture_output=True).returncode == 0
+        old = json.loads((work/"legacy.json").read_text())["authorities"][0]
+        assert old["url"] == old["record_url"] == "" and old["link"]["reason"] == "none_returned"
+        (work/"link-evidence.json").write_text(json.dumps(evidence))
+        assert subprocess.run(command, capture_output=True).returncode == 0
+        delivered = json.loads((work/"final.json").read_text())["authorities"][0]
+        assert (delivered["url"], delivered["record_url"]) == ("https://archive.example/text", "https://archive.example/record")
+        evidence["A1"]["verified"]["citationText"] = "Another Tide (2005)"
+        (work/"link-evidence.json").write_text(json.dumps(evidence))
+        assert "differs" in subprocess.run(command, capture_output=True, text=True).stderr
     print("find-cite evidence-packet tests passed")
     return 0
 

@@ -16,8 +16,6 @@ from cache_recovery import source_state
 from prepare_source_bundle import build_bundle
 
 HERE = Path(__file__).resolve().parent
-SCRATCH = HERE.parents[2] / ".codex-memo" / "codex-local-tests"
-SCRATCH.mkdir(parents=True, exist_ok=True)
 CITE = "Mina Vale, Copper Lanterns and Silent Rivers, 12 Imaginary L. Rev. 41, 42 (2024)."
 QUOTE = "The copper lantern illuminates every silent river beneath the invented bridge."
 TEXT = "Imaginary Law Review\nVolume 12 (2024)\nCopper Lanterns and Silent Rivers\nMina Vale\n41\f" + QUOTE + "\n42\f"
@@ -40,7 +38,7 @@ def pdf_bytes(with_text=True):
 
 class LocalTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(tempfile.mkdtemp(dir=SCRATCH))
+        self.root = Path(tempfile.mkdtemp()).resolve()
         config = patch("source_options.default_file", return_value=self.root / "unused-setting")
         config.start(); self.addCleanup(config.stop)
         self.folder = self.root / "sOuRcEs"; self.folder.mkdir()

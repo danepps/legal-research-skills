@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -395,6 +396,19 @@ def main() -> int:
                     for line in memo_text.splitlines()
                     if (match := re.match(r"^#{1,6}\s+(.+?)\s*#*\s*$", line))
                 }
+
+    if manifest.get("link_check_version") == 1 and final_checks_required:
+        path = referenced_path(run_dir, artifacts.get("memo"))
+        if path is None or not path.is_file():
+            errors.append("memo link check requires the finished Markdown")
+        else:
+            try:
+                check = subprocess.run(["node", str(Path(__file__).with_name("memo_links.mjs")), "check", str(run_dir), str(path)],
+                                       text=True, capture_output=True)
+                if check.returncode:
+                    errors.append("memo link check: " + check.stderr.strip())
+            except OSError as exc:
+                errors.append(f"could not run memo link check: {exc}")
 
     if schema_version >= 2:
         if not isinstance(manifest.get("run_id"), str) or not manifest["run_id"].strip():

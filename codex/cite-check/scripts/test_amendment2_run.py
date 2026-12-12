@@ -10,14 +10,14 @@ from local_lookup import apply_lookup, build_lookup, disclosure_lines, validate_
 from local_sources import digest
 
 HERE=Path(__file__).resolve().parent
-ROOT=HERE.parents[2]
-SCRATCH=ROOT/'.codex-memo/amendment2-tests'; SCRATCH.mkdir(parents=True,exist_ok=True)
 CITE='Mina Vale, Copper Lanterns and Silent Rivers, 12 Imaginary L. Rev. 41, 42 (2024).'
 QUOTE='The copper lantern illuminates every silent river beneath the invented bridge.'
 
 class RunTests(unittest.TestCase):
     def setUp(self):
-        self.root=Path(tempfile.mkdtemp(dir=SCRATCH));self.folder=self.root/'Sources';self.folder.mkdir()
+        self.root = Path(tempfile.mkdtemp()).resolve()
+        self.folder = self.root / 'Sources'
+        self.folder.mkdir()
         self.run=self.root/'run';self.run.mkdir()
         (self.folder/'copy.txt').write_text('Copper Lanterns and Silent Rivers\nMina Vale\nAccepted manuscript\n'+QUOTE+'\n1')
         self.sources=[dict(source_id='S1',source_type='article',canonical_citation=CITE)]

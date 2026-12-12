@@ -122,6 +122,7 @@ def main() -> int:
         artifacts["deliverables"] = args.memo_path
     manifest = {
         "schema_version": 6,
+        "link_check_version": 1,
         "run_id": str(uuid.uuid4()),
         "question": args.question,
         "mode": args.mode,

@@ -101,6 +101,9 @@ def main() -> int:
         }
         (run / "claim-ledger.jsonl").write_text(json.dumps(claim) + "\n", encoding="utf-8")
         (run / "source-ledger.jsonl").write_text(json.dumps(source) + "\n", encoding="utf-8")
+        link_cli = ["node", str(HERE / "memo_links.mjs")]
+        finished = subprocess.run([*link_cli, "finish", str(run), str(memo), str(memo)], capture_output=True, text=True, check=True)
+        memo.write_text(finished.stdout)
         manifest_path = run / "manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest["coverage_cells"] = ["issue-rule"]

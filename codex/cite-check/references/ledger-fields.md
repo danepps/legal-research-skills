@@ -231,7 +231,7 @@ are `quote_check_id`, `prepared_unit_id`, `unit_id`, `source_id`, and the unchan
 prepared `quote`. Match statuses are `verbatim`, `normalized`, `altered`,
 `not_found`, and `unavailable`. Retrieved checks retain `source_path` and
 `source_sha256`. Unavailable checks instead need `reason` and `unlock_path`.
-Every prepared quote maps to exactly one citation unit; sibling-source checks
+Each new receipt records pinJudgment as confirmed, elsewhere or not_judged, with pinFoundAt for elsewhere. The snapshot checks the assigned source, the copy’s pagination and the final verdict before exporting that judgment. A verifier reporting a pin in metadata records field "pin"; identify the quotation in evidence when a unit has several. A direct metadata comparison may record metadata_record.compared_fields with opened and exact_work_checked true. Every prepared quote maps to exactly one citation unit; sibling-source checks
 may share that unit but do not verify its assigned source.
 
 An `altered` match needs explicit `alteration_reviewed: true` after reviewing the

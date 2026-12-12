@@ -1,5 +1,13 @@
 # Codex plugin changes
 
+## 1.7.12 — 2026-12-12
+
+Companion rules for Claude plugin 1.6.45.
+
+- Cite Check compares findings by occurrence, records structured pin judgments and accepts a hash-checked draft for the dropped-text check. JSON distinguishes dropped items from findings awaiting another check.
+- Find a Cite selects Source and Record addresses from verification and search evidence. The delivered packet carries a reason when no address can be identified.
+- Research memos count links against the source ledger, preserve rendered links during finishing edits and carry a run-specific reference for repeat recounts. The GFM Word conversion preserves code and omits image hyperlinks. Quotation review remains a source-reading task.
+
 ## 1.7.11 — 2026-12-06
 
 `internal-proofread` merges repeated exact corrections across categories and

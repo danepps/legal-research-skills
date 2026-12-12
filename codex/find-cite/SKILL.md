@@ -85,10 +85,10 @@ Drop a candidate that fails support verification. If the best available authorit
 
 Before answering, create a small JSON evidence packet following [references/evidence-packet.md](references/evidence-packet.md). Keep it under `<project>/.codex-memo/runs/<run-id>/` or an allowed temporary directory. Publish only the requested answer unless the user asks for the packet. The validator checks recorded evidence fields; the lead must still open the source and assess its meaning, provenance, and pagination.
 
-Validate it with:
+Save the checking and search records in link-evidence.json beside the proposed packet. Run the offline evidence gate with Python and Node.js. Use its delivery file for the answer.
 
 ```bash
-python3 <skill-dir>/scripts/validate_packet.py <packet.json> --require-ready
+python3 <skill-dir>/scripts/validate_packet.py <packet.json> --evidence <link-evidence.json> --output <delivery.json> --require-ready
 ```
 
 Do not present the result as fully verified unless the validator reports `READY`. A `LIMITED` packet may still support a candid partial answer, but state the limitation prominently and do not imply square support.
@@ -100,7 +100,7 @@ Lead with the best authority. For each authority provide:
 1. a complete citation with pinpoint;
 2. a short parenthetical or a brief verified quotation;
 3. one phrase explaining fit, such as controlling case, canonical formulation, recent reaffirmation, leading article, or closest available authority;
-4. the verification basis and a direct source link.
+4. the verification basis and the delivery packet’s Source and optional Record addresses. For an empty Source address, give the recorded reason. Use only the delivery packet’s cleaned prose.
 
 When you searched cases with `across`, add one short line naming `across` and saying that the search preferred cases from more than one line of authority.
 

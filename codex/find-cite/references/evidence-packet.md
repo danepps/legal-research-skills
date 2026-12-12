@@ -1,6 +1,6 @@
 # Evidence packet
 
-Use one temporary JSON object per proposition. The validator is deliberately strict: each delivered authority must have a source link, pinpoint, supporting text, and explicit verification fields.
+Use one temporary JSON object per proposition. The validator is deliberately strict: each delivered authority needs a pinpoint, supporting text and explicit verification fields. The offline gate selects the Source address and optional Record address.
 
 ```json
 {
@@ -66,6 +66,14 @@ Use one temporary JSON object per proposition. The validator is deliberately str
   ]
 }
 ```
+
+## Search and verification records
+
+Keep a private link-evidence.json keyed by packet authority ID. Each entry has a verified object and an optional search object with the exact citation and url returned by search. In verified, record kind and the checked citation fields as written. For other sources use citationText. For cases use caseName, reporterCite and courtYear. For books use authors, title, edition and year. For articles and notes use authors, title, volume, journal, firstPage and year. Record textUrl, recordUrl, url and doi only where that verification supplied them. A local copy may have no web address.
+
+For example, a verified record can be {"kind":"other","citationText":"Harbor Rules (2020)","textUrl":"https://archive.example/rules"}. Its packet citation is Harbor Rules (2020). An optional quoteReceipt from the quotation checker binds quote_hash, status, match_excerpt and page to the supporting quotation. Only its checked starting page enters pinpoint.
+
+The gate emits authorities[].url, record_url and link (kind and reason). An empty address with a reason can accompany a verified local source. An older packet without separate address evidence also receives empty addresses and the reason none_returned. Keep raw evidence in the run. Render only the sanitized delivery file.
 
 ## Field rules
 

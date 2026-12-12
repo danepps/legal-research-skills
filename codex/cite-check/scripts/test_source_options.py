@@ -15,8 +15,6 @@ from source_options import (PROJECT_FILE, discover_folders, materialize, plan_so
 
 HERE = Path(__file__).resolve().parent
 ROOT = next(p for p in HERE.parents if (p / "run_tests.py").is_file())
-SCRATCH = ROOT / ".codex-memo" / "amendment1-tests"
-SCRATCH.mkdir(parents=True, exist_ok=True)
 LIBRARIES = [{"id": "personal", "name": "Personal Library", "status": "available"},
              {"id": "group:2", "name": "Copper Lantern Project", "status": "available"},
              {"id": "group:3", "name": "5A Amber Project", "status": "available"}]
@@ -24,7 +22,7 @@ LIBRARIES = [{"id": "personal", "name": "Personal Library", "status": "available
 
 class SourceOptionsTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(tempfile.mkdtemp(dir=SCRATCH))
+        self.root = Path(tempfile.mkdtemp()).resolve()
         self.draft = self.root / "draft.md"; self.draft.write_text("Synthetic draft.\n")
         home = patch.dict(os.environ, {"HOME": str(self.root / "home")})
         home.start(); self.addCleanup(home.stop)

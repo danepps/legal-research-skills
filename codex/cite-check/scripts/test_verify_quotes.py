@@ -339,6 +339,8 @@ def main() -> int:
         assert first["pincite_ok"] is True
         assert second["status"] == "verbatim" and second["page"] == 517
         assert second["pincite_ok"] is False
+        assert first["pinJudgment"] == "confirmed"
+        assert second["pinJudgment"] == "elsewhere" and second["pinFoundAt"] == "517"
     gap = "the statute is in-\n[*516]\neligible for protection here."
     result = status_of(gap, "the statute is ineligible for protection here")
     assert result["status"] == "normalized", result

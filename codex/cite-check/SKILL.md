@@ -242,10 +242,10 @@ Generate it after finalizing the ledgers, manifest counts and completion target.
 
 ```bash
 python3 <skill-dir>/scripts/findings_diff.py RUN_DIR/previous-findings.json RUN_DIR/findings.json \
-  --output RUN_DIR/findings-diff.md
+  --draft RUN_DIR/source-snapshot.EXT --output RUN_DIR/findings-diff.md
 ```
 
-Insert that exact block. Keys use source/content/verdict, never footnote numbers or run IDs. An absent finding in an incomplete or focused re-run is **not rechecked**, not automatically resolved. Keep duplicate occurrence locations. If no previous structured file is available, disclose that no reliable automated comparison was possible. The structured files remain hidden under the publication policy; publish only the report unless the user explicitly requests the JSON sidecar, and retain the hidden file for the next run.
+Use the actual snapshot extension. Insert that exact block. The comparison lists earlier items whose locating text is gone under Dropped. Its JSON keeps those items separate from not_rechecked. A changed pin needs a confirmed receipt for a quotation unique in both whole drafts. A sibling-source hit supplies no coverage. Keys use source/content/verdict, never footnote numbers or run IDs. An absent finding in an incomplete or focused re-run is **not rechecked**, not automatically resolved. Keep duplicate occurrence locations. If no previous structured file is available, disclose that no reliable automated comparison was possible. The structured files remain hidden under the publication policy; publish only the report unless the user explicitly requests the JSON sidecar, and retain the hidden file for the next run.
 
 Include the current `cache-recovery.md` coverage lines in the report, and explain remaining cached matches and stale cross-references. Never recommend obtaining a source without reconciling the cache and library records. New runs require the recovery artifact at readiness; legacy runs retain their previous contract.
 

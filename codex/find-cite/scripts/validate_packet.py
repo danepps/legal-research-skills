@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -50,7 +51,10 @@ def string_list(value: Any) -> bool:
 def valid_url(value: Any) -> bool:
     if not nonempty_string(value):
         return False
-    parsed = urlparse(value)
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return False
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
@@ -154,7 +158,12 @@ def validate(packet: dict[str, Any], require_ready: bool) -> list[str]:
                 errors.append(f"{prefix}.citation: duplicate citation")
             seen_citations.add(key)
 
-        if not valid_url(authority.get("url")):
+        record_url = authority.get("record_url")
+        if record_url and not valid_url(record_url):
+            errors.append(f"{prefix}.record_url: must be an http(s) record URL")
+        link = authority.get("link")
+        declined = isinstance(link, dict) and link.get("kind") == "none" and nonempty_string(link.get("reason"))
+        if not valid_url(authority.get("url")) and not (authority.get("url") == "" and declined):
             errors.append(f"{prefix}.url: must be an http(s) source URL")
 
         authority_limitations = authority.get("limitations", [])
@@ -238,11 +247,23 @@ def main() -> int:
         action="store_true",
         help="fail unless the packet declares and satisfies ready status",
     )
+    parser.add_argument("--evidence", type=Path, help="per-authority verification and search records (defaults to link-evidence.json beside packet)")
+    parser.add_argument("--output", type=Path, help="write the validated delivery packet to a new file")
     args = parser.parse_args()
 
     try:
         packet = load_packet(args.packet)
-    except ValueError as exc:
+        evidence = args.evidence or Path(args.packet).resolve().with_name("link-evidence.json")
+        records = json.loads(evidence.read_text(encoding="utf-8")) if args.evidence or evidence.exists() else {}
+        if not isinstance(records, dict):
+            raise ValueError("link evidence must be an object keyed by authority ID")
+        payload = {"packet": packet, "evidence": records}
+        result = subprocess.run(["node", str(Path(__file__).with_name("build_packet.mjs"))], input=json.dumps(payload),
+                                text=True, capture_output=True)
+        if result.returncode:
+            raise ValueError(result.stderr.strip() or "packet address selection failed")
+        packet = json.loads(result.stdout)
+    except (ValueError, OSError) as exc:
         print(f"INVALID\n- {exc}", file=sys.stderr)
         return 1
 
@@ -253,6 +274,14 @@ def main() -> int:
             print(f"- {error}", file=sys.stderr)
         return 1
 
+    if args.output:
+        try:
+            with args.output.open("x", encoding="utf-8") as out:
+                json.dump(packet, out, ensure_ascii=False, indent=2)
+                out.write("\n")
+        except OSError as exc:
+            print(f"INVALID\n- could not create delivery packet: {exc}", file=sys.stderr)
+            return 1
     count = len(packet["authorities"])
     label = "READY" if packet.get("status") == "ready" else "LIMITED"
     print(f"{label}: {count} verified authorit{'y' if count == 1 else 'ies'}")

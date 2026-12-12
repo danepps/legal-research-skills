@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 from findings_diff import snapshot, diff, render
+from findings_comparison import read_draft
 from extract_cites import note_key
 from verify_docx_ooxml import VERIFICATION_METHOD
 from prepare_run_options import resolved_selection
@@ -225,7 +226,8 @@ def validate_review(run, manifest, units, sources, verdicts, corpus, report, fin
                 errors.append("previous-findings.json missing or hash differs from manifest")
             else:
                 prior = load_json(previous, errors)
-                block = render(prior, expected, diff(prior, expected)).strip()
+                draft = read_draft(manifest.get("draft_path"), expected, prior)
+                block = render(prior, expected, diff(prior, expected, draft)).strip()
                 if block not in report.split("Needs your attention", 1)[0]:
                     errors.append("report.md must open with the current findings diff before Needs your attention")
     except (OSError, ValueError, KeyError, TypeError) as exc:

@@ -775,6 +775,20 @@ def word_diff(quote: str, source_window: str) -> dict[str, Any]:
     return result
 
 
+def pin_evidence(result: dict[str, Any]) -> dict[str, str]:
+    """Only judge a located quotation on usable printed pages."""
+    pin = parse_pincite(result.get("pincite"))
+    start = result.get("page")
+    end = result.get("page_end", start)
+    if (pin and start is not None and end is not None and not result.get("requires_judgment")
+            and result.get("status") in {"verbatim", "normalized", "altered"}):
+        if result.get("pincite_ok") is True and pin[0] <= start <= end <= pin[1]:
+            return {"pinJudgment": "confirmed"}
+        if result.get("pincite_ok") is False:
+            return {"pinJudgment": "elsewhere", "pinFoundAt": str(start) if start == end else f"{start}-{end}"}
+    return {"pinJudgment": "not_judged"}
+
+
 def check_quote(
     raw: str,
     views: dict[bool | str, tuple[str, list[int], list[tuple[int, int | None]]]],
@@ -783,7 +797,7 @@ def check_quote(
     item: dict[str, Any],
 ) -> dict[str, Any]:
     quote = str(item.get("quote", ""))
-    result: dict[str, Any] = {"quote": quote, "warnings": []}
+    result: dict[str, Any] = {"quote": quote, "warnings": [], "pinJudgment": "not_judged"}
     plain_quote = normalize(quote, fold=False)[0]
     folded_quote = normalize(quote, fold=True)[0]
     status: str | None = None
@@ -940,6 +954,7 @@ def check_quote(
             result["pincite_ok"] = any(low <= value <= high for value in range(page, page_end + 1))
             if marker == "form_feed":
                 result["warnings"].append("printed_page_depends_on_asserted_first_page")
+    result.update(pin_evidence(result))
     return result
 
 
@@ -1009,6 +1024,9 @@ def artifact_rows(
         ):
             if field in result:
                 row[field] = result[field]
+        # A receipt records the judgment at the quotation occurrence. The export also
+        # checks assigned-source identity, local-copy eligibility and the final verdict.
+        row.update(pin_evidence(result))
         rows.append(row)
     return rows
 
@@ -1139,6 +1157,15 @@ def main() -> int:
                 items,
                 results,
             )
+            from quotation_coverage import usable_pages
+            ledger = args.output.parent / "source-ledger.jsonl"
+            if ledger.is_file():
+                records = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
+                sources = {s["source_id"]: s for s in records}
+                for row in rows:
+                    if row["source_id"] not in sources or not usable_pages(sources[row["source_id"]]):
+                        row.update(pinJudgment="not_judged", pincite_ok=None)
+                        row.pop("pinFoundAt", None)
             write_jsonl(args.output, rows, args.append, args.replace)
             print(json.dumps({"output": str(args.output), "rows": len(rows)}))
         else:

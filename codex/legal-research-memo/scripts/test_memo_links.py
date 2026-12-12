@@ -1,0 +1,176 @@
+"""Exercise the finishing and recount entry points with an offline source ledger."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+
+HERE = Path(__file__).resolve().parent
+CITE = "Alder v. Quay, 411 F.3d 40 (2005)"
+URL = "https://archive.example/quay.pdf#page=5"
+
+
+DASH_ROWS = (
+    ("https://rules.example/bulletins/2020--17 now", "X now", "https://rules.example/bulletins/2020", "https://rules.example/bulletins/2020--17", True),
+    ("https://rules.example/v10--a1b2 now", "X now", "https://rules.example/v10", "https://rules.example/v10--a1b2", True),
+    ("https://rules.example/v10--draft now", "X--draft now", "https://rules.example/v10", "https://rules.example/v10--draft", True),
+    ("https://rules.example/bulletins/draft--final now", "X--final now", "https://rules.example/bulletins/draft", "https://rules.example/bulletins/draft--final", True),
+    ("https://court.example--only the dissent relied on it", "X--only the dissent relied on it", "https://court.example", "https://court.example--only", True),
+    ("https://court.example/brief--especially the dissent", "X--especially the dissent", "https://court.example/brief", "https://court.example/brief--especially", True),
+    ("https://court.example/brief-- the dissent", "X-- the dissent", "https://court.example/brief", "https://court.example/brief--", True),
+    ("https://court.example/brief--, the dissent", "X--, the dissent", "https://court.example/brief", "https://court.example/brief--", True),
+    ("https://court.example/brief--.", "X--.", "https://court.example/brief", "https://court.example/brief--", True),
+    ("https://xn--bcher-kva.example/brief now", "X now", None, "https://xn--bcher-kva.example/brief", True),
+    ("https://xn--bcher-kva.example--only the dissent", "X--only the dissent", "https://xn--bcher-kva.example", "https://xn--bcher-kva.example--only", True),
+    ("https://--harbor.example/x now", "X now", None, "https://--harbor.example/x", False),
+    ("https://court.example/brief---only the dissent", "X---only the dissent", "https://court.example/brief", "https://court.example/brief---only", True),
+    ("https://rules.example/2020---17 now", "X now", "https://rules.example/2020", "https://rules.example/2020---17", True),
+    ("https://court.example/brief--Especially the dissent", "X--Especially the dissent", "https://court.example/brief", "https://court.example/brief--Especially", True),
+    ("(https://rules.example/v10--draft) here", "(X--draft) here", "https://rules.example/v10", "https://rules.example/v10--draft", True),
+    ("(https://rules.example/v10--17) here", "(X) here", "https://rules.example/v10", "https://rules.example/v10--17", True),
+    ("www.court.example--only the dissent", "X--only the dissent", "http://www.court.example", "http://www.court.example--only", True),
+    ("www.rules.example/2020--17 now", "X now", "http://www.rules.example/2020", "http://www.rules.example/2020--17", True),
+    ("https://court.example/brief--élan of the dissent", "X--élan of the dissent", "https://court.example/brief", "https://court.example/brief--élan", True),
+    ("https://rules.example/2020--١٧ now", "X now", "https://rules.example/2020", "https://rules.example/2020--١٧", True),
+    ("https://rules.example/2020--17--only the dissent", "X--only the dissent", "https://rules.example/2020", "https://rules.example/2020--17", False),
+    ("https://rules.example/a--b/c now", "X now", "https://rules.example/a", "https://rules.example/a--b/c", True),
+    ("https://court.example/brief--only—the dissent", "X--only—the dissent", "https://court.example/brief", "https://court.example/brief--only", True),
+    ("https://court.example/brief.--only the dissent", "X.--only the dissent", "https://court.example/brief", "https://court.example/brief.--only", True),
+    # Sixth review: letters may hold an internal apostrophe, straight or curly (an apostrophe straight
+    # after the run is not internal; an address ending before '[^' is checked in (4.3) above).
+    ("https://agency.example/tide--don't rely on the dissent", "X--don't rely on the dissent", "https://agency.example/tide", "https://agency.example/tide--don't", True),
+    ("https://agency.example/tide--don’t rely on the dissent", "X--don’t rely on the dissent", "https://agency.example/tide", "https://agency.example/tide--don’t", True),
+    ("https://agency.example/tide--o'clock now", "X--o'clock now", "https://agency.example/tide", "https://agency.example/tide--o'clock", True),
+    ("https://agency.example/tide--don't.", "X--don't.", "https://agency.example/tide", "https://agency.example/tide--don't", True),
+    ("https://agency.example/tide--'quoted' now", "X' now", "https://agency.example/tide", "https://agency.example/tide--'quoted'", True),
+    ("https://agency.example/tide--isn't settled", "X--isn't settled", "https://agency.example/tide", "https://agency.example/tide--isn't", True),
+    ("https://agency.example/tide--won’t settle", "X--won’t settle", "https://agency.example/tide", "https://agency.example/tide--won’t", True),
+)
+# Sixth review, with Find a Cite: an address never holds '[^' (a footnote marker's start); it ends
+# before it, and the marker and the words after it stay. A '[' not followed by '^' is unchanged.
+# Each row: what follows 'See ', the text left when the address is not held, the address.
+MARK_ROWS = (
+    ("https://agency.example/rule[^1] for the text", "X[^1] for the text", "https://agency.example/rule"),
+    ("https://agency.example/rule/[^12] for the text", "X[^12] for the text", "https://agency.example/rule/"),
+    ("https://agency.example/rule[^note-3].", "X[^note-3].", "https://agency.example/rule"),
+    ("https://agency.example/a[1] here", "X here", "https://agency.example/a[1]"),
+)
+
+class MemoLinks(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.run = Path(self.tmp.name)
+        self.memo = self.run / "memo.md"
+        (self.run / "manifest.json").write_text(json.dumps({"run_id": "harbor"}))
+        self.ledger = self.run / "source-ledger.jsonl"
+        self.ledger.write_text(json.dumps({"id": "S", "citation": CITE, "location": URL}))
+
+    def cli(self, *args):
+        return subprocess.run(["node", str(HERE / "memo_links.mjs"), args[0], str(self.run), *map(str, args[1:])],
+                              capture_output=True, text=True)
+
+    def finish(self, text):
+        self.memo.write_text("# Harbor\n\n## Analysis\n\n"+text+"\n")
+        proc = self.cli("finish", self.memo, self.memo)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.memo.write_text(proc.stdout)
+        return proc.stdout
+
+    def counts(self, text):
+        ref = text.split("Link check reference: ")[-1].split(".")[0]
+        return json.loads((self.run/"link-checks"/(ref+".json")).read_text())["counts"]
+
+    def test_edit_and_recount(self):
+        original = self.finish(CITE + " governs.\n\nSee https://unheld.example/quay--don't rely on it.")
+        self.assertIn("--don't rely on it.", original)
+        self.assertEqual(self.counts(original)["sourcesLinked"], 1)
+        for i in (1, 2):
+            self.memo.write_text(self.memo.read_text().replace("governs.", f"governs. Added {i}.", 1)
+                                 + ("\n## Later section\n\n    Literal text.\n" if i == 1 else ""))
+            recount = self.cli("recount", self.memo, "--edited")
+            self.assertEqual(recount.returncode, 0, recount.stderr)
+            self.assertIn("\n    Literal text.", recount.stdout)
+            self.assertIn("Added 1.", recount.stdout)
+            self.memo.write_text(recount.stdout)
+            self.assertEqual(self.cli("check", self.memo).returncode, 0)
+        saved = self.memo.read_text()
+        self.memo.write_text(saved.replace("Link check reference:", "My own line.\n\nLink check reference:"))
+        self.assertNotEqual(self.cli("recount", self.memo, "--edited").returncode, 0)
+        self.assertIn("My own line.", self.memo.read_text())
+        self.memo.write_text(saved)
+        (self.run / "manifest.json").write_text('{"run_id":"another-run"}')
+        self.assertNotEqual(self.cli("recount", self.memo, "--edited").returncode, 0)
+
+    def test_fragment_and_visibility_guard(self):
+        before = self.run / "before.md"
+        text = "See [Alder v. Quay][q].\n\n[q]: "+URL+"\n"
+        before.write_text(text)
+        for proposed in (text.replace("page=5", "page=22"), text.replace("pdf#", "pdf/#"),
+                         text.replace("\n\n", "\n"), text.replace("[q]:", "    [q]:"),
+                         text.replace("[Alder v. Quay][q]", "\x60[Alder v. Quay][q]\x60")):
+            self.memo.write_text(proposed)
+            self.assertNotEqual(self.cli("finish", before, self.memo).returncode, 0)
+
+    def test_edit_preserves_anchor_words_and_ledger_owns_addresses(self):
+        before = self.run / "before.md"
+        text = f'<a href="{URL}">Alder</a> governs.\n'
+        before.write_text(text)
+        self.memo.write_text(text.replace("Alder", "Birch"))
+        self.assertNotEqual(self.cli("finish", before, self.memo).returncode, 0)
+        wrong = "https://draft.example/quay"
+        final = self.finish(f"[Alder v. Quay]({wrong}), 411 F.3d 40 (2005).")
+        self.assertEqual(self.counts(final)["sourcesLinked"], 0)
+        self.assertEqual(self.counts(final)["linksRemoved"], 1)
+
+    def test_book_year_must_belong_to_the_citation(self):
+        title = "Soundings at the Quay"
+        works = [{"citation": f"Mira Reed, *{title}* ({year})", "location": URL+str(year)} for year in (1992, 2003)]
+        self.ledger.write_text("\n".join(map(json.dumps,works)))
+        for tail in (" (reviewing harbor records from 1992).", " remained influential in 1992."):
+            final = self.finish(f"[*{title}*]({works[0]['location']})"+tail)
+            self.assertEqual(self.counts(final)["sourcesLinked"], 0)
+
+    def test_all_address_boundaries(self):
+        # The same 5.2t input table used by Find a Cite; compare the rendered body.
+        refs = [(r[0], r[1]) for r in DASH_ROWS + MARK_ROWS]
+        js = ("import {checkMemo} from " + json.dumps((HERE/"memo_link_check.mjs").as_uri()) +
+              ";import fs from 'node:fs';const rows=JSON.parse(fs.readFileSync(0));"
+              "console.log(JSON.stringify(rows.map(s=>checkMemo('See '+s,[],'run').memo.split('\\n\\n')[0])))")
+        proc = subprocess.run(["node", "--input-type=module", "-e", js], input=json.dumps([r[0] for r in refs]),
+                              capture_output=True, text=True, check=True)
+        removed = "[address removed: not from this run's sources]"
+        expected = ["See " + left.replace("X", removed).replace("][", chr(92) + "][") for _, left in refs]
+        self.assertEqual(json.loads(proc.stdout), expected)
+
+    def test_conflicting_year_and_caption(self):
+        for label, tail in (("Alder v. Quay", ", 411 F.3d 40 (2006), discussing 2005."),
+                            ("Alder v. Moss", ", 411 F.3d 40 (2005)."),
+                            ("Alder v. Quay", ", 419 F.3d at 83 (2005).")):
+            text = self.finish(f"[{label}]({URL}){tail}")
+            self.assertEqual(self.counts(text)["sourcesLinked"], 0)
+
+    @unittest.skipUnless(shutil.which("pandoc"), "Pandoc needed for Word export")
+    def test_word_links_and_nested_code(self):
+        word = self.run / "memo.docx"
+        text = self.finish(f"[Alder v. Quay][q], 411 F.3d 40 (2005).\n\n[q]: {URL}\n\n"
+                           f"> ~~~\n> [code]({URL})\n> ~~~\n\n- An item\n\n      [indented]({URL})\n\n"
+                           f'<a href="{URL}">anchor</a>\n\n![diagram]({URL})')
+        subprocess.run(["pandoc", "--from=gfm", "--lua-filter", str(HERE / "word_links.lua"), "-t", "docx", "-o", str(word)],
+                       input=text, text=True, capture_output=True, check=True)
+        with ZipFile(word) as archive:
+            root = ET.fromstring(archive.read("word/document.xml"))
+            rels = ET.fromstring(archive.read("word/_rels/document.xml.rels"))
+        ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        links = ["".join(node.itertext()) for node in root.iter(ns+"hyperlink")]
+        self.assertEqual(links, ["Alder v. Quay"])
+        self.assertIn(URL, [r.get("Target") for r in rels])
+        for words in ("[code]", "[indented]"):
+            self.assertIn(words, "".join(root.itertext()))
+
+
+if __name__ == "__main__":
+    unittest.main()
