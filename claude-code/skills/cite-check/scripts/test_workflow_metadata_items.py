@@ -520,6 +520,33 @@ with tempfile.TemporaryDirectory() as td:
     check(isinstance(occ, list) and sorted((o["footnote"], o["pin"]) for o in occ) == [(1, "105"), (2, "106"), (20, "804")]
           and all(o.get("source") and o.get("quoteHash") for o in occ),
           "14: coverage.metadata.occurrences lists every quotation the run extracted (%s)" % occ)
+    # a unit the run never resolved could be another occurrence of any quotation: no list at all
+    part = arbor("unresolved-unit", verdicts=JUDGED, only={1, 2})
+    check(part["coverage"]["metadata"].get("occurrences") is None,
+          "14: a unit left unresolved: occurrences is null, not a short list (%s)" % part["coverage"]["metadata"].get("occurrences"))
+
+    print("a local copy whose pages cannot be used judges no pin (fifth review)")
+    LQ = "The copper lantern illuminates every silent river beneath the invented bridge."
+    LCITE = "Mina Vale, Copper Lanterns and Silent Rivers, 12 Imaginary L. Rev. 41, 42 (2024)."
+    for eligible in (False, True):
+        hit = dict(origin="local", title="Copper Lanterns and Silent Rivers", cite=LCITE, au=["Mina Vale"], file="copy.txt", text="synthetic.txt", pages=1,
+                   versionNote="Accepted manuscript" if not eligible else "Published version",
+                   version={"pinciteEligible": eligible, "kind": "working_paper" if not eligible else "published", "pinciteReason": "Pincite not judged: manuscript." if not eligible else ""}, confirm=[])
+        largs = dict(skillsDir=os.path.dirname(os.path.dirname(HERE)), extractPath="synthetic-extract.json", draftName="synthetic", footnoteCount=1, unitCount=1,
+                     unitNotes=[[0, 1]], caseCites=[], supraProblems=[], formChecks={}, ledger=[], secondaryCites=[dict(key="s", kind="article", cite=LCITE)],
+                     deep=False, history=False, zotero=False, support=False, sourceHits={"s": hit}, sourceLookupPath="lookup.json", testQuote=LQ,
+                     testResolutions=[dict(id=0, footnote=1, quote=LQ, source=LCITE, ledgerKey="s", kind="article", pincite="42")])
+        lp = os.path.join(td, "local-%s.json" % eligible)
+        json.dump(largs, open(lp, "w"))
+        lr = subprocess.run([node, os.path.join(HERE, "workflow_quote_harness.mjs"), WORKFLOW, lp, "local-pin-confirmed"], capture_output=True, text=True)
+        if lr.returncode != 0:
+            print(lr.stderr[-2000:])
+            raise SystemExit("quote harness failed")
+        lver = json.loads(lr.stdout.splitlines()[-1])["findingsExport"]["coverage"]["metadata"].get("verified") or []
+        if eligible:
+            check([e.get("judgment") for e in lver] == ["confirmed"], "14: control: a published local copy, pin confirmed: one entry, confirmed (%s)" % lver)
+        else:
+            check(lver == [], "14: a manuscript local copy, the agent saying 'confirmed': no entry, the pin is not judged (%s)" % lver)
 
     print("quoted words of any length name the quotation (fifth review)")
     tied = lambda tag, line: [(i.get("footnote"), i.get("pin")) for i in vitems(arbor(tag, verdicts=JUDGED, lines=(line + " [source: https://journal.example/arbor]",)))]

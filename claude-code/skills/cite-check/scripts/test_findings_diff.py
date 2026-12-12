@@ -1328,6 +1328,20 @@ EXM = {"kind": "metadata", "pass": "existence", "sourceKey": "avery cole a synth
 d56x = run_cov([EXM], [dict(EXM, footnote=8)], {"partial": True, "footnotes": [8], "metadata": {"all": False, "checked": []}})
 check("5th/6: an existence-pass complaint is about the source, not a note: it is the same complaint at the source's first selected note (%s)" % cnt(d56x),
       len(d56x["still_open"]) == 1 and not d56x["new"])
+# the earlier complaint the rule keeps from a current one of its key at another note is never
+# resolved by that current run's per-item list: on a whole-draft run whose pass of the kind was
+# incomplete, the same complaint at another note may be it, so it is not rechecked
+QM6 = {"kind": "quote", "footnote": 5, "verdict": "mismatch", "quote": "the lamp is lit at the turning of the tide", "source": "Fern v. Gale, 12 U.S. 40", "label": "mismatch"}
+EX6 = {"kind": "existence", "footnote": 5, "cite": "12 U.S. 40", "verdict": "not_found", "label": "12 U.S. 40 not found"}
+CM6 = {"kind": "case-metadata", "footnote": 5, "field": "year", "cite": "12 U.S. 40", "draft": "1990", "label": "year"}
+for name, item, cov6 in (
+        ("a quotation", QM6, {"quote": {"all": False, "checked": [{"quote": fd.norm(QM6["quote"])[:160], "source": fd.norm(QM6["source"])[:80]}]}}),
+        ("an existence item", EX6, {"existence": {"all": False, "checked": ["12 U.S. 40"]}}),
+        ("a case-metadata item", CM6, {"case-metadata": {"all": False, "checked": [{"cite": "12 U.S. 40", "year": "1990"}]}}),
+        ("a quotation, the incomplete list without it", QM6, {"quote": {"all": False, "checked": []}})):
+    d6b = run_cov([item], [dict(item, footnote=6)], dict({"partial": False}, **cov6))
+    check("5th/6: %s at note 5 and the same complaint at note 6, an incomplete whole-draft pass: not rechecked, never resolved (%s)" % (name, cnt(d6b)),
+          len(d6b["not_rechecked"]) == 1 and len(d6b["new"]) == 1 and not d6b["resolved"])
 
 # the ordinary rerun: the author corrected the pin from 804 to 106 and the run confirmed 106
 P804 = dict(PINM, pin="804", quoteHash=HF, footnote=2, label="The ferry quotation is not at 804. [source: x]")

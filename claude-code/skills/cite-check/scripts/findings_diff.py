@@ -44,19 +44,25 @@ opens with its source key in brackets) is rechecked only when that list holds it
 whole-draft run as on a partial one; a file without the list (written before it) falls back to
 `all`. A verify-pass metadata finding (a pin, a parenthetical) is about one place the source is
 cited: it is rechecked only when `metadata.verified` holds that quotation, {source, footnote,
-pin, quoteHash}: the same quotation (its words hashed) at that footnote, whose pin a verify agent
-affirmatively judged this run (a local or Zotero sweep match judges no pin and is never there).
+pin, quoteHash, judgment}: the same quotation (its words hashed) at that footnote, whose pin a
+verify agent judged RIGHT this run (fifth review: judgment 'confirmed', from the verify schema's
+structured pinJudgment; 'elsewhere' is a pin judged wrong, and an entry without a judgment shows
+nothing; a local or Zotero sweep match judges no pin and is never there). A complaint about the
+pin itself is also resolved when the same (source, quoteHash), once at its footnote in each file,
+now cites another pin that was confirmed: the pin was corrected (fifth review, 804 to 106).
 A finding with no footnote, source key, pin or quoteHash is never rechecked; a file without the
 list resolves no verify-pass finding (second and third reviews of the merge). A pincite_off
 quotation finding is the same kind of complaint and follows the same rule, never the quotation
 coverage (fourth review): the workflow gives it the quotation's sourceKey, pin and quoteHash, and
 one without them is never resolved. Pins are compared with their punctuation (pin_id: spaces out,
-every dash '-'), so '105, 107' is not '105–107'. The footnote number may differ only when the
-triple (source, pin, quoteHash) stands at exactly one footnote in the earlier file (its items and
-its coverage.metadata.verified) and at exactly one in the current file (items, items to confirm
-and verified entries), both files give the verified list, and the current run read the whole
-draft (fourth review: an inserted footnote had left a complaint whose quotation was judged again
-not rechecked); otherwise it declines, and no renumbering is inferred. On a partial
+every dash '-'), so '105, 107' is not '105–107'. Whether an earlier and a current complaint at
+different footnote numbers may be one is decided by may_cross alone, for every pairing path and
+for the resolution above (fifth review): never on a partial current run; for a pin complaint, only
+when the triple (source, pin, quoteHash) stands at exactly one footnote of each DRAFT, judged
+there by each run (Moves: both files' coverage.metadata.occurrences and verified lists, both runs
+whole; fourth review had counted the verified list, which holds only what was judged); for any
+other kind, only when the current run's pass of that kind covered the whole draft. Pin
+complaints of the two kinds about one triple are one complaint. On a partial
 pass, a finding whose footnote the run did not read is not rechecked, whatever the kind's list
 says; no renumbering is inferred, so that is its own footnote number. An item with no footnote is
 judged by its kind's list alone. A current file without `coverage` (every
@@ -86,7 +92,8 @@ even when its key was there before (fourth review). An earlier item left unpaire
 current item of the key that could be it is unpaired too is not rechecked, unless both name
 their field and the fields differ or their pins differ; otherwise it is resolved if it was
 checked again and not rechecked if not. Every other kind's key is the complaint itself, so its
-items pair at their place and then in file order. No renumbering is inferred (third review): a
+items pair at their place and then in file order, at another footnote only as may_cross allows
+(an earlier item kept from a current one of its key that way is not rechecked). No renumbering is inferred (third review): a
 draft that repeats a complaint at several notes need not repeat it in either report, so a
 finding is judged at its own footnote number; a pair at two footnotes is listed as moved, and
 that is all. A file that holds the same item twice (every field alike but `key`) counts it once;
@@ -121,8 +128,11 @@ Findings whose text is gone (2026-12-11). With `--draft PATH` (the snapshot the 
 checked: .docx, or a .md/.txt draft), an earlier finding that would be listed as not rechecked is
 instead dropped, listed under `dropped_gone`, when the text it was about is positively gone from
 that draft. Without `--draft` the output is exactly as before (no new key, no new line). Gone
-means every locating text the finding carries is absent from the draft (its w:t text, tracked
-deletions and field codes included, footnotes and endnotes too), compared with the same
+means every locating text the finding carries is absent from the draft as a reader sees it
+(fifth review): the w:t text of runs not hidden, field results but not field instructions, with
+tracked deletions still counted as present (not yet accepted), footnotes and endnotes too; a
+Markdown draft as rendered (link words without the address, no reference definitions, HTML tags
+or comments, footnote markers); compared with the same
 normalising as `norm` (lower case, letters and digits only, accents folded) and with the spaces
 taken out, so a word split differently still counts as present. A locating text is present when
 the whole of it, any four consecutive words of it with two of substance, any reporter-style
