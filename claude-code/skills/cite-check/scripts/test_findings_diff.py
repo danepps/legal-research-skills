@@ -709,5 +709,270 @@ check("11: a fieldless confirmation with the finding's own words at its place sh
 _, _, d11b = run_files([C11], [dict(C11, kind="metadata-confirm", label="Could not see the back matter.")], P9)
 check("11: one in other words stands for nothing: the finding is not rechecked", not d11b["still_open"] and len(d11b["not_rechecked"]) == 1)
 
+print("an earlier finding whose text is gone from the draft is dropped (2026-12-11)")
+import zipfile  # noqa: E402
+
+DRAFT1 = """Body text opens here.[^1] The court said "the limitations period does not begin to run until the plaintiff discovers the injury."[^2] Courts have uniformly rejected the discovery rule in admiralty cases.[^3] Another sentence closes it.[^4] A last one.[^5]
+
+[^1]: See Knowlton v. Moore, 178 U.S. 41, 45 (1900).
+[^2]: Smith v. Jones, 123 F.3d 456, 460 (9th Cir. 1997).
+[^3]: Avery Cole, A Synthetic Title, 12 Example L. Rev. 100 (1990); Robin Hart, Another Title, 34 Other L.J. 7 (1991) (passim).
+[^4]: Ferris v. Tanager, 903 U.S. 95 (2001).
+[^5]: Tanager, supra note 2.
+"""
+KN = {"kind": "form", "footnote": 1, "find": "See Knowlton v. Moore, 178 U.S. 41", "problem": "signal not italic", "label": "signal not italic"}
+QS = {"kind": "quote", "footnote": 2, "quote": "the limitations period does not begin to run until the plaintiff discovers the injury",
+      "source": "Smith v. Jones, 123 F.3d 456 (9th Cir. 1997)", "verdict": "mismatch", "label": "mismatch"}
+EF = {"kind": "existence", "cite": "903 U.S. 95", "label": "unconfirmed: 903 U.S. 95"}
+MC = {"kind": "metadata", "pass": "existence", "sourceKey": "12 example l rev 100", "footnote": 3, "field": "year",
+      "find": "Avery Cole, A Synthetic Title, 12 Example L. Rev. 100", "label": "[12 example l rev 100] Year should be 1991."}
+SU = {"kind": "support", "footnote": 3, "verdict": "not_supported", "source": "Robin Hart, Another Title, 34 Other L.J. 7",
+      "claim": "Courts have uniformly rejected the discovery rule in admiralty cases.", "label": "not supported"}
+GEN = {"kind": "form", "footnote": 4, "find": "Id. at 5", "problem": "Id. after a string cite", "label": "Id."}
+SP = {"kind": "supra", "footnote": 4, "claims": "Tanager", "supraNote": 2, "label": "supra"}
+PARTIAL_D = {"partial": True, "footnotes": [9], "form": {"all": False}, "supra": {"all": False}, "existence": {"all": False, "checked": []},
+             "quote": {"all": False, "checked": []}, "metadata": {"all": False, "checked": []}, "secondary": {"all": False, "checked": []}}
+sha = lambda b: hashlib.sha256(b).hexdigest()
+
+
+def drop_files(prev_items, cur_items, draft, coverage=PARTIAL_D, name="draft.md", cur_sha=None, prev_sha="0" * 64, support=None):
+    """Write the two findings files and the draft (text or bytes); give the current file the draft's
+    own SHA-256 unless told otherwise (cur_sha "" leaves it out)."""
+    dp = os.path.join(tmp, name)
+    data = draft.encode("utf-8") if isinstance(draft, str) else draft
+    with open(dp, "wb") as f:
+        f.write(data)
+    pp, cp = os.path.join(tmp, "prev_d.json"), os.path.join(tmp, "cur_d.json")
+    pobj = {"date": "2026-12-01", "items": prev_items}
+    if prev_sha:
+        pobj["snapshotSha256"] = prev_sha
+    json.dump(pobj, open(pp, "w"))
+    cobj = {"date": "2026-12-11", "items": cur_items, "coverage": coverage}
+    if support is not None:
+        cobj["support"] = support
+    if cur_sha != "":
+        cobj["snapshotSha256"] = sha(data) if cur_sha is None else cur_sha
+    json.dump(cobj, open(cp, "w"))
+    return pp, cp, dp
+
+
+def drop_run(prev_items, cur_items, draft, **kw):
+    pp, cp, dp = drop_files(prev_items, cur_items, draft, **kw)
+    pm_, p_ = fd.load(pp)
+    conf = {}
+    cm_, c_ = fd.load(cp, conf)
+    return pm_, cm_, fd.diff(p_, c_, pm_, cm_, conf, draft=fd.read_draft(dp, cm_, pm_))
+
+
+kinds_of = lambda xs: sorted(i["kind"] for i in xs)
+ALL7 = [KN, QS, EF, MC, SU, GEN, SP]
+_, _, d0 = drop_run(ALL7, [], DRAFT1)
+check("gone: nothing is dropped from an unchanged text, every finding stays not rechecked (%s)" % d0.get("drop_check"),
+      d0["dropped_gone"] == [] and len(d0["not_rechecked"]) == 7)
+
+# 1. a deleted citation: footnote 1 loses the Knowlton cite; footnote 4's cite (and the supra) go too
+DEL_CITE = DRAFT1.replace("See Knowlton v. Moore, 178 U.S. 41, 45 (1900).", "See generally the record below.").replace(
+    "Ferris v. Tanager, 903 U.S. 95 (2001).", "Some later commentary agrees.")
+_, _, d1 = drop_run(ALL7, [], DEL_CITE)
+check("gone: a deleted citation is dropped, form and existence findings alike (%s)" % kinds_of(d1["dropped_gone"]),
+      kinds_of(d1["dropped_gone"]) == ["existence", "form"] and KN["find"] in [i.get("find") for i in d1["dropped_gone"]])
+check("gone: a dropped finding is not also not rechecked; the rest stay not rechecked",
+      kinds_of(d1["not_rechecked"]) == ["form", "metadata", "quote", "support", "supra"] and not d1["resolved"])
+# 2. a deleted footnote: footnote 2 (the quotation's cite) is removed with the quotation itself
+DEL_NOTE = DRAFT1.replace(' The court said "the limitations period does not begin to run until the plaintiff discovers the injury."[^2]', "").replace(
+    "[^2]: Smith v. Jones, 123 F.3d 456, 460 (9th Cir. 1997).\n", "")
+_, _, d2 = drop_run(ALL7, [], DEL_NOTE)
+check("gone: a deleted footnote with its quotation: the quotation finding is dropped (%s)" % kinds_of(d2["dropped_gone"]),
+      kinds_of(d2["dropped_gone"]) == ["quote"])
+DEL_NOTE4 = DRAFT1.replace(" Another sentence closes it.[^4]", "").replace("[^4]: Ferris v. Tanager, 903 U.S. 95 (2001).\n", "")
+_, _, d2b = drop_run(ALL7, [], DEL_NOTE4)
+check("gone: a deleted footnote holding a citation: its existence finding is dropped (%s)" % kinds_of(d2b["dropped_gone"]),
+      kinds_of(d2b["dropped_gone"]) == ["existence"])
+# 3. the sentence reworded, the citation still there: not dropped
+REWORD = DRAFT1.replace("the limitations period does not begin to run until the plaintiff discovers the injury", "limitations start on discovery")
+_, _, d3 = drop_run(ALL7, [], REWORD)
+check("not gone: the quotation reworded but its citation still in the draft: not dropped (%s)" % kinds_of(d3["dropped_gone"]),
+      d3["dropped_gone"] == [] and QS["quote"] in [i.get("quote") for i in d3["not_rechecked"]])
+REWORD_SHORT = DRAFT1.replace("Smith v. Jones, 123 F.3d 456, 460 (9th Cir. 1997).", "Smith, 123 F.3d at 460.").replace(
+    "the limitations period does not begin to run until the plaintiff discovers the injury", "limitations start on discovery")
+_, _, d3s = drop_run(ALL7, [], REWORD_SHORT)
+check("not gone: the quotation reworded and only a short form of its citation left: not dropped", d3s["dropped_gone"] == [])
+REWORD_PART = DRAFT1.replace("Smith v. Jones, 123 F.3d 456, 460 (9th Cir. 1997).", "Something else entirely.").replace(
+    "does not begin to run until the plaintiff", "does not start until the plaintiff")
+_, _, d3p = drop_run(ALL7, [], REWORD_PART)
+check("not gone: the citation removed but most of the quoted words still in the draft: not dropped", d3p["dropped_gone"] == [])
+CLAIM_GONE = DRAFT1.replace("Courts have uniformly rejected the discovery rule in admiralty cases.", "The point is contested.")
+_, _, d3c = drop_run(ALL7, [], CLAIM_GONE)
+check("not gone: a support finding whose sentence was rewritten but whose source is still cited: not dropped", d3c["dropped_gone"] == [])
+SUP_GONE = CLAIM_GONE.replace("; Robin Hart, Another Title, 34 Other L.J. 7 (1991) (passim)", "")
+_, _, d3d = drop_run(ALL7, [], SUP_GONE)
+check("gone: a support finding whose sentence and source are both gone: dropped (%s)" % kinds_of(d3d["dropped_gone"]),
+      kinds_of(d3d["dropped_gone"]) == ["support"])
+# 4. the citation moved to another footnote: not dropped
+MOVED = DRAFT1.replace("See Knowlton v. Moore, 178 U.S. 41, 45 (1900).", "See generally the record below.").replace(
+    "Ferris v. Tanager, 903 U.S. 95 (2001).", "Ferris v. Tanager, 903 U.S. 95 (2001); see Knowlton v. Moore, 178 U.S. 41, 45 (1900).")
+_, _, d4 = drop_run(ALL7, [], MOVED)
+check("not gone: a citation moved to another footnote is not dropped (%s)" % kinds_of(d4["dropped_gone"]), d4["dropped_gone"] == [])
+MOVED_REWORD = MOVED.replace("see Knowlton v. Moore, 178 U.S. 41, 45 (1900)", "Knowlton, 178 U.S. at 45")
+_, _, d4b = drop_run(ALL7, [], MOVED_REWORD)
+check("not gone: moved and shortened to a short form ('Knowlton, 178 U.S. at 45'): not dropped", d4b["dropped_gone"] == [])
+# metadata: the source is what must be gone
+META_GONE = DRAFT1.replace("Avery Cole, A Synthetic Title, 12 Example L. Rev. 100 (1990); ", "")
+_, _, d4m = drop_run(ALL7, [], META_GONE)
+check("gone: a metadata finding whose source is no longer cited is dropped (%s)" % kinds_of(d4m["dropped_gone"]),
+      kinds_of(d4m["dropped_gone"]) == ["metadata"])
+META_SHORT = META_GONE.replace("Ferris v. Tanager, 903 U.S. 95 (2001).", "Ferris v. Tanager, 903 U.S. 95 (2001); Cole, supra note 3, at 12 Example L. Rev. at 104.")
+_, _, d4n = drop_run(ALL7, [], META_SHORT)
+check("not gone: the source's full cite deleted but a short form of it left: the metadata finding is not dropped", d4n["dropped_gone"] == [])
+VER_GONE = {"kind": "metadata", "pass": "verify", "sourceKey": "12 example l rev 100", "footnote": 3, "pin": "205", "quoteHash": "aaaa",
+            "find": "Cole, Synthetic Title at 205", "label": "Pin 205 is past the end."}
+_, _, d4v = drop_run([VER_GONE], [], DRAFT1)
+check("not gone: a verify-pass metadata finding whose find-string is gone but whose source is still cited: not dropped", d4v["dropped_gone"] == [])
+LEG_META = {"kind": "metadata", "label": "The draft gives volume 12; the record shows volume 13 and first page 101."}
+ODD = {"kind": "some-new-kind", "label": "[knowlton v moore 178 us 41] Knowlton v. Moore was misread entirely by this draft"}
+_, _, d4l = drop_run([LEG_META, ODD], [], DEL_CITE)
+check("refuse: a legacy metadata finding with no source and a kind the rule does not know are never dropped", d4l["dropped_gone"] == [] and len(d4l["not_rechecked"]) == 2)
+QBOOK = dict(QS, source="Robin Hart, The Book of Tides (2d ed. 1990)", quote="nothing in the tides ever repeats the same way twice over")
+_, _, d4q = drop_run([QBOOK], [], DRAFT1)
+check("refuse: a quotation finding whose source gives no reporter citation to look for is not dropped", d4q["dropped_gone"] == [])
+# the supra finding
+_, _, d4s = drop_run([SP], [], DRAFT1)
+check("not gone: a supra finding whose 'Tanager, supra note 2' is still there: not dropped", d4s["dropped_gone"] == [])
+_, _, d4t = drop_run([SP], [], DRAFT1.replace(" A last one.[^5]", "").replace("[^5]: Tanager, supra note 2.\n", ""))
+check("gone: a supra finding whose 'Tanager, supra note 2' is gone: dropped", len(d4t["dropped_gone"]) == 1)
+# 5. short or generic locating text
+SHORTS = [GEN, dict(KN, find="See id."), dict(KN, find="supra note 4"), dict(EF, cite=""), dict(KN, find=""),
+          dict(KN, find="Roe v. Wade"), dict(KN, find="Id., supra note 1234"), dict(SP, claims="See also")]
+_, _, d5 = drop_run(SHORTS, [], DEL_CITE)
+check("refuse: short or generic locating text ('Id. at 5', 'See id.', 'supra note 4', empty, 'Roe v. Wade', 'Id., supra note 1234', 'See also, supra') drops nothing (%s)"
+      % [i.get("find") or i.get("claims") for i in d5.get("dropped_gone", [])], d5["dropped_gone"] == [] and len(d5["not_rechecked"]) == len(SHORTS))
+_, _, d5g = drop_run([dict(QS, quote="the waters of the bay are held in the trust of the state forever", source="Bay Co. v. Shore, 77 U.S. 12")], [],
+                     DRAFT1 + "\nThe land lay in the trust of no one.\n")
+check("gone: four words with one of substance ('in the trust of') elsewhere in the draft do not keep a finding", len(d5g["dropped_gone"]) == 1)
+MKEY = {"kind": "metadata", "pass": "existence", "sourceKey": "12 example l rev 100", "footnote": 3, "label": "[12 example l rev 100] Year."}
+_, _, d5k = drop_run([MKEY], [], META_GONE.replace("Ferris v. Tanager, 903 U.S. 95 (2001).", "Ferris v. Tanager, 903 U.S. 95 (2001); 12 Example L. Rev. at 104."))
+check("not gone: a source key's short form ('12 Example L. Rev. at 104') keeps a metadata finding with no find-string", d5k["dropped_gone"] == [])
+MKEY2 = dict(MKEY, sourceKey="34 yale lj 7", label="[34 yale lj 7] Year.")
+_, _, d5y = drop_run([MKEY2], [], DRAFT1.replace("34 Other L.J. 7 (1991) (passim)", "34 Yale L.J. at 9"))
+_, _, d5z = drop_run([MKEY2], [], DRAFT1)
+check("short form of a lower-case source key ('34 yale lj 7' / '34 Yale L.J. at 9'): not dropped; with no trace of it, dropped",
+      d5y["dropped_gone"] == [] and len(d5z["dropped_gone"]) == 1)
+_, _, d5f = drop_run([MC], [], META_GONE.replace("Ferris v. Tanager, 903 U.S. 95 (2001).", "Ferris v. Tanager, 903 U.S. 95 (2001); Avery Cole, A Synthetic Title (forthcoming 2027)."))
+check("not gone: the source key gone but the find-string's words still cited: the metadata finding is not dropped", d5f["dropped_gone"] == [])
+# 6. the new run reports the finding again: still open, never dropped
+_, _, d6 = drop_run([EF], [EF], DEL_CITE)
+check("reported again: a finding the new run reports again is still open, not dropped, even with its cite gone",
+      len(d6["still_open"]) == 1 and not d6["dropped_gone"] and not d6["not_rechecked"])
+_, _, d6b = drop_run([dict(EF, severity="low"), dict(EF, severity="high")], [dict(EF, severity="low")], DEL_CITE)
+check("reported again: an earlier item of a key the new run still reports is never dropped, even with its cite gone",
+      len(d6b["still_open"]) == 1 and len(d6b["not_rechecked"]) == 1 and not d6b["dropped_gone"])
+# 7. a draft that cannot be trusted drops nothing
+_, _, d7 = drop_run(ALL7, [], DEL_CITE, cur_sha="f" * 64)
+check("refuse: a draft that is not the one the run checked (SHA-256 differs) drops nothing (%s)" % d7["drop_check"],
+      d7["dropped_gone"] == [] and len(d7["not_rechecked"]) == 7 and "SHA-256" in d7["drop_check"]["reason"])
+_, _, d7b = drop_run(ALL7, [], DEL_CITE, cur_sha="")
+check("refuse: a current file without the draft's SHA-256 drops nothing", d7b["dropped_gone"] == [] and "gives no draft SHA-256" in d7b["drop_check"]["reason"])
+_, _, d7c = drop_run(ALL7, [], DEL_CITE, prev_sha=sha(DEL_CITE.encode("utf-8")))
+check("refuse: a draft unchanged since the previous report drops nothing", d7c["dropped_gone"] == [] and "unchanged" in d7c["drop_check"]["reason"])
+_, _, d7d = drop_run(ALL7, [], b"PK\x03\x04 not really a zip archive", name="draft.docx")
+check("refuse: an unreadable .docx (with the matching hash) drops nothing (%s)" % d7d["drop_check"], d7d["dropped_gone"] == [] and d7d["drop_check"]["reason"])
+pm7, cm7, _ = drop_run(ALL7, [], DEL_CITE)
+dmissing = fd.diff(*[fd.load(p)[1] for p in (os.path.join(tmp, "prev_d.json"), os.path.join(tmp, "cur_d.json"))], pm7, cm7, {},
+                   draft=fd.read_draft(os.path.join(tmp, "no such draft.md"), cm7, pm7))
+check("refuse: a draft that cannot be opened drops nothing", dmissing["dropped_gone"] == [] and len(dmissing["not_rechecked"]) == 7)
+_, _, d7e = drop_run(ALL7, [], "   \n", cur_sha=None)
+check("refuse: an empty draft drops nothing", d7e["dropped_gone"] == [])
+_, _, d7f = drop_run(ALL7, [], DEL_CITE.encode("utf-8"), name="draft.pdf")
+check("refuse: a draft in a format the script does not read drops nothing", d7f["dropped_gone"] == [])
+_, _, d7g = drop_run(ALL7, [dict(GEN, find="Brown v. Board of Education, 347 U.S. 483", footnote=12)], DEL_CITE)
+check("refuse: the draft lacks text the current run itself reported (a truncated or other draft): nothing dropped (%s)" % d7g["drop_check"],
+      d7g["dropped_gone"] == [] and "current run" in d7g["drop_check"]["reason"])
+_, _, d7h = drop_run(ALL7, [dict(GEN, find="Ferris v. Tanager, 903 U.S. 95", footnote=4)], DEL_NOTE)
+check("the current run's own text is in the draft: the check goes ahead (%s)" % kinds_of(d7h["dropped_gone"]), kinds_of(d7h["dropped_gone"]) == ["quote"])
+# a partial run still reads the whole draft (the snapshot it hashed), so a gone finding is dropped
+_, _, d7p = drop_run(ALL7, [], DEL_CITE, coverage=dict(PARTIAL_D, footnotes=[2]))
+check("a partial run with the whole snapshot: gone findings are dropped as on a whole-draft run", kinds_of(d7p["dropped_gone"]) == ["existence", "form"])
+# resolved stays resolved: a whole-draft run that checked the form pass again resolves the deleted Knowlton finding
+_, _, d7r = drop_run([KN], [], DEL_CITE, coverage={"partial": False, "form": {"all": True}})
+check("a finding the run resolves is resolved, not dropped", len(d7r["resolved"]) == 1 and not d7r["dropped_gone"])
+# 8. a .docx draft: footnotes, a tracked deletion, a non-breaking hyphen
+WNS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+
+def docx_bytes(body_runs, notes):
+    import io
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("word/document.xml", '<w:document %s><w:body><w:p>%s</w:p></w:body></w:document>' % (WNS, body_runs))
+        z.writestr("word/footnotes.xml", '<w:footnotes %s>%s</w:footnotes>' % (WNS, "".join(
+            '<w:footnote w:id="%d"><w:p>%s</w:p></w:footnote>' % (i + 1, n) for i, n in enumerate(notes))))
+    return buf.getvalue()
+
+
+R = lambda t: '<w:r><w:t xml:space="preserve">%s</w:t></w:r>' % t
+REF = lambda i: '<w:r><w:footnoteReference w:id="%d"/></w:r>' % i
+BODY = R("Body text opens here.") + REF(1) + R(" Another sentence closes it.") + REF(2)
+DX1 = docx_bytes(BODY, [R("See Knowlton v. Moore, 178 U.S. 41, 45 (1900)."), R("Ferris v. Tanager, 903 U.S. 95 (2001).")])
+_, _, dx0 = drop_run([KN, EF], [], DX1, name="snapshot.docx")
+check("docx: both citations in the footnotes: nothing dropped (%s)" % dx0["drop_check"], dx0["dropped_gone"] == [] and dx0["drop_check"]["ran"])
+DX2 = docx_bytes(BODY, [R("See generally the record below."), R("Ferris v. Tanager, 903 U.S. 95 (2001).")])
+_, _, dx1 = drop_run([KN, EF], [], DX2, name="snapshot.docx")
+check("docx: the Knowlton cite deleted from its footnote: dropped (%s)" % kinds_of(dx1["dropped_gone"]), kinds_of(dx1["dropped_gone"]) == ["form"])
+DX3 = docx_bytes(BODY, [R("See generally ") + '<w:del><w:r><w:delText>Knowlton v. Moore, 178 U.S. 41, 45 (1900)</w:delText></w:r></w:del>',
+                        R("Ferris v. Tanager, 903 U.S. 95 (2001).")])
+_, _, dx3 = drop_run([dict(KN, find="Knowlton v. Moore, 178 U.S. 41")], [], DX3, name="snapshot.docx")
+check("docx: a citation only in a tracked deletion (not yet accepted) is not gone", dx3["dropped_gone"] == [])
+DX4 = docx_bytes(BODY, [R("See Knowlton v. Moore, 178 U.S. 41, 45 (1900) (the non") + '<w:r><w:noBreakHyphen/></w:r>' + R("delegation point)."),
+                        R("Ferris v. Tanager, 903 U.S. 95 (2001).")])
+_, _, dx4 = drop_run([dict(KN, find="Knowlton v. Moore, 178 U.S. 41, 45 (1900) (the non-delegation point)")], [], DX4, name="snapshot.docx")
+check("docx: a non-breaking hyphen does not hide the text", dx4["dropped_gone"] == [])
+# 9. conservation: every earlier item in exactly one list, the dropped list included
+for name_, dd_ in (("deleted cite", d1), ("deleted note", d2), ("metadata gone", d4m), ("docx", dx1)):
+    total = sum(len(dd_[k]) for k in ("resolved", "not_rechecked", "dropped_gone")) + len(dd_["still_open"])
+    check("conservation (%s): %d earlier items, %d placed" % (name_, 7 if name_ != "docx" else 2, total), total == (7 if name_ != "docx" else 2))
+try:
+    bad = dict(KN, key="k1")
+    fd.diff({"k1": [bad], "k2": [bad]}, {}, {}, {"coverage": PARTIAL_D}, {}, draft={"text": "nothing here", "reason": None})
+    raised = False
+except AssertionError:
+    raised = True
+check("conservation: an earlier item listed twice still raises with the drop check on", raised)
+# 10. the outputs
+pp, cp, dp = drop_files(ALL7, [], DEL_CITE)
+OLD_KEYS = ["counts", "new", "still_open", "resolved", "not_rechecked", "renumbered"]
+OLD_COUNTS = ["new", "still_open", "resolved", "not_rechecked", "renumbered"]
+run_cli = lambda *a: subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), *a], capture_output=True, text=True)
+j0 = run_cli(pp, cp, "--json")
+check("cli: without --draft the JSON keys are exactly as before", j0.returncode == 0 and list(json.loads(j0.stdout)) == OLD_KEYS
+      and list(json.loads(j0.stdout)["counts"]) == OLD_COUNTS and len(json.loads(j0.stdout)["not_rechecked"]) == 7)
+m0 = run_cli(pp, cp)
+check("cli: without --draft the Markdown says nothing about dropping", m0.returncode == 0 and "dropped" not in m0.stdout.lower())
+j1 = run_cli(pp, cp, "--json", "--draft", dp)
+o1 = json.loads(j1.stdout) if j1.returncode == 0 else {}
+check("cli: with --draft every existing key is kept and dropped_gone and drop_check follow (%s)" % list(o1),
+      list(o1) == OLD_KEYS + ["dropped_gone", "drop_check"] and list(o1["counts"]) == OLD_COUNTS + ["dropped_gone"])
+check("cli: --json lists the dropped findings and leaves them out of not_rechecked (%s)" % o1.get("counts"),
+      o1["counts"]["dropped_gone"] == 2 and kinds_of(o1["dropped_gone"]) == ["existence", "form"] and o1["counts"]["not_rechecked"] == 5
+      and all(i.get("kind") for i in o1["not_rechecked"]))
+j2 = run_cli(pp, cp, "--json", "--draft=" + dp)
+check("cli: --draft=<path> works the same", j2.returncode == 0 and json.loads(j2.stdout)["counts"] == o1["counts"])
+m1 = run_cli(pp, cp, "--draft", dp)
+check("cli: the Markdown has one line giving the count and why, and lists them (%s)" % [l for l in m1.stdout.splitlines() if "dropped" in l.lower()],
+      m1.returncode == 0 and m1.stdout.startswith("## Since the last report\n")
+      and "2 earlier finding(s) were dropped because the text they were about is no longer in the draft" in m1.stdout
+      and "### Dropped (text no longer in the draft)" in m1.stdout and "[existence]" in m1.stdout.split("### Dropped", 1)[1]
+      and "5 finding(s) from the last report were NOT rechecked" in m1.stdout)
+pp2, cp2, dp2 = drop_files(ALL7, [], DEL_CITE, cur_sha="f" * 64)
+m2 = run_cli(pp2, cp2, "--draft", dp2)
+check("cli: a refused check leaves the Markdown as without --draft and says why on stderr (%s)" % m2.stderr.strip()[:80],
+      m2.returncode == 0 and m2.stdout == run_cli(pp2, cp2).stdout and "SHA-256" in m2.stderr)
+pp, cp, dp = drop_files(ALL7, [], DEL_CITE)
+m3 = run_cli(pp, cp, "--draft")
+check("cli: --draft with no path still compares, and drops nothing", m3.returncode == 0 and m3.stdout == m0.stdout and "no draft path" in m3.stderr)
+# the carry: the app carries only not_rechecked, so a dropped finding is not carried
+carried_d = [{k: v for k, v in i.items() if k != "key"} for i in o1["not_rechecked"]]
+check("carry: what the app would carry holds no dropped finding", not any(i.get("find") == KN["find"] or i.get("cite") == EF["cite"] for i in carried_d))
+
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)

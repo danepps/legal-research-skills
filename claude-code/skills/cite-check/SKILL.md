@@ -698,7 +698,7 @@ support, findings, spend, … }`.
 - **Re-run diff first (when step 2a found a previous findings file).** Save the result's
   `findings` object to `<scratch>/findings_new.json` with two fields added at the top level:
   `"snapshotSha256"` (from step 2b) and `"date"` (local date). Then
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/findings_diff.py "<previous findings.json>" "<scratch>/findings_new.json"`
+  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/findings_diff.py "<previous findings.json>" "<scratch>/findings_new.json" --draft "<scratch>/snapshot.docx"`
   prints a "Since the last report" block (new / still open / resolved, keyed by content so a
   renumbered draft does not reset the count). A finding from the previous run that this run does
   not report is "resolved" only if this run checked that thing again: the `findings` object's
@@ -712,11 +712,23 @@ support, findings, spend, … }`.
   never resolved); an earlier finding when the current run reports a reworded item on the same
   source that the diff cannot tie to it. The diff never pairs findings by shared words, never
   pairs two items whose pins differ, and infers no renumbering: an earlier finding is judged at
-  its own footnote number. Every earlier item comes out in exactly one list.
+  its own footnote number. `--draft` gives the diff the snapshot this run checked (step 2b; its
+  SHA-256 must be the `snapshotSha256` you added): an earlier finding that would be "not
+  rechecked" is instead **dropped**, listed under "Dropped (text no longer in the draft)" with a
+  one-line count, when the text it was about is no longer anywhere in the draft and this run
+  reported nothing of its key. What must be gone: for a quotation, the quoted words and its
+  source's reporter-style citation; for a form finding, its find-string; for a case, history or
+  treatment item, the cite; for a metadata finding, its source (source key and find-string); for
+  support, the claim and the source; for a supra finding, 'Name, supra note N'. Any trace keeps it
+  (four consecutive words of it, or the citation's short form such as '123 F.3d at'), and nothing
+  is dropped when the finding's locating text is too short or generic, its kind is another, or the
+  draft cannot be read, is not that snapshot, is unchanged since the previous report, or lacks
+  text this run itself reported. Without `--draft` nothing is dropped. Every earlier item comes
+  out in exactly one list.
   Save the whole `findings` object, `coverage` included: a current file without it resolves
   nothing but support, history and treatment items. Insert that block into the report
   immediately after the TL;DR, before section A. Lead the deliver message with its counts (new,
-  still open, resolved, and not rechecked when there are any).
+  still open, resolved, and not rechecked and dropped when there are any).
 - Write **`report`** to `<draft's directory>/<draftName> — Cite Check (Claude).md` (next to the
   draft). The "(Claude)" tag is deliberate and never dropped: the Codex cite-check skill publishes
   its report as `<Draft name> — Cite Check.md` in the same folder, and the two must never
