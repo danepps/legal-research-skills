@@ -413,9 +413,10 @@ what is true now, at the end of this entry. Not tested against a live run.
   is no one's antecedent (23990cf had used the order of first reference). An Id. after a note
   whose own citation names more than one authority (a string cite, 'Compare A, with B') stands
   for none (25042e0: it had taken the first); parallel cites, later history and a source named
-  in a 'quoting' or 'citing' parenthetical do not count. In a note with such a parenthetical,
-  the parts after the one that holds it are not counted, so an Id. after 'A (quoting B); see
-  also C' still stands for A.
+  in a 'quoting' or 'citing' parenthetical do not count. The count runs over every part of the
+  note, so an Id. after 'A (quoting B); see also C' stands for none (8785dd1: it had stood
+  for A, the count stopping at the end of the part that held the parenthetical); an Id. after
+  'A (quoting B; C)' still stands for A.
 - **History (be9fb50, 25042e0).** The history phrases are one table and add on reh'g or on rehearing, on
   reconsideration, reconsideration denied or granted, and on remand. A cite after any words other
   than a parallel cite's pin, in a kept citation, keys nothing. Only a citation's first authority,

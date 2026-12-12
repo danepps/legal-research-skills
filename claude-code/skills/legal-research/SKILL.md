@@ -427,9 +427,8 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   'O’Brien’s brief in ...', 'Harbor, Inc.’s brief in ...') with no copy of its own, which is
   never checked against the opinion; an `Id.` whose uses follow notes of different sources; an
   `Id.` after a note whose own citation names more than one authority (a string cite, 'Compare
-  A, with B'), unless all but one are in 'quoting' or 'citing' parentheticals (the script does
-  not count the parts after the one holding such a parenthetical, so an `Id.` after 'A (quoting
-  B); see also C' is still checked against A: check that one by hand);
+  A, with B', 'A (quoting B); see also C'), unless all but one are in 'quoting' or 'citing'
+  parentheticals;
   an `Id.` after a note whose only case sits in a parenthetical; a note citing only the decision
   in a kept copy's subsequent history. The later decision in a citation's own subsequent history
   ('aff'd', 'rev'd', 'withdrawn') is never tried for the note's quotation; only the first
