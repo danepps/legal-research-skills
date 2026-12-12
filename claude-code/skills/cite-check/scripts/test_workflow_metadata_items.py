@@ -559,9 +559,109 @@ with tempfile.TemporaryDirectory() as td:
             ("qnone", "The source reads “harbour”, at page 105.", [(1, "105")]),
             ("qtwo", "The words “dusk” and “sounds” are both at page 105.", [(None, None)]),
             ("qmany", "The words “the bell” are at page 105.", [(1, "105")]),
-            ("qmany804", "The words “the bell” are at page 804.", [(None, None)])):
+            ("qmany804", "The words “the bell” are at page 804.", [(None, None)]),
+            # (sixth review) single quotation marks, curly or straight, and guillemets name the
+            # quotation as double ones do; an apostrophe is not a quotation mark
+            ("s1c", "The words ‘bell rings twice’ actually appear at page 105.", [(2, "106")]),
+            ("s1s", "The words 'bell rings twice' actually appear at page 105.", [(2, "106")]),
+            ("s1a", "The article's words 'bell rings twice' actually appear at page 105.", [(2, "106")]),
+            ("s1ca", "The article’s words ‘bell rings twice’ actually appear at the author’s page 105.", [(2, "106")]),
+            ("s2w", "Page 804 has 'tide turns' instead.", [(2, "106")]),
+            ("sfirst", "‘The harbor closes’ is at 804, not where cited.", [(1, "105")]),
+            ("sgu", "The words «bell rings twice» actually appear at page 105.", [(2, "106")]),
+            ("slow", "The words „bell rings twice“ actually appear at page 105.", [(2, "106")]),
+            ("apos", "The author's pincite 105 is wrong; the passage isn't there.", [(1, "105")]),
+            # a quotation mark the rule cannot pair up: something is quoted, but what is not known,
+            # so the line ties nothing rather than falling back to the page number
+            ("sopen", "The words “bell rings twice actually appear at page 105.", [(None, None)]),
+            ("sopen1", "The words ‘bell rings twice actually appear at page 105.", [(None, None)]),
+            ("sopens", "The words 'bell rings twice actually appear at page 105.", [(None, None)])):
         got = tied(tag, line)
         check(got == want, "14: %r tied to %s (%s)" % (line, want, got))
+    # (sixth review) the ledger lookup is indexed now; it still takes the find-string only from a
+    # substantive instance of the source in the quotation's own note, never from note 2's 'Id.'
+    i2 = [i for i in vitems(arbor("s-find", verdicts=JUDGED, lines=("The words ‘bell rings twice’ appear at page 105. [source: https://journal.example/arbor]",)))]
+    i20 = [i for i in vitems(arbor("s-find20", verdicts=JUDGED, lines=(FERRY_LINE,)))]
+    check([(i.get("footnote"), i.get("find")) for i in i2] == [(2, None)] and [i.get("footnote") for i in i20] == [20]
+          and ARBOR_CITE.split(",")[0] in str(i20[0].get("find")),
+          "6th: the find-string comes from a substantive instance in that note: none at the Id. note 2, Arbor's cite at note 20 (%s / %s)"
+          % ([(i.get("footnote"), i.get("find")) for i in i2], [(i.get("footnote"), i.get("find")) for i in i20]))
+    # an Id. instance of the same key listed first in that note is passed over
+    real_ledger = base["ledger"]
+    at20 = [x for x in real_ledger if x.get("n") == 20 and x.get("key")]
+    if at20:
+        k20 = real_ledger.index(at20[0])
+        base["ledger"] = real_ledger[:k20] + [dict(at20[0], k="id", c="Id. at 3.")] + real_ledger[k20:]
+    try:
+        i20x = vitems(arbor("s-find20x", verdicts=JUDGED, lines=(FERRY_LINE,)))
+    finally:
+        base["ledger"] = real_ledger
+    check(bool(at20) and [i.get("footnote") for i in i20x] == [20] and ARBOR_CITE.split(",")[0] in str(i20x[0].get("find")),
+          "6th: an Id. instance of the same source listed first at note 20 does not give the find-string (%s)" % [(i.get("footnote"), i.get("find")) for i in i20x])
+
+print("sixth review: the supra target's own text, the form export's footnote")
+SUPRA_A = ("Text.[^1] More.[^2] Again.[^3]\n\n[^1]: Lena Birch, Tides, 9 Example L. Rev. 1 (1999).\n"
+           "[^2]: Nova Vale, Ferry Rights, 30 Example L.J. 5 (2010); see Birch, supra note 1.\n[^3]: Arbor, supra note 2.\n")
+SUPRA_B = ("New.[^1] Text.[^2] More.[^3] Again.[^4]\n\n[^1]: An inserted first note.\n[^2]: Lena Birch, Tides, 9 Example L. Rev. 1 (1999).\n"
+           "[^3]: Nova Vale, Ferry Rights, 30 Example L.J. 5 (2010); see Birch, supra note 2.\n[^4]: Arbor, supra note 3.\n")
+with tempfile.TemporaryDirectory() as td:
+    def supra_run(tag, text, form_note, footnotes=None):
+        md, ex = os.path.join(td, tag + ".md"), os.path.join(td, tag + ".json")
+        open(md, "w", encoding="utf-8").write(text)
+        run_script("extract_cites.py", md, ex)
+        units = json.loads(run_script("prepare_units.py", ex, os.path.join(td, tag + "-units.json")))
+        ledger = json.loads(run_script("citation_ledger.py", ex, "--compact"))
+        data = json.load(open(ex, encoding="utf-8"))
+        fc = dict(data["form_checks"] or {})
+        fc["findings"] = list(fc.get("findings") or []) + [{"location": {"where": "footnote", "note": form_note}, "find": "Arbor v Vale",
+                                                            "problem": "missing period after v", "fix": "Arbor v. Vale", "rule": "cite-typeface"}]
+        base = {"skillsDir": os.path.dirname(os.path.dirname(HERE)), "extractPath": ex, "draftName": tag,
+                "footnoteCount": data["footnote_count"], "unitCount": units["unit_count"], "unitNotes": units["unit_notes"],
+                "caseCites": data["unique_case_cites"], "supraProblems": data["supra_problem_candidates"], "formChecks": fc,
+                "ledger": ledger["instances"], "secondaryCites": ledger["secondary"],
+                "unitIds": [] if footnotes else None, "deep": False, "history": False, "zotero": False, "support": False}
+        if footnotes:
+            base["footnotes"] = footnotes
+        path = os.path.join(td, "args-%s.json" % tag)
+        json.dump(base, open(path, "w"))
+        env = dict(os.environ, REPORT_PROMPT_OUT=os.path.join(td, "rp-%s.txt" % tag), HARNESS_CUSTOM=json.dumps({"resolutions": {}, "verdicts": {}}))
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, "custom"], capture_output=True, text=True, env=env)
+        if p.returncode != 0:
+            print(p.stderr[-2000:])
+            raise SystemExit("harness failed for %s" % tag)
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        raw = open(md, "rb").read()
+        fp = os.path.join(td, tag + "-findings.json")
+        json.dump({"items": r["allItems"], "coverage": r["coverage"], "date": tag, "snapshotSha256": __import__("hashlib").sha256(raw).hexdigest()}, open(fp, "w"))
+        return r, fp, md
+
+    ra, fa, _ = supra_run("supra-a", SUPRA_A, 3)
+    rb, fb, mdb = supra_run("supra-b", SUPRA_B, 4)
+    sa = [i for i in ra["allItems"] if i["kind"] == "supra"]
+    sb = [i for i in rb["allItems"] if i["kind"] == "supra"]
+    check(len(sa) == 1 and len(sb) == 1 and sa[0].get("footnote") == 3 and sb[0].get("footnote") == 4
+          and sa[0].get("supraNote") == 2 and sb[0].get("supraNote") == 3,
+          "6th: (fixture) one broken supra, n.3 'supra note 2' before, n.4 'supra note 3' after the inserted note (%s / %s)" % (sa, sb))
+    check(bool(sa and sa[0].get("targetHash")) and bool(sb) and sa[0].get("targetHash") == sb[0].get("targetHash"),
+          "6th: the supra item carries the target note's text identity, unchanged by the renumbered 'supra note' inside it (%s / %s)"
+          % ([i.get("targetHash") for i in sa], [i.get("targetHash") for i in sb]))
+    check(bool(sa and sb) and findings_diff.key_of(sa[0]) == findings_diff.key_of(sb[0]), "6th: so both have one key")
+    fa_ = [i for i in ra["allItems"] if i["kind"] == "form"]
+    check([(i.get("location"), i.get("footnote")) for i in fa_] == [("n.3", 3)],
+          "6th: a form item carries its note in footnote as well as location (%s)" % [(i.get("location"), i.get("footnote")) for i in fa_])
+    j = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), fa, fb, "--json"], check=True, capture_output=True, text=True).stdout)
+    sup = lambda xs: [(i.get("kind"), i.get("footnote")) for i in xs if i.get("kind") == "supra"]
+    check(sup(j["still_open"]) == [("supra", 4)] and not sup(j["resolved"]) and not sup(j["new"]),
+          "6th: whole runs: the renumbered supra complaint is still open, not resolved and new (%s)" % j["counts"])
+    check(any(a.get("kind") == "form" and a.get("footnote") == 3 and b.get("footnote") == 4 for a, b in j["renumbered"]),
+          "6th: whole runs: the form complaint moved n.3 to n.4 is listed as moved")
+    rp, fp_, _ = supra_run("supra-b-part", SUPRA_B, 4, footnotes=[1])
+    j = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), fa, fp_, "--json", "--draft", mdb], check=True, capture_output=True, text=True).stdout)
+    check(j["drop_check"]["ran"] and not j["dropped_gone"] and sup(j["not_rechecked"]) == [("supra", 3)],
+          "6th: a partial run of the inserted note 1 with --draft: the supra complaint is not rechecked, not dropped (%s, %s)" % (j["counts"], j["drop_check"]))
+    form_nr = [i for i in j["not_rechecked"] if i.get("kind") == "form"]
+    check(len(form_nr) == 1 and not [i for i in j["still_open"] if i.get("kind") == "form"],
+          "6th: and the form complaint at unread note 3 is not rechecked, not paired with anything (%s)" % j["counts"])
 
 print("%d failure(s)" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)
