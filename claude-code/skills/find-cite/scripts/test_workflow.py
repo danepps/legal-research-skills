@@ -29,7 +29,12 @@ Drives scripts/workflow_harness.mjs and asserts that:
     it, an address in that citation is offered as the link, emphasis is only at a word's edge,
     the exclusions read decoded escapes, a prose parenthesis keeps its words, a sentence giving
     the source's own citation stays, a journal spelled out or abbreviated still matches, and every
-    address form is read for at most 2,048 characters after its marker.
+    address form is read for at most 2,048 characters after its marker;
+  * Codex review 6: the source's own part ends where anything but a pin, a parallel cite, its own
+    address or its own closing parenthetical begins, and an address past it gives no link; every
+    subsection identifier keeps its case; an unread edition matches only the same words; an
+    apostrophe between letters stays with the word after a double hyphen; an address ends before
+    '[^'; a small word both journal names state must agree; and the ordinary results table holds.
 Skipped without node.
 """
 from __future__ import annotations
@@ -1641,12 +1646,43 @@ ORDINARY = [
      otherv("Harbor Bulletin, https://rules.example/bulletins/draft--final"), None),
     ("web source, its address and a quoting parenthetical's", "scholarship", "Harbor Bulletin (2021)", "other",
      otherv("Harbor Bulletin (2021), https://harbor.example/b (quoting https://court.example/other)"), "https://harbor.example/b"),
+    # Codex review 6's rows (2026-12-12), and the ordinary neighbours of each that must still link
+    ("unreported decision, 'judgment aff'd' and the appeal's link", "scholarship", "Reed v. Lark, 2022 WL 1024 (D. Me. 2022)", "other",
+     otherv("Reed v. Lark, No. 22-71, 2022 WL 1024 (D. Me. Mar. 1, 2022), judgment aff’d, [418 F.3d 30](https://court.example/appeal) (2023)",
+            fit="At 418 F.3d 30 the court of appeals affirmed. The district court ruled first."), None, "The district court ruled first."),
+    ("rule, a (see ...) parenthetical's link", "scholarship", "Tide Rules § 7", "other",
+     otherv("Tide Rules § 7 (see [Harbor Act](https://acts.example/harbor))"), None),
+    ("statute, history inside a quoting parenthetical, then its own address", "scholarship", "Harbor Act § 4", "other",
+     otherv("Harbor Act § 4 (quoting Tide Code, 40 F.3d 1, aff’d, 101 U.S. 5), https://law.example/harbor"), "https://law.example/harbor"),
+    ("statute, (A) through (D) for (A) through (d)", "scholarship", "Tidal Access Act § 4(A) through (D)", "other",
+     otherv("Tidal Access Act § 4(A) through (d)"), None),
+    ("statute, (A), (B) for (A), (b)", "scholarship", "Tidal Access Act § 4(a)(1)(A), (B)", "other", otherv("Tidal Access Act § 4(a)(1)(A), (b)"), None),
+    ("statute, a space between nested identifiers", "scholarship", "Tidal Access Act § 4(a) (1) (A)", "other", otherv("Tidal Access Act § 4(a) (1) (a)"), None),
+    ("book, Thirteenth Edition for 2d ed.", "scholarship", "Lena Vale, Harbor Practice (Thirteenth Edition 2020)", "book",
+     bookv("Lena Vale", "Harbor Practice", "2020", "2d ed."), None),
+    ("book, Anniversary ed. for 2d ed.", "scholarship", "Lena Vale, Harbor Practice (Anniversary ed. 2020)", "book",
+     bookv("Lena Vale", "Harbor Practice", "2020", "2d ed."), None),
+    ("book, abr. ed. for 2d ed.", "scholarship", "Lena Vale, Harbor Practice (abr. ed. 2020)", "book", bookv("Lena Vale", "Harbor Practice", "2020", "2d ed."), None),
+    ("web source, Fit with an apostrophe after a double hyphen", "scholarship", "Harbor Rules (2020)", "other",
+     otherv("Harbor Rules (2020)", fit="Consult https://agency.example/tide--don't rely on the dissent."), U,
+     "Consult (address removed)--don't rely on the dissent."),
+    ("web source, a footnote marker glued to its address", "scholarship", "Harbor Rules", "other",
+     otherv("Harbor Rules, https://agency.example/rule[^1]"), "https://agency.example/rule"),
+    ("article, J. of Law for Journal in Law", "scholarship", art("Harbor J. of Law"), "article", artv("Harbor Journal in Law"), None),
+    ("article, J Legal Stud without periods", "scholarship", art("J Legal Stud"), "article", artv("Journal of Legal Studies"), U),
+    ("statute, the same range", "scholarship", "Tidal Access Act § 4(A) through (D)", "other", otherv("Tidal Access Act § 4(A) through (D)"), U),
+    ("book, the same unread edition", "scholarship", "Lena Vale, Harbor Practice (Anniversary Edition 2020)", "book",
+     bookv("Lena Vale", "Harbor Practice", "2020", "Anniversary ed."), U),
+    ("article, J. of Law and Journal of Law", "scholarship", art("Harbor J. of Law"), "article", artv("Harbor Journal of Law"), U),
+    ("web source, its address after its date, then history", "scholarship", "Harbor Commission, Mooring Guidance (2021)", "other",
+     otherv("Harbor Commission, Mooring Guidance (2021), https://harbor.example/g, rev'd, https://court.example/x"), "https://harbor.example/g"),
 ]
 KINDS = ("correct link", "correct refusal", "wrong link", "missed link")
-tally = {"review": dict.fromkeys(KINDS, 0), "more": dict.fromkeys(KINDS, 0)}
-words_lost = {"review": 0, "more": 0}
+PARTS = (("review", 0, 15, "the fifth review's"), ("more", 15, 37, "more of the same kinds"), ("review6", 37, len(ORDINARY), "the sixth review's and their neighbours"))
+tally = {p[0]: dict.fromkeys(KINDS, 0) for p in PARTS}
+words_lost = {p[0]: 0 for p in PARTS}
 for n, row in enumerate(ORDINARY):
-    part = "review" if n < 15 else "more"
+    part = next(p[0] for p in PARTS if p[1] <= n < p[2])
     label, lane, searched, kind, v, want = row[:6]
     fit_want = row[6] if len(row) > 6 else None
     out = run({"args": args(authorityType=lane), "search": {lane: [cand(searched, kind=kind, url=U)]}, "verify": {searched: v}})["out"]
@@ -1657,10 +1693,10 @@ for n, row in enumerate(ORDINARY):
         words_lost[part] += 1
     check(cls in ("correct link", "correct refusal") and (fit_want is None or fit_of(out) == fit_want),
           "ordinary result, %s: %s (%s)" % (label, cls, got))
-for part, rows in (("review", ORDINARY[:15]), ("more", ORDINARY[15:])):
+for part, lo, hi, name in PARTS:
     print("  ordinary results (%s, %d rows): %s; Fit lines that lost a word: %d"
-          % ("the review's" if part == "review" else "more of the same kinds", len(rows), ", ".join("%d %s" % (tally[part][k], k) for k in KINDS), words_lost[part]))
-check(len(ORDINARY) >= 30 and all(tally[p]["wrong link"] == 0 and tally[p]["missed link"] == 0 and words_lost[p] == 0 for p in tally),
+          % (name, hi - lo, ", ".join("%d %s" % (tally[part][k], k) for k in KINDS), words_lost[part]))
+check(len(ORDINARY) >= 54 and all(tally[p]["wrong link"] == 0 and tally[p]["missed link"] == 0 and words_lost[p] == 0 for p in tally),
       "ordinary results: no wrong link, no missed link, no word lost")
 
 # 7. Emphasis is read in one pass over each run of * or _ (Codex review 5's scaling row).
@@ -1677,6 +1713,214 @@ one_other(long_other, long_other, "https://agency.example/ab")
 one_other("Harbor Act", "Harbor Act " + "a--b" * 20000, "")
 dt = time.time() - t0
 check(dt < 5, "R5-scaling: long runs of double hyphens, identifiers, history phrases and parentheticals are read in one pass (%.2f s)" % dt)
+
+# ---------------------------------------------------------------------------------------
+print("Codex review 6 (2026-12-12): where the source's own citation ends, identifier sequences, unread editions, apostrophes and footnote markers, journal small words")
+OTHER_AUTH = SRC + "no link. The address in the citation verified comes after the source's own citation, where another authority begins, so it is not used."
+UNPLACED = SRC + ("no link. The citation verified names another authority, and where the source's own citation ends could not be placed, "
+                  "so no address in it is used.")
+
+# 1. The source's own part ends at the first point after its own date parenthetical (or, with no
+# date parenthetical, after its first part) where anything but a pin, a parallel cite, the
+# source's own address or a closing parenthetical of the source begins. An address is the source's
+# only inside that part, or when the citation holds that one address and no sign of a second
+# authority. Unknown: an address after the boundary gives no link (other_authority); a citation
+# with no date parenthetical whose one address lies beyond its first part, with a sign of another
+# authority, gives no link (source_part_unclear). Quoting and citing parentheticals are taken out
+# first, so history inside one does not hide the address after it.
+for cited, want, reason, why in (
+        ("Reed v. Lark, No. 22-71, 2022 WL 1024 (D. Me. Mar. 1, 2022), judgment aff’d, [418 F.3d 30](https://court.example/appeal) (2023)",
+         None, "other_authority", "Codex's 'judgment aff'd'"),
+        ("Tide Rules § 7 (see [Harbor Act](https://acts.example/harbor))", None, "source_part_unclear", "Codex's '(see ...)'"),
+        ("Reed v. Lark, No. 22-71 (D. Me. Mar. 1, 2022), order summarily affirmed, https://court.example/appeal", None, "other_authority",
+         "'order summarily affirmed'"),
+        ("Reed v. Lark, No. 22-71 (D. Me. 2022), affd mem., https://court.example/appeal", None, "other_authority", "an unlisted spelling, 'affd mem.'"),
+        ("Reed v. Lark, No. 22-71 (D. Me. 2022) and https://court.example/appeal", None, "other_authority", "'and' after the date"),
+        ("Reed v. Lark, 2022 WL 1024 (D. Me. 2022), 418 F.3d 30 (1st Cir. 2023), https://court.example/appeal", None, "other_authority",
+         "a second citation with its own date"),
+        ("Tide Rules § 7 (2020) (see https://acts.example/harbor)", None, "other_authority", "a (see ...) after the date"),
+        ("Tide Rules § 7 (2020) (as construed in https://court.example/c)", None, "other_authority", "an unlisted parenthetical after the date"),
+        ("Tide Rules § 7 (cf. https://acts.example/harbor)", None, "source_part_unclear", "'(cf. ...)', no date"),
+        ("Tide Rules § 7 (as construed in https://court.example/c)", None, "source_part_unclear", "an unlisted parenthetical, no date"),
+        ("Tide Rules § 7; Harbor Act § 2, https://acts.example/harbor", None, "source_part_unclear", "a string cite after a semicolon, no date"),
+        ("Tide Rules § 7, judgment aff'd, https://court.example/x", None, "source_part_unclear", "history inside a part, no date"),
+        ("Tide Rules § 7, see Harbor Act, https://acts.example/harbor", None, "source_part_unclear", "a signal, no date"),
+        ("Reed v. Lark, judgment aff'd, 418 F.3d 30 (2023), https://court.example/appeal", None, "source_part_unclear",
+         "history before the only date parenthetical"),
+        ("Tide Rules § 7 (see Harbor Act) (2020), https://acts.example/harbor", None, "source_part_unclear", "a (see ...) before the date"),
+        ("Reed v. Lark, No. 22-71 (D. Me. 2022), [418 F.3d 30](https://court.example/appeal)", None, "other_authority",
+         "a link whose words are a citation, after the date"),
+        ("Harbor Bulletin (Draft) (2020), https://harbor.example/b", "https://harbor.example/b", "", "a descriptor parenthetical before the date"),
+        ("Harbor Bulletin (2020), at 4, https://harbor.example/b", "https://harbor.example/b", "", "a pin after the date"),
+        ("Reed v. Lark, 2022 WL 1024 (D. Me. 2022), 2022 U.S. Dist. LEXIS 5, https://court.example/reed", "https://court.example/reed", "",
+         "a parallel cite after the date"),
+        ("Harbor Bulletin (2020), [https://harbor.example/b](https://harbor.example/b)", "https://harbor.example/b", "",
+         "a link whose words are its address, after the date"),
+        ("Harbor Act § 4 (repealed 2021), https://law.example/harbor", "https://law.example/harbor", "", "'(repealed 2021)'"),
+        ("Harbor Bulletin (Draft) (2020), https://harbor.example/b, aff'd, https://court.example/x", "https://harbor.example/b", "",
+         "a descriptor parenthetical before the date, then history"),
+        ("Harbor Guidance (repealed 2021) (2020), https://harbor.example/b, aff'd, https://court.example/x", "https://harbor.example/b", "",
+         "the source's own closing parenthetical before the date, then history"),
+        ("Tide Code, Harbor note, 40 F.3d 1, 101 U.S. 5, https://court.example/x", None, "source_part_unclear",
+         "no date, two reporter citations"),
+        # ordinary forms that still link
+        ("Harbor Commission, Mooring Guidance (2021), https://harbor.example/g", "https://harbor.example/g", "", "an address after the date"),
+        ("Harbor Commission, Mooring Guidance (2021), available at https://harbor.example/g", "https://harbor.example/g", "", "'available at'"),
+        ("Harbor Commission, Mooring Guidance (2021) (available at https://harbor.example/g)", "https://harbor.example/g", "", "'(available at ...)'"),
+        ("Harbor Commission, Mooring Guidance (Mar. 3, 2021), https://harbor.example/g (last visited Apr. 1, 2021)", "https://harbor.example/g", "",
+         "'(last visited ...)' after the address"),
+        ("Harbor Commission, Mooring Guidance, https://harbor.example/g", "https://harbor.example/g", "", "no date, one address, nothing else"),
+        ("Reed v. Lark, No. 22-71, 2022 WL 1024, at *3 (D. Me. Mar. 1, 2022), https://court.example/reed", "https://court.example/reed", "",
+         "a WL cite and a pin before the date"),
+        ("Reed v. Lark, No. 22-71 (D. Me. Mar. 1, 2022) (unpublished), https://court.example/reed", "https://court.example/reed", "",
+         "'(unpublished)' after the date"),
+        ("Reed v. Lark, No. 22-71 (D. Me. Mar. 1, 2022), https://court.example/reed, judgment aff’d, [418 F.3d 30](https://court.example/appeal) (2023)",
+         "https://court.example/reed", "", "its own address, then the history's"),
+        ("Harbor Bulletin 4 (2020), https://harbor.example/b, see also https://acts.example/act", "https://harbor.example/b", "",
+         "its own address, then a see also"),
+        ("Harbor Act § 4 (quoting Tide Code, 40 F.3d 1, aff’d, 101 U.S. 5), https://law.example/harbor", "https://law.example/harbor", "",
+         "Codex's minor regression: history inside a quoting parenthetical"),
+        ("Harbor Act § 4 (2020) (citing Tide Code, 40 F.3d 1 (1990), rev'd, 101 U.S. 5 (1991)), https://law.example/harbor", "https://law.example/harbor", "",
+         "a citing parenthetical with dated history"),
+        ("Harbor Act § 4 (quoting Tide Code (1990)) (2020), https://law.example/harbor", "https://law.example/harbor", "",
+         "a quoting parenthetical before the date")):
+    out = one_other("Harbor Bulletin", cited, "")
+    lk = out["cites"][0]["link"]
+    if want is None:
+        ok = lk["kind"] == "none" and lk["reason"] == reason and lines_of(out, SRC) == [OTHER_AUTH if reason == "other_authority" else UNPLACED] \
+            and not re.search(r"(?:court|acts)\.example", out["entry"])
+    else:
+        ok = lk["kind"] == "record" and lk["url"] == want and lines_of(out, SRC) == [cited_addr(want)]
+    check(ok, "R6-1: %s: %s (%s %s)" % (why, want or reason, lk["kind"], lk.get("url") or lk.get("reason")))
+# a citation after the source's date with a date of its own is another authority's, in the Fit line too
+out = one_other("Harbor Bulletin", "Reed v. Lark, 2022 WL 1024 (D. Me. 2022), 418 F.3d 30 (1st Cir. 2023)", "",
+                fit="At 418 F.3d 30 the court of appeals affirmed. The district court ruled first.")
+check(fit_of(out) == "The district court ruled first.", "R6-1: a second dated citation is not the source's own (%r)" % fit_of(out))
+# a case whose free-text fields carry the history; and its own address in the name's link
+out = run({"args": args(authorityType="cases"), "search": {"cases": [cand(HIST_SEARCH, url="")]}, "verify": {HIST_SEARCH: vcase(
+    "Reed v. Lark", "2022 WL 1024", "D. Me. Mar. 1, 2022), judgment aff'd, [418 F.3d 30](https://court.example/appeal) (2023", opened=False, url="",
+    fit="At 418 F.3d 30 the court of appeals affirmed. The district court ruled first.")}})["out"]
+check(out["cites"][0]["link"]["reason"] == "other_authority" and fit_of(out) == "The district court ruled first." and entry_matches_cites(out)[0],
+      "R6-1: a case with the history in its court field: no link, and no sentence about the appeal (%s; %r)" % (out["cites"][0]["link"]["reason"], fit_of(out)))
+out = run({"args": args(authorityType="cases"), "search": {"cases": [cand(HIST_SEARCH, url="")]}, "verify": {HIST_SEARCH: vcase(
+    "[Reed v. Lark](https://court.example/reed)", "2022 WL 1024", "D. Me. 2022", opened=False, url="")}})["out"]
+check(out["cites"][0]["link"]["url"] == "https://court.example/reed", "R6-1: a case's own address in its name is still its link (%s)" % out["cites"][0]["link"])
+# a sentence ending in a word that ends in 'ed' ('affirmed.') is a sentence: the next one, citing
+# another authority, goes alone
+for fit, want in (("The panel affirmed. At 503 U.S. 70 the Court reversed.", "The panel affirmed."),
+                  ("The bulletin was revised. 503 U.S. 70 disagreed.", "The bulletin was revised."),
+                  ("Review was denied; 503 U.S. 70 had held otherwise.", "Review was denied;"),
+                  ("Alder et al. at 503 U.S. 70 disagreed.", None)):
+    out = one_case(vcase(*A, fit=fit))
+    check(fit_of(out) == want, "R6-1: Fit %r -> %r (%r)" % (fit, want, fit_of(out)))
+for opinion, author in (("plurality", ""), ("dissent", "Vale")):
+    out = run({"args": args(authorityType="cases"), "search": {"cases": [cand(HIST_SEARCH, url="")]}, "verify": {HIST_SEARCH: vcase(
+        "Reed v. Lark", "411 F.3d 40, [https://court.example/reed](https://court.example/reed)", "9th Cir. 2005", opened=False, url="",
+        opinionPart=opinion, opinionAuthor=author, fit="The panel at 411 F.3d 40 reserved the point.")}})["out"]
+    check(out["cites"][0]["link"]["url"] == "https://court.example/reed" and (fit_of(out) or "").startswith("The panel at 411 F.3d 40 reserved the point. "),
+          "R6-1: a case with a %s parenthetical keeps its own address and its own cite (%s)" % (opinion, out["cites"][0]["link"].get("url") or out["cites"][0]["link"]["reason"]))
+
+# 2. Every identifier after a section number keeps its case, however the identifiers are joined
+# (a range, a list, 'through', a space between nested ones). Unknown: a difference in any of them
+# gives no search link (other_citation).
+for searched, verified, kind in (
+        ("Tidal Access Act § 4(A) through (D)", "Tidal Access Act § 4(A) through (d)", "none"),
+        ("Tidal Access Act § 4(a)(1)(A), (B)", "Tidal Access Act § 4(a)(1)(A), (b)", "none"),
+        ("Tidal Access Act § 4(a) (1) (A)", "Tidal Access Act § 4(a) (1) (a)", "none"),
+        ("Tidal Access Act § 4(a)-(c), (E)", "Tidal Access Act § 4(a)-(c), (e)", "none"),
+        ("Tidal Access Act § 4(A) to (D)", "Tidal Access Act § 4(A) to (d)", "none"),
+        ("Tidal Access Act § 4(A) and (D)", "Tidal Access Act § 4(A) and (d)", "none"),
+        ("Tidal Access Act § 4(A) & (D)", "Tidal Access Act § 4(A) & (d)", "none"),
+        ("Tidal Access Act § 4(A)–(D)", "Tidal Access Act § 4(A)-(d)", "none"),
+        ("Tidal Access Act §§ 4(A), 5(B)", "Tidal Access Act §§ 4(A), 5(b)", "none"),
+        ("Tidal Access Act § 4(A-1)", "Tidal Access Act § 4(a-1)", "none"),
+        ("Fed. R. Civ. P. 12(b)(6), (h)(2)", "Fed. R. Civ. P. 12(b)(6), (H)(2)", "none"),
+        ("Tidal Access Act § 4(A) through (D)", "TIDAL ACCESS ACT § 4(A) THROUGH (D)", "search"),
+        ("Tidal Access Act § 4(a)(1)(A), (B)", "tidal access act § 4(a)(1)(A), (B)", "search"),
+        ("Tidal Access Act § 4(a) (1) (A)", "Tidal Access Act § 4(a) (1) (A)", "search"),
+        ("Tidal Access Act § 4(A)–(D)", "Tidal Access Act § 4(A)-(D)", "search"),
+        ("CAL. CIV. CODE § 1714(a) (WEST 2020)", "Cal. Civ. Code § 1714(a) (West 2020)", "search")):
+    out = one_other(searched, verified, "https://code.example/s4")
+    lk = out["cites"][0]["link"]
+    check(lk["kind"] == kind and (kind == "search" or lk["reason"] == "other_citation"),
+          "R6-2: %r searched, %r verified -> %s (%s)" % (searched, verified, kind, lk["kind"]))
+
+# 3. An 'ed.'/'edition' the reader cannot interpret is a stated edition that matches only the same
+# words. Unknown: against any other edition it gives no search link (other_citation).
+for cit, ed, kind, why in (
+        ("Lena Vale, Harbor Practice (Thirteenth Edition 2020)", "2d ed.", "none", "Codex's Thirteenth Edition"),
+        ("Lena Vale, Harbor Practice (Anniversary ed. 2020)", "2d ed.", "none", "Codex's Anniversary ed."),
+        ("Lena Vale, Harbor Practice (abr. ed. 2020)", "2d ed.", "none", "Codex's abr. ed."),
+        ("Lena Vale, Harbor Practice (Harbor Press, Thirteenth ed. 2020)", "2d ed.", "none", "with a publisher"),
+        ("Lena Vale, Harbor Practice (2d Anniversary ed. 2020)", "2d ed.", "none", "a known ordinal and an unread word"),
+        ("Lena Vale, Harbor Practice (Anniversary ed., 2020)", "2d ed.", "none", "an unread one-word edition before a comma"),
+        ("Lena Vale, Harbor Practice (Golden Jubilee ed. 2020)", "Jubilee ed.", "none", "unread words that are not the same words"),
+        ("Lena Vale, Harbor Practice (2d ed. 2020)", "Anniversary ed.", "none", "an unread verified edition"),
+        ("Lena Vale, Harbor Practice (2d ed. 2020)", "Centennial", "none", "an unread verified edition field with no 'ed.'"),
+        ("Lena Vale, Harbor Practice (Mira Reed ed., Thirteenth ed. 2020)", "2d ed.", "none", "an editor and another edition"),
+        ("Lena Vale, Harbor Practice (Mira Reed ed., Anniversary ed. 2020)", "2d ed.", "none", "an editor and an unread edition"),
+        ("Lena Vale, Harbor Practice (Thirteenth Edition 2020)", "13th ed.", "search", "Thirteenth and 13th agree"),
+        ("Lena Vale, Harbor Practice (abr. ed. 2020)", "abridged ed.", "search", "abr. and abridged agree"),
+        ("Lena Vale, Harbor Practice (Golden Jubilee Edition 2020)", "Golden Jubilee ed.", "search", "the same unread edition"),
+        ("Lena Vale, Harbor Practice (Anniversary ed. 2020)", "Anniversary ed.", "search", "the same unread edition, abbreviated"),
+        ("Lena Vale, Harbor Practice (Centennial ed. 2020)", "Centennial", "search", "the same unread words, verified without 'ed.'"),
+        ("Lena Vale, Harbor Practice (Anniversary Edition 2020)", "", "search", "an unread edition searched only"),
+        ("Lena Vale, Harbor Practice (Mira Reed ed., 2020)", "3d ed.", "search", "an editor, not an edition"),
+        ("Lena Vale, Harbor Practice (Mira Reed & Lena Arbor eds., 2020)", "3d ed.", "search", "editors, not an edition"),
+        ("Lena Vale, Harbor Practice (2nd ed. 2020)", "2d ed.", "search", "2nd and 2d still agree")):
+    out = one_book(cit, "Lena Vale", "Harbor Practice", "2020", ed)
+    check(out["cites"][0]["link"]["kind"] == kind and (kind == "search" or out["cites"][0]["link"]["reason"] == "other_citation"),
+          "R6-3: editions, %s -> %s (%s)" % (why, kind, out["cites"][0]["link"]["kind"]))
+
+# 4. After a double hyphen, an apostrophe between letters is part of the word ('don't'), so the
+# words stay; and an address ends before a Markdown footnote marker '[^'. Each row: what follows
+# 'See ' in an agent's words, what is left (X for the placeholder), and the link the same address
+# gives in the citation verified (the address, or the reason there is none). The memo's address
+# scanner (legal-research addrPart) is to follow the same rows.
+for written, left, link in (
+        ("https://agency.example/tide--don't rely on the dissent.", "X--don't rely on the dissent.", UNC),
+        ("https://agency.example/tide--isn't the rule.", "X--isn't the rule.", UNC),
+        ("https://agency.example/tide--o'clock rules apply", "X--o'clock rules apply", UNC),
+        ("https://agency.example/tide--won’t apply", "X--won’t apply", UNC),
+        # an apostrophe not between letters is not a word's: as before, the address holds it
+        ("https://agency.example/tide--'quoted' text", "X' text", "https://agency.example/tide--'quoted"),
+        ("https://agency.example/rule[^1] for the text", "X[^1] for the text", "https://agency.example/rule"),
+        ("https://agency.example/rule/[^12] for the text", "X[^12] for the text", "https://agency.example/rule/"),
+        ("https://agency.example/rule[^note-3].", "X[^note-3].", "https://agency.example/rule"),
+        ("https://agency.example/a[1] here", "X here", "https://agency.example/a%5B1%5D")):
+    out = one_case(vcase(*A, fit="See " + written))
+    check(fit_of(out) == "See " + left.replace("X", GONE) and not linkable_outside_links(out),
+          "R6-4: %r in the Fit line -> %r (%r)" % (written, left, fit_of(out)))
+    out = one_other("Harbor Access Rules", "Harbor Access Rules § 4, " + written, "https://rules.example/search-result")
+    lk = out["cites"][0]["link"]
+    got = lk["url"] if lk["kind"] == "record" else lk["reason"] if lk["kind"] == "none" else lk["kind"]
+    check(got == link, "R6-4: %r in the citation verified -> %s (%s)" % (written, link, got))
+
+# 5. A small word stated on both sides must be the same word even when one name is an
+# abbreviation; an abbreviation may only leave out 'of', 'the', 'in' or 'at'. And a word in the
+# abbreviation table counts as an abbreviation with or without its period ('J Legal Stud').
+for searched, journal, kind, why in (
+        ("Lena Vale, Tidal Rights, 17 Harbor J. of Law 42 (2020)", "Harbor Journal in Law", "none", "Codex's 'of' against 'in'"),
+        ("Lena Vale, Tidal Rights, 17 Harbor J. in Law 42 (2020)", "Harbor Journal of Law", "none", "'in' against 'of'"),
+        ("Lena Vale, Tidal Rights, 17 Harbor J. of the Law 42 (2020)", "Harbor Journal in the Law", "none", "'of the' against 'in the'"),
+        ("Lena Vale, Tidal Rights, 17 Harbor J at Law 42 (2020)", "Harbor Journal of Law", "none", "no periods, 'at' against 'of'"),
+        ("Lena Vale, Tidal Rights, 17 J of Legal Stud 42 (2020)", "Journal in Legal Studies", "none", "no periods, 'of' against 'in'"),
+        ("Lena Vale, Tidal Rights, 17 Harbor J. of Law 42 (2020)", "Harbor Journal of Law", "search", "the same 'of'"),
+        ("Lena Vale, Tidal Rights, 17 Harbor J. Law 42 (2020)", "Harbor Journal of Law", "search", "the abbreviation leaves out 'of'"),
+        ("Lena Vale, Tidal Rights, 17 Harbor Journal Law 42 (2020)", "Harbor J. of Law", "search", "the spelled-out side leaves out 'of'"),
+        ("Lena Vale, Tidal Rights, 17 J Legal Stud 42 (2020)", "Journal of Legal Studies", "search", "Codex's 'J Legal Stud'"),
+        ("Lena Vale, Tidal Rights, 17 Journal of Legal Studies 42 (2020)", "J Legal Stud", "search", "'J Legal Stud' verified"),
+        ("Lena Vale, Tidal Rights, 17 Harv J on Legis 42 (2020)", "Harvard Journal on Legislation", "search", "no periods, 'on' kept"),
+        ("Lena Vale, Tidal Rights, 17 Harv J Legis 42 (2020)", "Harvard Journal on Legislation", "none", "no periods, 'on' missing")):
+    out = one_journal(searched, journal, authors="Lena Vale", title="Tidal Rights", vol="17", first="42", year="2020")
+    check(out["cites"][0]["link"]["kind"] == kind, "R6-5: %s -> %s (%s)" % (why, kind, out["cites"][0]["link"]["kind"]))
+
+# 6. addressCut counts the brackets once (Codex review 6's scaling row): an address ending in
+# about 2,000 unmatched ')' is trimmed in linear time, 300 times over in one Fit line.
+t0 = time.time()
+out = one_case(vcase(*A, fit=" ".join(["see https://a.example/x" + ")" * 1990] * 300)))
+dt = time.time() - t0
+check(dt < 3 and GONE in (fit_of(out) or ""), "R6-scaling: 300 addresses each ending in 1,990 ')' are cut in linear time (%.2f s)" % dt)
 
 # ---------------------------------------------------------------------------------------
 print("invariants over every run above")

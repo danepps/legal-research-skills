@@ -189,16 +189,21 @@ const HTML_TAG_RX = new RegExp(`<(?:(?:${HTML_NAMES})(?:${HTML_ATTR}){0,32} {0,8
 const EMAIL_RX = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,31}/gu
 const ENTITY_RX = /(?<!\\)&(?=#?[A-Za-z0-9]{1,32};)/gu                     // the reader would decode &#58; and the like
 // What an address may hold: RFC 3986's characters, and letters, digits and marks outside ASCII.
+// An address ends before a Markdown footnote marker, '[^' (Codex review 6:
+// 'https://agency.example/rule[^1]' is the address '.../rule' and the marker '[^1]'): no address
+// holds '^', so '[' followed by '^' is the marker's.
 const ADDR_CHARS = "[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%\\p{L}\\p{N}\\p{M}]"
+const ADDR_CHAR = `(?:(?!\\[\\^)${ADDR_CHARS})`
 const ADDRESS_RX = new RegExp([
-  `\\b[a-z][a-z0-9]{0,31}:\\/\\/${ADDR_CHARS}{0,${SCAN}}`,
-  `:\\/\\/${ADDR_CHARS}{0,${SCAN}}`,
+  `\\b[a-z][a-z0-9]{0,31}:\\/\\/${ADDR_CHAR}{0,${SCAN}}`,
+  `:\\/\\/${ADDR_CHAR}{0,${SCAN}}`,
   // a protocol-relative address: '//', then a host label and a dot (looked for, not consumed, so
   // the whole is read for at most SCAN characters after the '//')
-  `(?<![\\w/:])\\/\\/(?=[A-Za-z0-9-]{1,63}\\.[A-Za-z0-9-])${ADDR_CHARS}{1,${SCAN}}`,
-  `\\bwww\\.${ADDR_CHARS}{1,${SCAN}}`,
-  `\\b(?:mailto|xmpp|javascript|vbscript|data|file|zotero|tel|sms):${ADDR_CHARS}{1,${SCAN}}`,
+  `(?<![\\w/:])\\/\\/(?=[A-Za-z0-9-]{1,63}\\.[A-Za-z0-9-])${ADDR_CHAR}{1,${SCAN}}`,
+  `\\bwww\\.${ADDR_CHAR}{1,${SCAN}}`,
+  `\\b(?:mailto|xmpp|javascript|vbscript|data|file|zotero|tel|sms):${ADDR_CHAR}{1,${SCAN}}`,
 ].join('|'), 'giu')
+const ADDRESS_ONE = new RegExp(ADDRESS_RX.source, 'iu')
 const LINKED_DEST_RX = new RegExp([ADDRESS_RX, EMAIL_RX].map((r) => r.source).join('|'), 'iu')
 // A backslash before ASCII punctuation, which the reader drops ('https:\/\/x' is shown as an
 // address). Not before '&': '\&' is how ENTITY_RX's matches are made inert.
@@ -223,18 +228,26 @@ const HAS_ADDRESS_RX = new RegExp([ADDRESS_RX, HTML_TAG_RX, EMAIL_RX, ENTITY_RX,
 // legal-research.workflow.js): a run of two or more hyphens ends an address only when nothing but
 // letters (or nothing) and closing punctuation follow it to the address's end, and that end is
 // uncertain, so no address cut there is linked and the run and the words after it stay; any other
-// run is part of the address.
+// run is part of the address. 'Letters' includes an apostrophe (' or ’) with a letter on each side
+// ("--don't"). (And, apart from the hyphen rule, an address never holds '[^': see ADDR_CHAR.)
+// An apostrophe between two letters is part of the word (Codex review 6:
+// '.../tide--don't rely on the dissent' keeps "don't"; the address ends at the run).
 // dashCut gives where the first such run starts at or after `from`, or -1.
 // One pass: each character is looked at a bounded number of times.
 const CLOSING_CHAR = /[.,:;!?'")\]*_~]/
+const isLetter = (ch) => /\p{L}/u.test(ch)
 const dashCut = (m, from) => {
   for (let i = m.indexOf('--', Math.max(0, from)); i >= 0; i = m.indexOf('--', i)) {
     let k = i
     while (m[k] === '-') k++
+    let prevLetter = false
     while (k < m.length) {
       const ch = String.fromCodePoint(m.codePointAt(k))
-      if (!/\p{L}/u.test(ch)) break
-      k += ch.length
+      if (isLetter(ch)) { prevLetter = true; k += ch.length; continue }
+      if ((ch === "'" || ch === '’') && prevLetter && k + 1 < m.length && isLetter(String.fromCodePoint(m.codePointAt(k + 1)))) {
+        prevLetter = false; k += 1; continue
+      }
+      break
     }
     let e = k
     while (e < m.length && CLOSING_CHAR.test(m[e])) e++
@@ -243,18 +256,26 @@ const dashCut = (m, from) => {
   }
   return -1
 }
-const addressCut = (m) => {
+// Where the address in a match ends: before trailing sentence punctuation and before a closing
+// bracket it did not open. The brackets are counted once and the counts kept as characters are
+// given back (Codex review 6: recounting after each removal was quadratic). With useDash false
+// the double-hyphen rule is not applied: that is how far the match reaches as one run of address
+// characters, which is what the citation's structure is read around (sourceSplit).
+const addressCut = (m, useDash = true) => {
   const at = m.indexOf('://')
   const from = at >= 0 ? at + 3 : m.startsWith('//') ? 2 : /^www\./i.test(m) ? 4 : m.indexOf(':') + 1
-  const cut = dashCut(m, from)
+  const cut = useDash ? dashCut(m, from) : -1
   let end = cut >= 0 ? cut : m.length
+  let po = 0, pc = 0, bo = 0, bc = 0
+  for (let i = 0; i < end; i++) {
+    const c = m[i]
+    if (c === '(') po++; else if (c === ')') pc++; else if (c === '[') bo++; else if (c === ']') bc++
+  }
   for (;;) {
     const c = m[end - 1]
     if (end > 1 && /[.,:;!?'"*_~]/.test(c)) { end--; continue }
-    if (end > 1 && (c === ')' || c === ']')) {
-      const body = m.slice(0, end)
-      if (body.split(c).length > body.split(c === ')' ? '(' : '[').length) { end--; continue }
-    }
+    if (end > 1 && c === ')' && pc > po) { end--; pc--; continue }
+    if (end > 1 && c === ']' && bc > bo) { end--; bc--; continue }
     return { end, dashed: cut >= 0 }
   }
 }
@@ -686,7 +707,9 @@ for (const lane of LANES) {
 
 // ---- 4. judge each verification in code -------------------------------------------------
 // Sentence split that does not break after a citation abbreviation ("v.", "U.S.", "L. Rev.").
-const ABBR_END = /(?:\bv|U\.S|S\.\s?Ct|L|Rev|J|Ct|Cir|F|Supp|App|e\.g|i\.e|cf|Inc|Co|No|Nos|ed|eds|al|Jr|St|Dist|\b[A-Z])\.$/
+// Each abbreviation is a whole word (Codex review 6's Fit sentence: without the word boundary
+// 'affirmed.' ended in 'ed.', so it was not a sentence's end and the next sentence was dropped with it).
+const ABBR_END = /\b(?:v|U\.S|S\.\s?Ct|L|Rev|J|Ct|Cir|F|Supp|App|e\.g|i\.e|cf|Inc|Co|No|Nos|ed|eds|al|Jr|St|Dist|[A-Z])\.$/
 const sentences = (t) => {
   const out = []
   let cur = ''
@@ -705,16 +728,39 @@ const sentences = (t) => {
 // its words (with the agent's pincite).
 const tripleKey = (m) => `${m[1]} ${m[2].toLowerCase().replace(/[^a-z0-9]/g, '')} ${m[3]}`
 const wordsOf = (s) => String(s || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []
-// The verified source is the FIRST citation (Codex review 5). Subsequent history (and prior
-// history: 'aff'g') and a quoting or citing parenthetical name other authorities: an address or
-// a reporter citation there is not the source's. HISTORY_RX finds the first history phrase that
-// starts a part of the citation (after a comma, a semicolon, a parenthesis, or at the start),
-// abbreviated or spelled out, in any letter case and with either apostrophe; the source's own part
-// ends before it. QUOTING_OPEN finds a parenthetical that begins with a word introducing another
-// authority; it is taken out with everything inside it, nested parentheses included. Used for a
-// case and an 'other' source (statutes, rules, unreported decisions, web sources), whose citations
-// carry history; not for an article, note or book, whose title may hold such a word ('Vacated
-// Judgments'). Both scans are single passes.
+// The verified source is the FIRST citation (Codex review 5), and its own part is found by where
+// it ends, not by a list of what may follow it (Codex review 6). Used for a case and an 'other'
+// source (statutes, rules, unreported decisions, web sources), whose citations carry history and
+// parentheticals; not for an article, note or book, whose title may hold such a word ('Vacated
+// Judgments').
+//   1. A quoting or citing parenthetical (QUOTING_OPEN: a parenthetical that begins with a word
+//      introducing another authority) is taken out with everything inside it, nested parentheses
+//      included, before anything else is read; so history inside one does not end the source's
+//      part, and an address after it is still read.
+//   2. Addresses and Markdown links are read first and held as single units, so their commas and
+//      brackets are not taken for the citation's (maskAddresses).
+//   3. The citation is read at its top level as parts (between commas), parentheticals and
+//      semicolons (topLevel). The source's date parenthetical is the first top-level
+//      parenthetical that holds a date and nothing else (isDateParen) and comes before any sign
+//      of another authority: a semicolon, a part holding a history word or a signal anywhere in it
+//      (not only at its start: 'judgment aff'd'), or a parenthetical holding an address, a reporter
+//      citation, a signal or a history word. A parenthetical before the date holding none of those
+//      is part of the title ('(Draft)').
+//   4. After the date parenthetical (or, with none, after the citation's first part) the
+//      source's part goes on only through a pin ('at 5', '*3', 'n.4'), a parallel citation not
+//      followed by a date parenthetical of its own, the source's own address (bare, or after
+//      'available at'), and a closing parenthetical of the source (SOURCE_PAREN: '(plurality
+//      opinion)', '(Vale, J., dissenting)', '(unpublished)', '(available at ...)', '(last
+//      visited ...)' and the like). It ends where anything else begins: 'judgment aff'd', 'and',
+//      '(see ...)', another citation with its own date, a phrase never seen before.
+//   5. An address is the source's own only inside that part, or, when the citation has no date
+//      parenthetical, when it is the citation's only address and the citation shows no sign of a
+//      second authority (step 3's signs, or two reporter citations). An address after the part of
+//      a citation with a date parenthetical belongs to another authority (other_authority); in a
+//      citation without one, the end of the source's part cannot be placed and no address in it is
+//      used (source_part_unclear). The agent's textUrl and recordUrl, and the search address, are
+//      still tried under their own rules.
+// Every scan is a single pass over the citation.
 const HISTORY_PHRASES = [
   "aff'd", "aff'g", 'affirmed', 'affirming', "rev'd", "rev'g", 'reversed', 'reversing', 'vacated', 'vacating',
   'cert\\. denied', 'cert\\. granted', 'cert\\. dismissed', 'certiorari denied', 'certiorari granted', 'certiorari dismissed',
@@ -724,7 +770,10 @@ const HISTORY_PHRASES = [
   'amended by', 'appeal dismissed', 'appeal denied', 'appeal docketed', 'mandamus denied', 'enforced', 'enforcing',
   'perm\\. app\\. denied', 'review denied', 'review granted',
 ]
-const HISTORY_RX = new RegExp(`(?:^|[,;()])[ *_]{0,4}(?:${HISTORY_PHRASES.join('|')})(?![\\p{L}\\p{N}])`, 'iu')
+// a history word anywhere in a part, as a word ('judgment aff'd', 'order summarily affirmed')
+const HISTORY_WORD_RX = new RegExp(`(?<![\\p{L}\\p{N}'])(?:${HISTORY_PHRASES.join('|')})(?![\\p{L}\\p{N}])`, 'iu')
+// a signal introducing another authority ('See v. City of Seattle' is a case name, not a signal)
+const SIGNAL_RX = /(?:^|[\s,;(*_])(?:see(?:\s+also|\s+generally)?|cf\.?|accord|compare|contra|but\s+see|e\.g\.)(?![\p{L}\p{N}])(?!\s+v\.)/iu
 const QUOTING_OPEN = /\([ *_]{0,4}(?:quoting|citing|quoted in|cited in|cited with approval in|in turn quoting|reviewing|construing|interpreting|applying|adopting|overruling|abrogating|superseding|following|discussing|distinguishing|criticizing|disapproving)(?![\p{L}\p{N}])/giu
 const withoutQuoting = (s) => {
   let out = '', last = 0
@@ -739,15 +788,138 @@ const withoutQuoting = (s) => {
   }
   return out + s.slice(last)
 }
-const sourcePart = (s, kind) => {
-  if (kind !== 'case' && kind !== 'other') return s
-  const t = String(s || '').replace(/[‘’ʼ]/g, "'")
-  const h = t.search(HISTORY_RX)
-  return withoutQuoting(h >= 0 ? t.slice(0, h) : t)
+// Step 2: the addresses in a citation, each { start, end, url, unclear, words }, and the citation
+// with each held as one unit: a bare address, or a Markdown link whose words are an address, as
+// ADDR_MARK characters; a Markdown link with other words as LINK_MARK characters (its words may
+// name another authority, so it is never the source's own address after its first part). A link's
+// address is its destination; a bare address ends where addressCut says (the double-hyphen rule
+// gives `unclear`), and is held as far as its characters run (addressCut without that rule).
+const ADDR_MARK = '\u0001'
+const LINK_MARK = '\u0002'
+function maskAddresses(t) {
+  const addrs = []
+  const links = []
+  for (const m of t.matchAll(MD_LINK_RX)) {
+    if (!linkDestination(m[2])) continue
+    const words = m[1].trim()
+    const wordsAddress = /^\S+$/.test(words) && LINKED_DEST_RX.test(words)
+    links.push({ start: m.index, end: m.index + m[0].length, mark: wordsAddress ? ADDR_MARK : LINK_MARK })
+    const d = m[2].trim().match(ADDRESS_ONE)
+    if (d) {
+      const { end, dashed } = addressCut(d[0])
+      addrs.push({ start: m.index, end: m.index + m[0].length, url: d[0].slice(0, end), unclear: dashed })
+    }
+  }
+  const bare = []
+  let k = 0
+  for (const m of t.matchAll(ADDRESS_RX)) {
+    while (k < links.length && links[k].end <= m.index) k++
+    if (k < links.length && links[k].start <= m.index) continue        // inside a link
+    const next = k < links.length ? links[k].start : t.length
+    const reach = Math.min(m.index + addressCut(m[0], false).end, next)
+    const { end, dashed } = addressCut(m[0])
+    addrs.push({ start: m.index, end: reach, url: m[0].slice(0, end), unclear: dashed })
+    bare.push({ start: m.index, end: reach, mark: ADDR_MARK })
+  }
+  const spans = links.concat(bare).sort((a, b) => a.start - b.start)
+  addrs.sort((a, b) => a.start - b.start)
+  let mask = '', last = 0
+  for (const s of spans) { mask += t.slice(last, s.start) + s.mark.repeat(s.end - s.start); last = s.end }
+  return { mask: mask + t.slice(last), addrs }
+}
+// Step 3: the top-level elements of a masked citation, in order: { type: text | paren | semi,
+// start, end }. A part is the text between commas (or a comma and a parenthesis); a parenthetical
+// runs from '(' to its matching ')', or to the end when it is not closed. One pass.
+function topLevel(mask) {
+  const els = []
+  let i = 0, partStart = 0
+  const part = (a, b) => { if (mask.slice(a, b).trim()) els.push({ type: 'text', start: a, end: b }) }
+  while (i < mask.length) {
+    const c = mask[i]
+    if (c === ',' || c === ';') {
+      part(partStart, i)
+      if (c === ';') els.push({ type: 'semi', start: i, end: i + 1 })
+      partStart = ++i
+      continue
+    }
+    if (c === '(') {
+      part(partStart, i)
+      let depth = 0, j = i
+      for (; j < mask.length; j++) { if (mask[j] === '(') depth++; else if (mask[j] === ')' && --depth === 0) break }
+      const end = Math.min(mask.length, j + 1)
+      els.push({ type: 'paren', start: i, end })
+      i = partStart = end
+      continue
+    }
+    i++
+  }
+  part(partStart, mask.length)
+  return els
+}
+const CITE_ONE = new RegExp(CITE_TRIPLE.source)
+const WL_CITE = /\b\d{4} (?:WL|U\.S\. (?:Dist\. |App\. )?LEXIS) \d{1,9}\b/
+const citeForms = (s) => [...s.matchAll(CITE_TRIPLE)].length + [...s.matchAll(new RegExp(WL_CITE.source, 'g'))].length
+// A date parenthetical: a date and nothing else, ending in a year ('2020', '9th Cir. 2005',
+// 'D. Me. Mar. 1, 2022', 'West 2020', '2d ed. 2020').
+const isDateParen = (c) => c.length <= 160 && !/[()\u0001\u0002;]/.test(c) && /(?:^|[^\p{L}\p{N}])(?:1[5-9]|20)\d\d\.?$/u.test(c) &&
+  !CITE_ONE.test(c) && !SIGNAL_RX.test(c) && !HISTORY_WORD_RX.test(c)
+// A parenthetical that shows a sign of another authority (step 3).
+const othersSign = (c) => /[\u0001\u0002;]/.test(c) || CITE_ONE.test(c) || WL_CITE.test(c) || SIGNAL_RX.test(c) || HISTORY_WORD_RX.test(c)
+// The closing parentheticals of the source itself (step 4); several may be joined by ';'.
+const NAME = "[\\p{Lu}][\\p{L}'.\\-]{0,40}"
+const SOURCE_PAREN = new RegExp('^(?:' + [
+  'plurality opinion', 'per curiam', 'en banc', 'mem\\.?', 'memorandum(?: opinion| decision)?', 'table(?: decision)?',
+  'unpublished(?: table)?(?: decision| opinion| order)?', 'slip op(?:\\.|inion)?', 'order',
+  `${NAME}(?: ${NAME})?, (?:C\\. ?)?J\\.(?:J\\.)?, (?:dissenting|concurring|respecting)[^()]{0,80}`,
+  `statement of ${NAME}, (?:C\\. ?)?J\\.`, `opinion of ${NAME}(?:, (?:C\\. ?)?J\\.)?`,
+  '(?:emphasis|alterations?|brackets?) (?:added|omitted|in original)',
+  '(?:internal )?(?:quotation marks?|citations?|footnotes?)(?:(?:,| and) (?:internal )?(?:quotation marks?|citations?|footnotes?|alterations?)){0,3} omitted',
+  'last (?:visited|accessed|updated|modified) [^()]{1,40}', 'on file with [^()]{1,80}',
+  '(?:repealed|expired|rescinded|effective)(?: [^()]{0,40})? (?:1[5-9]|20)\\d\\d',
+  '(?:(?:available|archived|accessible) (?:at|from) )?\\u0001+',
+].join('|') + ')$', 'iu')
+const sourceParen = (c) => c.split(/\s*;\s*/).every((p) => SOURCE_PAREN.test(p.trim()))
+const PIN_TAIL = /^(?:at )?(?:\*?\d{1,5}(?:\s?[-–—]\s?\*?\d{1,5})?(?:,\s?\*?\d{1,5}(?:\s?[-–—]\s?\*?\d{1,5})?)*(?:\s?(?:&\s?)?nn?\.\s?\d{1,4}(?:\s?[-–—]\s?\d{1,4})?)?|nn?\.\s?\d{1,4}(?:\s?[-–—]\s?\d{1,4})?|(?:¶¶?|paras?\.)\s?\d{1,5}(?:\s?[-–—]\s?\d{1,5})?)$/u
+const PARALLEL_TAIL = new RegExp(`^(?:${CITE_TRIPLE.source}|${WL_CITE.source})$`)
+const ADDRESS_TAIL = /^(?:(?:available|archived|accessible) (?:at|from) )?\u0001+$/iu
+// Steps 1 to 5. Returns { own: the source's own part of the (quoting-free) citation, t: that
+// citation, addrs (each with inOwn), anchored: a date parenthetical was found, second: a sign of
+// a second authority }.
+function sourceSplit(text) {
+  const t = withoutQuoting(String(text || '').replace(/[‘’ʼ]/g, "'"))
+  const { mask, addrs } = maskAddresses(t)
+  const els = topLevel(mask)
+  const piece = (e) => mask.slice(e.start, e.end)
+  const inner = (e) => mask.slice(e.start + 1, mask[e.end - 1] === ')' ? e.end - 1 : e.end).trim()
+  const signed = (e) => (e.type === 'text' ? HISTORY_WORD_RX.test(piece(e)) || SIGNAL_RX.test(piece(e)) : othersSign(inner(e)))
+  // step 3: the date parenthetical, before any sign of another authority
+  let dateAt = -1
+  for (let k = 0; k < els.length; k++) {
+    const e = els[k]
+    if (e.type === 'paren' && sourceParen(inner(e))) continue
+    if (e.type === 'semi' || signed(e)) break
+    if (e.type === 'paren' && isDateParen(inner(e))) { dateAt = k; break }
+  }
+  // step 4: after it (or after the first part), only what the source's own part may hold
+  let cut = t.length
+  for (let k = dateAt >= 0 ? dateAt + 1 : 1; k < els.length; k++) {
+    const e = els[k]
+    if (e.type === 'paren' ? sourceParen(inner(e)) : e.type === 'text' && (() => {
+      const s = piece(e).trim()
+      if (ADDRESS_TAIL.test(s) || PIN_TAIL.test(s)) return true
+      const next = els[k + 1]
+      return PARALLEL_TAIL.test(s) && !(next && next.type === 'paren' && isDateParen(inner(next)))
+    })()) continue
+    cut = e.start
+    break
+  }
+  const second = els.some((e) => e.type === 'semi' || (signed(e) && !(e.type === 'paren' && sourceParen(inner(e))))) || citeForms(mask) > 1
+  return { own: t.slice(0, cut), t, anchored: dateAt >= 0, second, addrs: addrs.map((a) => ({ ...a, inOwn: a.end <= cut })) }
 }
 const NO_OWN = { keys: new Set(), words: new Set() }
 const ownCitation = (v) => {
-  const c = sourcePart(renderCitation({ ...v, subsequentHistory: '' }, ''), v.kind)
+  const r = renderCitation({ ...v, subsequentHistory: '' }, '')
+  const c = v.kind === 'case' || v.kind === 'other' ? sourceSplit(r).own : r
   return { keys: new Set([...c.matchAll(CITE_TRIPLE)].map(tripleKey)), words: new Set(wordsOf(`${c} ${v.pincite || ''}`)) }
 }
 const scrub = (s, own = NO_OWN) => {
@@ -888,6 +1060,8 @@ const NO_LINK = {
   other_citation: 'The only address held is a search result for a citation that does not match the one verified.',
   two_addresses: 'The citation verified holds more than one address, so none was chosen.',
   address_end_unclear: 'The address in the citation verified runs into the words after it, so where it ends is not certain.',
+  other_authority: 'The address in the citation verified comes after the source\'s own citation, where another authority begins, so it is not used.',
+  source_part_unclear: 'The citation verified names another authority, and where the source\'s own citation ends could not be placed, so no address in it is used.',
 }
 const MATCH_WORDS = { book: ', matched by authors, title and year', journal: ', matched with the journal name abbreviated on one side' }
 // The search candidate's address belongs to the citation the search returned. The checking agent
@@ -917,19 +1091,23 @@ const dropEmphasis = (s) => s.replace(/[*_]+/g, (run, at, all) =>
   (WORD_END.test(all.slice(Math.max(0, at - 2), at)) && WORD_START.test(all.slice(at + run.length, at + run.length + 2)) ? run : ''))
 // Letter case is folded except in subsection identifiers (Codex review 5): '\u00A7 4(A)' and '\u00A7 4(a)'
 // are different provisions, and so are '(i)' and '(I)' (a clause and a subclause in the U.S.
-// Code). A subsection identifier is a parenthesised run of up to 8 letters and digits written
-// after a section or rule number (a token beginning with a digit: '4', '12', '1395w-4', '4A'),
-// directly or after one space, or after another such identifier: '\u00A7 4(a)(1)(A)(i)(I)',
-// 'Fed. R. Civ. P. 12(b)(6)', '\u00A7 4 (A)', '\u00A7\u00A7 4(a)-(B)' (the identifier after the hyphen of a range
-// too). Everything else folds: the code's or reporter's name ('CAL. CIV. CODE', 'U.S.C.'), the
-// section number itself ('4A' is '4a', as the memo-links key reads it), 'Ch.', 'Art. III'. The
-// pattern looks a bounded distance from the start of a token, so the work is linear.
-const SUBSECTION_RX = /(?<![\p{L}\p{N}])\d[\p{L}\p{N}.:-]{0,31}( ?(?:-?\([A-Za-z0-9]{1,8}\)){1,16})/gu
+// Code). Every identifier after a section or rule number keeps its case, however the identifiers
+// are joined (Codex review 6: '\u00A7 4(A) through (D)', '\u00A7 4(a)(1)(A), (B)', '\u00A7 4(a) (1) (A)',
+// '\u00A7\u00A7 4(A), 5(B)'), so the whole ordered sequence is compared as written. An identifier is a
+// parenthesised run of up to 16 characters with no space or bracket in it ('(a)', '(iv)',
+// '(A-1)', '(2.5)'), anywhere after the citation's first token that begins with a digit (a section
+// or rule number, '4', '12', '1395w-4', '4A'; or a volume). Everything else folds: the code's or
+// reporter's name ('CAL. CIV. CODE', 'U.S.C.'), the section number itself ('4A' is '4a', as the
+// memo-links key reads it), the words joining identifiers ('through', 'and'), 'Ch.', 'Art. III',
+// and a parenthetical with a space in it ('(West 2020)'). One pass.
+const IDENTIFIER_RX = /\([^()\s]{1,16}\)/g
 const foldCase = (s) => {
-  let out = '', last = 0
-  for (const m of s.matchAll(SUBSECTION_RX)) {
-    const at = m.index + m[0].length - m[1].length
-    out += s.slice(last, at).toLowerCase() + m[1]
+  const first = /(?<![\p{L}\p{N}])\d/u.exec(s)
+  if (!first) return s.toLowerCase()
+  let out = s.slice(0, first.index).toLowerCase(), last = first.index
+  IDENTIFIER_RX.lastIndex = first.index
+  for (let m = IDENTIFIER_RX.exec(s); m; m = IDENTIFIER_RX.exec(s)) {
+    out += s.slice(last, m.index).toLowerCase() + m[0]
     last = m.index + m[0].length
   }
   return out + s.slice(last).toLowerCase()
@@ -988,13 +1166,21 @@ function bookPeople(t) {
 // when BOTH sides state an edition they must state the same one. An edition is 'ed', 'edn' or
 // 'edition' after one to four qualifiers: an ordinal ('1st', '2d', '2nd', '3rd', '4th', 'second',
 // 'Third'), a year ('2020 ed.'), 'rev.'/'revised' or another edition word ('expanded', ...); so
-// 'Mira Reed ed.' (an editor) is no edition. Read as the ordinal's number and the other words, in
-// order: '2nd ed.' and 'Second Edition' are '2', '2d rev. ed.' is '2 rev'. A verified edition
-// field that cannot be read so ('Centennial') is an edition stated but not known, which no
-// searched edition matches. One side only (an edition searched, none verified, or the reverse):
-// allowed, as before.
+// 'Mira Reed ed.,' (an editor) is no edition. Read as the ordinal's number and the other words, in
+// order: '2nd ed.' and 'Second Edition' are '2', '2d rev. ed.' is '2 rev'. One side only (an
+// edition searched, none verified, or the reverse): allowed, as before.
+// An edition the reader cannot interpret is still an edition stated (Codex review 6: 'Thirteenth
+// Edition' before 'thirteenth' was read, 'Anniversary ed.' and 'abr. ed.' were taken as none
+// stated). Every 'ed', 'edn' or 'edition' is an edition unless it is an editor's: one directly
+// after a word that is not a qualifier is read as 'unread' and the words before it back to a
+// comma or the parenthesis's start (at most four: 'unread anniversary', 'unread 2d anniversary'),
+// which only the same words on the other side match. It is an editor's, and set aside, only in
+// the editor's form: 'ed' directly followed by a comma, after two or more words back to a comma or
+// the start ('Mira Reed ed., 2020'). A verified edition field with no such word is read whole: its
+// qualifiers if every word is one, else 'unread' and its words ('Centennial').
 const ORDINAL_WORD = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
-  eleventh: 11, twelfth: 12 }
+  eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, sixteenth: 16, seventeenth: 17, eighteenth: 18,
+  nineteenth: 19, twentieth: 20 }
 const EDITION_WORD = new Set(['rev', 'expanded', 'enlarged', 'updated', 'new', 'abridged', 'unabridged', 'international', 'student', 'concise', 'special'])
 const EDITION_NOUN = new Set(['ed', 'edn', 'edition'])
 const editionQualifier = (t) => {
@@ -1005,20 +1191,25 @@ const editionQualifier = (t) => {
   if (m) return String(Number(m[1]))
   if (Object.prototype.hasOwnProperty.call(ORDINAL_WORD, t)) return String(ORDINAL_WORD[t])
   if (t === 'revised') return 'rev'
+  if (t === 'abr') return 'abridged'
   return EDITION_WORD.has(t) ? t : null
 }
-// The editions a list of tokens states, each as its qualifiers joined.
+// The editions a list of tokens states, each as its qualifiers joined, or 'unread' and its words.
 function editionsIn(tokens) {
   const found = []
   for (let i = 0; i < tokens.length; i++) {
     if (!EDITION_NOUN.has(tokens[i])) continue
     const q = []
     for (let j = i - 1; j >= 0 && q.length < 4; j--) { const x = editionQualifier(tokens[j]); if (x == null) break; q.unshift(x) }
-    if (q.length) found.push(q.join(' '))
+    if (q.length) { found.push(q.join(' ')); continue }
+    const words = []
+    for (let j = i - 1; j >= 0 && words.length < 5 && tokens[j] !== ',' && tokens[j] !== '(' && tokens[j] !== ')'; j--) words.unshift(tokens[j])
+    if (tokens[i] === 'ed' && tokens[i + 1] === ',' && words.length >= 2) continue   // an editor ('Mira Reed ed.,')
+    found.push(['unread', ...words.slice(-4)].join(' '))
   }
   return found
 }
-// The verified edition: '' when none is stated, null when one is stated that cannot be read.
+// The verified edition: '' when none is stated, null when more than one is.
 function verifiedEdition(field) {
   const t = bookTokens(field).split(' ').filter(Boolean)
   if (!t.length) return ''
@@ -1026,7 +1217,7 @@ function verifiedEdition(field) {
   if (e.length === 1) return e[0]
   if (e.length) return null
   const q = t.map(editionQualifier)
-  return q.every((x) => x != null) ? q.join(' ') : null
+  return q.every((x) => x != null) ? q.join(' ') : ['unread', ...t.slice(-4)].join(' ')
 }
 function sameBook(searchedRaw, v) {
   if (String(searchedRaw || '').length > BOOK_MAX) return false
@@ -1065,9 +1256,11 @@ function sameBook(searchedRaw, v) {
 // abbreviation of the other in JOURNAL_ABBR (from the Bluebook's tables of abbreviations, T6 and
 // T13). The small words between two such words must agree too (Codex review 5: 'Journal of Law in
 // Society' is not 'Journal of Law and Society'), '&' and 'and' being one word. Only when a name is
-// an abbreviation (a word ending in a period, or one of the table's abbreviations with an
-// apostrophe, such as 'Int'l') may the words an abbreviation conventionally drops ('of', 'the',
-// 'in', 'at') differ; 'and'/'&', 'on' and 'for' never ('Harv. J. on Legis.', 'J.L. &
+// an abbreviation (a word ending in a period, or a word that is one of the table's abbreviations,
+// with or without its period: 'J Legal Stud', 'Int'l'; Codex review 6) may one side leave out
+// words an abbreviation conventionally drops ('of', 'the', 'in', 'at'); a small word both sides
+// state must still be the same word ('Harbor J. of Law' is not 'Harbor Journal in Law', Codex
+// review 6), and 'and'/'&', 'on' and 'for' are never left out ('Harv. J. on Legis.', 'J.L. &
 // Econ.'). Anything else refuses. The work is a few slices and comparisons of strings no longer
 // than BOOK_MAX.
 const JOURNAL_ABBR = new Map(Object.entries({
@@ -1102,7 +1295,7 @@ const JOURNAL_ABBR = new Map(Object.entries({
 // ('a' and 'an' are not among them: 'A.B.A. J.' reads as the initials 'a' 'b' 'a' 'j'.)
 const JOURNAL_SMALL = new Set(['of', 'the', 'and', '&', 'on', 'for', 'in', 'at'])
 const JOURNAL_DROPPED = new Set(['of', 'the', 'in', 'at'])
-const APOSTROPHE_ABBR = new Set([...JOURNAL_ABBR.values()].flat().filter((a) => a.includes("'")))
+const ABBR_WORDS = new Set([...JOURNAL_ABBR.values()].flat())
 // A name as its words (small words apart) and the small words in each gap between them.
 const journalParts = (s) => {
   const words = [], gaps = [[]]
@@ -1111,16 +1304,28 @@ const journalParts = (s) => {
     if (JOURNAL_SMALL.has(w)) gaps[gaps.length - 1].push(w === '&' ? 'and' : w)
     else { words.push(w); gaps.push([]) }
   }
-  return { words, gaps, abbreviated: /\p{L}\./u.test(s) || words.some((w) => APOSTROPHE_ABBR.has(w)) }
+  return { words, gaps, abbreviated: /\p{L}\./u.test(s) || words.some((w) => ABBR_WORDS.has(w)) }
 }
 const abbreviates = (word, abbr) => (JOURNAL_ABBR.get(word) || []).includes(abbr)
+// `short` is `long` with only droppable small words left out (the same words, in order, otherwise).
+const leavesOut = (short, long) => {
+  let i = 0
+  for (const w of long) {
+    if (i < short.length && short[i] === w) i++
+    else if (!JOURNAL_DROPPED.has(w)) return false
+  }
+  return i === short.length
+}
 function sameJournal(a, b) {
   const x = journalParts(a), y = journalParts(b)
   if (!x.words.length || x.words.length !== y.words.length) return false
   if (!x.words.every((w, i) => w === y.words[i] || abbreviates(w, y.words[i]) || abbreviates(y.words[i], w))) return false
   const either = x.abbreviated || y.abbreviated
-  const kept = (g) => (either ? g.filter((w) => !JOURNAL_DROPPED.has(w)) : g).join(' ')
-  return x.gaps.every((g, i) => kept(g) === kept(y.gaps[i]))
+  return x.gaps.every((g, i) => {
+    const h = y.gaps[i]
+    if (g.join(' ') === h.join(' ')) return true
+    return either && (leavesOut(g, h) || leavesOut(h, g))
+  })
 }
 function sameArticle(searchedRaw, v) {
   if (String(searchedRaw || '').length > BOOK_MAX) return false
@@ -1145,19 +1350,25 @@ function candidateMatches(cand, v, cited) {
   return (v.kind === 'article' || v.kind === 'note') && sameArticle(cand.citation, v) ? 'journal' : false
 }
 // The addresses the checking agent wrote in the citation verified, each as far as addressCut reads
-// it. Only the source's own part counts (Codex review 5): the citation as it is printed, without
-// its subsequent history field, cut before any history phrase, with quoting and citing
-// parentheticals taken out (sourcePart). An address whose end is a double hyphen before a word
-// ('/draft--final') is kept as `unclear`: it is never linked shorter than written.
-const citedAddresses = (v, raw) => {
-  const text = sourcePart(renderCitation({ ...v, ...raw, subsequentHistory: '' }, ''), v.kind)
+// it (a Markdown link's, its destination). For a case or an 'other' source only the source's own
+// part counts (sourceSplit, Codex reviews 5 and 6): the citation as it is printed, without its
+// subsequent history field. Returns { list, refusal }: the distinct addresses that may be the
+// source's, and, when there are addresses but none of them may be, why (other_authority,
+// source_part_unclear). An address whose end is a double hyphen before a word ('/draft--final')
+// is kept as `unclear`: it is never linked shorter than written.
+const distinct = (list) => {
   const seen = new Map()
-  for (const m of text.matchAll(ADDRESS_RX)) {
-    const { end, dashed } = addressCut(m[0])
-    const url = m[0].slice(0, end)
-    if (!seen.has(url)) seen.set(url, { url, unclear: dashed })
-  }
+  for (const a of list) if (!seen.has(a.url)) seen.set(a.url, { url: a.url, unclear: a.unclear })
   return [...seen.values()]
+}
+const citedAddresses = (v, raw) => {
+  const text = renderCitation({ ...v, ...raw, subsequentHistory: '' }, '')
+  if (v.kind !== 'case' && v.kind !== 'other') return { list: distinct(maskAddresses(text).addrs), refusal: '' }
+  const sp = sourceSplit(text)
+  const inside = sp.addrs.filter((a) => a.inOwn)
+  if (inside.length || !sp.addrs.length) return { list: distinct(inside), refusal: '' }
+  if (sp.anchored) return { list: [], refusal: 'other_authority' }
+  return sp.second ? { list: [], refusal: 'source_part_unclear' } : { list: distinct(sp.addrs), refusal: '' }
 }
 // Code chooses the link, in this order, taking the first address webAddress accepts:
 //   1. textUrl, or url when textUrl is empty and the cite counts as opened: kind text;
@@ -1176,7 +1387,7 @@ function chooseLink(v, cand, opened, cited) {
   const str = (x) => (typeof x === 'string' ? x.trim() : '')
   const textUrl = str(v.textUrl), url = str(v.url), recordUrl = str(v.recordUrl)
   const doi = v.kind === 'case' ? '' : str(v.doi)
-  const inCitation = citedAddresses(v, cited.raw)
+  const { list: inCitation, refusal: notOwn } = citedAddresses(v, cited.raw)
   const tries = []
   const refused = []
   if (opened) { if (textUrl) tries.push(['textUrl', 'text', textUrl]); else if (url) tries.push(['url', 'text', url]) }
@@ -1185,7 +1396,7 @@ function chooseLink(v, cand, opened, cited) {
   if (!opened && url) tries.push(['url', 'record', url])
   if (inCitation.length) {
     tries.push(['citation', inCitation.length > 1 ? 'ambiguous' : inCitation[0].unclear ? 'unclear' : 'cited', inCitation[0].url])
-  }
+  } else if (notOwn) tries.push(['citation', notOwn, ''])
   if (doi) tries.push(['doi', 'doi', doi])
   if (str(cand.url)) tries.push(['candidate url', 'search', str(cand.url)])
   let chosen = null, matched = ''
@@ -1196,6 +1407,14 @@ function chooseLink(v, cand, opened, cited) {
     }
     if (kind === 'unclear') {
       refused.push({ field, why: 'an address that runs into a word after a double hyphen, so where it ends is not certain', reason: 'address_end_unclear' })
+      continue
+    }
+    if (kind === 'other_authority') {
+      refused.push({ field, why: 'an address after the source\'s own citation, where another authority begins', reason: kind })
+      continue
+    }
+    if (kind === 'source_part_unclear') {
+      refused.push({ field, why: 'an address in a citation that names another authority, where the source\'s own citation ends cannot be placed', reason: kind })
       continue
     }
     if (kind === 'search') matched = candidateMatches(cand, v, cited)
