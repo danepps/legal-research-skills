@@ -28,7 +28,8 @@
 //                     metadata finding (META_VERIFY_TEXT, also written in test_workflow_metadata_items.py)
 //   custom            (third review of the merge) the segment and verify agents return what the
 //                     JSON in HARNESS_CUSTOM says: {resolutions: {id: {footnote, quote, source,
-//                     pincite}}, verdicts: {id: {...verdict fields}}, metadataFindings: [text]}
+//                     pincite}}, verdicts: {id: {...verdict fields}}, metadataFindings: [text],
+//                     sourceIdentified: {bundle-key substring: text} (optional)}
 import fs from 'node:fs'
 const [,, wfPath, argsPath, scenario = 'baseline'] = process.argv
 const CUSTOM = scenario === 'custom' ? JSON.parse(process.env.HARNESS_CUSTOM || '{}') : {}
@@ -124,7 +125,10 @@ async function agent(prompt, opts) {
     const key = prompt.match(/SOURCE-BUNDLE KEY \(echo it back exactly\): (.+)/)[1].trim()
     const qids = ids(prompt, /\[id (\d+)\]/)
     const sids = ids(prompt, /\[support id (\d+)\]/)
-    if (scenario === 'custom') return { sourceKey: key, sourceIdentified: 'https://journal.example/arbor', fetchBasis: 'direct-full-text',
+    // (sixth review) CUSTOM.sourceIdentified: {substring of the bundle key: what the agent says it
+    // read}, so a scenario can give a source a reporter-style citation; else the URL, as before
+    const sid = Object.entries(CUSTOM.sourceIdentified || {}).find(([k]) => key.toLowerCase().includes(k.toLowerCase()))
+    if (scenario === 'custom') return { sourceKey: key, sourceIdentified: sid ? sid[1] : 'https://journal.example/arbor', fetchBasis: 'direct-full-text',
       metadataFindings: (CUSTOM.metadataFindings || []).map((text) => ({ text, differs: true })),
       verdicts: qids.map((id) => ({ id, verdict: 'verbatim', severity: 'low', basis: 'direct-full-text', ...((CUSTOM.verdicts || {})[id] || {}) })), supportVerdicts: [] }
     return { sourceKey: key, sourceIdentified: 'CourtListener', fetchBasis: 'authoritative-reproduction',

@@ -3004,11 +3004,51 @@ const quoteHash = (q) => {
   }
   return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0').slice(0, 4)
 }
+// A broken supra reference's target, identified by its own words (sixth review): the target note's
+// text with every 'note N' / 'n. N' / 'nn. N–M' number blanked (an inserted note renumbers the
+// target's own cross-references too), hashed as a quotation is. '' when the target is empty or
+// missing (a reference past the last note): such an item keeps the number as its identity.
+const supraTargetHash = (t) => quoteHash(String(t || '').replace(/\b(notes?|nn?\.)\s*\d+(?:\s*(?:[-‐-―−,&]|and)\s*\d+)*/giu, '$1 #'))
+// Sixth review: the ledger instance is looked up in an index built once (each call had searched the
+// whole ledger, so the export grew with resolutions times ledger entries). The first substantive
+// instance of a key in a note, as the search found.
+let ledgerAt = null
 const occurrenceOf = (r) => {
   const note = Number(r.footnote)
   const pin = String(r.pincite || '').trim()
-  const x = r.ledgerKey ? LEDGER_ALL.find((y) => substantive(y) && y.key === r.ledgerKey && y.n === note) || null : null
+  if (!ledgerAt) {
+    ledgerAt = new Map()
+    for (const y of LEDGER_ALL) {
+      const k = `${y.key}\u0000${y.n}`
+      if (substantive(y) && !ledgerAt.has(k)) ledgerAt.set(k, y)
+    }
+  }
+  const x = r.ledgerKey ? ledgerAt.get(`${r.ledgerKey}\u0000${note}`) || null : null
   return { footnote: note, x, pin, quoteHash: quoteHash(r.quote) }
+}
+// The words a metadata line puts in quotation marks (sixth review): double marks, curly or
+// straight; low-high marks („…“); guillemets; and single marks, curly or straight, which open
+// after a non-letter and close before one, so an apostrophe inside a word ('article's',
+// 'author’s') neither opens nor closes a span. Each kind is taken in turn and blanked, so marks
+// nested in a span are not read twice. A mark left over that could open a span (“ ” „ « » " ‘, or
+// a straight ' at the start of a word) means something is quoted that the rule could not read:
+// null, and the line then ties nothing (an unread quotation never falls back to the page number).
+const QUOTE_SPANS = [
+  /“([^“”\n]{1,400})”/gu,
+  /„([^„“”\n]{1,400})[“”]/gu,
+  /«\s*([^«»\n]{1,400}?)\s*»/gu,
+  /"([^"\n]{1,400})"/gu,
+  /(?<![\p{L}\p{N}])‘((?:[^‘’\n]|’(?=[\p{L}\p{N}])){1,400}?)’(?![\p{L}\p{N}])/gu,
+  /(?<![\p{L}\p{N}])'(?=[\p{L}\p{N}])((?:[^'\n]|(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}])){1,400}?)'(?![\p{L}\p{N}])/gu,
+]
+const UNREAD_MARK = /[“”„«»"‘]|(?<![\p{L}\p{N}])'(?=[\p{L}\p{N}])/u
+const quotedSpans = (text) => {
+  let rest = text
+  const spans = []
+  for (const re of QUOTE_SPANS) {
+    rest = rest.replace(re, (m, inner) => { spans.push(inner); return ' '.repeat(m.length) })
+  }
+  return UNREAD_MARK.test(rest) ? null : spans
 }
 // Which of the batch's quotations a verify agent's metadata line is about (third review: the
 // earliest one in the batch had been named, so a complaint about the ferry quotation's pin 804 at
@@ -3035,8 +3075,10 @@ const tieMetaLine = (rs, line) => {
   const own = new Map(occ.map((e) => [e, ` ${quoteWords(e.r.quote)} `]))
   const named = new Set()
   let pool = occ
-  for (const m of text.matchAll(/“([^“”]{1,400})”|"([^"]{1,400})"/g)) {
-    const w = quoteWords(m[1] || m[2])
+  const spans = quotedSpans(text)
+  if (spans === null) return null
+  for (const span of spans) {
+    const w = quoteWords(span)
     if (!w) continue
     const hit = occ.filter((e) => own.get(e).includes(` ${w} `))
     const hashes = new Set(hit.map((e) => e.o.quoteHash))
@@ -3402,7 +3444,13 @@ const findingItems = [
   ...secMetaEvidencedRows.map((r) => metaRowItem('metadata', r)),
   ...metaVerifySoftRows.map((r) => metaRowItem('metadata-confirm', r)),
   ...secMetaSoftRows.map((r) => metaRowItem('metadata-confirm', r)),
-  ...SUPRA_PROBLEMS.map((s) => ({ kind: 'supra', footnote: s.footnote, claims: s.claims, supraNote: s.supra_note, label: `"${s.claims}, supra note ${s.supra_note}" — target does not name ${s.claims}` })),
+  // Sixth review: targetHash, the target note's own text identity (supraTargetHash), so that
+  // findings_diff.py can tell a reference renumbered by an inserted note, still pointing at the
+  // same wrong note, from a different complaint; the target's number alone cannot.
+  ...SUPRA_PROBLEMS.map((s) => {
+    const th = supraTargetHash(s.target_text)
+    return { kind: 'supra', footnote: s.footnote, claims: s.claims, supraNote: s.supra_note, ...(th ? { targetHash: th } : {}), label: `"${s.claims}, supra note ${s.supra_note}" — target does not name ${s.claims}` }
+  }),
   ...existBad.map((e) => ({ kind: 'existence', cite: e.citation, label: `unconfirmed: ${e.citation}` })),
   // one item per differing field, so fixing the year alone resolves the year item (findings_diff keys on field + cite + draft value)
   ...citeMeta.flatMap((m) => [
@@ -3412,7 +3460,12 @@ const findingItems = [
       label: `year: the draft gives ${m.draftYear} for ${m.cite}; ${CM_SOURCE} gives ${m.dateFiled}${m.caseName ? ' (' + m.caseName + ')' : ''} — the year or the reporter cite is wrong`.slice(0, 200) }] : []),
   ]),
   ...secBad.map((s) => ({ kind: 'secondary', source: s.key, label: `not found: ${s.key} ${s.note || ''}`.slice(0, 200) })),
-  ...formAll.map((f) => ({ kind: 'form', location: f.location, find: f.find, problem: f.problem, label: `${f.problem} — "${(f.find || '').slice(0, 80)}"` })),
+  // Sixth review: the note goes in `footnote` too, the field findings_diff.py compares notes by
+  // (it had read `footnote` alone, so a partial run paired form complaints across notes).
+  ...formAll.map((f) => {
+    const n = formNoteOf(f.location)
+    return { kind: 'form', location: f.location, ...(n != null ? { footnote: n } : {}), find: f.find, problem: f.problem, label: `${f.problem} — "${(f.find || '').slice(0, 80)}"` }
+  }),
   ...historyFindings.map((h) => ({ kind: 'history', cite: h.cite, label: h.historyFinding.slice(0, 200) })),
   ...supportFindings.filter((f) => !f.artifact && !f.unaudited && ['contradicted', 'not_supported', 'overstated'].includes(f.verdict)).map((f) => ({
     kind: f.verdict === 'overstated' ? 'support-confirm' : 'support', footnote: f.footnote, verdict: f.verdict, severity: f.severity,

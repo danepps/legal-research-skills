@@ -140,7 +140,8 @@ citation in it ('123 F.3d 456') or that citation's short form ('123 F.3d at') oc
 be absent, by kind: a quotation finding, the quoted words and its source's citation (a source with
 no reporter-style citation to look for is never dropped); form, its find-string; existence,
 history, treatment and case-metadata, the cite (and find-string if any); secondary, the source
-key; supra, 'Name, supra note N'; support, the claim sentence and the source; metadata, its
+key; supra, 'Name, supra note' with any number (sixth review: an inserted note renumbers the
+reference); support, the claim sentence and the source; metadata, its
 source key (sourceKey or bracketed prefix) and find-string. Nothing is dropped: for any other
 kind or a metadata finding naming no source; when a required locating text is empty or too short
 or generic to prove anything (under 12 letters and digits or fewer than two words of substance,
@@ -152,8 +153,19 @@ run itself reported (a quotation's words or a find-string), which would mean the
 script's reading of it is not what the run checked. A partial run reads the whole snapshot, so it
 drops a finding the same way. Dropped findings are not in `not_rechecked`, so the app (which
 carries that list forward) does not carry them; the conservation check counts them.
+
+Sixth review (2026-12-12). A finding's footnote is its `footnote`, else the note its `location`
+names ('n.8', all the form export gave before); any other location is a place of its own (place),
+so a partial run never pairs items at two places. A supra finding is keyed by the name and its
+target note's text identity (`targetHash`), not the target's number; an earlier supra finding left
+unpaired while the current run reports an unpaired one about the same name is not rechecked. The
+corrected-pin rule at the same footnote number needs the quotation once in each whole draft, as at
+another number. A legacy metadata item without source, pin or hash crosses notes only to a current
+item giving none of them. The drop check also reads a Word draft as before its pending tracked
+changes, and a Markdown draft with character entities decoded.
 """
 import hashlib
+import html
 import io
 import json
 import os
@@ -249,7 +261,13 @@ def key_of(item):
         # resolves the year item and a renumbered note changes nothing
         basis = f"case-metadata|{item.get('field') or ''}|{norm(item.get('cite'))}|{norm(item.get('draft'))}"
     elif kind == "supra":
-        basis = f"supra|{norm(item.get('claims'))}|{item.get('supraNote')}"
+        # (sixth review) the target is identified by its own text (targetHash, the workflow's hash
+        # of the target note's words with 'note N' numbers blanked), not by its number, which an
+        # inserted note changes while the reference still points at the same wrong note. A file
+        # written before targetHash keys by the number; such an item never pairs with a current
+        # one, and the comparison then declines (supra_rivals below).
+        th = hash_id(item.get("targetHash"))
+        basis = f"supra|{norm(item.get('claims'))}|t:{th}" if th else f"supra|{norm(item.get('claims'))}|{item.get('supraNote')}"
     elif kind in ("support", "support-confirm"):
         # a support verdict is about (claim, source, verdict); the footnote number is not identity
         basis = f"{kind}|{norm(item.get('source'))[:80]}|{norm(item.get('claim'))[:160]}|{item.get('verdict') or ''}"
@@ -396,9 +414,39 @@ def _occurrences(meta):
     return [x for x in o if isinstance(x, dict)] if isinstance(o, list) else None
 
 
+NOTE_LOC = re.compile(r"\s*n\.?\s*(\d{1,6})\s*")
+
+
 def _fn(a):
-    f = a.get("footnote") if isinstance(a, dict) else None
-    return "" if f in (None, "") else str(f)
+    """The footnote an item is at: its `footnote`, else (sixth review) the note its `location`
+    names. The workflow's form export put the note in `location` ('n.8') alone, and a partial run
+    paired form complaints across notes because only `footnote` was read; '' when neither says."""
+    if not isinstance(a, dict):
+        return ""
+    f = a.get("footnote")
+    if f not in (None, ""):
+        return str(f)
+    m = NOTE_LOC.fullmatch(str(a.get("location") or ""))
+    return str(int(m.group(1))) if m else ""
+
+
+def place(a):
+    """Where an item is, for the may_cross rule: its footnote; else, when it gives a location that
+    names no footnote (a body paragraph '¶3', or anything the rule cannot read), that location as
+    written, so two different such places are two places, never 'no place' (sixth review: unread
+    is not absent); '' only when the item gives neither."""
+    fn = _fn(a)
+    if fn:
+        return fn
+    loc = str(a.get("location") or "").strip() if isinstance(a, dict) else ""
+    return "@" + loc.lower() if loc else ""
+
+
+def where(a):
+    """(footnote, any other location) of an item: an item at 'n.1' and one at footnote 1 are at
+    one place."""
+    loc = str(a.get("location") or "")
+    return (_fn(a), "" if NOTE_LOC.fullmatch(loc) else loc)
 
 
 def judged_right(v):
@@ -460,19 +508,24 @@ class Moves:
 
     @staticmethod
     def _index(occ):
-        """{'keyed': {(src, hash): [(pin, fn), ...]}, 'loose': {hash: [(pin, fn), ...]}}"""
-        keyed, loose = {}, {}
+        """The occurrences by quotation: 'keyed' {(src, hash): [(pin, fn), ...]} and 'loose'
+        {hash: [...]} (no source), and the same again by pin ({pin: {fn}}) and by footnote
+        ({fn: [pin]}), built once (sixth review: each pin had rescanned the quotation's rows)."""
+        keyed, loose, by_pin, by_fn = {}, {}, {}, {}
         for o in occ:
             src, pin, h = norm(str(o.get("source") or "")), pin_id(o.get("pin")), hash_id(o.get("quoteHash"))
             if not h:
                 continue
+            k = (src, h) if src else ("", h)
             (keyed.setdefault((src, h), []) if src else loose.setdefault(h, [])).append((pin, _fn(o)))
-        return {"keyed": keyed, "loose": loose}
+            by_pin.setdefault(k, {}).setdefault(pin, set()).add(_fn(o))
+            by_fn.setdefault(k, {}).setdefault(_fn(o), []).append(pin)
+        return {"keyed": keyed, "loose": loose, "by_pin": by_pin, "by_fn": by_fn}
 
     @staticmethod
     def _notes_t(ix, t):
-        rows = ix["keyed"].get((t[0], t[2]), []) + ix["loose"].get(t[2], [])
-        return {fn for pin, fn in rows if pin == t[1]}
+        bp = ix["by_pin"]
+        return bp.get((t[0], t[2]), {}).get(t[1], set()) | bp.get(("", t[2]), {}).get(t[1], set())
 
     @staticmethod
     def _rows_q(ix, q):
@@ -486,8 +539,8 @@ class Moves:
         cache = self.__dict__.setdefault("_ix", {})
         if which not in cache:
             cache[which] = self._index(occ)
-        ix = cache[which]
-        return [pin for pin, f in ix["keyed"].get(q, []) + ix["loose"].get(q[1], []) if f == fn]
+        bf = cache[which]["by_fn"]
+        return bf.get(q, {}).get(fn, []) + (bf.get(("", q[1]), {}).get(fn, []) if q[0] else [])
 
     @staticmethod
     def _judged(items, entries):
@@ -528,8 +581,13 @@ def may_cross(p, c, ctx, by="triple"):
         boilerplate shared by other items (ctx.boiler); anything else at another note: no;
       - any other kind: only when the current run's pass of that kind covered the whole draft
         (ctx.complete(kind)).
-    No context (an older caller): no."""
-    fp, fc = _fn(p), _fn(c)
+    No context (an older caller): no.
+    Sixth review: a place is a footnote, read from `footnote` or from a `location` naming one
+    ('n.8', as the form export writes it), else any other location as written (place()); two
+    items at different places of either sort are at different places. A legacy item without pin
+    or hash crosses only to a current item that gives neither and names no source either: against
+    one that does, what the legacy item was about cannot be compared, so it declines."""
+    fp, fc = place(p), place(c)
     if not fp or not fc or fp == fc:
         return True
     if ctx is None:
@@ -545,6 +603,8 @@ def may_cross(p, c, ctx, by="triple"):
         if tp:
             return tc == tp and tp in ctx.triples
         if is_legacy(p) and not pin_id(p.get("pin")) and not hash_id(p.get("quoteHash")):
+            if pin_id(c.get("pin")) or hash_id(c.get("quoteHash")) or names_source(c):
+                return False
             return norm(p.get("label")) not in getattr(ctx, "boiler", set())
         return False
     complete = getattr(ctx, "complete", None)
@@ -613,8 +673,12 @@ def pin_verified(coverage, item, at=None, free=()):
             continue
         vf = _fn(v)
         if vf == fn:
+            # (sixth review) the same number is not the same note: an inserted note quoting the
+            # same words takes the number while the original, still at the old pin and not judged,
+            # moves on. The quotation must stand once in each whole draft (Moves.quotations), as
+            # at another number; a partial run, or a file without the lists, declines.
             before, now = ctx.rows_at("prev", q, fn), ctx.rows_at("cur", q, fn)
-            if before == [t[1]] and now == [pin_id(v.get("pin"))]:
+            if q in ctx.quotations and before == [t[1]] and now == [pin_id(v.get("pin"))]:
                 return True
         elif may_cross(here, _as_item(item, v), ctx, by="quotation"):
             if ctx.rows_at("prev", q, fn) == [t[1]] and ctx.rows_at("cur", q, vf) == [pin_id(v.get("pin"))]:
@@ -688,7 +752,10 @@ GENERIC = {"id", "ibid", "supra", "infra", "note", "notes", "at", "see", "cf", "
 # a reporter-style citation: volume, an abbreviation that starts with a capital, page. Fifth review:
 # each piece of the abbreviation must end at a period, a space or a digit, so a run of letters is
 # one piece and cannot be split many ways (with re.I, '2024 ' and a 48-letter token had taken 0.7 s).
-_CORE = r"(?<![\w.])(\d{1,4})\s+((?:[A-Z][A-Za-z&']*(?:\.\s*|\s+|(?=\d))(?:\d[a-z]{1,2}\.?\s*)?){1,8}?)\s*(\d{1,6})(?!\w)"
+# Sixth review: every run of spaces inside the abbreviation is taken whole ('(?=\S)' after it), so
+# the spaces before the page cannot be shared out between two quantifiers ('2024 Arbor', 3,200
+# spaces and '!' had taken time growing with the square of the spaces).
+_CORE = r"(?<![\w.])(\d{1,4})\s+((?:[A-Z][A-Za-z&']*(?:\.\s*(?=\S)|\s+(?=\S)|(?=\d))(?:\d[a-z]{1,2}\.?\s*(?=\S))?){1,8}?)\s*(\d{1,6})(?!\w)"
 CORE = re.compile(_CORE)
 CORE_ANYCASE = re.compile(_CORE, re.I)
 WINDOW = 4
@@ -766,7 +833,10 @@ def drop_anchors(item):
         claims = s("claims")
         if item.get("supraNote") in (None, "") or len(compact(claims)) < 4 or not _substance(_tokens(claims)):
             return None
-        return ["%s supra note %s" % (claims, item.get("supraNote"))]
+        # (sixth review) 'Name, supra note' without the number: an inserted note renumbers the
+        # reference ('supra note 2' becomes 'supra note 3') while it still points at the same
+        # wrong target, so the old number's absence proves nothing
+        return ["%s supra note" % claims]
     if kind in SUPPORT_KINDS:
         return [s("claim"), s("source")] if qualifies(s("claim")) and qualifies(s("source")) else None
     if kind == "metadata":
@@ -808,46 +878,56 @@ def _docx_texts(data):
       with_deleted: shown plus tracked deletions. A deletion not yet accepted is still in the
         document, struck through, so a finding about text that survives only as a tracked deletion
         stays not rechecked, never dropped (the conservative choice).
-    Instructions and hidden text are in neither. The text counts as present if it is in either
+      original (sixth review): the text before the pending changes, tracked insertions
+        (w:ins, w:moveTo) left out and deletions (w:delText, w:moveFrom) kept. Replacing 'Arbor'
+        by 'Birch' under Track Changes had read 'ArborBirch, supra note 2' in with_deleted and
+        'Birch, supra note 2' in shown, so 'Arbor, supra note 2' looked gone while the deletion
+        was still pending.
+    Instructions and hidden text are in none. The text counts as present if it is in any
     reading. Raises on anything unreadable."""
     W = W_NS
     z = zipfile.ZipFile(io.BytesIO(data))
     names = set(z.namelist())
     if "word/document.xml" not in names:
         raise ValueError("no word/document.xml")
-    shown, deleted = [], []
+    shown, deleted, original = [], [], []
+    INS = (W + "ins", W + "moveTo")
 
-    def add(s, to_shown, to_del):
+    def add(s, to_shown, to_del, inserted):
         if to_shown:
             shown.append(s)
         if to_shown or to_del:
             deleted.append(s)
+            if not inserted:
+                original.append(s)
 
-    def walk(el, hidden):
+    def walk(el, hidden, inserted):
         tag = el.tag
+        if tag in INS:
+            inserted = True
         if tag == W + "r":
             rpr = el.find(W + "rPr")
             v = rpr.find(W + "vanish") if rpr is not None else None
             hidden = hidden or (v is not None and str(v.get(W + "val", "true")).lower() not in ("0", "false", "off"))
         if tag == W + "t":
-            add(el.text or "", not hidden, False)
+            add(el.text or "", not hidden, False, inserted)
         elif tag == W + "delText":
-            add(el.text or "", False, not hidden)
+            add(el.text or "", False, not hidden, inserted)
         elif tag in (W + "instrText", W + "delInstrText"):
-            add(el.text or "", False, False)
+            pass
         elif tag in (W + "tab", W + "br", W + "cr"):
-            add(" ", True, True)
+            add(" ", True, True, False)
         elif tag == W + "noBreakHyphen":
-            add("-", not hidden, True)
+            add("-", not hidden, True, inserted)
         elif tag == W + "p":
-            add(" ", True, True)
+            add(" ", True, True, False)
         for ch in el:
-            walk(ch, hidden)
+            walk(ch, hidden, inserted)
 
     for part in ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml"):
         if part in names:
-            walk(ET.fromstring(z.read(part)), False)
-    return ["".join(shown), "".join(deleted)]
+            walk(ET.fromstring(z.read(part)), False, False)
+    return ["".join(shown), "".join(deleted), "".join(original)]
 
 
 # Markdown as rendered (fifth review): a link shows its words, not its address; a reference
@@ -869,7 +949,10 @@ def _md_texts(text):
     shown = text
     for rx, rep in MD_RENDER:
         shown = rx.sub(rep, shown)
-    return [shown]
+    # (sixth review) a character entity renders as its character: 'supra note&nbsp;2' shows a
+    # no-break space, and '&nbsp;' had compared as the letters 'nbsp'. The reading as written is
+    # kept too (a reading can only add presence, never take it away).
+    return [html.unescape(shown), shown]
 
 
 def read_draft(path, cur_meta, prev_meta=None):
@@ -1018,7 +1101,6 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
                 matched.add(id(p))
                 by_legacy.append((p, hit))
     resolved, not_rechecked = [], []
-    where = lambda a: (str(a.get("footnote") or ""), str(a.get("location") or ""))
     read_notes = coverage.get("footnotes") if coverage and coverage.get("partial") else None
     read_notes = {str(n) for n in read_notes} if isinstance(read_notes, list) else None
     # Which earlier item a current one is (second review of the merge): only an identity the
@@ -1190,8 +1272,14 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
     # whether or not the current file still reports its key (Codex review of the merge). An item
     # with no footnote (a metadata finding written before 1.6.40) is judged by its kind's coverage.
     seen_again = lambda p: rechecked(p) and (read_notes is None or not where(p)[0] or where(p)[0] in read_notes)
+    # (sixth review) A supra complaint left unpaired while the current run reports an unpaired
+    # complaint about the same name is not rechecked, never resolved: the current one may be the
+    # same reference renumbered (an earlier file without targetHash keys by the number) or pointing
+    # at a target whose text was edited. Only no current complaint about that name resolves it.
+    supra_open = {norm(c.get("claims")) for k in C for c in C[k] if c.get("kind") == "supra" and id(c) not in pairs}
+    supra_rival = lambda p: p.get("kind") == "supra" and norm(p.get("claims")) in supra_open
     for p in leftover:
-        (resolved if seen_again(p) else not_rechecked).append(p)
+        (resolved if seen_again(p) and not supra_rival(p) else not_rechecked).append(p)
     not_rechecked.extend(blocked)
     may_drop = set()  # not rechecked, and the current run reports nothing of the key
     for k in P:
@@ -1199,7 +1287,9 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
             continue
         rest = [i for i in P[k] if id(i) not in matched]
         # one outcome per key: resolved only if every finding with the key was checked again
-        if rest:
+        if rest and any(supra_rival(i) for i in rest):
+            not_rechecked.extend(rest)
+        elif rest:
             if all(seen_again(i) for i in rest):
                 resolved.extend(rest)
             else:
@@ -1229,9 +1319,9 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
     # before 1.6.40 has none, and its first footnote is not a move. Every current item is compared
     # with the earlier item it stands for (above), so two findings of one key moved from notes 10
     # and 20 to 11 and 21 are two moves.
-    fn = lambda a: a.get("footnote") not in (None, "")
-    moved = [(p, c) for c, p in pairs.values() if fn(p) and fn(c) and p.get("footnote") != c.get("footnote")]
-    moved += [(p, it) for p, it in by_legacy if fn(p) and fn(it) and p.get("footnote") != it.get("footnote")]
+    # (sixth review: the footnote as _fn reads it, from `footnote` or a 'n.N' location)
+    moved = [(p, c) for c, p in pairs.values() if _fn(p) and _fn(c) and _fn(p) != _fn(c)]
+    moved += [(p, it) for p, it in by_legacy if _fn(p) and _fn(it) and _fn(p) != _fn(it)]
     # Conservation (third review of the merge): every earlier item is in exactly one place, shown
     # by the current item it pairs with, matched by its legacy key, resolved, or not rechecked.
     # Under STRICT (the tests) a breach raises; otherwise a missing item is carried as not rechecked

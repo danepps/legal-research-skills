@@ -1312,7 +1312,11 @@ check("5th/6: the same label on two earlier legacy items: neither pairs across n
       len(d56m["not_rechecked"]) == 2 and len(d56m["new"]) == 1 and not d56m["still_open"])
 d56k = run_cov([dict(LEGB, label="The draft's pincite 804 runs past page 180, the article's last.")],
                [dict(CURB, label="The draft's pincite 804 runs past page 180, the article's last.")], C5([]))
-check("5th/6: a legacy item with a label no other item shares still pairs across notes on a whole run (%s)" % cnt(d56k), len(d56k["still_open"]) == 1)
+# (sixth review: changed) a legacy item names no source, pin or hash, so against a current item
+# that gives them it cannot be compared: it no longer pairs across notes, even with a label no
+# other item shares (a solitary boilerplate label cannot be told from a distinctive one); see 6th/4
+check("5th/6: a legacy item with a label no other item shares, against a current item with source, pin and hash: declined (%s)" % cnt(d56k),
+      not d56k["still_open"] and len(d56k["not_rechecked"]) == 1 and len(d56k["new"]) == 1)
 d56q = run_cov([dict(LEGB, label="The draft's pincite 804 runs past page 180, the article's last.")],
                [dict(CURB, label="The draft's pincite 804 runs past page 180, the article's last.")], C5([], partial=True, footnotes=[8]))
 check("5th/6: but not on a partial run that did not read its note (%s)" % cnt(d56q), not d56q["still_open"] and len(d56q["not_rechecked"]) == 1)
@@ -1396,6 +1400,130 @@ def _drop(n, words):
 
 td = [_t(_drop(n, 20000)) for n in (100, 200, 400)]
 check("5th/scale: the drop check, 100 / 200 / 400 findings on a 20,000-sentence draft: %.3f / %.3f / %.3f s" % tuple(td), td[2] < 3.0)
+
+print("Codex sixth review of the plugin fixes (2026-12-12)")
+# 6th/1. A supra complaint whose target number changed only because a note was inserted: the
+# workflow now exports the target note's text identity (targetHash, a hash of its words with
+# 'note N' numbers blanked), and the key and the drop probe use it, not the number.
+TH = "5a5a5a5a5a5a5a5a"
+SUP3 = {"kind": "supra", "footnote": 3, "claims": "Arbor", "supraNote": 2, "targetHash": TH, "label": '"Arbor, supra note 2" — target does not name Arbor'}
+SUP4 = dict(SUP3, footnote=4, supraNote=3, label='"Arbor, supra note 3" — target does not name Arbor')
+NOH = lambda it: {k: v for k, v in it.items() if k != "targetHash"}
+WS6 = {"partial": False, "supra": {"all": True}}
+check("6th/1: the key of a supra complaint is its name and its target's text, not the target's number",
+      fd.key_of(SUP3) == fd.key_of(SUP4) and fd.key_of(SUP3) != fd.key_of(dict(SUP3, targetHash="6b6b6b6b6b6b6b6b"))
+      and fd.key_of(SUP3) != fd.key_of(dict(SUP3, claims="Vale")))
+d61 = run_cov([SUP3], [SUP4], WS6)
+check("6th/1: note inserted, the reference renumbered to the same wrong target: one complaint still open, moved, nothing resolved (%s)" % cnt(d61),
+      len(d61["still_open"]) == 1 and len(d61["renumbered"]) == 1 and not d61["resolved"] and not d61["new"])
+for name, prev, cur in (("the earlier file has no target identity (written before it)", NOH(SUP3), SUP4),
+                        ("neither file has a target identity", NOH(SUP3), NOH(SUP4)),
+                        ("the target note's text changed", SUP3, dict(SUP4, targetHash="6b6b6b6b6b6b6b6b")),
+                        ("at the same note, a different target number, no identity", NOH(SUP3), dict(NOH(SUP3), supraNote=5))):
+    d61b = run_cov([prev], [cur], WS6)
+    check("6th/1: %s, a current complaint about the same name: declined, not rechecked, never resolved (%s)" % (name, cnt(d61b)),
+          len(d61b["not_rechecked"]) == 1 and not d61b["resolved"])
+d61c = run_cov([SUP3], [dict(SUP4, claims="Vale", label="vale")], WS6)
+check("6th/1: control: the only complaint now names another author: the Arbor complaint resolved (%s)" % cnt(d61c), len(d61c["resolved"]) == 1)
+d61g = run_cov([SUP3, dict(SUP3, footnote=7, label="second")], [SUP4, dict(SUP4, footnote=8, targetHash="6b6b6b6b6b6b6b6b", label="other")], WS6)
+check("6th/1: two earlier references to one target, one paired now, another current one about the name unpaired: the second earlier one not rechecked (%s)" % cnt(d61g),
+      len(d61g["still_open"]) == 1 and len(d61g["not_rechecked"]) == 1 and not d61g["resolved"])
+d61d = run_cov([SUP3], [], WS6)
+check("6th/1: control: no supra complaint now, whole run: resolved (%s)" % cnt(d61d), len(d61d["resolved"]) == 1)
+MD61 = "Intro.[^1] Body.[^2] More.[^3] Last.[^4]\n\n[^1]: A new first note.\n[^2]: An older note.\n[^3]: Nova Vale, Ferry Rights, 12 Example L. Rev. 100 (2001).\n[^4]: %s\n"
+PS61 = {"partial": True, "footnotes": [1], "supra": {"all": False}}
+for name, note4 in (("'Arbor, supra note 3'", "Arbor, supra note 3."), ("emphasis", "Arbor, *supra* note 3."),
+                    ("'supra notes 3-4'", "Arbor, supra notes 3–4."), ("a link", "[Arbor](https://x.example/a), supra note 3.")):
+    for prev in (SUP3, NOH(SUP3)):
+        d61e = run_cov([prev], [], PS61, draft=MD61 % note4)
+        check("6th/1: partial run, the reference now reads %s (%s target identity): not dropped (%s)" % (name, "with" if prev is SUP3 else "without", cnt(d61e)),
+              d61e["dropped_gone"] == [] and len(d61e["not_rechecked"]) == 1 and d61e["drop_check"]["ran"])
+d61f = run_cov([SUP3], [], PS61, draft=MD61 % "Vale, supra note 3.")
+check("6th/1: control: 'Arbor, supra note' is gone from the draft: dropped (%s)" % cnt(d61f), len(d61f["dropped_gone"]) == 1)
+
+# 6th/2. A form complaint as the workflow exports it: the note in `location` ('n.1'), and since this
+# round in `footnote` too. Both fields are read, so a partial run never pairs across notes.
+FL6 = {"kind": "form", "location": "n.1", "find": "Arbor v Vale", "problem": "missing period after v", "label": 'missing period after v — "Arbor v Vale"'}
+PF68 = {"partial": True, "footnotes": [8], "form": {"all": False}}
+for name, prev, cur in (("location only (as 1.6.45 exported)", FL6, dict(FL6, location="n.8")),
+                        ("location and footnote (as exported now)", dict(FL6, footnote=1), dict(FL6, location="n.8", footnote=8)),
+                        ("the earlier file location only, the current both", FL6, dict(FL6, location="n.8", footnote=8)),
+                        ("spaced locations", dict(FL6, location="n. 1"), dict(FL6, location="n. 8")),
+                        ("body paragraphs", dict(FL6, location="¶3"), dict(FL6, location="¶4")),
+                        ("locations the rule cannot read", dict(FL6, location="fn1"), dict(FL6, location="fn8"))):
+    d62 = run_cov([prev], [cur], PF68)
+    check("6th/2: %s, a partial run reading note 8: no pair across places, earlier not rechecked, current new (%s)" % (name, cnt(d62)),
+          len(d62["not_rechecked"]) == 1 and len(d62["new"]) == 1 and not d62["still_open"] and not d62["renumbered"])
+d62s = run_cov([FL6], [dict(FL6, footnote=1)], {"partial": True, "footnotes": [1], "form": {"all": False}})
+check("6th/2: control: the same place, written 'n.1' before and footnote 1 now: still open, no move (%s)" % cnt(d62s),
+      len(d62s["still_open"]) == 1 and not d62s["renumbered"])
+d62w = run_cov([FL6], [dict(FL6, location="n.8", footnote=8)], {"partial": False, "form": {"all": True}})
+check("6th/2: control: a complete whole-draft form pass may move it from n.1 to n.8 (%s)" % cnt(d62w),
+      len(d62w["still_open"]) == 1 and len(d62w["renumbered"]) == 1)
+
+# 6th/3. A different occurrence of the same words must not clear a still-wrong pin. The original
+# moved intact from note 1 to note 2 at 804; an inserted note 1 quotes the same words at 106.
+P61 = dict(PINM, pin="804", label="The quotation is not at 804. [source: x]")
+Q61 = dict(PINQ, pin="804")
+for item in (P61, Q61):
+    for name, cur_cov in (("whole run", C5([E5(1, pin="106")], occ=[O5(1, pin="106"), O5(2, pin="804")])),
+                          ("partial run of the new note 1", C5([E5(1, pin="106")], occ=[O5(1, pin="106")], partial=True, footnotes=[1])),
+                          ("partial run, its occurrence list null", dict(C5([E5(1, pin="106")], partial=True, footnotes=[1]), metadata=dict(C5([E5(1, pin="106")])["metadata"], occurrences=None)))):
+        d63 = run_cov([item], [], cur_cov, prev_cov=C5([], occ=[O5(1, pin="804")]))
+        check("6th/3: %s, %s: the unjudged occurrence at 804 is not cleared by the confirmed one at 106 (%s)" % (item["kind"], name, cnt(d63)),
+              len(d63["not_rechecked"]) == 1 and not d63["resolved"])
+d63c = run_cov([P61], [], C5([E5(1, pin="106")], occ=[O5(1, pin="106")]), prev_cov=C5([], occ=[O5(1, pin="804")]))
+check("6th/3: control: the pin corrected in place, the words once in each whole draft: resolved (%s)" % cnt(d63c), len(d63c["resolved"]) == 1)
+
+# 6th/4. A legacy complaint (no source, pin or hash) never stands for a current one at another note
+# that gives a pin and a hash: what it was about cannot be compared.
+LB6 = {"kind": "metadata", "footnote": 3, "label": "Pincite exceeds the final page."}
+CB6 = {"kind": "metadata", "pass": "verify", "sourceKey": AR, "footnote": 8, "pin": "804", "quoteHash": HF, "label": "Pincite exceeds the final page."}
+for name, cur in (("the review's solitary boilerplate label", CB6),
+                  ("a distinctive label", dict(CB6, label="Pincite 804 runs past page 180."))):
+    d64 = run_cov([dict(LB6, label=cur["label"])], [cur], C5([]))
+    check("6th/4: %s: not rechecked, the current item new, no move (%s)" % (name, cnt(d64)),
+          len(d64["not_rechecked"]) == 1 and len(d64["new"]) == 1 and not d64["still_open"] and not d64["renumbered"])
+d64s = run_cov([dict(LB6, label="Pincite 804 runs past page 180.")], [{"kind": "metadata", "pass": "verify", "sourceKey": AR, "footnote": 8, "label": "Pincite 804 runs past page 180."}], C5([]))
+check("6th/4: against a current item that names its source (no pin or hash): declined too (%s)" % cnt(d64s),
+      not d64s["still_open"] and len(d64s["not_rechecked"]) == 1 and len(d64s["new"]) == 1)
+d64b = run_cov([dict(LB6, label="Pincite 804 runs past page 180.")], [{"kind": "metadata", "footnote": 8, "label": "Pincite 804 runs past page 180."}], C5([]))
+check("6th/4: control: two legacy items (neither gives a pin or hash), one distinctive label, whole run: one complaint (%s)" % cnt(d64b),
+      len(d64b["still_open"]) == 1)
+
+# 6th/5. A tracked replacement in Word, or an entity in Markdown, never makes text look gone.
+TRK = lambda old, new: '<w:del><w:r><w:delText>%s</w:delText></w:r></w:del><w:ins><w:r><w:t>%s</w:t></w:r></w:ins>' % (old, new)
+for name, note3 in (("'Arbor' replaced by 'Birch' under Track Changes", TRK("Arbor", "Birch") + R(", supra note 2.")),
+                    ("a replacement inside the name", R("Ar") + TRK("bor", "ch") + R(", supra note 2.")),
+                    ("a moved-from range", '<w:moveFrom><w:r><w:t>Arbor</w:t></w:r></w:moveFrom>' + '<w:moveTo><w:r><w:t>Birch</w:t></w:r></w:moveTo>' + R(", supra note 2."))):
+    _, _, d65 = drop_run([SPA], [], docx_bytes(BODY5, [N1, N2, note3]), name="snapshot.docx")
+    check("6th/5: Word, %s, not yet accepted: not dropped (%s)" % (name, cnt(d65)), d65["dropped_gone"] == [] and d65["drop_check"]["ran"])
+KNF = dict(KN, find="Knowlton v. Moore")
+_, _, d65k = drop_run([KNF], [], docx_bytes(BODY, [R("See Knowl") + TRK("ton", "ten") + R(" v. Moore, 178 U.S. 41."), R("Ferris v. Tanager, 903 U.S. 95 (2001).")]), name="snapshot.docx")
+check("6th/5: Word, a find-string with a tracked replacement inside it: not dropped (%s)" % cnt(d65k), d65k["dropped_gone"] == [])
+for name, rep in (("&nbsp;", "Knowlton v.&nbsp;Moore"), ("&#160;", "Knowlton v.&#160;Moore"), ("&#xA0;", "Knowlton v.&#xA0;Moore"),
+                  ("a non-breaking space", "Knowlton v. Moore"), ("a narrow no-break space", "Knowlton v. Moore"),
+                  ("&amp; in a name", "Knowlton &amp; Moore")):
+    kf = dict(KN, find="Knowlton & Moore" if "amp" in name else "Knowlton v. Moore")
+    _, _, d65m = drop_run([kf], [], DRAFT1.replace("Knowlton v. Moore", rep))
+    check("6th/5: Markdown, %s between the words: not dropped (%s)" % (name, cnt(d65m)), d65m["dropped_gone"] == [] and d65m["drop_check"]["ran"])
+_, _, d65n = drop_run([KNF], [], DRAFT1.replace("Knowlton v. Moore", "Ferris v. Gale"))
+check("6th/5: control: the words really gone: dropped (%s)" % cnt(d65n), len(d65n["dropped_gone"]) == 1)
+
+# 6th/scale. Building the occurrence index for one quotation repeated at many pins is linear; the
+# reporter expression does not backtrack over a run of spaces.
+def _moves(n):
+    occ = [O5(i + 1, pin=str(100 + i)) for i in range(n)]
+    pm6 = {"coverage": C5([E5(i + 1, pin=str(100 + i)) for i in range(n)], occ=occ)}
+    return lambda: fd.Moves([], [], pm6, pm6)
+
+
+tm = [_t(_moves(n)) for n in (500, 1000, 2000)]
+check("6th/scale: Moves for one quotation at 500 / 1000 / 2000 pins: %.3f / %.3f / %.3f s (about linear)" % tuple(tm),
+      tm[2] < 0.5 and tm[2] < 6 * max(tm[0], 0.005))
+ts = [_t(lambda k=k: list(fd.CORE_ANYCASE.finditer("2024 Arbor" + " " * k + "!"))) for k in (400, 800, 1600, 3200)]
+check("6th/scale: '2024 Arbor', 400 / 800 / 1600 / 3200 spaces and '!': %s s (about linear)" % ["%.4f" % x for x in ts],
+      ts[3] < 0.02 and ts[3] < 6 * max(ts[1], 0.001))
 
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)
