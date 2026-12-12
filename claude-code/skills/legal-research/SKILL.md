@@ -531,8 +531,8 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   authority's caption, a party name that is its short form, its title, or its citation (words that
   contain one or are contained in one name nothing), the citation counted with them starts
   directly after the link with nothing but a comma or space between, and the run holds the address
-  for that authority. An author written before a link to a work cited by title ('Robin Hart,
-  [*The Law of Tides*](…)', 'Hart's', 'See R. Hart,') must be one of that work's listed authors
+  for that authority. An author written before a link to a work cited by title ('Robin Hart,'
+  then a link on '*The Law of Tides*'; 'Hart's'; 'See R. Hart,') must be one of that work's listed authors
   (same surname, and the same first initial when one is given); a named author who is not, or
   any author before a work listed with none, withholds credit whatever the date says, and words
   there that do not read as names ('As Robin Hart explains,') count only if they are the work's
