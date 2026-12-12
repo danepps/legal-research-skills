@@ -205,18 +205,45 @@ const LINKED_DEST_RX = new RegExp([ADDRESS_RX, EMAIL_RX].map((r) => r.source).jo
 const ESCAPE_RX = /\\([!-%'-/:-@[-`{-~])/gu
 const HAS_ADDRESS_RX = new RegExp([ADDRESS_RX, HTML_TAG_RX, EMAIL_RX, ENTITY_RX, ESCAPE_RX].map((r) => r.source)
   .concat(['\\]\\(', '\\]\\[']).join('|'), 'iu')
-// The placeholder takes the address only: an ASCII double hyphen after the host ends it, as an
-// em dash does (the host itself may hold one: 'xn--'), and trailing sentence punctuation, and a
-// closing bracket the address did not open, go back after it. In a citation field the address
-// goes with no placeholder (a web source's citation often ends in its address; the link is on
-// the Source line). addressEnd gives where the address in a match ends.
-const addressEnd = (m) => {
+// The placeholder takes the address only, and trailing sentence punctuation, and a closing
+// bracket the address did not open, go back after it. In a citation field the address goes with
+// no placeholder (a web source's citation often ends in its address; the link is on the Source
+// line). addressEnd gives where the address in a match ends.
+// A double hyphen (Codex review 5). A match runs on through '-', so a run of two or more ASCII
+// hyphens may be inside the address ('/bulletins/2020--17', 'xn--bcher-kva') or prose written
+// against it ('https://court.example--only the dissent'). The run is prose when what follows it,
+// to the end of the match, is letters and nothing else but closing punctuation
+// ('--only', '--especially.'); then the address ends at the run and the words after it stay.
+// Anything else after the run (a digit, '/', '.', another '-', a letter run that goes on with any
+// of those) keeps it in the address. That holds in the host too ('court.example--only'). Such a
+// cut is not certain (a path may end '/draft--final'), so an address cut there is never offered
+// as a link (citedAddresses): its words are kept and no shorter address is linked.
+// dashCut gives where the first such run starts at or after `from`, or -1.
+// One pass: each character is looked at a bounded number of times.
+const CLOSING_CHAR = /[.,:;!?'")\]*_~]/
+const dashCut = (m, from) => {
+  for (let i = m.indexOf('--', Math.max(0, from)); i >= 0; i = m.indexOf('--', i)) {
+    let k = i
+    while (m[k] === '-') k++
+    const letters = k
+    while (k < m.length) {
+      const ch = String.fromCodePoint(m.codePointAt(k))
+      if (!/\p{L}/u.test(ch)) break
+      k += ch.length
+    }
+    if (k > letters) {
+      let e = k
+      while (e < m.length && CLOSING_CHAR.test(m[e])) e++
+      if (e === m.length) return i
+    }
+    i = k
+  }
+  return -1
+}
+const addressCut = (m) => {
   const at = m.indexOf('://')
-  const from = at >= 0 ? at + 3 : m.startsWith('//') ? 2 : /^www\./i.test(m) ? 0 : -1
-  // a named scheme ('mailto:') has no host; otherwise the host runs to the first / ? or #
-  const slash = from < 0 ? -1 : m.slice(from).search(/[/?#]/)
-  const hostEnd = from < 0 ? m.indexOf(':') + 1 : slash < 0 ? m.length : from + slash
-  const cut = m.indexOf('--', hostEnd)
+  const from = at >= 0 ? at + 3 : m.startsWith('//') ? 2 : /^www\./i.test(m) ? 4 : m.indexOf(':') + 1
+  const cut = dashCut(m, from)
   let end = cut >= 0 ? cut : m.length
   for (;;) {
     const c = m[end - 1]
@@ -225,10 +252,13 @@ const addressEnd = (m) => {
       const body = m.slice(0, end)
       if (body.split(c).length > body.split(c === ')' ? '(' : '[').length) { end--; continue }
     }
-    return end
+    return { end, dashed: cut >= 0 }
   }
 }
+const addressEnd = (m) => addressCut(m).end
 const addressGone = (m, gone) => gone + m.slice(addressEnd(m))
+// An email's domain is read the same way: 'x@court.example--only the clerk' keeps 'only'.
+const emailGone = (m, gone) => { const cut = dashCut(m, m.indexOf('@')); return cut >= 0 ? gone + m.slice(cut) : gone }
 // A Markdown link's destination is one run of characters, with white space at most around it
 // (Codex review 4): '[applies](even after the stay; see https://...)' is no link, and keeps its words.
 const linkDestination = (dest) => /^\s*\S+\s*$/.test(dest) && LINKED_DEST_RX.test(dest)
@@ -240,7 +270,7 @@ const stripOnce = (t, gone) => t
   .replace(/\]\(/g, '] (').replace(/\]\[/g, '] [')
   .replace(HTML_TAG_RX, '')
   .replace(ADDRESS_RX, (m) => addressGone(m, gone))
-  .replace(EMAIL_RX, gone)
+  .replace(EMAIL_RX, (m) => emailGone(m, gone))
   // the angle brackets of an autolink ('<https://...>') go with its address
   .replace(/<\s*((?:\(address removed\))?)\s*>/g, '$1')
   .replace(/\s{2,}/g, ' ')
@@ -672,9 +702,49 @@ const sentences = (t) => {
 // its words (with the agent's pincite).
 const tripleKey = (m) => `${m[1]} ${m[2].toLowerCase().replace(/[^a-z0-9]/g, '')} ${m[3]}`
 const wordsOf = (s) => String(s || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []
+// The verified source is the FIRST citation (Codex review 5). Subsequent history (and prior
+// history: 'aff'g') and a quoting or citing parenthetical name other authorities: an address or
+// a reporter citation there is not the source's. HISTORY_RX finds the first history phrase that
+// starts a part of the citation (after a comma, a semicolon, a parenthesis, or at the start),
+// abbreviated or spelled out, in any letter case and with either apostrophe; the source's own part
+// ends before it. QUOTING_OPEN finds a parenthetical that begins with a word introducing another
+// authority; it is taken out with everything inside it, nested parentheses included. Used for a
+// case and an 'other' source (statutes, rules, unreported decisions, web sources), whose citations
+// carry history; not for an article, note or book, whose title may hold such a word ('Vacated
+// Judgments'). Both scans are single passes.
+const HISTORY_PHRASES = [
+  "aff'd", "aff'g", 'affirmed', 'affirming', "rev'd", "rev'g", 'reversed', 'reversing', 'vacated', 'vacating',
+  'cert\\. denied', 'cert\\. granted', 'cert\\. dismissed', 'certiorari denied', 'certiorari granted', 'certiorari dismissed',
+  'denying cert\\.', 'petition for cert\\. filed', 'petition for certiorari filed',
+  "on reh'g", "reh'g denied", "reh'g granted", "reh'g en banc", 'on rehearing', 'rehearing denied', 'rehearing granted', 'rehearing en banc',
+  'on remand', 'remanded', 'modified', 'modifying', 'overruled', 'abrogated', 'superseded', 'withdrawn', 'repealed',
+  'amended by', 'appeal dismissed', 'appeal denied', 'appeal docketed', 'mandamus denied', 'enforced', 'enforcing',
+  'perm\\. app\\. denied', 'review denied', 'review granted',
+]
+const HISTORY_RX = new RegExp(`(?:^|[,;()])[ *_]{0,4}(?:${HISTORY_PHRASES.join('|')})(?![\\p{L}\\p{N}])`, 'iu')
+const QUOTING_OPEN = /\([ *_]{0,4}(?:quoting|citing|quoted in|cited in|cited with approval in|in turn quoting|reviewing|construing|interpreting|applying|adopting|overruling|abrogating|superseding|following|discussing|distinguishing|criticizing|disapproving)(?![\p{L}\p{N}])/giu
+const withoutQuoting = (s) => {
+  let out = '', last = 0
+  QUOTING_OPEN.lastIndex = 0
+  for (let m = QUOTING_OPEN.exec(s); m; m = QUOTING_OPEN.exec(s)) {
+    if (m.index < last) continue
+    let depth = 0, i = m.index
+    for (; i < s.length; i++) { if (s[i] === '(') depth++; else if (s[i] === ')' && --depth === 0) break }
+    out += s.slice(last, m.index)
+    last = Math.min(s.length, i + 1)
+    QUOTING_OPEN.lastIndex = last
+  }
+  return out + s.slice(last)
+}
+const sourcePart = (s, kind) => {
+  if (kind !== 'case' && kind !== 'other') return s
+  const t = String(s || '').replace(/[‘’ʼ]/g, "'")
+  const h = t.search(HISTORY_RX)
+  return withoutQuoting(h >= 0 ? t.slice(0, h) : t)
+}
 const NO_OWN = { keys: new Set(), words: new Set() }
 const ownCitation = (v) => {
-  const c = renderCitation(v, '')
+  const c = sourcePart(renderCitation({ ...v, subsequentHistory: '' }, ''), v.kind)
   return { keys: new Set([...c.matchAll(CITE_TRIPLE)].map(tripleKey)), words: new Set(wordsOf(`${c} ${v.pincite || ''}`)) }
 }
 const scrub = (s, own = NO_OWN) => {
@@ -814,12 +884,14 @@ const NO_LINK = {
   unopened_text: 'The only address returned was for a text the checking agent did not report opening.',
   other_citation: 'The only address held is a search result for a citation that does not match the one verified.',
   two_addresses: 'The citation verified holds more than one address, so none was chosen.',
+  address_end_unclear: 'The address in the citation verified runs into the words after it, so where it ends is not certain.',
 }
 const MATCH_WORDS = { book: ', matched by authors, title and year', journal: ', matched with the journal name abbreviated on one side' }
 // The search candidate's address belongs to the citation the search returned. The checking agent
 // may have corrected that citation (its step 1 says to), so the address is used only when the
 // citation verified and the citation searched are the same string after trivial normalising
-// (Codex review 3, 2026-12-11): letter case, white space, Markdown emphasis marks (* and _),
+// (Codex review 3, 2026-12-11): letter case (except in subsection identifiers, Codex review 5:
+// see foldCase), white space, Markdown emphasis marks (* and _),
 // typographic quotation marks and dashes, and one final period. Nothing is dropped: not a
 // parenthetical, a date, a subsection, a volume, an edition or an author. Any other difference
 // gives no link (other_citation). Comparing reduced forms let a proposed rule, another order of
@@ -833,10 +905,35 @@ const MATCH_WORDS = { book: ', matched by authors, title and year', journal: ', 
 // and none applies when cleaning changed the citation verified (candidateMatches).
 // Only real emphasis is ignored (Codex review 4): a run of * or _ at the edge of a word. Inside
 // one ('AB_12', 'AB*12') it is a literal character and stays.
-const EMPHASIS_RX = /(?<![\p{L}\p{N}*_])[*_]+|[*_]+(?![\p{L}\p{N}*_])/gu
-const citationString = (s) => String(s || '').normalize('NFC').replace(EMPHASIS_RX, '')
+// One pass (Codex review 5): each whole run of * and _ is matched once and kept or dropped by the
+// characters on its two sides, so a long run inside a word is not reconsidered from each of its
+// positions.
+const WORD_END = /[\p{L}\p{N}]$/u
+const WORD_START = /^[\p{L}\p{N}]/u
+const dropEmphasis = (s) => s.replace(/[*_]+/g, (run, at, all) =>
+  (WORD_END.test(all.slice(Math.max(0, at - 2), at)) && WORD_START.test(all.slice(at + run.length, at + run.length + 2)) ? run : ''))
+// Letter case is folded except in subsection identifiers (Codex review 5): '\u00A7 4(A)' and '\u00A7 4(a)'
+// are different provisions, and so are '(i)' and '(I)' (a clause and a subclause in the U.S.
+// Code). A subsection identifier is a parenthesised run of up to 8 letters and digits written
+// after a section or rule number (a token beginning with a digit: '4', '12', '1395w-4', '4A'),
+// directly or after one space, or after another such identifier: '\u00A7 4(a)(1)(A)(i)(I)',
+// 'Fed. R. Civ. P. 12(b)(6)', '\u00A7 4 (A)', '\u00A7\u00A7 4(a)-(B)' (the identifier after the hyphen of a range
+// too). Everything else folds: the code's or reporter's name ('CAL. CIV. CODE', 'U.S.C.'), the
+// section number itself ('4A' is '4a', as the memo-links key reads it), 'Ch.', 'Art. III'. The
+// pattern looks a bounded distance from the start of a token, so the work is linear.
+const SUBSECTION_RX = /(?<![\p{L}\p{N}])\d[\p{L}\p{N}.:-]{0,31}( ?(?:-?\([A-Za-z0-9]{1,8}\)){1,16})/gu
+const foldCase = (s) => {
+  let out = '', last = 0
+  for (const m of s.matchAll(SUBSECTION_RX)) {
+    const at = m.index + m[0].length - m[1].length
+    out += s.slice(last, at).toLowerCase() + m[1]
+    last = m.index + m[0].length
+  }
+  return out + s.slice(last).toLowerCase()
+}
+const citationString = (s) => foldCase(dropEmphasis(String(s || '').normalize('NFC'))
   .replace(/[\u2018\u2019\u201A\u201B\u2032]/g, "'").replace(/[\u201C\u201D\u201E\u201F\u2033]/g, '"')
-  .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim().replace(/\.$/, '').toLowerCase()
+  .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim().replace(/\.$/, ''))
 // The book match. The searched citation is read as 'AUTHORS, TITLE (DATE PARENTHETICAL)' and
 // nothing else, after both sides are reduced to tokens (accents, case, emphasis marks,
 // apostrophes, hyphens and dashes dropped, so 'Smith-Jones' stays one word; '&' read as 'and', ';'
@@ -861,7 +958,7 @@ const citationString = (s) => String(s || '').normalize('NFC').replace(EMPHASIS_
 // Every step is a split, a slice or a comparison of strings no longer than BOOK_MAX, so the work
 // is linear and nothing can backtrack.
 const BOOK_MAX = 1000
-const bookTokens = (s) => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(EMPHASIS_RX, '')
+const bookTokens = (s) => dropEmphasis(String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase())
   .replace(/['\u2018\u2019\u02BC\u2010-\u2015\u2212-]/g, '').replace(/&/g, ' and ').replace(/;/g, ',')
   .replace(/([,()])/g, ' $1 ').replace(/[^\p{L}\p{N}*_,()]+/gu, ' ').replace(/\s+/g, ' ').trim()
 const BOOK_ROLE = new Set(['ed', 'eds', 'editor', 'editors', 'trans', 'translator', 'translators'])
@@ -884,6 +981,47 @@ function bookPeople(t) {
   }
   return people.length ? { people, etAl } : null
 }
+// The edition (Codex review 5): the rest of the date parenthetical is not compared, except that
+// when BOTH sides state an edition they must state the same one. An edition is 'ed', 'edn' or
+// 'edition' after one to four qualifiers: an ordinal ('1st', '2d', '2nd', '3rd', '4th', 'second',
+// 'Third'), 'rev.'/'revised' or another edition word ('expanded', 'updated', ...); so
+// 'Mira Reed ed.' (an editor) is no edition. Read as the ordinal's number and the other words, in
+// order: '2nd ed.' and 'Second Edition' are '2', '2d rev. ed.' is '2 rev'. A verified edition
+// field that cannot be read so ('Centennial') is an edition stated but not known, which no
+// searched edition matches. One side only (an edition searched, none verified, or the reverse):
+// allowed, as before.
+const ORDINAL_WORD = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
+  eleventh: 11, twelfth: 12 }
+const EDITION_WORD = new Set(['rev', 'expanded', 'enlarged', 'updated', 'new', 'abridged', 'unabridged', 'international', 'student', 'concise', 'special'])
+const EDITION_NOUN = new Set(['ed', 'edn', 'edition'])
+const editionQualifier = (t) => {
+  const m = /^(\d{1,3})(?:st|nd|rd|th|d)$/.exec(t)
+  if (m) return String(Number(m[1]))
+  if (Object.prototype.hasOwnProperty.call(ORDINAL_WORD, t)) return String(ORDINAL_WORD[t])
+  if (t === 'revised') return 'rev'
+  return EDITION_WORD.has(t) ? t : null
+}
+// The editions a list of tokens states, each as its qualifiers joined.
+function editionsIn(tokens) {
+  const found = []
+  for (let i = 0; i < tokens.length; i++) {
+    if (!EDITION_NOUN.has(tokens[i])) continue
+    const q = []
+    for (let j = i - 1; j >= 0 && q.length < 4; j--) { const x = editionQualifier(tokens[j]); if (x == null) break; q.unshift(x) }
+    if (q.length) found.push(q.join(' '))
+  }
+  return found
+}
+// The verified edition: '' when none is stated, null when one is stated that cannot be read.
+function verifiedEdition(field) {
+  const t = bookTokens(field).split(' ').filter(Boolean)
+  if (!t.length) return ''
+  const e = editionsIn(t)
+  if (e.length === 1) return e[0]
+  if (e.length) return null
+  const q = t.map(editionQualifier)
+  return q.every((x) => x != null) ? q.join(' ') : null
+}
 function sameBook(searchedRaw, v) {
   if (String(searchedRaw || '').length > BOOK_MAX) return false
   const s = bookTokens(searchedRaw), title = bookTokens(v.title)
@@ -897,6 +1035,8 @@ function sameBook(searchedRaw, v) {
   let authors = before.slice(0, before.length - title.length - 3).trim().split(' ')
   const years = paren.filter(isYear), verifiedYears = bookTokens(v.year).split(' ').filter(isYear)
   if (years.length !== 1 || verifiedYears.length !== 1 || years[0] !== verifiedYears[0]) return false
+  const searchedEditions = editionsIn(paren), edition = verifiedEdition(v.edition)
+  if (searchedEditions.length && edition !== '' && searchedEditions.some((e) => e !== edition)) return false
   const volumes = []
   if (/^\d{1,4}$/.test(authors[0])) volumes.push(authors.shift())
   for (let i = 0; i + 1 < paren.length; i++) if (/^vol(?:s|umes?)?$/.test(paren[i])) volumes.push(paren[i + 1])
@@ -914,29 +1054,67 @@ function sameBook(searchedRaw, v) {
 // The journal match (Codex review 4), for an article or a note only: the searched citation is the
 // verified one, after trivial normalising, everywhere but the journal's name (authors, title,
 // volume, first page, year, and nothing more), and the two names are the same word for word once
-// each is split at spaces, periods and commas ('L.J.' is 'L' 'J') and 'of', 'the', 'and', '&',
-// 'on', 'for' and 'in' are set aside: each word the same, or one a standard abbreviation of the
-// other in JOURNAL_ABBR (from the Bluebook's tables of abbreviations). Anything else refuses. The
-// work is a few slices and comparisons of strings no longer than BOOK_MAX.
+// each is split at spaces, periods and commas ('L.J.' is 'L' 'J'): each word other than the small
+// ones ('of', 'the', 'and'/'&', 'on', 'for', 'in', 'at') the same, or one a standard
+// abbreviation of the other in JOURNAL_ABBR (from the Bluebook's tables of abbreviations, T6 and
+// T13). The small words between two such words must agree too (Codex review 5: 'Journal of Law in
+// Society' is not 'Journal of Law and Society'), '&' and 'and' being one word. Only when a name is
+// an abbreviation (a word ending in a period, or one of the table's abbreviations with an
+// apostrophe, such as 'Int'l') may the words an abbreviation conventionally drops ('of', 'the',
+// 'in', 'at') differ; 'and'/'&', 'on' and 'for' never ('Harv. J. on Legis.', 'J.L. &
+// Econ.'). Anything else refuses. The work is a few slices and comparisons of strings no longer
+// than BOOK_MAX.
 const JOURNAL_ABBR = new Map(Object.entries({
   law: ['l'], review: ['rev'], journal: ['j'], university: ['u', 'univ'], international: ["int'l"], constitutional: ['const'],
-  criminal: ['crim'], policy: ["pol'y"], quarterly: ['q'], studies: ['stud'], economics: ['econ'], society: ["soc'y"],
-  american: ['am'], association: ["ass'n"], bulletin: ['bull'], business: ['bus'], comparative: ['comp'], contemporary: ['contemp'],
-  environmental: ['envtl', "env't"], federal: ['fed'], history: ['hist'], political: ['pol'], public: ['pub'], science: ['sci'],
+  criminal: ['crim'], policy: ["pol'y"], quarterly: ['q'], studies: ['stud'], economics: ['econ'], economic: ['econ'], society: ["soc'y"],
+  american: ['am'], association: ["ass'n"], bulletin: ['bull'], business: ['bus'], comparative: ['comp', 'compar'], contemporary: ['contemp'],
+  environmental: ['envtl', "env't"], environment: ["env't", 'env'], federal: ['fed'], history: ['hist'], historical: ['hist'],
+  political: ['pol'], politics: ['pol'], public: ['pub'], science: ['sci'], sciences: ['sci'],
   social: ['soc'], national: ["nat'l"], government: ["gov't"], annual: ['ann'], survey: ['surv'], technology: ['tech'],
-  intellectual: ['intell'], property: ['prop'], practice: ['prac'], procedure: ['proc'], regulation: ['reg'], research: ['rsch'],
-  school: ['sch'], college: ['coll'], supreme: ['sup'], court: ['ct'], legislation: ['legis'], forum: ['f'],
+  intellectual: ['intell'], property: ['prop'], practice: ['prac'], procedure: ['proc'], regulation: ['reg', 'regul'], regulatory: ['regul'],
+  research: ['rsch'], school: ['sch'], college: ['coll'], supreme: ['sup'], court: ['ct'], legislation: ['legis'], legislative: ['legis'],
+  forum: ['f'], administrative: ['admin'], administration: ['admin'], affairs: ['aff'], human: ['hum'], rights: ['rts'],
+  state: ['st'], saint: ['st'], communications: ["commc'ns", 'comm'], communication: ["commc'n", 'comm'], litigation: ['litig'],
+  education: ['educ'], educational: ['educ'], family: ['fam'], finance: ['fin'], financial: ['fin'],
+  immigration: ['immigr'], information: ['info'], institute: ['inst'], judicial: ['jud'], labor: ['lab'], management: ['mgmt'],
+  medical: ['med'], medicine: ['med'], military: ['mil'], organization: ['org'], philosophy: ['phil'], problems: ['probs'],
+  professional: ['pro'], psychology: ['psych'], resolution: ['resol'], resources: ['res'], security: ['sec'], taxation: ["tax'n"],
+  transnational: ["transnat'l"], urban: ['urb'], dispute: ['disp'], development: ['dev'], corporate: ['corp'], corporation: ['corp'],
+  european: ['eur'], foundation: ['found'], agricultural: ['agric'], agriculture: ['agric'], arbitration: ['arb'], bankruptcy: ['bankr'],
+  civil: ['civ'], commercial: ['com'], computer: ['comput'], employment: ['emp'], industrial: ['indus'], juvenile: ['juv'],
+  municipal: ['mun'], natural: ['nat'], negotiation: ['negot'], pacific: ['pac'], reporter: ['rep'], sociology: ['socio'],
+  northern: ['n'], eastern: ['e'], western: ['w'],
   harvard: ['harv'], stanford: ['stan'], columbia: ['colum'], chicago: ['chi'], california: ['cal'], michigan: ['mich'],
-  pennsylvania: ['pa'], virginia: ['va'], georgetown: ['geo'], northwestern: ['nw'], texas: ['tex'], vanderbilt: ['vand'],
+  pennsylvania: ['pa'], virginia: ['va'], georgetown: ['geo'], george: ['geo'], northwestern: ['nw'], texas: ['tex'], vanderbilt: ['vand'],
   minnesota: ['minn'], washington: ['wash'], illinois: ['ill'], wisconsin: ['wis'], florida: ['fla'], southern: ['s'],
-  new: ['n'], york: ['y'],
+  new: ['n'], york: ['y'], boston: ['b'], william: ['wm'], indiana: ['ind'], georgia: ['ga'], maryland: ['md'], missouri: ['mo'],
+  kentucky: ['ky'], arizona: ['ariz'], colorado: ['colo'], connecticut: ['conn'], houston: ['hous'], tulane: ['tul'],
+  oregon: ['or'], louisiana: ['la'], massachusetts: ['mass'], tennessee: ['tenn'], oklahoma: ['okla'], nebraska: ['neb'],
+  kansas: ['kan'], alabama: ['ala'], mississippi: ['miss'], arkansas: ['ark'], hawaii: ['haw'], nevada: ['nev'], montana: ['mont'],
+  wyoming: ['wyo'], vermont: ['vt'], delaware: ['del'],
 }))
-const JOURNAL_SKIP = new Set(['of', 'the', 'and', '&', 'on', 'for', 'in'])
-const journalWords = (s) => s.replace(/[.,]/g, ' ').split(' ').filter((w) => w && !JOURNAL_SKIP.has(w))
+// ('a' and 'an' are not among them: 'A.B.A. J.' reads as the initials 'a' 'b' 'a' 'j'.)
+const JOURNAL_SMALL = new Set(['of', 'the', 'and', '&', 'on', 'for', 'in', 'at'])
+const JOURNAL_DROPPED = new Set(['of', 'the', 'in', 'at'])
+const APOSTROPHE_ABBR = new Set([...JOURNAL_ABBR.values()].flat().filter((a) => a.includes("'")))
+// A name as its words (small words apart) and the small words in each gap between them.
+const journalParts = (s) => {
+  const words = [], gaps = [[]]
+  for (const w of s.replace(/[.,]/g, ' ').split(' ')) {
+    if (!w) continue
+    if (JOURNAL_SMALL.has(w)) gaps[gaps.length - 1].push(w === '&' ? 'and' : w)
+    else { words.push(w); gaps.push([]) }
+  }
+  return { words, gaps, abbreviated: /\p{L}\./u.test(s) || words.some((w) => APOSTROPHE_ABBR.has(w)) }
+}
 const abbreviates = (word, abbr) => (JOURNAL_ABBR.get(word) || []).includes(abbr)
 function sameJournal(a, b) {
-  const x = journalWords(a), y = journalWords(b)
-  return x.length > 0 && x.length === y.length && x.every((w, i) => w === y[i] || abbreviates(w, y[i]) || abbreviates(y[i], w))
+  const x = journalParts(a), y = journalParts(b)
+  if (!x.words.length || x.words.length !== y.words.length) return false
+  if (!x.words.every((w, i) => w === y.words[i] || abbreviates(w, y.words[i]) || abbreviates(y.words[i], w))) return false
+  const either = x.abbreviated || y.abbreviated
+  const kept = (g) => (either ? g.filter((w) => !JOURNAL_DROPPED.has(w)) : g).join(' ')
+  return x.gaps.every((g, i) => kept(g) === kept(y.gaps[i]))
 }
 function sameArticle(searchedRaw, v) {
   if (String(searchedRaw || '').length > BOOK_MAX) return false
@@ -960,9 +1138,21 @@ function candidateMatches(cand, v, cited) {
   if (v.kind === 'book' && sameBook(cand.citation, v)) return 'book'
   return (v.kind === 'article' || v.kind === 'note') && sameArticle(cand.citation, v) ? 'journal' : false
 }
-// The addresses the checking agent wrote in the citation fields, each as far as addressEnd reads it.
-const citedAddresses = (raw) => [...new Set(CITATION_FIELDS.filter((f) => typeof raw[f] === 'string')
-  .flatMap((f) => [...raw[f].matchAll(ADDRESS_RX)].map((m) => m[0].slice(0, addressEnd(m[0])))))]
+// The addresses the checking agent wrote in the citation verified, each as far as addressCut reads
+// it. Only the source's own part counts (Codex review 5): the citation as it is printed, without
+// its subsequent history field, cut before any history phrase, with quoting and citing
+// parentheticals taken out (sourcePart). An address whose end is a double hyphen before a word
+// ('/draft--final') is kept as `unclear`: it is never linked shorter than written.
+const citedAddresses = (v, raw) => {
+  const text = sourcePart(renderCitation({ ...v, ...raw, subsequentHistory: '' }, ''), v.kind)
+  const seen = new Map()
+  for (const m of text.matchAll(ADDRESS_RX)) {
+    const { end, dashed } = addressCut(m[0])
+    const url = m[0].slice(0, end)
+    if (!seen.has(url)) seen.set(url, { url, unclear: dashed })
+  }
+  return [...seen.values()]
+}
 // Code chooses the link, in this order, taking the first address webAddress accepts:
 //   1. textUrl, or url when textUrl is empty and the cite counts as opened: kind text;
 //   2. recordUrl, or url when the cite is not opened: kind record;
@@ -980,20 +1170,26 @@ function chooseLink(v, cand, opened, cited) {
   const str = (x) => (typeof x === 'string' ? x.trim() : '')
   const textUrl = str(v.textUrl), url = str(v.url), recordUrl = str(v.recordUrl)
   const doi = v.kind === 'case' ? '' : str(v.doi)
-  const inCitation = citedAddresses(cited.raw)
+  const inCitation = citedAddresses(v, cited.raw)
   const tries = []
   const refused = []
   if (opened) { if (textUrl) tries.push(['textUrl', 'text', textUrl]); else if (url) tries.push(['url', 'text', url]) }
   else if (textUrl) refused.push({ field: 'textUrl', why: 'given for a text the checking agent did not report opening', reason: 'unopened_text' })
   if (recordUrl) tries.push(['recordUrl', 'record', recordUrl])
   if (!opened && url) tries.push(['url', 'record', url])
-  if (inCitation.length) tries.push(['citation', inCitation.length === 1 ? 'cited' : 'ambiguous', inCitation[0]])
+  if (inCitation.length) {
+    tries.push(['citation', inCitation.length > 1 ? 'ambiguous' : inCitation[0].unclear ? 'unclear' : 'cited', inCitation[0].url])
+  }
   if (doi) tries.push(['doi', 'doi', doi])
   if (str(cand.url)) tries.push(['candidate url', 'search', str(cand.url)])
   let chosen = null, matched = ''
   for (const [field, kind, raw] of tries) {
     if (kind === 'ambiguous') {
       refused.push({ field, why: 'more than one address in the citation verified', reason: 'two_addresses' })
+      continue
+    }
+    if (kind === 'unclear') {
+      refused.push({ field, why: 'an address that runs into a word after a double hyphen, so where it ends is not certain', reason: 'address_end_unclear' })
       continue
     }
     if (kind === 'search') matched = candidateMatches(cand, v, cited)
