@@ -195,6 +195,24 @@ block, the 'Not rechecked' line of a quotation finding without `sourceText` (or,
 without the triple) says it is not comparable and why, and the count paragraph says how many such
 findings there are; a re-run that carries them forward (the app does) lists them again each time.
 The --json output is unchanged.
+
+Dropped when the quoted words are gone (follow-up, 2026-12-12). A complaint about the quoted words
+(verdict mismatch or not_found_in_sources; not pincite_off, misattributed, syllabus_quote or
+superseded_source) is also dropped, with --draft, when the words it saved are positively absent
+from the draft, whether or not the source's citation is still there: the thing complained of no
+longer exists. The saved `quote` is the resolve agent's echo of the quotation ('echoed (short)'),
+not the extractor's text, so: it must hold at least 20 letters and digits and two words of
+substance; an echo cut short is a run of the draft's words and is probed whole; an echo elided
+with an ellipsis is probed by each part of 12 letters and digits or more, all of which must be
+gone (none that long: never dropped this way). And only on a whole-draft run whose quotation pass
+judged every quotation (`coverage.quote.all`): such a run reports the complaint again if it still
+stands, even when the echo was not the draft's exact words ('&' echoed 'and', words left out
+unmarked), while a partial run of other notes would drop a complaint still in the draft and report
+nothing. Everything else of the drop check applies as before (the draft's SHA-256, its readings
+with tracked deletions and the text before pending changes, no current item of the key, the
+draft holding every text the current run reported). The Dropped line of such a finding says the
+quoted words as saved are gone and the source was not compared with them again. --json lists it
+under `dropped_gone` like any other dropped finding.
 """
 import hashlib
 import html
@@ -1012,11 +1030,50 @@ def find_all(hay, needles):
     return found
 
 
+# (follow-up to the seventh review, 2026-12-12) A complaint about the quoted WORDS: the words differ
+# from the source (mismatch), or are in none of the sources cited (not_found_in_sources). Not a pin
+# complaint (pincite_off), and not a complaint about which source or part of it the words come
+# from (misattributed, syllabus_quote, superseded_source), which changing the words need not cure.
+WORD_VERDICTS = ("mismatch", "not_found_in_sources")
+ELLIPSIS = re.compile(r"…|\.\s*\.\s*\.")
+WORD_MIN = 20     # letters and digits of the saved quotation, as the sourceText rule's minimum
+WORD_PART = 12    # letters and digits of a part between ellipses, as qualifies() asks of a locator
+
+
+def word_probes(item):
+    """The compact texts whose absence from the draft shows that the words a complaint about the
+    words was about are gone, or an empty set when this finding cannot be dropped that way. The
+    saved `quote` is the resolve agent's echo of the quotation ('echoed (short)'), so it may be cut
+    short or elided with an ellipsis: a text cut short is still a run of the draft's words (its
+    absence proves theirs); an elided one is probed by each part between ellipses of at least
+    WORD_PART letters and digits, every one of which must be gone. Too short (under WORD_MIN, or
+    without two words of substance), or elided with no part long enough: none."""
+    if item.get("kind") != "quote" or item.get("verdict") not in WORD_VERDICTS:
+        return set()
+    q = str(item.get("quote") or "")
+    if len(compact(q)) < WORD_MIN or not qualifies(q):
+        return set()
+    parts = [compact(s) for s in ELLIPSIS.split(q)]
+    if len(parts) == 1:
+        return {compact(q)}
+    long_parts = {p for p in parts if len(p) >= WORD_PART}
+    return long_parts | {compact(q)} if long_parts else set()
+
+
+def words_gone(item, found):
+    """True when the finding has word probes and none of them is in the draft (`found`: the probes
+    find_all found)."""
+    ps = word_probes(item)
+    return bool(ps) and not (ps & found)
+
+
 def item_probes(item):
-    """Every probe text_gone may look for on behalf of this finding (for one batch search)."""
+    """Every probe text_gone or words_gone may look for on behalf of this finding (for one batch
+    search)."""
     out = set()
     for a in drop_anchors(item) or ():
         out |= probes(a) | {compact(a)}
+    out |= word_probes(item)
     out.discard("")
     return out
 
@@ -1517,11 +1574,26 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
     # Findings whose text is gone (2026-12-11): only with a draft that read_draft accepted, only
     # an item that would be not rechecked with no current item of its key, and only when every
     # locating text it carries is absent from the draft (text_gone).
-    dropped, drop_check = [], None
+    # (follow-up to the seventh review) A complaint about the quoted words is also dropped when the
+    # words it saved are gone (words_gone), whether or not the source's citation is: only on a
+    # whole-draft run whose quotation pass judged every quotation (`coverage.quote.all`). The saved
+    # words are the resolve agent's echo, not the extractor's text, so they may not be the draft's
+    # exact words; a run that judged every quotation now in the draft reports the complaint again
+    # if it still stands, while a partial run of other notes would lose it.
+    dropped, drop_check, dropped_words = [], None, []
+    cov_q = (coverage or {}).get("quote")
+    words_ok = bool(coverage) and not coverage.get("partial") and isinstance(cov_q, dict) and cov_q.get("all") is True
     if draft is not None:
         if reason is None:
             probe_cache = {p: p in found for p in needles}
-            dropped = [p for p in not_rechecked if id(p) in may_drop and text_gone(p, hay, probe_cache)]
+            for p in not_rechecked:
+                if id(p) not in may_drop:
+                    continue
+                if text_gone(p, hay, probe_cache):
+                    dropped.append(p)
+                elif words_ok and words_gone(p, found):
+                    dropped.append(p)
+                    dropped_words.append(p)
             gone = {id(p) for p in dropped}
             not_rechecked = [p for p in not_rechecked if id(p) not in gone]
         drop_check = {"ran": reason is None, "reason": reason}
@@ -1556,6 +1628,10 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
     if drop_check is not None:
         out["dropped_gone"] = dropped
         out["drop_check"] = drop_check
+        # which of them were dropped because their quoted words are gone, for render's line (main
+        # leaves it out of --json, whose keys the app reads)
+        kept = {id(x) for x in dropped}
+        out["dropped_words"] = [p for p in dropped_words if id(p) in kept]
     return out
 
 
@@ -1588,7 +1664,18 @@ def not_comparable(it):
         return ""
     if is_pin_complaint(it):
         return "" if triple(it) else NOTE_PIN
-    return "" if norm(it.get("sourceText")) else NOTE_WORDS
+    if norm(it.get("sourceText")):
+        return ""
+    # (follow-up) a complaint about the words with words long enough to look for is dropped once
+    # they are gone, but only by a whole-draft run given the draft
+    return NOTE_WORDS + (" " + NOTE_WORDS_DROP if word_probes(it) else "")
+
+
+NOTE_WORDS_DROP = ("A whole-draft re-run that is given the draft (--draft) and judges every quotation drops it once "
+                   "these words are gone from the draft.")
+NOTE_GONE = ("the quoted words, as saved, are no longer in the draft. The source was not compared with them again; "
+             "this whole-draft run judged every quotation now in the draft, so a problem with the new wording is listed "
+             "above.")
 
 
 def nr_line(it):
@@ -1631,9 +1718,11 @@ def render(prev_meta, cur_meta, d):
         sections.append(("Not rechecked (coverage not established)", d["not_rechecked"]))
     if d.get("dropped_gone"):
         sections.append(("Dropped (text no longer in the draft)", d["dropped_gone"]))
+    by_words = {id(i) for i in d.get("dropped_words") or ()}
+    gone_line = lambda i: line(i) + (f" — {NOTE_GONE}" if id(i) in by_words else "")
     for title, items in sections:
         out.append(f"### {title}")
-        fmt = nr_line if title.startswith("Not rechecked") else line
+        fmt = nr_line if title.startswith("Not rechecked") else gone_line if title.startswith("Dropped") else line
         out.extend([fmt(i) for i in items] or ["- none"])
         out.append("")
     return "\n".join(out)
@@ -1672,6 +1761,7 @@ def main(argv):
         print("findings_diff: no finding was dropped as gone from the draft: %s" % check["reason"], file=sys.stderr)
     if want_json:
         extra = {"drop_check": check} if check is not None else {}
+        d.pop("dropped_words", None)   # render's alone: the --json keys are the app's contract
         json.dump({"counts": {k: len(v) for k, v in d.items()}, **d, **extra}, sys.stdout, ensure_ascii=False, indent=2)
         print()
     else:

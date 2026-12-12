@@ -1830,9 +1830,104 @@ check("3 gens: gen 3 with the carried list: not rechecked again, and the line st
 j3n, m3n = cli_runs(g2, g3)
 check("3 gens: gen 3 without the carried list: the finding is in no list (%s)" % j3n["counts"], not any(j3n["counts"].values()))
 j3d, m3d = cli_runs(g2c, g3, "--draft", os.path.join(tmp, "g3.md"))
-check("3 gens: gen 3 with --draft: the citation is still in the draft, so not dropped; dropped_gone and drop_check as before (%s)" % j3d["counts"],
-      j3d["counts"]["not_rechecked"] == 1 and j3d["dropped_gone"] == [] and j3d["drop_check"] == {"ran": True, "reason": None}
-      and WORDS_NOTE in "".join(nr_lines(m3d)))
+check("3 gens: gen 3 with --draft, a whole run that judged every quotation: the saved words are gone, so dropped (%s)" % j3d["counts"],
+      j3d["counts"]["not_rechecked"] == 0 and len(j3d["dropped_gone"]) == 1 and j3d["drop_check"] == {"ran": True, "reason": None})
+
+# Dropped when the quoted words are gone (follow-up, 2026-12-12). A complaint about the words
+# (mismatch, not_found_in_sources) is dropped when the words it saved are no longer in the draft,
+# whether or not the source's citation is: but only on a whole-draft run whose quotation pass
+# judged every quotation (coverage.quote.all), because the saved `quote` is the resolve agent's
+# echo ("the quoted text, echoed (short)"), not the extractor's text, and only a run that judged
+# every quotation now in the draft would report the complaint again if that echo was not the
+# draft's exact words.
+print("A complaint about the words is dropped when those words are gone (whole run, every quotation judged)")
+GONE_NOTE = "the quoted words, as saved, are no longer in the draft"
+DRQ = lambda words, extra="": 'Vale wrote that "%s."[^1]%s\n\n[^1]: %s, 104 (2010).\n' % (words, extra, VALE7)
+
+
+def dsec(md_, title="### Dropped"):
+    sec = md_.split(title, 1)
+    return [ln for ln in sec[1].split("\n###", 1)[0].splitlines()[1:] if ln.startswith("- ")] if len(sec) == 2 else []
+
+
+WQ0 = W7(quote={"all": True, "checked": []})
+for name, item in (("legacy shape", LEG_Q), ("new shape (ledger key, no sourceText)", dict(LEG_Q, ledgerKey="30 example l rev 100")),
+                   ("new shape with sourceText, the corrected words not on checked", dict(QM7S, ledgerKey="30 example l rev 100"))):
+    dw = run_cov([item], [], WQ0, draft=DRQ(RIVER))
+    mdw = fd.render({}, {"coverage": WQ0}, dw)
+    check("words: %s: corrected to the source's words, citation still there: dropped, not not rechecked (%s)" % (name, cnt(dw)),
+          len(dw["dropped_gone"]) == 1 and not dw["not_rechecked"] and not dw["resolved"])
+    check("words: %s: its Dropped line says the quoted words are gone, not that the source was rechecked (%s)" % (name, dsec(mdw)),
+          len(dsec(mdw)) == 1 and GONE_NOTE in dsec(mdw)[0])
+dw = run_cov([LEG_Q], [dict(LEG_Q, quote=RIVER, label="mismatch: new wording")], WQ0, draft=DRQ(RIVER))
+check("words: the new wording still wrong: the current run's own finding is new, the old one dropped (%s)" % cnt(dw),
+      len(dw["new"]) == 1 and len(dw["dropped_gone"]) == 1 and not dw["not_rechecked"])
+dw = run_cov([LEG_Q], [], WQ0, draft=DRQ(RIVER_BAD))
+check("words: still in the draft: not dropped, not rechecked (%s)" % cnt(dw), len(dw["not_rechecked"]) == 1 and not dw["dropped_gone"])
+dw = run_cov([LEG_Q], [], WQ0, draft=DRQ(RIVER, ' Later: "%s."[^2]' % RIVER_BAD) + "[^2]: Id. at 105.\n")
+check("words: moved to another note: not dropped (%s)" % cnt(dw), len(dw["not_rechecked"]) == 1 and not dw["dropped_gone"])
+for name, words in (("one word changed", RIVER), ("one word deleted", RIVER.replace("slowly ", "")),
+                    ("the last word changed", RIVER_BAD.replace("the sea", "the ocean"))):
+    dw = run_cov([LEG_Q], [], WQ0, draft=DRQ(words))
+    check("words: %s: dropped (%s)" % (name, cnt(dw)), len(dw["dropped_gone"]) == 1)
+dw = run_cov([dict(LEG_Q, quote="river bends slowly")], [], WQ0, draft=DRQ(RIVER))
+check("words: a quotation under 20 letters and digits: not dropped by this rule (%s)" % cnt(dw), not dw["dropped_gone"] and len(dw["not_rechecked"]) == 1)
+dw = run_cov([dict(LEG_Q, quote="the river bends slowly toward...")], [], WQ0, draft=DRQ(RIVER_BAD))
+check("words: a saved quotation cut with an ellipsis, the draft unchanged: not dropped (%s)" % cnt(dw), not dw["dropped_gone"])
+dw = run_cov([dict(LEG_Q, quote="the river bends slowly toward the old")], [], WQ0, draft=DRQ(RIVER))
+check("words: a saved quotation cut short without a mark, its words changed: dropped (%s)" % cnt(dw), len(dw["dropped_gone"]) == 1)
+ELL = "the river bends slowly toward … before it reaches the sea"
+dw = run_cov([dict(LEG_Q, quote=ELL)], [], WQ0, draft=DRQ(RIVER))
+check("words: 'A … B' saved, A changed and B still there: not dropped (%s)" % cnt(dw), not dw["dropped_gone"])
+dw = run_cov([dict(LEG_Q, quote=ELL.replace("…", ". . ."))], [], WQ0, draft=DRQ(RIVER))
+check("words: 'A . . . B' saved, A changed and B still there: not dropped (%s)" % cnt(dw), not dw["dropped_gone"])
+dw = run_cov([dict(LEG_Q, quote=ELL)], [], WQ0, draft=DRQ("the river turns slowly toward the old mill before it meets the ocean"))
+check("words: 'A … B' saved, both changed: dropped (%s)" % cnt(dw), len(dw["dropped_gone"]) == 1)
+dw = run_cov([dict(LEG_Q, quote="the river bends … the sea")], [], WQ0, draft=DRQ(RIVER))
+check("words: 'A … B' saved with no part of 12 letters: not dropped (%s)" % cnt(dw), not dw["dropped_gone"])
+dw = run_cov([dict(LEG_Q, quote="river bends … old mill … the sea")], [], WQ0, draft=DRQ(RIVER))
+check("words: 'A … B … C' saved, 23 letters in all but no part of 12: not dropped (%s)" % cnt(dw), not dw["dropped_gone"])
+dw = run_cov([dict(LEG_Q, quote="the river bends slowly toward the old mill … the sea")], [], WQ0, draft=DRQ(RIVER))
+check("words: 'A … B' saved, A changed, B a short part still there (proves nothing): dropped (%s)" % cnt(dw), len(dw["dropped_gone"]) == 1)
+dw = run_cov([LEG_Q], [], WQ0, draft="Vale wrote nothing quotable.[^1]\n\n[^1]: Another source, 9 Other L.J. 1 (2001).\n")
+mdw = fd.render({}, {"coverage": WQ0}, dw)
+check("words: words and citation both gone: dropped by the old rule, its line without the words note (%s)" % dsec(mdw),
+      len(dsec(mdw)) == 1 and GONE_NOTE not in dsec(mdw)[0])
+dw = run_cov([LEG_Q], [], P7([1], quote={"all": False, "checked": []}), draft=DRQ(RIVER))
+mdw = fd.render({}, {"coverage": P7([1])}, dw)
+check("words: a partial run: not dropped by this rule, and the line says a whole-draft run given the draft drops it (%s)" % nr_lines(mdw),
+      not dw["dropped_gone"] and len(nr_lines(mdw)) == 1 and "whole-draft re-run" in nr_lines(mdw)[0])
+dw = run_cov([LEG_Q], [], W7(quote={"all": False, "checked": []}), draft=DRQ(RIVER))
+check("words: a whole run that did not judge every quotation: not dropped (%s)" % cnt(dw), not dw["dropped_gone"])
+for verdict in ("pincite_off", "misattributed", "syllabus_quote", "superseded_source"):
+    dw = run_cov([dict(LEG_Q, verdict=verdict)], [], WQ0, draft=DRQ(RIVER))
+    check("words: %s (not about the words): not dropped by this rule (%s)" % (verdict, cnt(dw)), not dw["dropped_gone"])
+dw = run_cov([{"kind": "treatment", "cite": "999 Zz. 1", "verdict": "mismatch", "quote": RIVER_BAD, "label": "t"}], [], WQ0, draft=DRQ(RIVER) + "999 Zz. 1\n")
+check("words: another kind with a quote field and verdict 'mismatch': not dropped by this rule (%s)" % cnt(dw), not dw["dropped_gone"])
+dw = run_cov([dict(LEG_Q, verdict="not_found_in_sources")], [], WQ0, draft=DRQ(RIVER))
+check("words: not_found_in_sources, the words changed: dropped (%s)" % cnt(dw), len(dw["dropped_gone"]) == 1)
+dw = run_cov([LEG_Q], [], WQ0)
+check("words: no --draft: not dropped, not rechecked as before", len(dw["not_rechecked"]) == 1 and "dropped_gone" not in dw)
+# the draft read at that place: words surviving only in a tracked deletion are not gone
+DXQ = docx_bytes(R("Vale wrote that ") + '<w:del><w:r><w:delText>"%s."</w:delText></w:r></w:del>' % RIVER_BAD
+                 + '<w:ins><w:r><w:t>"%s."</w:t></w:r></w:ins>' % RIVER + REF(1), [R("%s, 104 (2010)." % VALE7)])
+_, _, dw = drop_run([LEG_Q], [], DXQ, coverage=WQ0, name="snapshot.docx")
+check("words: the old words only in a pending tracked deletion: not dropped (%s)" % cnt(dw), dw["drop_check"]["ran"] and not dw["dropped_gone"])
+dw = run_cov([LEG_Q], [dict(QM7, quote="the harbor master keeps the old ledger", verdict="mismatch", label="x")], WQ0, draft=DRQ(RIVER))
+check("words: the draft lacks text the current run reported: the check does not run, nothing dropped (%s)" % cnt(dw),
+      not dw["drop_check"]["ran"] and not dw["dropped_gone"] and len(dw["not_rechecked"]) == 1)
+# three generations, the app's carry, with --draft at generation 2: generation 2 drops it, so
+# nothing is carried and generation 3 does not list it
+j2d, m2d = cli_runs(g1, g2, "--draft", os.path.join(tmp, "g2.md"))
+check("3 gens --draft: gen 2 drops the corrected misquotation (%s)" % j2d["counts"],
+      len(j2d["dropped_gone"]) == 1 and j2d["counts"]["not_rechecked"] == 0 and GONE_NOTE in "".join(dsec(m2d)))
+check("3 gens --draft: the contract: Markdown opening, counts keys, drop_check",
+      m2d.startswith("## Since the last report\n") and set(j2d["counts"]) == {"new", "still_open", "resolved", "not_rechecked", "renumbered", "dropped_gone"}
+      and j2d["drop_check"] == {"ran": True, "reason": None} and all(i.get("kind") for i in j2d["dropped_gone"]))
+carried3d = [dict({k: v for k, v in i.items() if k != "key"}, carriedFrom="run-gen1") for i in j2d["not_rechecked"]]
+g2cd = G("g2cd.json", {"snapshotSha256": sha(DR2.encode()), "date": "gen2", "items": carried3d, "coverage": COV3})
+j3dd, _ = cli_runs(g2cd, g3, "--draft", os.path.join(tmp, "g3.md"))
+check("3 gens --draft: nothing carried, and gen 3 lists nothing (%s)" % j3dd["counts"], carried3d == [] and not any(j3dd["counts"].values()))
 
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)
