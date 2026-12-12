@@ -10,8 +10,8 @@ or [text], with a definition "[label]: address" on its own line where a paragrap
 is not printed), an autolink <https://...> and a bare http(s):// or www. address. An image is its
 alt text, never a hyperlink, and nothing in its alt text is read as an address (third review); an
 HTML anchor <a href=...>text</a> is its text alone. A link in a code span (of any number of
-backticks, which may begin any number of lines earlier in the paragraph), a fenced block or an
-indented code block (four spaces or a tab, after a blank line, not inside a list item) is printed
+backticks, which may begin any number of lines earlier in the paragraph), a fenced block (inside a
+quotation or a list item too) or an indented code block is printed
 as written; a link or code span that runs across lines of a paragraph joins those lines into one.
 A backslash before a punctuation mark is an escape: the mark is printed and starts nothing. A
 link's destination, inline or in a definition, is read as Pandoc reads it (third review): a
@@ -168,16 +168,33 @@ def runs(text, nolink=False):
     if not nolink:
         text = plain_images(plain_html(text))
         code = code_spans(text)
-        busy = list(code)
         alts = [(m.start(), m.end()) for m in re.finditer(ALT_OPEN + '[^' + ALT_CLOSE + ']*' + ALT_CLOSE, text)]
         # Free: overlapping no code span or link already found, and no image's alt text unless it
         # holds the whole of it (a link around an image).
         # A code span wholly inside a link's words (fourth review) does not stop the link: Pandoc
         # makes the link, with the code in its words, so the Word link is made with the Markdown
         # destination exactly (never left to the bare-address pass, which trims a final period).
-        free = lambda a, b, inner=(): (not any(a < y and x < b for x, y in busy if (x, y) not in inner)
-                                       and not any(a < y and x < b and not (a <= x and y <= b) for x, y in alts))
-        inside = lambda a, b: [(x, y) for x, y in code if a <= x and y <= b]
+        # Indexed (fifth review: each link scanned every span found before it): the links found
+        # mark their characters, and the code spans and alt texts, each sorted and not overlapping,
+        # are looked up by bisection.
+        taken = bytearray(len(text) + 1)
+        code_at, alt_at = [x for x, _ in code], [x for x, _ in alts]
+
+        def meeting(spans, starts, a, b):
+            k = max(bisect.bisect_right(starts, a) - 1, 0)
+            while k < len(spans) and spans[k][0] < b:
+                if spans[k][1] > a:
+                    yield spans[k]
+                k += 1
+
+        def free(a, b, inner=()):
+            return (taken.find(1, a, b) < 0 and all(sp in inner for sp in meeting(code, code_at, a, b))
+                    and all(a <= x and y <= b for x, y in meeting(alts, alt_at, a, b)))
+
+        def take(a, b):
+            taken[a:b] = b'\x01' * (b - a)
+
+        inside = lambda a, b: {(x, y) for x, y in meeting(code, code_at, a, b) if a <= x and y <= b}
         for m in LINK.finditer(text):
             img = m.group(0).startswith('!')
             if not free(m.start(), m.end(), inside(m.start(1), m.end(1))) or escaped(text, m.start() + (1 if img else 0)):
@@ -192,23 +209,23 @@ def runs(text, nolink=False):
                 found.append((m.start(), m.end(), m.group(1), dest))
             else:
                 continue
-            busy.append((m.start(), m.end()))
+            take(m.start(), m.end())
         for m in REF_USE.finditer(text):
             label = m.group(3) if m.group(3) else m.group(2)
             if not free(m.start(), m.end(), inside(m.start(2), m.end(2))) or escaped(text, m.start() + len(m.group(1))) or ref_label(label) not in REFS:
                 continue
             found.append((m.start(), m.end(), m.group(2), None if m.group(1) else REFS[ref_label(label)]))
-            busy.append((m.start(), m.end()))
+            take(m.start(), m.end())
         for m in AUTOLINK.finditer(text):
             if free(m.start(), m.end()) and not escaped(text, m.start()):
                 found.append((m.start(), m.end(), m.group(1), m.group(1)))
-                busy.append((m.start(), m.end()))
+                take(m.start(), m.end())
         for m in BARE.finditer(text):
             u = trim_bare(m.group(2))
             a = m.start(2)
             if u and free(a, a + len(u)):
                 found.append((a, a + len(u), u, u if u.lower().startswith('http') else 'http://' + u))
-                busy.append((a, a + len(u)))
+                take(a, a + len(u))
         found.sort()
     if not found:
         return _runs(text)
@@ -363,7 +380,8 @@ def indented_code(lines):
     quotes and list items are read as containers, with tabs counted in columns, so a line indented
     four columns past its container's content (a list item's text, or the text after '>') that
     does not continue a paragraph is code, inside a list item or a quotation too; a line that
-    continues a list item's text is not."""
+    continues a list item's text is not. The lines of a fenced block opened inside a list item or a
+    quotation, its fences included, are returned too (fifth review)."""
     out = set()
     stack = []  # ('bq', 0) or ('li', the item's content column, relative to its container's)
     leaf = None  # 'para', 'code' or None
@@ -388,6 +406,11 @@ def indented_code(lines):
             matched += 1
         if fence is not None:
             if matched >= fence[2]:
+                # A fence opened inside a block quote or list item (fifth review): its lines, the
+                # closing one too, are code, which the line-by-line reading below does not see as a
+                # fence. One opened at the top level is left to it.
+                if fence[2]:
+                    out.add(i)
                 f = re.match(r'^ {0,3}(`{3,}|~{3,})[ \t]*$', t)
                 if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= fence[1]:
                     fence = None
@@ -440,6 +463,8 @@ def indented_code(lines):
         f = re.match(r'^ {0,3}(`{3,}|~{3,})(.*)$', t)
         if f and not (f.group(1)[0] == '`' and '`' in f.group(2)):
             fence, leaf = (f.group(1)[0], len(f.group(1)), len(stack)), None
+            if stack:
+                out.add(i)
             continue
         leaf = None if re.match(r'^ {0,3}(?:#{1,6}(?:[ \t]|$))', t) or THEMATIC_T.match(t) else 'para'
     return out
