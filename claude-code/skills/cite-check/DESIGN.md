@@ -346,6 +346,30 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   (in use, an item that would fall out is listed as not rechecked). A finding whose draft text was edited
   (a corrected quotation or cite) has no key in common with what a partial pass checked, so only
   a complete whole-draft run (`all`) resolves it.
+  Sixth review (2026-12-12): each of these rules had read an identifying element from one field
+  and treated anything it could not read as absent. Now the unknown case declines. A footnote is
+  read from `footnote` or from a location naming one ('n.8', which is all the form export had
+  given; it now gives `footnote` too), and any other location ('¶3', or text the rule cannot
+  read) is a place of its own, never 'no place', so a partial run no longer pairs form complaints
+  across notes. The corrected-pin rule at the same footnote number now needs the quotation once in
+  each whole draft, as at another number: an inserted note quoting the same words had taken the
+  number, and its confirmed pin cleared the original's still-wrong one, never judged. A metadata
+  finding written before 1.6.43, with no source, pin or hash, crosses notes only to a current item
+  that gives none of them either (a solitary boilerplate label could not be told from a
+  distinctive one). A broken supra reference is identified by the name and the target note's own
+  words (`targetHash`: the workflow hashes the target's text with 'note N' numbers blanked), not
+  by the target's number, which an inserted note changes while the reference still points at the
+  same wrong note; an earlier finding left unpaired while a current one about the same name is
+  unpaired is not rechecked, which is also what an older file without `targetHash` gets. In the
+  agent's metadata line, single quotation marks (curly or straight, an apostrophe inside a word
+  not counting), guillemets and low-high marks name the quotation as double marks do, and a mark
+  the rule cannot pair up ties nothing. `coverage.metadata.occurrences` has one row per quotation
+  unit, not per occurrence: `prepare_units.py` folds a quotation repeated at one note (a body
+  quotation and its footnote, or two body uses) into one unit, and the export folds rows that are
+  identical. Neither changes at how many footnotes a quotation stands, which is what uniqueness is
+  judged by (a quotation at two notes is two units). Existence-pass metadata is the one exception
+  to 'never on a partial run': it is about a cited source, its footnote is only where the run first
+  met the source, and it is rechecked only when this run compared that source's citation again.
 - **A finding fixed by deleting its text was 'not rechecked' forever (2026-12-11).** Nothing in a
   later run can match a finding whose citation, sentence or footnote the author deleted, and the
   app carries every 'not rechecked' finding into the next comparison, so it came back in every
@@ -366,7 +390,13 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   verified list is indexed, and probes shared by several findings are searched for once. A finding whose locating text is too short or generic, a quotation whose source
   gives no reporter citation, a metadata finding naming no source and any other kind are never
   dropped. Without `--draft` the output is byte for byte what it was. The app (T17) does not pass
-  the draft yet, so until it does an app run drops nothing.
+  the draft yet, so until it does an app run drops nothing. Sixth review: a Word draft is also read
+  as it was before its pending tracked changes (insertions left out, deletions kept), so replacing
+  'Arbor' by 'Birch' no longer reads 'ArborBirch' and makes 'Arbor, supra note 2' look gone; a
+  Markdown draft is also read with character entities decoded (`&nbsp;` had compared as the
+  letters 'nbsp'); a supra finding's probe is 'Name, supra note' without the number. A quotation
+  finding whose source the agent gave only as a URL stays not rechecked when deleted: nothing in
+  it can show the source is gone, and that is the declining answer.
 
 **Why the whole-draft lists travel in a data module (1.6.41).** Narrowing in the workflow means
 the lead passes the same whole-draft `ledger`, `secondaryCites` and `supportUnits` on every pass,

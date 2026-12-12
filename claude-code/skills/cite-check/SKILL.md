@@ -714,27 +714,49 @@ support, findings, spend, … }`.
   nothing about this one, pages '105, 107' are not '105–107', and a finding with no pin or
   quotation hash is never resolved), or unless the complaint was about the pin itself and the
   same quotation, standing once in each draft, now cites a new pin that was confirmed (a
-  corrected pin, 804 to 106); an earlier finding when the current run reports a reworded item on
-  the same source that the diff cannot tie to it (the current item is then listed as new). A pin
+  corrected pin, 804 to 106; at the same footnote number as at another, the quotation must stand
+  once in each whole draft, because an inserted note quoting the same words takes the number,
+  so a partial run never shows a pin corrected); an earlier finding when the current run reports a reworded item on
+  the same source that the diff cannot tie to it (the current item is then listed as new); a
+  broken supra reference while this run reports an unpaired broken supra reference to the same
+  name (a supra finding is identified by the name and the target note's own words, its
+  `targetHash`, not by the target's number, so a reference renumbered by an inserted note and
+  still pointing at the same wrong note is still open; a findings file written before
+  `targetHash` cannot show that, and the earlier finding is then not rechecked). A pin
   complaint now reported under the other kind (a verify-pass finding before, `pincite_off` now,
   or the reverse) about the same source, pin and quotation hash is the same complaint, still
   open. The diff never pairs findings by shared words, never pairs two items whose pins differ,
-  and infers no renumbering: an earlier finding is judged at its own footnote number. One rule
-  decides when a footnote number may differ: never on a partial run; for a pin complaint, only
+  and infers no renumbering: an earlier finding is judged at its own footnote number (read from
+  `footnote`, or from a location such as 'n.8', which is how a form finding gives it; a body
+  paragraph '¶3' is a place of its own). One rule
+  decides when a footnote number may differ: never on a partial run, with one exception, an
+  existence-pass metadata finding, which is about a cited source rather than a note (its
+  footnote is only the first selected note citing the source, and it is rechecked only when this
+  run compared that source's citation again), so it is the same complaint at whichever note the
+  run first met the source; for a pin complaint, only
   when the same source, pin and quotation hash stand at exactly one footnote of each DRAFT (the
-  findings object's `coverage.metadata.occurrences` lists every quotation occurrence) and each
-  run judged it there; for any other kind, only when this run's pass of that kind covered the
+  findings object's `coverage.metadata.occurrences` has one row per quotation unit: a quotation
+  repeated at one note, a body quotation and its footnote, is one unit and one row, which does
+  not change at how many footnotes it stands) and each
+  run judged it there; for a metadata finding written before 1.6.43 with no source, pin or
+  quotation hash, only against a current item that gives none of them either; for any other kind, only when this run's pass of that kind covered the
   whole draft. A current finding that stands for no earlier one is
   new. `--draft` gives the diff the snapshot this run checked (step 2b; its
   SHA-256 must be the `snapshotSha256` you added): an earlier finding that would be "not
   rechecked" is instead **dropped**, listed under "Dropped (text no longer in the draft)" with a
   one-line count, when the text it was about is no longer anywhere in the draft as a reader sees
   it (a Word field's result counts, its instruction does not; a tracked deletion not yet accepted
-  still counts as present; Markdown is read as rendered, link words without the address) and this
+  still counts as present, and the text before pending tracked changes is read as well as the
+  text after them, so a tracked replacement never makes the old words look gone; Markdown is read
+  as rendered, link words without the address and character entities such as `&nbsp;` as their
+  characters) and this
   run reported nothing of its key. What must be gone: for a quotation, the quoted words and its
-  source's reporter-style citation; for a form finding, its find-string; for a case, history or
+  source's reporter-style citation (a quotation finding whose source the verify agent gave only as
+  a URL, with no reporter-style citation, is never dropped: its source's absence cannot be shown,
+  so it stays not rechecked); for a form finding, its find-string; for a case, history or
   treatment item, the cite; for a metadata finding, its source (source key and find-string); for
-  support, the claim and the source; for a supra finding, 'Name, supra note N'. Any trace keeps it
+  support, the claim and the source; for a supra finding, 'Name, supra note' with any number (an
+  inserted note changes the number). Any trace keeps it
   (four consecutive words of it, or the citation's short form such as '123 F.3d at'), and nothing
   is dropped when the finding's locating text is too short or generic, its kind is another, or the
   draft cannot be read, is not that snapshot, is unchanged since the previous report, or lacks
