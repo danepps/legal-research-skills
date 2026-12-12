@@ -12,7 +12,8 @@ alt text, never a hyperlink, and nothing in its alt text is read as an address (
 HTML anchor <a href=...>text</a> is its text alone. A link in a code span (of any number of
 backticks, which may begin any number of lines earlier in the paragraph), a fenced block (inside a
 quotation or a list item too) or an indented code block is printed
-as written; a link or code span that runs across lines of a paragraph joins those lines into one.
+as written; each line of such a block, its fences too, is one Consolas paragraph of the line as
+written, with nothing in it read as Markdown (sixth review); a link or code span that runs across lines of a paragraph joins those lines into one.
 A backslash before a punctuation mark is an escape: the mark is printed and starts nothing. A
 link's destination, inline or in a definition, is read as Pandoc reads it (third review): a
 backslash escape gives its mark, and a character reference ("&amp;", "&#38;") written with its
@@ -289,6 +290,11 @@ def _runs(text, link=False, extra=(), links=None):
         out.append(f'<w:r>{rpr}<w:t xml:space="preserve">{esc(t)}</w:t></w:r>')
     return ''.join(out) or '<w:r><w:t/></w:r>'
 
+def code_para(text):
+    """A line of a code block (sixth review): one run in Consolas of the line as written, with no
+    list, heading, rule, quotation, emphasis, link or escape read in it."""
+    return f'<w:p><w:pPr></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/></w:rPr><w:t xml:space="preserve">{esc(text)}</w:t></w:r></w:p>'
+
 def para(text, style=None, ind=False, nolink=False):
     ppr = '<w:pPr>'
     if style:
@@ -381,11 +387,14 @@ def indented_code(lines):
     four columns past its container's content (a list item's text, or the text after '>') that
     does not continue a paragraph is code, inside a list item or a quotation too; a line that
     continues a list item's text is not. The lines of a fenced block opened inside a list item or a
-    quotation, its fences included, are returned too (fifth review)."""
-    out = set()
+    quotation, its fences included, are returned too (fifth review).
+    Returned as line index -> the line's text as a code line (sixth review): its containers' marks
+    and indentation taken off, then an indented code line's four columns, or as much of a fenced
+    line's indentation as the opening fence had; a fence line is given without its indentation."""
+    out = {}
     stack = []  # ('bq', 0) or ('li', the item's content column, relative to its container's)
     leaf = None  # 'para', 'code' or None
-    fence = None  # (character, length, depth) of an open fenced block
+    fence = None  # (character, length, depth, indentation) of an open fenced block
     for i, line in enumerate(lines):
         t, tc, matched = line, 0, 0
         for kind, col in stack:
@@ -409,10 +418,11 @@ def indented_code(lines):
                 # A fence opened inside a block quote or list item (fifth review): its lines, the
                 # closing one too, are code, which the line-by-line reading below does not see as a
                 # fence. One opened at the top level is left to it.
-                if fence[2]:
-                    out.add(i)
                 f = re.match(r'^ {0,3}(`{3,}|~{3,})[ \t]*$', t)
-                if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= fence[1]:
+                closes = bool(f and f.group(1)[0] == fence[0] and len(f.group(1)) >= fence[1])
+                if fence[2]:
+                    out[i] = t.strip() if closes else re.sub(r'^ {0,%d}' % fence[3], '', t)
+                if closes:
                     fence = None
                 continue
             fence = None
@@ -451,20 +461,20 @@ def indented_code(lines):
             leaf = None
         s = t.strip()
         if leaf == 'code' and (not s or _indent(t, tc) >= 4):
-            out.add(i)
+            out[i] = _strip(t, 4, tc)[0]
             continue
         if not s:
             leaf = None
             continue
         if _indent(t, tc) >= 4 and leaf != 'para':
-            out.add(i)
+            out[i] = _strip(t, 4, tc)[0]
             leaf = 'code'
             continue
-        f = re.match(r'^ {0,3}(`{3,}|~{3,})(.*)$', t)
-        if f and not (f.group(1)[0] == '`' and '`' in f.group(2)):
-            fence, leaf = (f.group(1)[0], len(f.group(1)), len(stack)), None
+        f = re.match(r'^( {0,3})(`{3,}|~{3,})(.*)$', t)
+        if f and not (f.group(2)[0] == '`' and '`' in f.group(3)):
+            fence, leaf = (f.group(2)[0], len(f.group(2)), len(stack), len(f.group(1))), None
             if stack:
-                out.add(i)
+                out[i] = t.strip()
             continue
         leaf = None if re.match(r'^ {0,3}(?:#{1,6}(?:[ \t]|$))', t) or THEMATIC_T.match(t) else 'para'
     return out
@@ -526,16 +536,28 @@ def convert(md):
         if not s or i in def_lines:  # a definition renders as nothing
             i += 1
             continue
-        # A line of a fenced code block is laid out as before, but a link in it is never a hyperlink.
+        # A line of a code block, fenced or indented, its fences too, is printed as written, in one
+        # Consolas run (sixth review: it was laid out as Markdown, so a numbered line became a list
+        # item, '---' a rule and underscores emphasis); a link in it is never a hyperlink.
         f = re.match(r'^(`{3,}|~{3,})(.*)$', s)
-        if i in icode:  # indented code: laid out as before, but no hyperlink (third review)
-            nl = True
-        elif fence is None and f and not (f.group(1)[0] == '`' and '`' in f.group(2)):
-            fence, nl = f.group(1), False
-        elif fence is not None and f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
-            fence, nl = None, False
-        else:
-            nl = fence is not None
+        if i in icode:
+            body.append(code_para(icode[i]))
+            i += 1
+            continue
+        if fence is None and f and not (f.group(1)[0] == '`' and '`' in f.group(2)):
+            fence, find = f.group(1), len(line) - len(line.lstrip(' '))
+            body.append(code_para(s))
+            i += 1
+            continue
+        if fence is not None:
+            if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
+                fence = None
+                body.append(code_para(s))
+            else:
+                body.append(code_para(re.sub(r'^ {0,%d}' % find, '', line)))
+            i += 1
+            continue
+        nl = False
         # A link or code span that runs onto later lines of the paragraph (1.6.44 review; any number
         # of lines, third review): those lines are read as one, joined by spaces, so the link is a
         # hyperlink and the code span code. Only then; any other line break is laid out as before.

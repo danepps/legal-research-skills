@@ -281,6 +281,26 @@ check(l16 < 8 * max(l4, 0.005), "(5.6) one paragraph of 1,600 links builds in ab
 md2docx.build(" ".join("[Order %d](https://court.example/o%d) `c%d`" % (k, k, k) for k in range(50)) + "\n", "")
 check(len(md2docx.LINKS) == 50 and md2docx.LINKS[49][1] == "https://court.example/o49", "(5.6) and every one of them is a hyperlink, code spans between them (%d)" % len(md2docx.LINKS))
 
+print("sixth review: the lines of a code block are printed as written")
+# Inside a fence (at the top level or in a list item or quotation) or an indented code block, a
+# numbered line stays numbered, underscores and asterisks stay, and '---' is text, not a rule.
+CODE_BODY = ["12. No permit is required.", "FORM_CODE_A and *not emphasis* and __x__", "---", "- not a bullet", "# not a heading"]
+for label, md, lead in (("a list item's fence", "- Example:\n\n  ```\n%s\n  ```\n", "  "),
+                        ("a quotation's fence", "> ```\n%s\n> ```\n", "> "),
+                        ("a top-level fence", "```\n%s\n```\n", ""),
+                        ("a top-level tilde fence", "~~~\n%s\n~~~\n", ""),
+                        ("an indented code block", "Before.\n\n%s\n", "    ")):
+    md = md % "\n".join(lead + x for x in CODE_BODY)
+    doc, rels, err = convert(md)
+    ok = doc is not None
+    paras = ["".join(t.text or "" for t in p.iter(W + "t")) for p in ET.fromstring(doc).iter(W + "p")] if ok else []
+    check(ok and all(x in paras for x in CODE_BODY) and "w:pBdr" not in doc and "•" not in text_of(doc)
+          and 'w:val="ListNumber"' not in doc and doc.count('w:val="ListBullet"') == (1 if lead == "  " else 0) and 'w:val="Heading1"' not in doc and "<w:i/>" not in doc and "<w:b/>" not in doc,
+          "(6.7) %s: each line printed as written, no list, rule, heading or emphasis made of it (%s)" % (label, [ascii(p) for p in paras] if ok else err))
+doc, rels, err = convert("- Example:\n\n  ```\n  [Alder](https://press.example/x) and https://press.example/y\n  ```\n\nThen *after* the fence, 12 items.\n")
+check(doc is not None and links_of(doc, rels) == [] and "[Alder](https://press.example/x) and https://press.example/y" in text_of(doc) and "<w:i/>" in doc,
+      "(6.7) control: a link in such a block is still no hyperlink, and emphasis after the block is read again (%s)" % (links_of(doc, rels) if doc else err))
+
 print("a document with no link is unchanged")
 MD = "# Venue for Claims\n\nThe rule is **settled** in *Alpha v. Beta*, 500 U.S. 1 (1991).[^1]\n\n- a `code` item\n1. numbered\n\n> quoted\n\n---\n\n[^1]: *Id.* at 2; see snake_case_word and a [bracket] (paren) and [sic](1990).\n"
 check(hashlib.sha256(md2docx.build(MD, "Title").encode()).hexdigest() == "4d37ce801fb37e26b0bc8a25819052cbbd3e9374675482026d3f18fae80b2365",
