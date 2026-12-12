@@ -699,6 +699,15 @@ CAVEAT = ("A link is counted as linking an authority only where its words and th
           "holds the link's address for it; the check does not establish that the page at an address is the right one for the source, or that "
           "the address still answers.")
 VOUCH = "Each link kept in the text has an address that an agent of this run reported when it searched for, looked up or opened a source"
+# Fourth review: the block's last line is the run's check reference, after its account.
+REF_LINE = re.compile(r"\n\nLink check reference: [0-9a-f]{16}\.\s*$")
+
+
+def noref(s):
+    """s with the block's closing check-reference line taken off; s itself if it has none."""
+    return REF_LINE.sub("", s)
+
+
 print("links: who is told the rule")
 r = run("gapfill", extra=OPUS)
 check(r["draftHasLinkRule"] and r["finalHasLinkRule"] and r["reviseHasLinkRule"] and r["finalHasToaLinkRule"],
@@ -738,8 +747,9 @@ check((c["sourcesCited"], c["sourcesLinked"], c["sourcesUnlinked"], c["linksRemo
       "(3) counts cited 3, linked 1, unlinked 2, removed 2; links lists the two (%s)" % {k: c[k] for k in ("sourcesCited", "sourcesLinked", "sourcesUnlinked", "linksRemoved")})
 check(r["exitState"] == "complete_with_limits" and any(d.startswith("2 links in the memo had an address this run does not hold") for d in r["degradation"]),
       "(3) a removed link ends the run complete_with_limits, with the line in degradation")
-check(m.index("## Limits of this research") < m.index("**Links to sources.**") and m.rstrip().split("\n")[-1].startswith("- `https://example.gov/made-up` (after: "),
-      "the block is the last thing in the memo, after Limits")
+check(m.index("## Limits of this research") < m.index("**Links to sources.**") and noref(m).rstrip().split("\n")[-1].startswith("- `https://example.gov/made-up` (after: ")
+      and REF_LINE.search(m) and REF_LINE.search(m).group(0).strip()[-17:-1] == r["links"]["recheck"]["ref"],
+      "the block is the last thing in the memo, after Limits, and ends with the run's check reference (the one links.recheck records)")
 check("\n  URL: https://example.org/read/v10" in r["citeCheck"] and "Invented Things* (1990)\n  URL" not in r["citeCheck"],
       "Finalize's cite-check results carry the held address under each authority, and none under the book")
 check(all(isinstance(v, (int, float)) for v in c.values()), "every count is a number, as the app requires")
@@ -773,7 +783,7 @@ check(r["counts"]["sourcesLinked"] == 0 and r["counts"]["linksRemoved"] == 1
       "the Draft's own citedAuthorities url is not an address the run holds: the same link is taken out, and the row gives the confirmed cite's CAP page (%s)" % r["links"]["unlinked"])
 
 r = run("links-all")
-check(r["memo"].rstrip().endswith("**Links to sources.** All 2 authorities this memo cites are linked in its text. " + VOUCH + "; a script compared every address in the memo with those and found none that the run does not hold. " + CAVEAT)
+check(noref(r["memo"]).rstrip().endswith("**Links to sources.** All 2 authorities this memo cites are linked in its text. " + VOUCH + "; a script compared every address in the memo with those and found none that the run does not hold. " + CAVEAT)
       and r["counts"]["sourcesUnlinked"] == 0 and {k: r["links"][k] for k in ("unlinked", "removed", "untied", "html")} == {"unlinked": [], "removed": [], "untied": [], "html": []},
       "(8) every authority linked: the short block, nothing unlinked")
 d = run("links-toa-body")
@@ -1299,13 +1309,14 @@ check(code == 0 and rc["bodyChanged"] and "evil.example/brief" not in rc["memo"]
       "(12) a link added by hand to an address the run does not hold is taken out by the recount, which says the text changed (%s)" % (rc["counts"] if code == 0 else rc))
 r = spec(TWO + " See [the brief](https://evil.example/brief) and [the map](maps/harbor.pdf).", [FERN2, LARK3], verdictUrls=FERN2_URL)
 saved2 = r["memo"].rstrip("\n") + "\n" + FOOT
+r2 = r
 code, rc = recount(r, saved2)
 check(code == 0 and rc["counts"]["linksRemoved"] == 1 and rc["counts"]["linksRelative"] == 1 and "evil.example/brief" in rc["block"] and "1 link was reduced to its words" in rc["block"]
       and rc["block"] == rc["oldBlock"],
       "(12) on the run's own memo, the run's removals stay listed in the recounted block (%s)" % (rc["counts"] if code == 0 else rc,))
 code, rc = recount(r, saved2.replace(" *Lark v. Reed*, 413 F.3d 60 (9th Cir. 2005), agrees.", ""), edited=True)
 check(code == 0 and rc["counts"]["linksRemoved"] == 0 and rc["counts"]["linksRelative"] == 0 and "evil.example/brief" not in rc["block"]
-      and rc["block"].endswith("These counts were made again after the memo was changed by hand. Before that change the run's own check had taken 1 address out of the memo and "
+      and noref(rc["block"]).endswith("These counts were made again after the memo was changed by hand. Before that change the run's own check had taken 1 address out of the memo and "
                                "reduced 1 relative link to its words; they are not listed here, because the list described the memo before the change."),
       "(third review) after a hand edit the run's removal list is not imported as if it described the edited memo; the block gives its count and says so (%s)" % ascii(rc["block"][-300:] if code == 0 else rc))
 # Third review, finding 12: another memo is refused, with --edited too.
@@ -1418,6 +1429,178 @@ check("## [Heading\\]: text" in r["body"] and "a\\@b.example" in r["body"] and "
       "the last pass escapes an email's @, a tag's <, a ']' before '[' and a ']:' in a heading (%s)" % ascii(r["body"][-300:]))
 check(PANDOC is None or (SPEC_RUNS[0] > 100 and not stray_rendered(first) and not stray_rendered(second)),
       "the property, on %d links-spec runs: every link Pandoc renders from a finished memo is on links.kept, and every entry on links.kept renders" % SPEC_RUNS[0])
+
+print("links (fourth review): what renders, as Pandoc's GFM reader reads it")
+import time  # noqa: E402
+# A tab after a list marker counts in columns (to the next multiple of four), so six spaces under
+# '-<tab>Exhibits' are the item's paragraph, not code: Pandoc renders the link.
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n-\tExhibits\n\n      [Record](https://unheld.example/exhibit)", [C(0)])
+check("unheld.example" not in r["body"] and r["counts"]["linksRemoved"] == 1 and "Record" in r["body"],
+      "(4.1) a link under a tabbed list marker is read as the item's text: its unheld address is taken out and counted (%s)" % ascii(r["body"][-80:]))
+r = spec("-\tExhibits\n\n      [*Case v1-0*](https://example.org/read/v10), 100 U.S. 10 (1990), holds it.", [C(0)])
+check(nums(r)[:2] == (1, 1), "(4.1) and a held one there is credited (%s)" % (nums(r),))
+# The tab after '-' at column 1 runs to column 4, so four spaces are the item's text too.
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n-\tExhibits\n\n    [Record](https://unheld.example/exhibit)", [C(0)])
+check("unheld.example" not in r["body"] and r["counts"]["linksRemoved"] == 1,
+      "(4.1) the tab is counted to the next multiple of four, not as four columns: four spaces under '-<tab>Exhibits' are its text (%s)" % ascii(r["body"][-60:]))
+for label, text in (("list item", "- Exhibit\n\n      [Record](https://unheld.example/exhibit)"), ("block quote", ">     [Record](https://unheld.example/exhibit)")):
+    r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n" + text, [C(0)])
+    check("[Record](https://unheld.example/exhibit)" in r["body"] and r["counts"]["linksRemoved"] == 0 and not [h for h, _ in rendered_links(r["memo"]) if "unheld" in h],
+          "(4.1) indented code nested in a %s is code: left as written, and Pandoc renders no link (%s)" % (label, ascii(r["body"][-60:])))
+# Duplicate footnote labels: the first definition is the note; a later one renders nothing.
+r = spec("Relief was sought.[^1]\n\n[^1]: Relief was denied.\n\n[^1]: [Fern v. Pines](%s), 411 F.3d 40 (9th Cir. 2005)." % F1U, [FERN1], verdictUrls=F1V)
+check(nums(r)[:2] == (0, 0) and not any(k["url"] == F1U for k in r["links"]["kept"]),
+      "(4.1) a second definition of a footnote label renders nothing: it names nothing and credits nothing (%s, %s)" % (nums(r), r["links"]["kept"]))
+r = spec("Relief was sought.[^1]\n\n[^1]: [Fern v. Pines](%s), 411 F.3d 40 (9th Cir. 2005).\n\n[^1]: Relief was denied." % F1U, [FERN1], verdictUrls=F1V)
+check(nums(r)[:2] == (1, 1), "(4.1) the first definition of the label is the note: its link is credited (%s)" % (nums(r),))
+# An unreferenced footnote renders nothing: an unheld link in it is no removal and no coverage gap.
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n[^9]: See [the brief](https://evil.example/n9).", [C(0)])
+check(r["counts"]["linksRemoved"] == 0 and not any("does not hold" in d for d in r["degradation"]) and not [h for h, _ in rendered_links(r["memo"]) if "evil" in h],
+      "(4.1) an unheld link in a footnote nothing refers to is not counted as a removal and adds no coverage gap (%s, %s)" % (r["counts"]["linksRemoved"], r["degradation"]))
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n|A|\n|---|\n|x|[b](https://evil.example/cell)|", [C(0)])
+check(r["counts"]["linksRemoved"] == 0, "(4.1) nor is one in a table cell beyond the header's width (%s)" % (r["counts"]["linksRemoved"],))
+
+print("links (fourth review): credit vetoed by what the words and the citation after them say")
+r = spec("[Lark v. Reed, 411 F.3d 40](%s) holds it." % F1U, [FERN1], verdictUrls=F1V)
+check(nums(r)[1] == 0, "(4.2) a reporter cite inside the link words does not qualify it when the caption there names another case (%s)" % (nums(r),))
+r = spec("[Lark v. Reed (quoting Fern v. Pines, 411 F.3d 40)](%s) holds it." % F1U, [FERN1], verdictUrls=F1V)
+check(nums(r)[1] == 0, "(4.2) nor when the cite is in a 'quoting' parenthetical of another case (%s)" % (nums(r),))
+r = spec("[Fern v. Pines, 411 F.3d 40](%s) (9th Cir. 2005) holds it." % F1U, [FERN1], verdictUrls=F1V)
+check(nums(r)[:2] == (1, 1), "(4.2) control: Fern's own caption and cite inside the words are credited (%s)" % (nums(r),))
+ARB01 = "Lena Arbor, *The Law of River Records* (2001)"
+ARB_U = {"(2001)": "https://archive.example/arbor"}
+r = spec("Lena Arbor, [The Law of River Records](https://archive.example/arbor) (2021), says so.", [ARB01], verdictUrls=ARB_U)
+check(nums(r)[1] == 0, "(4.2) a different year in the parenthetical right after the link vetoes the credit (%s)" % (nums(r),))
+r = spec("Lena Arbor, [The Law of River Records](https://archive.example/arbor) (2001), says so.", [ARB01], verdictUrls=ARB_U)
+check(nums(r)[:2] == (1, 1), "(4.2) control: the listed year is credited (%s)" % (nums(r),))
+r = spec("[Fern v. Pines](%s) (9th Cir. 2006) holds it." % F1U, [FERN1], verdictUrls=F1V)
+check(nums(r)[1] == 0 and r["counts"]["linksUntied"] == 1, "(4.2) so does a different year after a case's caption: the link is kept, not tied (%s)" % (r["counts"],))
+r = spec("*Fern v. Pines*, 411 F.3d 40 (9th Cir. 2005), holds it. [Fern v. Pines](%s) (9th Cir. 2006) agrees." % F1U, [FERN1], verdictUrls=F1V)
+check(nums(r)[:2] == (1, 0), "(4.2) and with Fern cited elsewhere in the body, still no credit (%s)" % (nums(r),))
+r = spec("[the opinion below (quoting Fern v. Pines, 411 F.3d 40)](%s) holds it." % F1U, [FERN1], verdictUrls=F1V)
+check(nums(r)[:2] == (1, 0), "(4.2) a 'quoting' parenthetical inside the words vetoes the credit with no other caption there (%s)" % (nums(r),))
+r = spec("[411 F.3d at 42; 413 F.3d 60](%s), 411 F.3d 40, holds it. Fern v. Pines, 411 F.3d 40 (9th Cir. 2005); Lark v. Reed, 413 F.3d 60 (9th Cir. 2005)." % F1U, [FERN1, LARK3], verdictUrls=F1V)
+check(nums(r)[:2] == (2, 0), "(4.2) a full cite inside the words that another listed authority gives vetoes the credit (%s)" % (nums(r),))
+r = spec("[Fern v. Pines, 411 F.3d 40, 999 F.3d at 60](%s) agrees." % F1U, [FERN1], verdictUrls=F1V)
+check(nums(r)[:2] == (1, 0), "(4.2) so does a short cite inside the words that no listed authority gives (%s)" % (nums(r),))
+r = spec("*Fern v. Pines*, 411 F.3d 40 (9th Cir. 2005), holds it. [Fern](%s), 999 F.3d at 60, agrees." % F1U, [FERN1], verdictUrls=F1V)
+check(nums(r)[:2] == (1, 0), "(4.2) a short cite after the link with a volume and reporter no listed authority has vetoes the credit (%s)" % (nums(r),))
+r = spec("*Fern v. Pines*, 411 F.3d 40 (9th Cir. 2005), holds it. [Fern](%s), 411 F.3d at 42, agrees." % F1U, [FERN1], verdictUrls=F1V)
+check(nums(r)[:2] == (1, 1), "(4.2) control: Fern's own short cite is credited (%s)" % (nums(r),))
+for listed, written in (("42 U.S.C. § 7(a)(i)", "42 U.S.C. § 7(a)(I)"), ("Alder Code § 7(a)", "Alder Code § 7(A)")):
+    u = {listed.split(" ", 1)[1] if listed[0].isdigit() else listed: "https://law.example/s7"}
+    r = spec("[%s](https://law.example/s7) applies." % written, [listed], verdictUrls=u)
+    check(nums(r)[1] == 0, "(4.2) subsection identifiers are case-sensitive: %s is not %s (%s)" % (written, listed, nums(r)))
+    r = spec("[%s](https://law.example/s7) applies." % listed, [listed], verdictUrls=u)
+    check(nums(r)[:2] == (1, 1), "(4.2) control: %s on its own address is credited (%s)" % (listed, nums(r)))
+
+print("links (fourth review): address removal takes only the address")
+GONE = "[address removed: not from this run's sources]"
+for written, kept in (("Read https://port.example/brief—especially the dissent.", "Read %s—especially the dissent." % GONE),
+                      ("Read https://port.example/brief--especially the dissent.", "Read %s--especially the dissent." % GONE)):
+    r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. " + written, [C(0)])
+    check(r["body"].endswith(kept) and r["links"]["removed"][0]["url"] == "https://port.example/brief",
+          "(4.3) %r keeps the words after the address (%s; %s)" % (written[-30:], ascii(r["body"][-60:]), r["links"]["removed"]))
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. See https://port.example/brief.[^1]\n\n[^1]: Only the dissent says so.", [C(0)])
+check("See %s.[^1]" % GONE in r["body"] and r["links"]["removed"][0]["url"] == "https://port.example/brief"
+      and (not PANDOC or "Only the dissent says so." in subprocess.run([PANDOC, "-f", "gfm", "-t", "plain"], input=r["memo"], capture_output=True, text=True).stdout),
+      "(4.3) the period and the footnote reference after an address stay, and the note is referred to again (%s)" % ascii(r["body"][-80:]))
+r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. Read https://example.org/read/v10—as the court did.", [C(0)])
+check("—as the court did." in r["body"] and "](https://example.org/read/v10)" in r["body"] and r["counts"]["linksRemoved"] == 0,
+      "(4.3) a held address followed by an em dash is kept as a link to the address alone, words after it kept (%s)" % ascii(r["body"][-80:]))
+
+print("links (fourth review): Finalize may not drop a reference-style link")
+for text, find in (("[Fern v. Pines][f], 411 F.3d 40 (9th Cir. 2005), holds it.\n\n[f]: %s" % F1U, "[Fern v. Pines][f]"),
+                   ("[Fern v. Pines][], 411 F.3d 40 (9th Cir. 2005), holds it.\n\n[fern v. pines]: %s" % F1U, "[Fern v. Pines][]"),
+                   ("[Fern v. Pines], 411 F.3d 40 (9th Cir. 2005), holds it.\n\n[fern v. pines]: %s" % F1U, "[Fern v. Pines]")):
+    r = spec(text, [FERN1], verdictUrls=F1V, edits=[{"find": find, "replace": "the court", "why": "remove the hyperlink"}])
+    check(unap(r) == [(find, DROPS)] and nums(r)[:2] == (1, 1) and "the court" not in r["body"],
+          "(4.4) an edit replacing %s with words and no link is refused, and Fern stays linked (%s, %s)" % (find, unap(r), nums(r)))
+r = spec("[Fern v. Pines][f], 411 F.3d 40 (9th Cir. 2005), holds it.\n\n[f]: %s" % F1U, [FERN1], verdictUrls=F1V, edits=[{"find": "Fern v. Pines", "replace": "the court", "why": "w"}])
+check(unap(r) == [("Fern v. Pines", BEGINS_INSIDE)] and nums(r)[:2] == (1, 1), "(4.4) a find inside a reference-style link's words is refused (%s)" % unap(r))
+r = spec("[Fern v. Pines][f], 411 F.3d 40 (9th Cir. 2005), holds it.\n\n[f]: %s" % F1U, [FERN1], verdictUrls=F1V,
+         edits=[{"find": "[Fern v. Pines][f], 411 F.3d 40", "replace": "[Fern v. Pines][f], 411 F.3d 40, 42", "why": "w"}])
+check(unap(r) == [] and "411 F.3d 40, 42" in r["body"] and nums(r)[:2] == (1, 1), "(4.4) control: an edit that keeps the reference-style link applies (%s)" % unap(r))
+r = spec("[Fern v. Pines][f], 411 F.3d 40 (9th Cir. 2005), holds it.\n\n[f]: %s" % F1U, [FERN1], verdictUrls=F1V,
+         edits=[{"find": "[Fern v. Pines][f]", "replace": "[Fern v. Pines](%s)" % F1U, "why": "w"}])
+check(unap(r) == [] and nums(r)[:2] == (1, 1), "(4.4) control: rewriting it as the same link inline applies (%s)" % unap(r))
+
+print("links (fourth review): the Table of Authorities is a heading")
+r = spec("Table of Authorities lists the case below. [Fern v. Pines](%s), 411 F.3d 40 (9th Cir. 2005), holds it." % F1U, [FERN1], verdictUrls=F1V)
+check(nums(r)[:2] == (1, 1), "(4.5) a sentence that begins 'Table of Authorities' does not end the body (%s)" % (nums(r),))
+r = spec("[Fern v. Pines](%s), 411 F.3d 40 (9th Cir. 2005), holds it.\n\nTable of Authorities\n--------------------\n\n| [Fern v. Pines](%s) | ok |" % (F1U, F1U), [FERN1], verdictUrls=F1V)
+check(nums(r)[:2] == (1, 1), "(4.5) a setext 'Table of Authorities' heading still ends it (%s)" % (nums(r),))
+
+
+def timed_spec(text, cites, limit=20, **kw):
+    """(seconds, result or None) for a links-spec run, stopped after limit seconds."""
+    d = {"memo": HEAD + text, "cites": cites}
+    d.update(kw)
+    t0 = time.time()
+    try:
+        p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "links-spec", "0", "{}"], capture_output=True, text=True,
+                           env=dict(os.environ, LINKS_SPEC=json.dumps(d)), timeout=limit)
+    except subprocess.TimeoutExpired:
+        return time.time() - t0, None
+    return time.time() - t0, (json.loads(p.stdout.strip().splitlines()[-1]) if p.returncode == 0 else None)
+
+
+print("links (fourth review): every pattern touched is linear")
+base_t, _ = timed_spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.", [C(0)])
+for label, text in (("200 leading spaces before 'Counsel [Status]: denied.'", "*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n" + " " * 200 + "Counsel [Status]: denied."),
+                    ("200 list and quote marks before '[Status]:'", "*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n" + "> - " * 100 + "[Status]: denied x"),
+                    ("an address of 20,000 characters followed by an em dash", "*Case v1-0*, 100 U.S. 10 (1990), holds it. See https://port.example/" + "a" * 20000 + "—b."),
+                    ("a link label of 400 captions", "[" + "Lark v. Reed, " * 400 + "](%s) holds it." % F1U),
+                    ("400 parentheticals after a link", "[Fern v. Pines](%s) " % F1U + "(9th Cir. 2005) " * 400 + "holds it."),
+                    ("4,000 lines that begin 'Table of'", "*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n" + "Table of Authority lists\n" * 4000)):
+    t, rr = timed_spec(text, [C(0), FERN1], verdictUrls=F1V)
+    check(rr is not None and t < base_t + 5, "(4.6) %s: the run finishes in %.2fs (a run with nothing in it: %.2fs)" % (label, t, base_t))
+
+# The last pass reads a line's start in one pass: past quotation marks and a numbered marker too.
+for label, text, want in (("a quotation", "> The clerk entered:\n> [Motion]:\n> Denied.", "> [Motion\\]:\n> Denied."),
+                          ("a '2.' that continues a paragraph", "The clerk entered:\n2. [Motion]:\nDenied.", "\n2. [Motion\\]:\nDenied.")):
+    r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n" + text, [C(0)])
+    check(r["body"].endswith(want) and (not PANDOC or "[Motion]:" in subprocess.run([PANDOC, "-f", "gfm", "-t", "plain"], input=r["memo"], capture_output=True, text=True).stdout),
+          "(4.6) '[Motion]:' after %s is escaped by the last pass and reads as written (%s)" % (label, ascii(r["body"][-40:])))
+
+print("links (fourth review): recount identity, indentation and history")
+r_f = spec("[Fern v. Pines](%s), 411 F.3d 40 (9th Cir. 2005), holds it." % F1U, [FERN1], verdictUrls=F1V)
+r_l = spec("[Lark v. Pines](https://archive.example/lark), 412 F.3d 50 (9th Cir. 2005), holds it.", [LARK1], verdictUrls={"412 F.3d 50": "https://archive.example/lark"})
+lark_saved = r_l["memo"].rstrip("\n") + "\n" + FOOT
+code, rc = recount(r_f, lark_saved, edited=True)
+check(r_f["block"] != r_l["block"] and code == 3, "(4.7) two runs' all-linked blocks differ, and one run's output with --edited refuses the other run's memo (%s, %s)" % (code, ascii(r_f["block"][-80:])))
+code, rc = recount(r_l, lark_saved)
+check(code == 0 and rc["block"] == rc["oldBlock"], "(4.7) the run's own output accepts its memo (%s)" % (code,))
+r_n = spec("No authority is cited here.", [])
+code, rc = recount(r_n, "# Alder Counsel\n\n## Discussion\n\nSomething else entirely.\n", edited=True)
+check(r_n["block"] == "" and code == 3, "(4.7) a run that wrote no block cannot vouch for a changed memo with --edited (%s)" % (code,))
+code, rc = recount(r_n, r_n["memo"].rstrip("\n") + "\n" + FOOT)
+check(code == 0, "(4.7) its own unchanged memo still recounts (%s)" % (code,))
+ind = saved.replace(FOOT, "\n    [Exhibit](https://unheld.example/record)\n" + FOOT)
+code, rc = recount(r1, ind, edited=True)
+check(code == 0 and "\n    [Exhibit](https://unheld.example/record)\n" in rc["memo"] and rc["counts"]["linksRemoved"] == 0,
+      "(4.7) indented code after the block keeps its indentation and stays code: nothing taken out (%s)" % (rc["counts"] if code == 0 else rc,))
+supp = saved2.replace(FOOT, "\n## Supplemental analysis\n\n*Omega v. Psi*, 999 U.S. 1 (1999), also holds.\n" + FOOT)
+code, rc = recount(r2, supp, edited=True)
+check(code == 0 and "evil.example/brief" not in rc["block"] and "Before that change the run's own check had taken 1 address out of the memo" in rc["block"]
+      and rc["counts"]["citationsUnlisted"] == 1,
+      "(4.7) an edit confined to text after the block does not list the run's old removals as current; it gives their count (%s)" % ascii(rc["block"][-260:] if code == 0 else rc))
+code, rc = recount(r2, supp)
+check(code == 3 and "--edited" in rc, "(4.7) without --edited, text after the block that changes the counts is refused (%s)" % (code,))
+same_counts = saved2.replace(FOOT, "\n## Supplemental analysis\n\n*Lark v. Reed*, 413 F.3d 60 (9th Cir. 2005), also holds.\n" + FOOT)
+code, rc = recount(r2, same_counts)
+check(code == 0 and rc["block"] == rc["oldBlock"], "(4.7) without --edited, text after the block that the recount shows changes nothing is accepted, the run's block kept (%s)" % (code,))
+inert = saved2.replace(FOOT, "\n## Contact\n\nWrite to clerk@court.example.\n" + FOOT)
+code, rc = recount(r2, inert)
+check(code == 3, "(4.7) without --edited, text after the block that the check changes (a bare email made inert) is refused even though the counts stand (%s)" % (code,))
+code, rc = recount(r2, saved2, edited=True)
+check(code == 0 and "evil.example/brief" not in rc["block"] and "Before that change" in rc["block"],
+      "(4.7) with --edited the run's removal list is never given as current, even when the text is unchanged (%s)" % (code,))
+emptied = saved2.replace(TWO, "The question is open.").replace(" See the brief and the map.", "")
+code, rc = recount(r2, emptied, edited=True)
+check(code == 0 and rc["block"].startswith("**Links to sources.**") and "Before that change the run's own check had taken 1 address out of the memo and reduced 1 relative link" in rc["block"]
+      and rc["counts"]["sourcesCited"] == 0,
+      "(4.7) an edit that leaves nothing to count still gives the run's historical count in a block (%s)" % ascii(rc["block"] if code == 0 else rc))
 
 print("links: memos without links")
 r = run("baseline")
