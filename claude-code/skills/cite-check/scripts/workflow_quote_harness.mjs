@@ -70,6 +70,9 @@ async function agent(prompt, opts) {
     const qids = ids(prompt, /\[id (\d+)\]/)
     const verdicts = qids.flatMap((id) => {
       if (scenario === 'local-pin') return [{ id, verdict: 'pincite_off', sourceText: args.testQuote, severity: 'medium', pinciteFinding: 'WRONG_PAGE_CORRECTION', note: 'WRONG_PAGE_CORRECTION', versionDrift: 'WRONG_PAGE_CORRECTION' }]
+      // (fifth review) the agent says it confirmed the pin of a local copy; whether that counts
+      // depends on whether the copy's pages can be used
+      if (scenario === 'local-pin-confirmed') return [{ id, verdict: 'verbatim', sourceText: args.testQuote, severity: 'low', pinciteFinding: 'pin confirmed at 42', pinJudgment: 'confirmed', basis: 'direct-full-text' }]
       if (scenario === 'local-only') return [{ id, verdict: 'unverifiable', severity: 'low', note: 'stub miss for sweep regression' }]
       if (['corrected', 'withdrawn', 'wrong-echo'].includes(scenario) && id === 0) return [mismatch(id)]
       if (scenario === 'all-high') return [mismatch(id)]

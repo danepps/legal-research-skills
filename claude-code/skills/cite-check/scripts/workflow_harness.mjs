@@ -129,7 +129,7 @@ async function agent(prompt, opts) {
       verdicts: qids.map((id) => ({ id, verdict: 'verbatim', severity: 'low', basis: 'direct-full-text', ...((CUSTOM.verdicts || {})[id] || {}) })), supportVerdicts: [] }
     return { sourceKey: key, sourceIdentified: 'CourtListener', fetchBasis: 'authoritative-reproduction',
       ...(scenario === 'metadata' ? { metadataFindings: [{ text: META_VERIFY_TEXT, differs: true }] } : {}),
-      verdicts: qids.map((id) => ({ id, verdict: scenario === 'sweep' ? 'unverifiable' : 'verbatim', severity: 'low', basis: 'authoritative-reproduction', ...(scenario === 'metadata' ? { pinciteFinding: 'pin confirmed at 431' } : {}) })),
+      verdicts: qids.map((id) => ({ id, verdict: scenario === 'sweep' ? 'unverifiable' : 'verbatim', severity: 'low', basis: 'authoritative-reproduction', ...(scenario === 'metadata' ? { pinciteFinding: 'pin confirmed at 431', pinJudgment: 'confirmed' } : {}) })),
       supportVerdicts: sids.map((id) => ({ ...supportVerdict(id), sourceKey: scenario === 'bad-results' ? 'wrong-source' : key })) }
   }
   if (L.startsWith('support-tail') || L.startsWith('support')) {
@@ -171,6 +171,8 @@ const result = {
   spend: out.spend,
   counts: { verbatim: out.counts.verbatim, unverifiable: out.counts.unverifiable, quotesNotChecked: out.counts.quotesNotChecked },
   logs,
+  // (fifth review) the verify prompts' text, so a test can see what the agent is told about pinJudgment
+  verifyPrompts: prompts.filter((p) => /^verify/.test(p.label)).map((p) => p.prompt),
   verifyKeys: prompts.filter((p) => /^verify/.test(p.label)).map((p) => ((p.prompt.match(/SOURCE-BUNDLE KEY \(echo it back exactly\): (.+)/) || [])[1] || '').trim()),
   secondaryExistence: out.secondaryExistence,
   coverage: out.findings.coverage,

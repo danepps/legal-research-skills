@@ -890,6 +890,7 @@ const SECONDARY_EXIST_SCHEMA = {
   },
 }
 
+const PIN_JUDGMENTS = ['confirmed', 'elsewhere', 'not_judged']
 const VERIFY_SCHEMA = {
   type: 'object',
   required: ['sourceKey', 'verdicts'],
@@ -920,6 +921,11 @@ const VERIFY_SCHEMA = {
           severity: { type: 'string', enum: ['high', 'medium', 'low'] },
           sourceText: { type: 'string', description: 'the ACTUAL source language at that location, verbatim, for a side-by-side (empty if not fetched)' },
           pinciteFinding: { type: 'string', description: 'whenever the quote has a pin, what you found there: "pin confirmed at 431" / "quote sits at 516–17, cited 503" / "pincite unverifiable — no star pagination" — never guess a page' },
+          // Fifth review (2026-12-12): the pin judgment is a structured field. The words of
+          // pinciteFinding never make a judged pin ('I did not independently confirm the pinpoint'
+          // had passed as one); coverage.metadata.verified is built from this field alone.
+          pinJudgment: { type: 'string', enum: PIN_JUDGMENTS, description: 'whenever the quote has a pin: "confirmed" only if you read the cited page in a copy with the source\'s own pagination and the quoted words are on it; "elsewhere" if you read the pagination and the words are on another page or the pin is outside the work (give pinFoundAt); "not_judged" in every other case (no pagination, a copy without page numbers, not checked, unsure)' },
+          pinFoundAt: { type: 'string', description: 'only with pinJudgment "elsewhere": the page where the quoted words actually are, e.g. "107" or "516–17"; empty if the work does not contain them at any page you could read' },
           basis: { type: 'string', enum: ['direct-full-text', 'authoritative-reproduction', 'secondary-corroboration', 'citation-only'] },
           note: { type: 'string' },
         },
@@ -1643,6 +1649,12 @@ unlock path — do NOT keep retrying):
   CourtListener has no syllabus text. Check caption spelling, year, court; each quote verbatim; each
   pincite's plausibility (best-effort — if there is no star pagination, say "pincite unverifiable",
   never guess a page).
+PIN JUDGMENT (every quote with a pin): besides pinciteFinding, set pinJudgment. "confirmed" means you
+read the cited page in a copy carrying the source's own page numbers and the quoted words are on it.
+"elsewhere" means you read those page numbers and the words are on another page (give that page in
+pinFoundAt) or the pin falls outside the work. Anything else is "not_judged": no pagination, a copy
+without page numbers, a page you did not read, or any doubt. A quote you mark pincite_off is
+"elsewhere", never "confirmed".
 - STATUTE/RULE: uscode.house.gov / LII / official source; verify the operative text verbatim.
 - SCHOLARSHIP (article/book): follow the LOCAL COPY or ZOTERO line above. Text on disk => verify from it. Otherwise
   the open web: the journal's own site, the author's faculty page, a repository copy, the Wayback
@@ -1720,7 +1732,9 @@ ${SOURCES}`
 const tailPrompt = (chunk, i) => `You are a cite-checker doing a QUICK verbatim check on several
 single-quote sources a law-review draft cites (budget mode — one fetch each, be efficient).
 For EACH, fetch the source once (${MIRROR_CAP} attempts max), check the one quote, and return a
-verdict per the schema. Echo each sourceKey and each quote id exactly.
+verdict per the schema. Echo each sourceKey and each quote id exactly. For a quote with a pin, set
+pinJudgment: "confirmed" only if you read the cited page with the source's own page numbers and the
+words are on it; "elsewhere" (with pinFoundAt) if they are on another page; otherwise "not_judged".
 
 SOURCES:
 ${chunk.map((b) => `- key ${b.key} | ${b.kind} | ${b.source}\n    [id ${b.quotes[0].id}] @ ${b.quotes[0].pincite || '(no pincite)'} — "${b.quotes[0].quote}"${b.kind === 'case' || b.kind === 'statute' ? '' : `\n    ${zoteroLine(b.key, b.source)}`}`).join('\n')}
@@ -1810,6 +1824,7 @@ const limitLocalResult = (result, hit, support = false) => {
   result.versionDrift = ''; result.urlFinding = ''; result.reverifyReason = ''; result.firstVerdict = ''
   result.note = `Quotation checked in ${hit.file}; ${hit.version.pinciteReason}`
   result.pinciteFinding = result.swept ? 'pincite not judged by the local/Zotero text sweep; ' + hit.version.pinciteReason : hit.version.pinciteReason
+  result.pinJudgment = 'not_judged'; result.pinFoundAt = ''
   if (result.verdict === 'pincite_off') { result.verdict = 'verbatim'; result.severity = 'low' }
   if (support) {
     result.locator = hit.version.pinciteReason
@@ -1850,6 +1865,9 @@ for (const v of verifyResults) {
       severity: q.severity || (['mismatch', 'not_found_in_sources', 'syllabus_quote', 'superseded_source'].includes(q.verdict) ? 'high' : ['pincite_off', 'misattributed'].includes(q.verdict) ? 'medium' : 'low'),
       sourceText: q.sourceText || '',
       pinciteFinding: q.pinciteFinding || '',
+      // fifth review: the structured pin judgment, the only thing coverage.metadata.verified reads
+      pinJudgment: PIN_JUDGMENTS.includes(q.pinJudgment) ? q.pinJudgment : '',
+      pinFoundAt: typeof q.pinFoundAt === 'string' ? q.pinFoundAt.trim().slice(0, 40) : '',
       basis: q.basis || v.fetchBasis || '',
       note: q.note || '',
       metadataFindings: normalizeMetadataFindings(v.metadataFindings),
@@ -3008,6 +3026,40 @@ const tieMetaLine = (rs, line) => {
   const text = String(line || '').replace(/\[source:[^\]]*\]/gi, ' ')
   const nums = new Set(text.match(/\d+/g) || [])
   const words = ` ${quoteWords(text)} `
+  // Fifth review: words the line puts in quotation marks name the quotation whatever their length
+  // ('The words “bell rings twice” actually appear at page 105' is about the bell quotation, not the
+  // one cited at 105; three words could not enter the four-word branch below). A quoted span whose
+  // words occur in exactly one of the batch's quotations names it; two spans naming two quotations
+  // tie nothing; spans that occur in several quotations limit the choice to those, so a page number
+  // never picks a quotation the quoted words rule out; spans that occur in none change nothing.
+  const own = new Map(occ.map((e) => [e, ` ${quoteWords(e.r.quote)} `]))
+  const named = new Set()
+  let pool = occ
+  for (const m of text.matchAll(/“([^“”]{1,400})”|"([^"]{1,400})"/g)) {
+    const w = quoteWords(m[1] || m[2])
+    if (!w) continue
+    const hit = occ.filter((e) => own.get(e).includes(` ${w} `))
+    const hashes = new Set(hit.map((e) => e.o.quoteHash))
+    if (hashes.size === 1) named.add([...hashes][0])
+    else if (hashes.size > 1) pool = pool.filter((e) => hit.includes(e))
+  }
+  if (named.size > 1) return null
+  if (named.size === 1) {
+    const h = [...named][0]
+    const cands = occ.filter((e) => e.o.quoteHash === h)
+    if (cands.length === 1) return cands[0]
+    const both = cands.filter((e) => { const n = (e.o.pin.match(/\d+/) || [])[0]; return !!n && nums.has(n) })
+    return both.length === 1 ? both[0] : null
+  }
+  if (pool !== occ) {
+    // the quoted words point to several quotations: only those may be chosen
+    if (!pool.length) return null
+    if (pool.length === 1) return pool[0]
+    return tieAmong(pool, text, nums, words, false)
+  }
+  return tieAmong(occ, text, nums, words, true)
+}
+const tieAmong = (occ, text, nums, words, single) => {
   const byPin = occ.filter((e) => { const n = (e.o.pin.match(/\d+/) || [])[0]; return !!n && nums.has(n) })
   const byWords = occ.filter((e) => {
     const w = quoteWords(e.r.quote).split(' ').filter(Boolean)
@@ -3026,7 +3078,7 @@ const tieMetaLine = (rs, line) => {
     return both.length === 1 ? both[0] : null
   }
   if (byPin.length === 1) return byPin[0]
-  if (!byPin.length && occ.length === 1 && !/\bpin(?:cite|point)?s?\b|\bpages?\s+\d|\bp\.\s*\d|\bat\s+\d/i.test(text)) return occ[0]
+  if (single && !byPin.length && occ.length === 1 && !/\bpin(?:cite|point)?s?\b|\bpages?\s+\d|\bp\.\s*\d|\bat\s+\d/i.test(text)) return occ[0]
   return null
 }
 const verifyMetaWhere = (v, line) => {
@@ -3394,21 +3446,42 @@ const findingItems = [
 // quotation at the same pin has another hash, and a quotation the local/Zotero text sweep matched
 // (in this work or another), or whose pin finding is empty, unverifiable or not judged, had no
 // pin judged (third review of the merge).
-// Fourth review: the pin finding must say affirmatively that the pin was judged (confirmed, or the
-// quotation found at or away from it, or the pin past the work's end). Any wording that says the
-// pagination could not be used (unavailable, absent, no page numbers, unpaginated, cannot be
-// verified, ...) is not a judgment, and neither is wording this list does not recognise: the
-// verify agent's schema has no structured field for it, so the words decide, and an unknown
-// phrasing leaves the earlier pin complaint not rechecked rather than resolved.
-const PIN_NOT_JUDGED = /not\s+(?:be\s+)?(?:judged|checked|confirmed|verified|verifiable|determined|assessed|located|found|available|paginated|shown|provided|given)|unverifi|unconfirm|could\s*n[o']t|couldn't|cannot|can't|can\s+not|unable|unavailable|absent|missing|lack|unknown|unclear|uncertain|unpaginated|\bno\s+(?:star\s+)?(?:pagination|page|pages|page\s+numbers?|pin|reporter\s+pages?|star|way|match)\b|without\s+(?:page|pagination)|\bn\/a\b|impossible|insufficient|\bhtml\b/i
-const PIN_JUDGED = /\bconfirm(?:ed|s)?\b|\bverified\b|\bcorrect\b|\baccurate\b|\bsits?\s+(?:at|on)\b|\b(?:appears?|is|are|lies|falls?|found|located|begins?|starts?|runs?)\s+(?:at|on)\s+(?:page\s+|p\.\s*|pp\.\s*)?\d|\bpast\s+the\b|\bexceeds?\b|\boutside\s+the\b|\bbeyond\s+the\b/i
-const pinJudged = (s) => { const t = String(s || '').trim(); return !!t && !PIN_NOT_JUDGED.test(t) && PIN_JUDGED.test(t) }
+// Fifth review: the judgment is the verify agent's structured pinJudgment field, never its words.
+// Free-text recognition failed twice ('I did not independently confirm the pinpoint', 'The
+// quotation is verified, but the reporter pagination needs checking' passed as judged pins). Each
+// entry says what was judged: `judgment` 'confirmed' (the words are on the cited page) or
+// 'elsewhere' (they are not; `foundAt` is where they are, when the agent gave it). A reply without
+// the field (an older or malformed reply) makes no entry; 'not_judged' makes none; a pincite_off
+// verdict marked 'confirmed' contradicts itself and makes none. findings_diff.py resolves a pin
+// complaint only on a 'confirmed' entry; an 'elsewhere' entry shows the pin was judged wrong.
+const pinEntryJudgment = (f) => {
+  const j = PIN_JUDGMENTS.includes(f.pinJudgment) ? f.pinJudgment : ''
+  if (j === 'confirmed') return f.verdict === 'pincite_off' ? '' : 'confirmed'
+  return j === 'elsewhere' ? 'elsewhere' : ''
+}
 const quoteCovered = findings.filter((f) => VERIFIED_V.has(f.verdict) || FINDING_V.has(f.verdict))
 const verifiedSources = ((xs) => [...new Map(xs.map((x) => [JSON.stringify(x), x])).values()])(quoteCovered
-  .filter((f) => !f.swept && !f.attributionUnresolved && pinJudged(f.pinciteFinding))
-  .map((f) => resById.get(f.id))
-  .filter((r) => r && r.ledgerKey && r.footnote != null && Number.isFinite(Number(r.footnote)) && String(r.pincite || '').trim() && quoteHash(r.quote))
-  .map((r) => { const o = occurrenceOf(r); return { source: r.ledgerKey, footnote: o.footnote, pin: o.pin, quoteHash: o.quoteHash } }))
+  .filter((f) => !f.swept && !f.attributionUnresolved && pinEntryJudgment(f))
+  .map((f) => ({ f, r: resById.get(f.id) }))
+  .filter(({ r }) => r && r.ledgerKey && r.footnote != null && Number.isFinite(Number(r.footnote)) && String(r.pincite || '').trim() && quoteHash(r.quote))
+  .map(({ f, r }) => {
+    const o = occurrenceOf(r)
+    const judgment = pinEntryJudgment(f)
+    return { source: r.ledgerKey, footnote: o.footnote, pin: o.pin, quoteHash: o.quoteHash, judgment, ...(judgment === 'elsewhere' && f.pinFoundAt ? { foundAt: f.pinFoundAt } : {}) }
+  }))
+// Fifth review: every quotation occurrence this run extracted, judged or not, {source (ledger key,
+// '' when the ledger matched none), footnote, pin, quoteHash}, so findings_diff.py can tell whether
+// a (source, pin, quotation) stands at one footnote of the DRAFT (the verified list alone had made a
+// quotation judged at one of two notes look unique). null when any unit of the selection has no
+// resolution, or one without a footnote or quotation: the list would then be incomplete, and the
+// diff declines.
+const occurrencesExport = resolutions.length !== allUnitIds.length
+  || resolutions.some((r) => r.footnote == null || !Number.isFinite(Number(r.footnote)) || !quoteHash(r.quote)) ? null
+  : [...new Map(resolutions.map((r) => {
+    const o = occurrenceOf(r)
+    const e = { source: r.ledgerKey || '', footnote: o.footnote, pin: o.pin, quoteHash: o.quoteHash }
+    return [JSON.stringify(e), e]
+  })).values()]
 const covQuoteAll = !PARTIAL_NOTES && !unresolvedIds.length && !unverifiedUnits.length && !findings.some((f) => !VERIFIED_V.has(f.verdict) && !FINDING_V.has(f.verdict))
 const covCaseAll = !PARTIAL_NOTES && casePassRan && !existMissing.length
 const covSecondaryAll = !PARTIAL_NOTES && secondaryPassRan && !secMissing.length && !secUnconfirmed.length
@@ -3432,6 +3505,7 @@ const coverage = {
     all: covQuoteAll && covSecondaryAll,
     checked: [...new Set(secondaryExistence.filter((s) => s.exists === true && s.basis === 'web').map((s) => s.key))],
     verified: verifiedSources,
+    occurrences: occurrencesExport,
   },
 }
 

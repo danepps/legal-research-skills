@@ -44,19 +44,25 @@ opens with its source key in brackets) is rechecked only when that list holds it
 whole-draft run as on a partial one; a file without the list (written before it) falls back to
 `all`. A verify-pass metadata finding (a pin, a parenthetical) is about one place the source is
 cited: it is rechecked only when `metadata.verified` holds that quotation, {source, footnote,
-pin, quoteHash}: the same quotation (its words hashed) at that footnote, whose pin a verify agent
-affirmatively judged this run (a local or Zotero sweep match judges no pin and is never there).
+pin, quoteHash, judgment}: the same quotation (its words hashed) at that footnote, whose pin a
+verify agent judged RIGHT this run (fifth review: judgment 'confirmed', from the verify schema's
+structured pinJudgment; 'elsewhere' is a pin judged wrong, and an entry without a judgment shows
+nothing; a local or Zotero sweep match judges no pin and is never there). A complaint about the
+pin itself is also resolved when the same (source, quoteHash), once at its footnote in each file,
+now cites another pin that was confirmed: the pin was corrected (fifth review, 804 to 106).
 A finding with no footnote, source key, pin or quoteHash is never rechecked; a file without the
 list resolves no verify-pass finding (second and third reviews of the merge). A pincite_off
 quotation finding is the same kind of complaint and follows the same rule, never the quotation
 coverage (fourth review): the workflow gives it the quotation's sourceKey, pin and quoteHash, and
 one without them is never resolved. Pins are compared with their punctuation (pin_id: spaces out,
-every dash '-'), so '105, 107' is not '105–107'. The footnote number may differ only when the
-triple (source, pin, quoteHash) stands at exactly one footnote in the earlier file (its items and
-its coverage.metadata.verified) and at exactly one in the current file (items, items to confirm
-and verified entries), both files give the verified list, and the current run read the whole
-draft (fourth review: an inserted footnote had left a complaint whose quotation was judged again
-not rechecked); otherwise it declines, and no renumbering is inferred. On a partial
+every dash '-'), so '105, 107' is not '105–107'. Whether an earlier and a current complaint at
+different footnote numbers may be one is decided by may_cross alone, for every pairing path and
+for the resolution above (fifth review): never on a partial current run; for a pin complaint, only
+when the triple (source, pin, quoteHash) stands at exactly one footnote of each DRAFT, judged
+there by each run (Moves: both files' coverage.metadata.occurrences and verified lists, both runs
+whole; fourth review had counted the verified list, which holds only what was judged); for any
+other kind, only when the current run's pass of that kind covered the whole draft. Pin
+complaints of the two kinds about one triple are one complaint. On a partial
 pass, a finding whose footnote the run did not read is not rechecked, whatever the kind's list
 says; no renumbering is inferred, so that is its own footnote number. An item with no footnote is
 judged by its kind's list alone. A current file without `coverage` (every
@@ -86,7 +92,8 @@ even when its key was there before (fourth review). An earlier item left unpaire
 current item of the key that could be it is unpaired too is not rechecked, unless both name
 their field and the fields differ or their pins differ; otherwise it is resolved if it was
 checked again and not rechecked if not. Every other kind's key is the complaint itself, so its
-items pair at their place and then in file order. No renumbering is inferred (third review): a
+items pair at their place and then in file order, at another footnote only as may_cross allows
+(an earlier item kept from a current one of its key that way is not rechecked). No renumbering is inferred (third review): a
 draft that repeats a complaint at several notes need not repeat it in either report, so a
 finding is judged at its own footnote number; a pair at two footnotes is listed as moved, and
 that is all. A file that holds the same item twice (every field alike but `key`) counts it once;
@@ -121,8 +128,11 @@ Findings whose text is gone (2026-12-11). With `--draft PATH` (the snapshot the 
 checked: .docx, or a .md/.txt draft), an earlier finding that would be listed as not rechecked is
 instead dropped, listed under `dropped_gone`, when the text it was about is positively gone from
 that draft. Without `--draft` the output is exactly as before (no new key, no new line). Gone
-means every locating text the finding carries is absent from the draft (its w:t text, tracked
-deletions and field codes included, footnotes and endnotes too), compared with the same
+means every locating text the finding carries is absent from the draft as a reader sees it
+(fifth review): the w:t text of runs not hidden, field results but not field instructions, with
+tracked deletions still counted as present (not yet accepted), footnotes and endnotes too; a
+Markdown draft as rendered (link words without the address, no reference definitions, HTML tags
+or comments, footnote markers); compared with the same
 normalising as `norm` (lower case, letters and digits only, accents folded) and with the spaces
 taken out, so a word split differently still counts as present. A locating text is present when
 the whole of it, any four consecutive words of it with two of substance, any reporter-style
@@ -377,47 +387,239 @@ def _verified(meta):
     return v if isinstance(v, list) else None
 
 
-def free_triples(prev_items, cur_items, prev_meta, cur_meta):
-    """The (source, pin, hash) triples whose footnote number may differ between the two files
-    (fourth review: an inserted footnote moved a quotation from note 1 to note 2, and a clean run
-    that judged the same words at the same pin left the old complaint not rechecked). A triple
-    qualifies only when it stands at exactly one footnote in the earlier file (its items and its
-    verified entries) and at exactly one in the current file (its items, items to confirm and
-    verified entries), both files give the verified list, and the current run read the whole
-    draft. Anything else declines: a triple at two notes on either side moves nothing, so no
-    renumbering is inferred from it."""
-    pv, cv = _verified(prev_meta), _verified(cur_meta)
-    cov = (cur_meta or {}).get("coverage")
-    if pv is None or cv is None or not isinstance(cov, dict) or cov.get("partial"):
-        return set()
+def _occurrences(meta):
+    """coverage.metadata.occurrences (fifth review): every quotation occurrence the run extracted,
+    {source, footnote, pin, quoteHash}, judged or not; None when the file gives no complete list."""
+    cov = (meta or {}).get("coverage")
+    m = cov.get("metadata") if isinstance(cov, dict) else None
+    o = m.get("occurrences") if isinstance(m, dict) else None
+    return [x for x in o if isinstance(x, dict)] if isinstance(o, list) else None
 
-    def notes(items, entries):
-        out = {}
+
+def _fn(a):
+    f = a.get("footnote") if isinstance(a, dict) else None
+    return "" if f in (None, "") else str(f)
+
+
+def judged_right(v):
+    """A verified entry whose judgment is that the pin is right (fifth review: the workflow's
+    structured pinJudgment 'confirmed'). An entry judged 'elsewhere' shows the pin was judged WRONG,
+    and an entry without a judgment (written before the field, from the agent's words) shows
+    nothing; neither resolves a pin complaint."""
+    return isinstance(v, dict) and v.get("judgment") == "confirmed"
+
+
+def judged_at_all(v):
+    return isinstance(v, dict) and v.get("judgment") in ("confirmed", "elsewhere")
+
+
+class Moves:
+    """What may stand at another footnote number between the two files (fifth review), built once
+    per comparison from both files' occurrence lists, never from the verified lists alone:
+      triples: the (source, pin, hash) that stand at exactly one footnote of each DRAFT, where each
+        run judged that occurrence (a verified entry with a judgment, or a pin complaint on it);
+      quotations: the (source, hash) that stand exactly once in each draft (any pin);
+    both only when both files give the occurrence and verified lists and both runs read the whole
+    draft. An occurrence the ledger matched to no source ('' source) with the same words counts as
+    another occurrence of every source's quotation with those words (and that pin, for a triple).
+    `partial` is the current run's; `prev_occ`/`cur_occ` the lists, for the same-footnote rule."""
+
+    def __init__(self, prev_items=(), cur_items=(), prev_meta=None, cur_meta=None, triples=None):
+        cov = (cur_meta or {}).get("coverage")
+        pcov = (prev_meta or {}).get("coverage")
+        self.partial = bool(cov.get("partial")) if isinstance(cov, dict) else True
+        self.prev_occ, self.cur_occ = _occurrences(prev_meta), _occurrences(cur_meta)
+        self.triples, self.quotations = set(), set()
+        if triples is not None:          # an older caller's set of triples
+            self.triples = set(triples)
+            return
+        pv, cv = _verified(prev_meta), _verified(cur_meta)
+        whole = (isinstance(cov, dict) and not cov.get("partial") and isinstance(pcov, dict) and not pcov.get("partial"))
+        if not whole or pv is None or cv is None or self.prev_occ is None or self.cur_occ is None:
+            return
+        before, now = self._index(self.prev_occ), self._index(self.cur_occ)
+        judged_b, judged_n = self._judged(prev_items, pv), self._judged(cur_items, cv)
+        # a footnote where an item or a verified entry places the triple counts too, so a file
+        # whose lists disagree never makes a triple look unique
+        extra_b, extra_n = {}, {}
+        for src_, extra in (((list(prev_items), pv), extra_b), ((list(cur_items), cv), extra_n)):
+            for a in src_[0]:
+                if triple(a):
+                    extra.setdefault(triple(a), set()).add(_fn(a))
+            for v in src_[1]:
+                if entry_triple(v):
+                    extra.setdefault(entry_triple(v), set()).add(_fn(v))
+        for t in {entry_triple(o) for o in self.prev_occ} - {None}:
+            nb, nn = self._notes_t(before, t) | extra_b.get(t, set()), self._notes_t(now, t) | extra_n.get(t, set())
+            if len(nb) == 1 and len(nn) == 1 and (t, next(iter(nb))) in judged_b and (t, next(iter(nn))) in judged_n:
+                self.triples.add(t)
+        for t in {entry_triple(o) for o in self.prev_occ} - {None}:
+            q = (t[0], t[2])
+            if self._rows_q(before, q) == 1 and self._rows_q(now, q) == 1:
+                self.quotations.add(q)
+
+    @staticmethod
+    def _index(occ):
+        """{'keyed': {(src, hash): [(pin, fn), ...]}, 'loose': {hash: [(pin, fn), ...]}}"""
+        keyed, loose = {}, {}
+        for o in occ:
+            src, pin, h = norm(str(o.get("source") or "")), pin_id(o.get("pin")), hash_id(o.get("quoteHash"))
+            if not h:
+                continue
+            (keyed.setdefault((src, h), []) if src else loose.setdefault(h, [])).append((pin, _fn(o)))
+        return {"keyed": keyed, "loose": loose}
+
+    @staticmethod
+    def _notes_t(ix, t):
+        rows = ix["keyed"].get((t[0], t[2]), []) + ix["loose"].get(t[2], [])
+        return {fn for pin, fn in rows if pin == t[1]}
+
+    @staticmethod
+    def _rows_q(ix, q):
+        return len(ix["keyed"].get(q, [])) + len(ix["loose"].get(q[1], []))
+
+    def rows_at(self, which, q, fn):
+        """The pins of the (source, hash) occurrences at footnote fn in one file, or None."""
+        occ = self.prev_occ if which == "prev" else self.cur_occ
+        if occ is None:
+            return None
+        cache = self.__dict__.setdefault("_ix", {})
+        if which not in cache:
+            cache[which] = self._index(occ)
+        ix = cache[which]
+        return [pin for pin, f in ix["keyed"].get(q, []) + ix["loose"].get(q[1], []) if f == fn]
+
+    @staticmethod
+    def _judged(items, entries):
+        out = set()
         for it in items:
             t = triple(it)
-            if t:
-                out.setdefault(t, set()).add(str(it.get("footnote") if it.get("footnote") is not None else ""))
+            if t and is_pin_complaint(it):
+                out.add((t, _fn(it)))
         for v in entries:
             t = entry_triple(v)
-            if t:
-                out.setdefault(t, set()).add(str(v.get("footnote") if v.get("footnote") is not None else ""))
+            if t and judged_at_all(v):
+                out.add((t, _fn(v)))
         return out
-    before, now = notes(prev_items, pv), notes(cur_items, cv)
-    return {t for t, ns in before.items() if len(ns) == 1 and len(now.get(t, ())) == 1}
+
+
+def free_triples(prev_items, cur_items, prev_meta, cur_meta):
+    """The (source, pin, hash) triples whose footnote number may differ (see Moves): kept for
+    callers of the fourth-review name."""
+    return Moves(prev_items, cur_items, prev_meta, cur_meta).triples
+
+
+def is_existence_meta(a):
+    return str(a.get("kind") or "").startswith("metadata") and meta_pass(a) == "existence"
+
+
+def may_cross(p, c, ctx, by="triple"):
+    """THE rule (fifth review) for whether an earlier complaint `p` and a current one `c` (an item,
+    an item to confirm, or a verified entry made into an item) at DIFFERENT footnote numbers may be
+    the same complaint. Every pairing path and the footnote-independent resolution ask it; items
+    at the same footnote, or with no footnote on either side, are not its business (True).
+      - an existence-pass metadata complaint is about a source, and its footnote is only where the
+        run first met the source: yes;
+      - otherwise never on a partial current run (an earlier note it did not read is not rechecked);
+      - a pin complaint (verify-pass metadata, pincite_off): only the same (source, pin, hash), and
+        only when that triple stands at one footnote of each draft and each run judged it
+        (Moves.triples); by='quotation' (a changed pin): the same (source, hash), once in each draft
+        (Moves.quotations); a legacy item with neither pin nor hash: only when its label is not
+        boilerplate shared by other items (ctx.boiler); anything else at another note: no;
+      - any other kind: only when the current run's pass of that kind covered the whole draft
+        (ctx.complete(kind)).
+    No context (an older caller): no."""
+    fp, fc = _fn(p), _fn(c)
+    if not fp or not fc or fp == fc:
+        return True
+    if ctx is None:
+        return False
+    if is_existence_meta(p) and is_existence_meta(c):
+        return True
+    if ctx.partial:
+        return False
+    if is_pin_complaint(p) or is_pin_complaint(c) or str(p.get("kind") or "").startswith("metadata"):
+        tp, tc = triple(p), triple(c)
+        if by == "quotation":
+            return bool(tp and tc and (tp[0], tp[2]) == (tc[0], tc[2]) and (tp[0], tp[2]) in ctx.quotations)
+        if tp:
+            return tc == tp and tp in ctx.triples
+        if is_legacy(p) and not pin_id(p.get("pin")) and not hash_id(p.get("quoteHash")):
+            return norm(p.get("label")) not in getattr(ctx, "boiler", set())
+        return False
+    complete = getattr(ctx, "complete", None)
+    return bool(complete and complete(p.get("kind")))
+
+
+_VIDX = {}
+
+
+def _verified_index(verified):
+    """The verified list by (source, pin, hash) and by (source, hash), built once per list (fifth
+    review: each complaint had scanned the whole list)."""
+    hit = _VIDX.get("last")
+    if hit and hit[0] is verified and hit[1] == len(verified):
+        return hit[2], hit[3]
+    by_t, by_q = {}, {}
+    for v in verified:
+        t = entry_triple(v)
+        if t:
+            by_t.setdefault(t, []).append(v)
+            by_q.setdefault((t[0], t[2]), []).append(v)
+    _VIDX["last"] = (verified, len(verified), by_t, by_q)
+    return by_t, by_q
+
+
+def _as_item(item, v):
+    """A verified entry as an item of the complaint's kind at the entry's place, for may_cross."""
+    return dict(item, footnote=v.get("footnote"), pin=v.get("pin"), quoteHash=v.get("quoteHash"))
+
+
+def changed_pin_ok(item):
+    """A complaint about the pin itself (a pincite_off finding, or a verify-pass metadata finding
+    whose field is the pin), whose fix is a changed pin."""
+    return (item.get("kind") == "quote" and item.get("verdict") == "pincite_off") or (
+        item.get("kind") == "metadata" and str(item.get("field") or "").strip().lower() == "pin")
 
 
 def pin_verified(coverage, item, at=None, free=()):
-    """Was this pin complaint's quotation judged again? Only an entry in coverage.metadata.verified
-    with the same source, pin and quotation hash, at the finding's footnote, or at any footnote
-    when the triple is in `free` (see free_triples). A finding without all three, or a file
-    without the list, is never resolved."""
+    """Was this pin complaint's quotation judged again, and judged RIGHT? Only an entry in
+    coverage.metadata.verified with the same source, pin and quotation hash and the judgment
+    'confirmed' (fifth review: an entry judged 'elsewhere' had resolved a pin still wrong), at the
+    finding's footnote, or at another when may_cross allows it. Also (fifth review, the ordinary
+    rerun) a complaint about the pin itself is acted on when the same quotation of the same source,
+    standing once at its footnote in each file (once in each whole draft if the footnote differs),
+    now cites another pin and that pin was confirmed: the cited pin changed and the new one is
+    right. A finding without all three, or a file without the list, is never resolved. `free` is a
+    Moves (diff passes one) or, from an older caller, a set of triples."""
     m = coverage.get("metadata") if isinstance(coverage, dict) else None
     verified = m.get("verified") if isinstance(m, dict) else None
     t = triple(item)
     fn = str(at if at is not None else item.get("footnote") or "")
     if not t or not fn or not isinstance(verified, list):
         return False
-    return any(entry_triple(v) == t and (str(v.get("footnote") or "") == fn or t in free) for v in verified)
+    ctx = free if isinstance(free, Moves) else Moves(triples=free or ())
+    if not isinstance(free, Moves):
+        ctx.partial = bool(coverage.get("partial"))
+    by_t, by_q = _verified_index(verified)
+    here = dict(item, footnote=fn)
+    if any(judged_right(v) and may_cross(here, _as_item(item, v), ctx) for v in by_t.get(t, ())):
+        return True
+    if not changed_pin_ok(item):
+        return False
+    q = (t[0], t[2])
+    for v in by_q.get(q, ()):
+        if not judged_right(v) or pin_id(v.get("pin")) == t[1]:
+            continue
+        vf = _fn(v)
+        if vf == fn:
+            before, now = ctx.rows_at("prev", q, fn), ctx.rows_at("cur", q, fn)
+            if before == [t[1]] and now == [pin_id(v.get("pin"))]:
+                return True
+        elif may_cross(here, _as_item(item, v), ctx, by="quotation"):
+            if ctx.rows_at("prev", q, fn) == [t[1]] and ctx.rows_at("cur", q, vf) == [pin_id(v.get("pin"))]:
+                return True
+    return False
 
 
 def covered(coverage, item, at=None, free=()):
@@ -483,8 +685,10 @@ FN_MARK = re.compile(r"\[\[FN:[^\]]*\]\]")
 GENERIC = {"id", "ibid", "supra", "infra", "note", "notes", "at", "see", "cf", "e", "g", "eg", "accord", "also",
            "but", "compare", "with", "and", "the", "of", "a", "an", "in", "on", "to", "for", "by", "contra",
            "generally", "n", "nn", "p", "pp", "hereinafter", "et", "al", "v", "vs"}
-# a reporter-style citation: volume, an abbreviation that starts with a capital, page
-_CORE = r"(?<![\w.])(\d{1,4})\s+((?:[A-Z][A-Za-z.&']*\.?\s*(?:\d[a-z]{1,2}\.?\s*)?){1,6}?)\s*(\d{1,6})(?!\w)"
+# a reporter-style citation: volume, an abbreviation that starts with a capital, page. Fifth review:
+# each piece of the abbreviation must end at a period, a space or a digit, so a run of letters is
+# one piece and cannot be split many ways (with re.I, '2024 ' and a 48-letter token had taken 0.7 s).
+_CORE = r"(?<![\w.])(\d{1,4})\s+((?:[A-Z][A-Za-z&']*(?:\.\s*|\s+|(?=\d))(?:\d[a-z]{1,2}\.?\s*)?){1,8}?)\s*(\d{1,6})(?!\w)"
 CORE = re.compile(_CORE)
 CORE_ANYCASE = re.compile(_CORE, re.I)
 WINDOW = 4
@@ -571,34 +775,101 @@ def drop_anchors(item):
     return None
 
 
-def text_gone(item, hay):
-    """True only when the finding has enough locating text and none of it is in the draft."""
+def text_gone(item, hay, cache=None):
+    """True only when the finding has enough locating text and none of it is in the draft. `hay`
+    is the compact draft (its readings joined by '|', which no probe contains); `cache` (a dict the
+    caller keeps) remembers each probe's answer, so a probe shared by many findings is searched for
+    once (fifth review: the check had searched the whole draft for every probe of every finding)."""
     anchors = drop_anchors(item)
     if not anchors:
         return False
-    return not any(p in hay for a in anchors for p in probes(a))
+    cache = {} if cache is None else cache
+    for a in anchors:
+        whole = compact(a)
+        for p in [whole] + sorted(probes(a) - {whole}, key=len, reverse=True):
+            if not p:
+                continue
+            if p not in cache:
+                cache[p] = p in hay
+            if cache[p]:
+                return False
+    return True
 
 
-def _docx_text(data):
-    """Every piece of text in the draft's body, footnotes and endnotes: w:t, tracked deletions
-    (not yet accepted, so not gone) and field codes. Raises on anything unreadable."""
-    W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+
+def _docx_texts(data):
+    """The draft's body, footnotes and endnotes read two ways (fifth review), each a string:
+      shown: what a reader sees, w:t of runs not hidden (w:vanish), field RESULTS included, field
+        INSTRUCTIONS (w:instrText, w:delInstrText; a w:fldSimple's instruction is an attribute) and
+        tracked deletions left out: 'supra note ' REF _Ref7098 \\h '2' had read as
+        'note REF _Ref7098 h 2', and the finding about 'supra note 2' was dropped;
+      with_deleted: shown plus tracked deletions. A deletion not yet accepted is still in the
+        document, struck through, so a finding about text that survives only as a tracked deletion
+        stays not rechecked, never dropped (the conservative choice).
+    Instructions and hidden text are in neither. The text counts as present if it is in either
+    reading. Raises on anything unreadable."""
+    W = W_NS
     z = zipfile.ZipFile(io.BytesIO(data))
     names = set(z.namelist())
     if "word/document.xml" not in names:
         raise ValueError("no word/document.xml")
-    out = []
+    shown, deleted = [], []
+
+    def add(s, to_shown, to_del):
+        if to_shown:
+            shown.append(s)
+        if to_shown or to_del:
+            deleted.append(s)
+
+    def walk(el, hidden):
+        tag = el.tag
+        if tag == W + "r":
+            rpr = el.find(W + "rPr")
+            v = rpr.find(W + "vanish") if rpr is not None else None
+            hidden = hidden or (v is not None and str(v.get(W + "val", "true")).lower() not in ("0", "false", "off"))
+        if tag == W + "t":
+            add(el.text or "", not hidden, False)
+        elif tag == W + "delText":
+            add(el.text or "", False, not hidden)
+        elif tag in (W + "instrText", W + "delInstrText"):
+            add(el.text or "", False, False)
+        elif tag in (W + "tab", W + "br", W + "cr"):
+            add(" ", True, True)
+        elif tag == W + "noBreakHyphen":
+            add("-", not hidden, True)
+        elif tag == W + "p":
+            add(" ", True, True)
+        for ch in el:
+            walk(ch, hidden)
+
     for part in ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml"):
-        if part not in names:
-            continue
-        for el in ET.fromstring(z.read(part)).iter():
-            if el.tag in (W + "t", W + "delText", W + "instrText", W + "delInstrText"):
-                out.append(el.text or "")
-            elif el.tag in (W + "tab", W + "br", W + "cr", W + "p"):
-                out.append(" ")
-            elif el.tag == W + "noBreakHyphen":
-                out.append("-")
-    return "".join(out)
+        if part in names:
+            walk(ET.fromstring(z.read(part)), False)
+    return ["".join(shown), "".join(deleted)]
+
+
+# Markdown as rendered (fifth review): a link shows its words, not its address; a reference
+# definition, an HTML comment or tag and a footnote marker show nothing. Emphasis marks and other
+# punctuation are already dropped by `compact`. Bounded patterns, one pass each.
+MD_RENDER = [
+    (re.compile(r"<!--.{0,2000}?-->", re.S), " "),
+    (re.compile(r"^[ ]{0,3}\[(?!\^)[^\]\n]{1,200}\]:[ \t]*\S[^\n]{0,500}$", re.M), " "),
+    (re.compile(r"\]\(\s*<?[^()\s<>]{0,2000}>?(?:\s+(?:\"[^\"\n]{0,300}\"|'[^'\n]{0,300}'|\([^()\n]{0,300}\)))?\s*\)"), "]"),
+    (re.compile(r"\]\[[^\]\n]{0,200}\]"), "]"),
+    (re.compile(r"\[\^[^\]\s]{1,50}\]:?"), " "),
+    (re.compile(r"</?[A-Za-z][A-Za-z0-9-]{0,20}(?:\s[^<>\n]{0,300})?/?>"), " "),
+]
+
+
+def _md_texts(text):
+    """The Markdown draft as rendered: what a reader sees (a link destination is not seen, so words
+    left only in an address keep nothing)."""
+    shown = text
+    for rx, rep in MD_RENDER:
+        shown = rx.sub(rep, shown)
+    return [shown]
 
 
 def read_draft(path, cur_meta, prev_meta=None):
@@ -623,16 +894,29 @@ def read_draft(path, cur_meta, prev_meta=None):
     low = str(path).lower()
     try:
         if low.endswith(".docx"):
-            text = _docx_text(data)
-        elif low.endswith((".md", ".markdown", ".txt")):
-            text = data.decode("utf-8")
+            texts = _docx_texts(data)
+        elif low.endswith((".md", ".markdown")):
+            texts = _md_texts(data.decode("utf-8"))
+        elif low.endswith(".txt"):
+            texts = [data.decode("utf-8")]
         else:
             return refuse("the draft is not a .docx, .md or .txt file")
     except Exception as e:  # a damaged file of any kind: drop nothing
         return refuse("the draft could not be read (%s)" % e.__class__.__name__)
-    if not compact(text):
+    if not compact(texts[0]):
         return refuse("the draft has no text")
-    return {"text": text, "reason": None}
+    # text: what a reader sees; texts: every reading, any one of which keeps a finding (fifth review)
+    return {"text": texts[0], "texts": texts, "reason": None}
+
+
+def draft_hay(draft):
+    """The compact form of every reading of the draft, joined by '|' (no probe holds one)."""
+    if not isinstance(draft, dict):
+        return ""
+    texts = draft.get("texts")
+    if not isinstance(texts, list) or not texts:
+        texts = [draft.get("text") or ""]
+    return "|".join(c for c in (compact(t) for t in texts) if c)
 
 
 def _own_text_missing(groups, hay):
@@ -683,8 +967,29 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
         return any(norm(r.get("source"))[:80] == src and norm(r.get("claim"))[:160] == claim for r in read)
 
     P, C, CF = _groups(prev), _groups(cur), _groups(cur_confirm)
-    # (fourth review) the triples whose footnote number may differ: see free_triples
-    free = free_triples([p for k in P for p in P[k]], [c for g in (C, CF) for k in g for c in g[k]], prev_meta, cur_meta)
+    # (fifth review) what may stand at another footnote number, and the one rule that says so
+    # (may_cross): the triples and quotations unique in both drafts (Moves), whether the current
+    # run was partial, which labels are boilerplate (shared by two or more items in either file),
+    # and whether the current run's pass of a kind covered the whole draft
+    prev_all = [p for k in P for p in P[k]]
+    cur_all = [c for g in (C, CF) for k in g for c in g[k]]
+    free = Moves(prev_all, cur_all, prev_meta, cur_meta)
+    if coverage is None:
+        free.partial = True
+    counts_b, counts_n = {}, {}
+    for items_, counts_ in ((prev_all, counts_b), (cur_all, counts_n)):
+        for it in items_:
+            lab = norm(it.get("label"))
+            if lab:
+                counts_[lab] = counts_.get(lab, 0) + 1
+    free.boiler = {lab for cnts in (counts_b, counts_n) for lab, n in cnts.items() if n > 1}
+
+    def complete(kind):
+        if kind in SUPPORT_KINDS:
+            return bool(cs.get("ran")) and cs.get("complete") is True and read is not None
+        cov_k = (coverage or {}).get(kind)
+        return isinstance(cov_k, dict) and cov_k.get("all") is True
+    free.complete = complete
     # an earlier metadata finding raised again this run only as an item to confirm is the same
     # finding, still open, shown by the current item (1.6.43)
     as_confirm = [k for k in P if k not in C and k in CF and any(i.get("kind") == "metadata" for i in P[k])]
@@ -706,7 +1011,8 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
             # (fourth review) the same label is not enough when both give a pin or a quotation
             # hash and they differ: those are two complaints, each with its own outcome
             hit = next((it for it in pool if id(it) not in claimed and legacy_key(it) == lk
-                        and not (names_source(p) and names_source(it)) and pins_agree(p, it)), None)
+                        and not (names_source(p) and names_source(it)) and pins_agree(p, it)
+                        and may_cross(p, it, free)), None)
             if hit is not None:
                 claimed.add(id(hit))
                 matched.add(id(p))
@@ -769,11 +1075,15 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
                     paired.add(id(there[0]))
             for c in group:
                 if id(c) not in pair:
-                    p = next((p for p in P[k] if id(p) not in paired and pins_agree(p, c)), None)
+                    p = next((p for p in P[k] if id(p) not in paired and pins_agree(p, c) and may_cross(p, c, free)), None)
                     if p is not None:
                         pair[id(c)] = p
                         paired.add(id(p))
-            leftover.extend(p for p in P[k] if id(p) not in paired)
+            # (fifth review) an earlier item the rule kept from a current item of its key at
+            # another note may be that item: not rechecked, never resolved
+            loose_k = [c for c in group if id(c) not in pair]
+            for p in (p for p in P[k] if id(p) not in paired):
+                (blocked if any(pins_agree(p, c) for c in loose_k) else leftover).append(p)
             pairs.update({id(c): (c, pair[id(c)]) for c in group if id(c) in pair})
             continue
         for c in group:
@@ -792,9 +1102,9 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
                 paired.add(id(there[0]))
         for c in group:
             t = triple(c)
-            if id(c) in pair or t not in free:
+            if id(c) in pair or t not in free.triples:
                 continue
-            there = [p for p in P[k] if id(p) not in paired and triple(p) == t and could_be(p, c)]
+            there = [p for p in P[k] if id(p) not in paired and triple(p) == t and could_be(p, c) and may_cross(p, c, free)]
             rivals = [x for x in group if id(x) not in pair and triple(x) == t]
             if len(there) == 1 and len(rivals) == 1:
                 pair[id(c)] = there[0]
@@ -803,16 +1113,54 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
         for c in group:
             if id(c) not in pair:
                 labels.setdefault(norm(c.get("label")), []).append(c)
-        for lab, cs in labels.items():
-            for c in cs:
-                p = next((p for p in P[k] if id(p) not in paired and same_label(p, c)), None)
+        for lab, cs_ in labels.items():
+            for c in cs_:
+                p = next((p for p in P[k] if id(p) not in paired and same_label(p, c) and may_cross(p, c, free)), None)
                 if p is not None:
                     pair[id(c)] = p
                     paired.add(id(p))
         loose = [c for c in group if id(c) not in pair]
+        # (fifth review) a current item at another note that the footnote rule says cannot be this
+        # pin complaint does not hold it back: such a complaint is resolved only on an entry for its
+        # own quotation at its own note (or one may_cross allows), which is direct evidence
+        blocks = lambda p, c: could_be(p, c) and (not triple(p) or _fn(p) == _fn(c) or not _fn(p) or not _fn(c) or may_cross(p, c, free))
         for p in (p for p in P[k] if id(p) not in paired):
-            (blocked if any(could_be(p, c) for c in loose) else leftover).append(p)
+            (blocked if any(blocks(p, c) for c in loose) else leftover).append(p)
         pairs.update({id(c): (c, pair[id(c)]) for c in group if id(c) in pair})
+    # (fifth review) Pin complaints of either kind (a verify-pass metadata finding, a pincite_off
+    # quotation finding) about the same source, pin and quotation hash are one complaint, whatever
+    # their keys: an earlier metadata complaint now reported as pincite_off (or the reverse) is
+    # still open, not resolved and new. Only items no key paired, each the only one of its side
+    # with that triple at that footnote (or, at another footnote, the only one of its side with the
+    # triple, as may_cross allows); a metadata side must be about the pin (field 'pin' or none),
+    # and the fields must not differ.
+    xpaired = set()
+    pin_side = lambda a: is_pin_complaint(a) and triple(a) and field(a) in ("", "pin")
+    cand_p = [p for p in leftover if pin_side(p)]
+    cand_p += [p for k in P if k not in handled for p in P[k] if id(p) not in matched and pin_side(p)]
+    cand_c = [c for k in C for c in C[k] if id(c) not in pairs and id(c) not in claimed and pin_side(c)]
+    if cand_p and cand_c:
+        by_tp, by_tc = {}, {}
+        for p in cand_p:
+            by_tp.setdefault(triple(p), []).append(p)
+        for c in cand_c:
+            by_tc.setdefault(triple(c), []).append(c)
+        for t, ps in by_tp.items():
+            cs2 = by_tc.get(t, [])
+            for p in ps:
+                here_p = [x for x in ps if _fn(x) == _fn(p)]
+                here_c = [c for c in cs2 if _fn(c) == _fn(p) and id(c) not in pairs]
+                if len(here_p) == 1 and len(here_c) == 1 and could_be(p, here_c[0]):
+                    c = here_c[0]
+                elif len(ps) == 1 and len(cs2) == 1 and id(cs2[0]) not in pairs and could_be(p, cs2[0]) and may_cross(p, cs2[0], free):
+                    c = cs2[0]
+                else:
+                    continue
+                pairs[id(c)] = (c, p)
+                xpaired.add(id(p))
+        if xpaired:
+            leftover = [p for p in leftover if id(p) not in xpaired]
+            matched |= xpaired
     # Conservation, part one (fourth review): a pair is one complaint only if no pin or quotation
     # hash that both give differs, checked here apart from the pairing rules, so that a wrong
     # pairing cannot satisfy the check below. Under STRICT a breach raises; in use the pair is
@@ -865,14 +1213,15 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
     # locating text it carries is absent from the draft (text_gone).
     dropped, drop_check = [], None
     if draft is not None:
-        hay = compact(draft.get("text") or "") if isinstance(draft, dict) else ""
+        hay = draft_hay(draft)
         reason = (draft.get("reason") if isinstance(draft, dict) else None) or (None if hay else "no draft text")
         if reason is None:
             own = _own_text_missing((C, CF), hay)
             if own is not None:
                 reason = "the draft lacks text the current run reported (%s)" % own[:60]
         if reason is None:
-            dropped = [p for p in not_rechecked if id(p) in may_drop and text_gone(p, hay)]
+            probe_cache = {}
+            dropped = [p for p in not_rechecked if id(p) in may_drop and text_gone(p, hay, probe_cache)]
             gone = {id(p) for p in dropped}
             not_rechecked = [p for p in not_rechecked if id(p) not in gone]
         drop_check = {"ran": reason is None, "reason": reason}

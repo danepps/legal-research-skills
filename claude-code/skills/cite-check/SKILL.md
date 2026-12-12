@@ -706,23 +706,32 @@ support, findings, spend, … }`.
   listed as "not rechecked", never resolved: on a partial pass, every finding outside the chosen
   notes; support findings when this run's support pass did not run or did not read that unit; a
   pin complaint (a verify-pass metadata finding about a pin or a parenthetical, or a
-  `pincite_off` quotation finding: one rule for both) unless this run's verify pass affirmatively
-  judged the pin of the same quotation (same source, footnote, pin and quotation hash; a reply
-  saying the pagination is unavailable, absent or unverifiable is no judgment) at that footnote
-  (an article cited without a quotation gets none, a quotation at another note or another
-  quotation at the same pin says nothing about this one, pages '105, 107' are not '105–107', and
-  a finding with no pin or quotation hash is never resolved); an earlier finding when the current
-  run reports a reworded item on the same source that the diff cannot tie to it (the current item
-  is then listed as new). The diff never pairs findings by shared words, never pairs two items
-  whose pins differ, and infers no renumbering: an earlier finding is judged at its own footnote
-  number, with one exception: when the same source, pin and quotation hash stand at exactly one
-  footnote in each file and this run read the whole draft (an inserted footnote moved the
-  quotation), the footnote number may differ. A current finding that stands for no earlier one is
+  `pincite_off` quotation finding: one rule for both) unless this run's verify pass judged the
+  pin of the same quotation RIGHT (same source, footnote, pin and quotation hash, and the verify
+  agent's structured `pinJudgment` was `confirmed`; a pin found elsewhere, a pin not judged, or a
+  reply without the field is no confirmation) at that footnote (an article cited without a
+  quotation gets none, a quotation at another note or another quotation at the same pin says
+  nothing about this one, pages '105, 107' are not '105–107', and a finding with no pin or
+  quotation hash is never resolved), or unless the complaint was about the pin itself and the
+  same quotation, standing once in each draft, now cites a new pin that was confirmed (a
+  corrected pin, 804 to 106); an earlier finding when the current run reports a reworded item on
+  the same source that the diff cannot tie to it (the current item is then listed as new). A pin
+  complaint now reported under the other kind (a verify-pass finding before, `pincite_off` now,
+  or the reverse) about the same source, pin and quotation hash is the same complaint, still
+  open. The diff never pairs findings by shared words, never pairs two items whose pins differ,
+  and infers no renumbering: an earlier finding is judged at its own footnote number. One rule
+  decides when a footnote number may differ: never on a partial run; for a pin complaint, only
+  when the same source, pin and quotation hash stand at exactly one footnote of each DRAFT (the
+  findings object's `coverage.metadata.occurrences` lists every quotation occurrence) and each
+  run judged it there; for any other kind, only when this run's pass of that kind covered the
+  whole draft. A current finding that stands for no earlier one is
   new. `--draft` gives the diff the snapshot this run checked (step 2b; its
   SHA-256 must be the `snapshotSha256` you added): an earlier finding that would be "not
   rechecked" is instead **dropped**, listed under "Dropped (text no longer in the draft)" with a
-  one-line count, when the text it was about is no longer anywhere in the draft and this run
-  reported nothing of its key. What must be gone: for a quotation, the quoted words and its
+  one-line count, when the text it was about is no longer anywhere in the draft as a reader sees
+  it (a Word field's result counts, its instruction does not; a tracked deletion not yet accepted
+  still counts as present; Markdown is read as rendered, link words without the address) and this
+  run reported nothing of its key. What must be gone: for a quotation, the quoted words and its
   source's reporter-style citation; for a form finding, its find-string; for a case, history or
   treatment item, the cite; for a metadata finding, its source (source key and find-string); for
   support, the claim and the source; for a supra finding, 'Name, supra note N'. Any trace keeps it

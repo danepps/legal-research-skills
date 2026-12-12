@@ -292,11 +292,26 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   that positively says the pin was judged (confirmed, the quotation found at or away from it, the
   pin past the work's end) and none of the wording that says pagination could not be used
   (unavailable, absent, no page numbers, unpaginated, cannot be verified, HTML copy): the verify
-  agent's schema has no structured field for it, so unrecognised wording is no judgment. A
+  agent's schema had no structured field for it, so unrecognised wording was no judgment (replaced
+  in the fifth review, below). A
   `pincite_off` quotation finding is a pin complaint too: it carries the quotation's source key,
   pin and hash and is resolved by the same entry, never by whole-draft quotation coverage. The
   quotation hash keeps punctuation between digits ('1.5' is not '1–5'; dashes are one), and pins
   are compared with their punctuation ('105, 107' is not '105–107').
+  Fifth review (2026-12-12): the free-text test above let 'the pin is not confirmed' and a
+  reply saying the pin was wrong resolve a pin complaint. The verify schema now has a structured
+  `pinJudgment` per quotation, `confirmed` / `elsewhere` (with `pinFoundAt`, the page) /
+  `not_judged`, which the prompt tells the agent to fill; a reply without it is not judged, and a
+  `pincite_off` verdict is never `confirmed`. Each verified entry carries that `judgment` (and
+  `foundAt`), and only `confirmed` resolves a pin complaint; an entry without a judgment (an older
+  file) resolves nothing. A complaint about the pin itself is also resolved when the same
+  quotation (source and hash), standing once at its footnote in each draft, now cites another pin
+  that was confirmed (the author corrected 804 to 106). Pin complaints of the two kinds about one
+  (source, pin, hash) are one complaint across the two lists, so a verify-pass complaint now
+  reported as `pincite_off` is still open, not resolved and new. In the agent's line, quoted words
+  of any length that occur in exactly one candidate quotation name it (three words had not been
+  enough, and the page number had won); words in two candidates narrow the choice, and a page
+  number never overrides quoted words that point elsewhere.
   No renumbering is inferred (third review): a draft that repeats a complaint at several notes
   need not repeat it in either report, so findings that seem to have moved alike prove nothing,
   and an earlier finding is judged at its own footnote number; on a partial pass, one whose
@@ -304,7 +319,19 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   pin complaint whose source, pin and quotation hash stand at exactly one footnote in the earlier
   file (items and verified entries) and at exactly one in the current file, both files giving the
   verified list and the current run reading the whole draft, may be matched at another footnote
-  number, so an inserted footnote does not leave a re-judged complaint "not rechecked". Which
+  number, so an inserted footnote does not leave a re-judged complaint "not rechecked". Fifth
+  review: that uniqueness was judged over the verified list, which holds only what was judged,
+  so a quotation judged at one of its two notes looked unique; the workflow now exports every
+  quotation occurrence it extracted (`coverage.metadata.occurrences`, {source, footnote, pin,
+  quoteHash}, null when any unit of the selection went unresolved), and the triple must stand at
+  one footnote of each draft and be judged there by each run. Other pairing paths (file order,
+  the same label elsewhere, the legacy label) had bypassed the rule, so one function,
+  `may_cross`, now decides for every path whether an earlier and a current complaint at
+  different footnote numbers may be one: never on a partial current run; an existence-pass
+  metadata complaint (about a source) yes; a pin complaint only under the triple rule (or, for a
+  corrected pin, the same quotation once in each draft); a legacy item with neither pin nor hash
+  only when its label is not shared by other items; any other kind only when the current run's
+  pass of that kind covered the whole draft. Which
   earlier finding a current one is (second review of the merge): the same label at the same
   place, else the same `field` there (the element the workflow says the line is about), else the
   same triple under that rule, else the same label elsewhere; never shared words or file order,
@@ -327,9 +354,16 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   the draft is the snapshot the current run hashed (`snapshotSha256`) and differs from the
   previous report's, it holds every quotation and find-string the current run itself reported,
   the current run reports nothing of the finding's key, and none of the finding's locating text
-  is anywhere in the draft (body, footnotes, endnotes, tracked deletions and field codes; compared
+  is anywhere in the draft (body, footnotes, endnotes and tracked deletions; compared
   without spaces, with any four consecutive words or a reporter citation's short form counting
-  as present). A finding whose locating text is too short or generic, a quotation whose source
+  as present). Fifth review: the draft is read as a reader sees it. A Word field's instruction
+  (`w:instrText`, a `w:fldSimple`'s attribute) and hidden text are not read, its result is: the
+  instruction had split 'supra note 2' into 'note REF _Ref… \h 2' and the finding was dropped
+  while the note still showed it. A tracked deletion not yet accepted is still in the document,
+  so text surviving only there keeps the finding (not rechecked, never dropped). Markdown is read
+  as rendered: link words without the address, no reference definitions, HTML tags or comments,
+  footnote markers removed and footnote definitions kept. The reporter expression is bounded, the
+  verified list is indexed, and probes shared by several findings are searched for once. A finding whose locating text is too short or generic, a quotation whose source
   gives no reporter citation, a metadata finding naming no source and any other kind are never
   dropped. Without `--draft` the output is byte for byte what it was. The app (T17) does not pass
   the draft yet, so until it does an app run drops nothing.

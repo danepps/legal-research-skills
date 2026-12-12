@@ -213,9 +213,15 @@ with tempfile.TemporaryDirectory() as td:
     check(out["counts"]["resolved"] == 1 and out["resolved"][0]["field"] == "name" and out["counts"]["new"] == 0,
           "fixing the Sherman cite resolves the name item only (%s)" % out["counts"])
     moved = [dict(i, footnote=(i.get("footnote") or 0) + 1) for i in r["items"]]
+    # (fifth review) an item at another footnote number is the same complaint only when the current
+    # run's pass of its kind covered the whole draft; the current file says so in its coverage
+    json.dump({"items": moved, "coverage": r["findings"]["coverage"]}, open(pb, "w"))
+    out = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), pa, pb, "--json"], check=True, capture_output=True, text=True).stdout)
+    check(out["counts"]["new"] == 0 and out["counts"]["resolved"] == 0, "a renumbered draft, the whole draft checked, keeps the items still open (%s)" % out["counts"])
     json.dump({"items": moved}, open(pb, "w"))
     out = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), pa, pb, "--json"], check=True, capture_output=True, text=True).stdout)
-    check(out["counts"]["new"] == 0 and out["counts"]["resolved"] == 0, "a renumbered draft keeps the items still open (%s)" % out["counts"])
+    check(out["counts"]["resolved"] == 0 and out["counts"]["still_open"] == 0 and out["counts"]["not_rechecked"] == out["counts"]["new"] > 0,
+          "without coverage the same renumbered draft pairs nothing across notes: the earlier items not rechecked, none resolved (%s)" % out["counts"])
     md_out = subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), pa, pa], check=True, capture_output=True, text=True).stdout
     check("[case-metadata: name-mismatch]" in md_out and "[case-metadata: year-mismatch]" in md_out, "the Markdown diff labels the kind and field")
 
