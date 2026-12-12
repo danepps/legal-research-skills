@@ -469,9 +469,12 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   text (a link the run does not hold was taken out, or a character that could start a link was
   escaped): save the JSON's `memo` field as the memo with Write instead, and say what changed.
   After a hand edit the new block does not list what the run's own check took out (that list
-  described the memo before the edit); it says how many there were. Exit status 3 means the memo
-  is not this run's (another memo, its block changed, or a changed memo without `--edited`): find
-  the right memo, never force it through. If it exits with status 2 (an output file from before
+  described the memo before the edit); it says how many there were. The block ends with a line
+  'Link check reference: …' that ties it to this run: leave that line in place, since a recount
+  looks for the run's block word for word, that line included. Exit status 3 means the memo is not
+  this run's (another memo, its block changed, a changed memo without `--edited`, or a changed
+  memo from a run that wrote no block, with or without `--edited`): find the right memo, never
+  force it through. If it exits with status 2 (an output file from before
   this change), add a line under the block: 'The counts in this block predate a change made by
   hand after the workflow ran.' Never deliver a memo whose block describes text that is no longer
   there.
