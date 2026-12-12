@@ -727,7 +727,8 @@ support, findings, spend, … }`.
   or the reverse) about the same source, pin and quotation hash is the same complaint, still
   open. The diff never pairs findings by shared words, never pairs two items whose pins differ,
   and infers no renumbering: an earlier finding is judged at its own footnote number (read from
-  `footnote`, or from a location such as 'n.8', which is how a form finding gives it; a body
+  `footnote`, or from a location such as 'n.8', which is how a form finding in an earlier
+  findings file gives it; the export now gives a form finding's note as `footnote` too; a body
   paragraph '¶3' is a place of its own). One rule
   decides when a footnote number may differ: never on a partial run, with one exception, an
   existence-pass metadata finding, which is about a cited source rather than a note (its
