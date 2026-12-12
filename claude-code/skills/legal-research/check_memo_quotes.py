@@ -955,10 +955,9 @@ def filed_keys(citation):
     the note states one and the copy states none (the copy cannot be shown to be that entry). A
     copy that states an entry the note does not is taken, as a copy with a fuller date is.
     (sixth review) An exhibit is compared as an entry is. An entry or an exhibit that cannot be
-    read ("?"), in the note or in the copy, takes no copy and is taken by no note."""
+    read ("?"), in the note or in the copy, takes no copy and is taken by no note: a note's "?"
+    equals no copy's entries but a "?" copy's, and a copy's "?" is refused outright."""
     words, refs, when, caption, dockets, entries, exhibits = filed_ident(citation)
-    if "?" in entries or "?" in exhibits:
-        return []
     hits = [k for k, v in DOC_FILED.items() if v[:2] == (words, refs) and _same_when(when, v[2])
             and (not caption or not v[3] or caption == v[3]) and (not dockets or not v[4] or dockets == v[4])
             and "?" not in v[5] and "?" not in v[6] and (not entries or entries == v[5]) and (not exhibits or exhibits == v[6])]

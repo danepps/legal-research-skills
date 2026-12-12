@@ -1941,6 +1941,12 @@ check(cmq.docket_entries("Motion, Alder v. Vale, No. 22-1, ECF Nos. 45 and 46") 
       and "?" in cmq.docket_entries("Motion, Alder v. Vale, Dkt. [45]")
       and cmq.docket_entries("Motion, Alder v. Vale, Docket No. 22-345") == frozenset(),
       "R6-1: docket_entries reads lists, '#', en dashes; an unreadable entry is '?'; 'Docket No. 22-345' is the case's number")
+check(cmq.docket_entries("Order, Alder v. Vale, ECF No. 45, 2023 WL 1234 (D. Me. 2023)") == frozenset({"45"})
+      and cmq.docket_entries("Motion to Seal Document, Alder v. Vale, No. 22-1") == frozenset() and cmq.filed_exhibits("Joint Exhibit List, Alder v. Vale") == frozenset(),
+      "R6-1: a reporter's year after an entry is not another entry; 'Document' and 'Exhibit List' as a title's words are no element")
+for title in ("Motion to Seal Document", "Joint Exhibit List"):
+    out, rows = run_manifest(HQ1 + "[^1]: %s, Alder v. Vale, No. 22-1 (D. Me. 2023).\n" % title, [{"citation": "%s, Alder v. Vale, No. 22-1 (D. Me. 2023)" % title, "file": "m.txt"}], {"m.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})), "R6-1: '%s' is a title, and the paper takes its copy (%s)" % (title, st(rows)))
 # a held copy whose entry cannot be read is taken by no note, not even one that states no entry
 out, rows = run_manifest(HQ1 + "[^1]: Mot. to Dismiss at 7, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023).\n",
                          [{"citation": "Motion to Dismiss, Alder v. Vale, No. 1:22-cv-8 (D. Me. 2023), ECF No. twenty-one", "file": "m.txt"}], {"m.txt": HOLDS})
@@ -1979,7 +1985,8 @@ check(cmq.filed_exhibits("Declaration, Alder v. Vale, ECF No. 45, Exs. A and B")
 for t in ("Alder’s Reply Br. in Alder v. Vale, 411 F.3d 40 (2005)", "Petitioner’s brief in Alder v. Vale, 411 F.3d 40 (2005)",
           "Vale's Opening Brief in Alder v. Vale, 411 F.3d 40 (2005)", "Harbor Co.’s brief in Alder v. Vale, 411 F.3d 40 (2005)",
           "Alder’s reply brief at 4, Alder v. Vale, 411 F.3d 40 (2005)", "Petitioner’s brief at 12, Alder v. Vale, 411 F.3d 40 (2005)",
-          "Alder and Moss’s Joint Mot. in Alder v. Vale, 411 F.3d 40 (2005)", "*See* Respondent’s memorandum in Alder v. Vale, 411 F.3d 40 (2005)"):
+          "Alder and Moss’s Joint Mot. in Alder v. Vale, 411 F.3d 40 (2005)", "*See* Respondent’s memorandum in Alder v. Vale, 411 F.3d 40 (2005)",
+          "Petitioner’s brief, Alder v. Vale, 411 F.3d 40 (2005)", "Alder’s reply, Alder v. Vale, 411 F.3d 40 (2005)"):
     check(cmq.is_filed(t), "R6-3: a filed paper: %s" % t)
     out, rows = run_linked(HQ1 + "[^1]: %s.\n" % t, [{"citation": "Alder v. Vale, 411 F.3d 40 (9th Cir. 2005)", "file": "op.txt"}], {"op.txt": HOLDS})
     check(rows.get("n.1", {}).get("status") == "no_source", "R6-3: '%s' with only the opinion kept: no source (%s)" % (t[:34], st(rows)))
@@ -2031,6 +2038,10 @@ check(ok7(rows.get("n.1", {})), "R6-6: and the note naming the institution takes
 check(cmq.title_reading("Harbor Policy Institute, Tidal Rights, ")[0] == {("harbor", "policy", "institute", "tidal", "rights"), ("tidal", "rights")}
       and cmq.title_reading("Final Rule, Harbor Fees, ")[0] == {("final", "rule", "harbor", "fees")},
       "R6-6: an institution is an author; 'Final Rule' is still the title's start")
+# an institution's word inside a title's words, or after a title's opening gerund, makes no author
+for held in ("Harbor Board Guidance, Harbor Fees, 88 Fed. Reg. 100 (2023)", "Reforming the Harbor Board, Harbor Fees, 88 Fed. Reg. 100 (2023)"):
+    out, rows = run_manifest(HQ1 + "[^1]: Harbor Fees, 88 Fed. Reg. 100, 102 (2023).\n", ART(held), {"a.txt": HOLDS})
+    check(rows.get("n.1", {}).get("status") == "no_source", "R6-6: 'Harbor Fees' is not the whole title of '%s' (%s)" % (held[:34], st(rows)))
 # R6-7 (minor regression). The same entry in the title on one side and after the court on the other is one paper
 for note, held, want in (("Motion to Dismiss (ECF No. 45), Alder v. Vale, No. 22-1 (D. Me. 2023)", "Motion to Dismiss, Alder v. Vale, No. 22-1 (D. Me. 2023), ECF No. 45", True),
                          ("Motion to Dismiss, Alder v. Vale, No. 22-1 (D. Me. 2023), ECF No. 45", "Motion to Dismiss (ECF No. 45), Alder v. Vale, No. 22-1 (D. Me. 2023)", True),

@@ -228,6 +228,10 @@ for label, note in (("the review's linked affirmance", "%s, *aff’d*, [Moss v. 
           "%s: the later decision's page is not the case's text (%s, %s)" % (label, r["status"], r["checkedAgainst"]))
 notes, _ = cmq.parse_memo(memo([], ["[^1]: %s, *aff’d*, [Moss v. Reed, 503 U.S. 70](%s) (2007)." % (V, UJ)]))
 check(notes["1"].get("urlsFor") == {"503 us 70": [UJ]}, "the address on the affirmance's cite is the affirmance's (%s)" % notes["1"].get("urlsFor"))
+notes, _ = cmq.parse_memo(memo([], ["[^1]: %s, aff'd, Moss v. Reed, 503 U.S. 70 (2007), %s." % (V, UJ)]))
+check(notes["1"].get("urlsFor") == {}, "a bare address in a citation with history is given to neither decision (%s)" % notes["1"].get("urlsFor"))
+notes, _ = cmq.parse_memo(memo([], ["[^1]: %s (noting that the order was later vacated), %s." % (A, UA)]))
+check(notes["1"].get("urlsFor") == {"500 f3d 10": [UA]}, "a history word inside an explanatory parenthetical is no history: the address is the case's (%s)" % notes["1"].get("urlsFor"))
 notes, _ = cmq.parse_memo(memo([], ["[^1]: *Alpha v. Beta*, 500 U.S. 10, 12, 111 S. Ct. 100, 102 (1991), *aff'g* 400 F.3d 1 (2d Cir. 1990), %s." % J]))
 check("500 us 10" not in (notes["1"].get("urlsFor") or {}) and "111 sct 100" not in (notes["1"].get("urlsFor") or {}),
       "an address after the history phrase is not given back to the parallel cites before it (%s)" % notes["1"].get("urlsFor"))
