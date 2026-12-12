@@ -255,6 +255,35 @@ check("custom mark renders as [[FN:*]], never as a number", "[[FN:*]]" in fmt an
 check("form layer still aligns every footnote and paragraph after the walker change",
       data["form_checks"]["available"] and data["form_checks"]["unaligned"] == 0
       and data["form_checks"]["aligned"] == 16 and fmt.count("[¶") == 11)
+# (seventh review) a body paragraph whose typeface could not be read is counted, so the workflow
+# claims no whole-draft form coverage; the ordinary fixture (tracked changes, moves, a custom
+# mark) aligns every paragraph
+check("form layer: every body paragraph of the fixture aligned (unaligned_paras 0)", data["form_checks"].get("unaligned_paras") == 0)
+sys.path.insert(0, HERE)
+import extract_cites as _ec  # noqa: E402
+with tempfile.TemporaryDirectory() as td2:
+    d2 = os.path.join(td2, "draft.docx")
+    build_docx(d2)
+    z2 = zipfile.ZipFile(d2)
+    nb = _ec.parse_footnotes_xml(_ec._load_xml(z2, "word/footnotes.xml"))
+    pb, ob, _, _, _ = _ec.parse_body_xml(_ec._load_xml(z2, "word/document.xml"))
+    i2n = _ec.build_number_map(ob)
+    nn = {i2n[f]: t for f, t in nb.items() if f in i2n}
+    pb2 = list(pb)
+    pb2[1] = pb2[1] + " (a paragraph read differently)"
+    fl = _ec.form_layer(d2, nb, nn, pb2, i2n, os.path.join(td2, "x.json"))
+    check("form layer: a body paragraph read differently by the typeface walker is counted (%s)" % fl.get("unaligned_paras"),
+          fl.get("unaligned_paras") == 1)
+
+print("form short forms read a Markdown note as rendered (seventh review)")
+with tempfile.TemporaryDirectory() as td3:
+    m3, e3 = os.path.join(td3, "f.md"), os.path.join(td3, "f.json")
+    open(m3, "w", encoding="utf-8").write("Text.[^1] More.[^2]\n\n[^1]: *Knowlton*, 178 U.S. at 45.\n"
+                                           "[^2]: [Knowlton v. Moore](https://x.example/a_(b)), 178 U.S. 41 (1900).\n")
+    subprocess.run([sys.executable, SCRIPT, m3, e3], check=True, capture_output=True)
+    f3 = [f for f in json.load(open(e3, encoding="utf-8"))["form_checks"]["findings"] if f["rule"] == "cite-short-form"]
+    check("an italic short form before a linked full cite is found (%s)" % [(f["location"], f["find"]) for f in f3],
+          len(f3) == 1 and f3[0]["location"] == {"where": "footnote", "note": 1})
 
 print("quotes")
 q1 = by_para[1]
