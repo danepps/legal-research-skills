@@ -465,25 +465,32 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   saved memo, with the authorities and addresses the run held (from the output file), and prints
   JSON; it writes nothing. Everything after the block (a section you added, the footer) is checked
   and counted as memo text. Replace the memo's `oldBlock` with `block` using Edit, and use its
-  `counts` in the delivery message. If `bodyChanged` is true, the check also changed the memo's
+  `counts` in the delivery message. `oldBlock` is the block the saved memo carries now (the run's,
+  or one an earlier recount wrote). If `bodyChanged` is true, the check also changed the memo's
   text (a link the run does not hold was taken out, or a character that could start a link was
   escaped): save the JSON's `memo` field as the memo with Write instead, and say what changed.
   After a hand edit the new block does not list what the run's own check took out (that list
   described the memo before the edit); it says how many there were. The block ends with a line
   'Link check reference: …' that ties it to this run: leave that line in place, since a recount
-  looks for the run's block word for word, that line included. Exit status 3 means the memo is not
+  looks for the run's block word for word, that line included, or, with `--edited`, for a block
+  that ends with that line. A memo already recounted with `--edited` can be recounted again with
+  `--edited` after further edits. Exit status 3 means the memo is not
   this run's (another memo, its block changed, a changed memo without `--edited`, or a changed
   memo from a run that wrote no block, with or without `--edited`): find the right memo, never
   force it through. If it exits with status 2 (an output file from before
   this change), add a line under the block: 'The counts in this block predate a change made by
-  hand after the workflow ran.' Never deliver a memo whose block describes text that is no longer
-  there.
+  hand after the workflow ran.' Exit status 2 also means the output file is from plugin 1.6.44 or
+  earlier (it records no check reference) and `--edited` was given: deliver the memo with that
+  same line. Never deliver a memo whose block describes text that is no longer there.
   What code checks: it reads the memo as a GitHub-flavored Markdown renderer does (Pandoc's GFM
   reader was used to test it), and every decision comes from that one reading: inline links;
   reference-style links, judged and counted by each use a reader clicks (a definition nothing uses
   renders nothing and is not counted, and lines that only look like a definition inside a
   paragraph are prose and kept as written), with definitions in block quotes and list items too;
-  autolinks of any scheme; bare `http(s)://`, `www.` and `scheme://` addresses as GFM ends them;
+  autolinks of any scheme; bare `http(s)://`, `www.` and `scheme://` addresses as GFM ends them,
+  each then cut to what an address holds (a run of two or more hyphens ends it only when nothing
+  but letters, or nothing, and closing punctuation follow, as in Find a Cite; such an end is
+  uncertain, so nothing is linked there and the words after the run stay);
   bare email addresses (made inert, never listed); and HTML tags, whose destination is the `href`
   attribute alone, decoded once. Code spans (including one that begins on an earlier line), fenced
   and indented code blocks, and an unclosed fence are code, left as written. An ATX heading holds

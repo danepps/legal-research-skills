@@ -139,8 +139,9 @@ checking agent wrote in the citation itself (two different ones there give none)
 address in the citation counts only from the source's own part: the first citation, not its
 subsequent history (`aff'd`, `rev'd`, `cert. denied`, `on reh'g`, `overruled by`, `superseded by`,
 `repealed by` and the like, abbreviated or spelled out) and not a `(quoting ...)` or `(citing
-...)` parenthetical, which name other authorities. An address that runs into a word after a
-double hyphen (`/draft--final`) is never linked, since where it ends is not certain. The search
+...)` parenthetical, which name other authorities. An address there that ends at a double hyphen
+followed only by letters, or by nothing (`/draft--final`, `/a--`), is never linked, since where it
+ends is not certain (`address_end_unclear`). The search
 address is used only when the citation verified and the citation searched are the same string after
 trivial normalising (letter case, white space, Markdown emphasis marks, typographic quotation
 marks and dashes, one final period); an `*` or `_` inside a word, as in `AB_12`, is a literal
