@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import json
 import subprocess
 import sys
@@ -21,7 +22,7 @@ def write_json(path: Path, value: object) -> None:
 
 def main() -> int:
     with tempfile.TemporaryDirectory() as directory:
-        root = Path(directory)
+        root = Path(directory).resolve()
         run = root / ".codex-memo" / "runs" / "test"
         memo = run / "memo.md"
         process = subprocess.run(
@@ -101,11 +102,17 @@ def main() -> int:
         }
         (run / "claim-ledger.jsonl").write_text(json.dumps(claim) + "\n", encoding="utf-8")
         (run / "source-ledger.jsonl").write_text(json.dumps(source) + "\n", encoding="utf-8")
-        link_cli = ["node", str(HERE / "memo_links.mjs")]
-        finished = subprocess.run([*link_cli, "finish", str(run), str(memo), str(memo)], capture_output=True, text=True, check=True)
-        memo.write_text(finished.stdout)
         manifest_path = run / "manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["run_id"] = "6bc9a3bd-cdf4-4afb-9f18-81121fb4e8c3"
+        write_json(manifest_path, manifest)
+        # This fixture was issued by the real finishing command for the source ledger above.
+        # Keeping it lets the entire readiness test run on a machine with Python alone.
+        issued = json.loads((HERE / "fixtures" / "schema-v6-link-receipt.json").read_text())
+        memo.write_text(issued["memo"], encoding="utf-8")
+        ref = issued["memo"].split("Link check reference: ")[-1].strip().rstrip(".")
+        (run / "link-checks").mkdir(exist_ok=True)
+        write_json(run / "link-checks" / (ref + ".json"), issued["receipt"])
         manifest["coverage_cells"] = ["issue-rule"]
         manifest["phase"] = "audit"
         manifest["artifacts"]["memo"] = "memo.md"
@@ -140,11 +147,19 @@ def main() -> int:
 
         valid = subprocess.run(
             [sys.executable, str(VALIDATOR), str(run), "--require-ready"],
+            env={**os.environ, "PATH": str(root / "empty-path")},
             capture_output=True,
             text=True,
             check=False,
         )
         assert valid.returncode == 0, valid.stdout + valid.stderr
+
+        checked_memo = memo.read_bytes()
+        memo.write_bytes(checked_memo + b"\nA later edit.\n")
+        stale = subprocess.run([sys.executable, str(VALIDATOR), str(run), "--require-ready"],
+                               env={**os.environ, "PATH": str(root / "empty-path")}, capture_output=True, text=True)
+        assert stale.returncode != 0 and "memo link check:" in stale.stdout, stale.stdout + stale.stderr
+        memo.write_bytes(checked_memo)
 
         # Passing gates must not erase unresolved work or worker failures.
         for field in ('blockers', 'unresolved'):

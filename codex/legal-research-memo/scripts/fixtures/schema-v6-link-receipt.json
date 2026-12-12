@@ -1,0 +1,22 @@
+{
+  "memo": "# Test Memo\n\n## Analysis\n\nThe governing rule supports the answer.\n\n**Links to sources.** This memo cites no authority listed in the run's source ledger.\n\nLink check reference: c45cdcd086684bc5c657ee61c118e48113713330d8fab9eaf08b5acb18bfd7e0.\n",
+  "receipt": {
+    "runKey": "d1e1ac789d59583ee3a2308a6ac3722c8ecc1176ea4b416c9d95078d90350b40",
+    "original": "b9a26134c354adba948284cf30567eff0407f01ed712ef284456f0477cb1a6eb",
+    "originalRemovals": 0,
+    "memoHash": "ca325d69d430f4ee1b317b5900d20111657ac241d24bc7fb2063c14577e8ad6b",
+    "block": "**Links to sources.** This memo cites no authority listed in the run's source ledger.\n\nLink check reference: c45cdcd086684bc5c657ee61c118e48113713330d8fab9eaf08b5acb18bfd7e0.",
+    "counts": {
+      "sourcesCited": 0,
+      "sourcesLinked": 0,
+      "sourcesUnlinked": 0,
+      "linksRemoved": 0,
+      "linksOther": 0,
+      "linksUntied": 0,
+      "linksRelative": 0,
+      "citationsUnlisted": 0
+    },
+    "unlinked": [],
+    "removed": []
+  }
+}

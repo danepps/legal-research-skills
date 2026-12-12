@@ -220,26 +220,71 @@ const withoutQuoting = (s) => {
   }
   return out + s.slice(last)
 }
-// Step 2: the addresses in a citation, each { start, end, url, unclear, words }, and the citation
-// with each held as one unit: a bare address, or a Markdown link whose words are an address, as
-// ADDR_MARK characters; a Markdown link with other words as LINK_MARK characters (its words may
-// name another authority, so it is never the source's own address after its first part). A link's
-// address is its destination; a bare address ends where addressCut says (the double-hyphen rule
-// gives `unclear`), and is held as far as its characters run (addressCut without that rule).
+// Step 2: the addresses in a citation, each { start, end, url, unclear, cls }, and the citation
+// with each held as one unit. A bare address is held with the angle brackets around it, if any
+// ('<https://...>', Codex review 7), as ADDR_MARK characters (cls 'bare'). A Markdown link is
+// classed by its words (Codex review 7: in 'Harbor Guidance, implementing [Mooring Act](...)' the
+// link is the Act's, not the guidance's):
+//   'address': its words are an address; 'generic': its words say only that it is a link
+//     (GENERIC_LINK_WORDS: 'here', 'link', 'available here', ...);
+//   'title': its words are the source's own title or name: a case's name or one of its own
+//     reporter cites, an article's or book's title (ctx.titles, ctx.cites, compared as words); for
+//     an 'other' source, whose only field is its citation, a link that begins the citation, or a
+//     link that is a whole part of it (between commas) whose words the searched citation holds
+//     ('Harbor Commission, [Mooring Guidance](...) (2021)' searched as 'Harbor Commission, Mooring
+//     Guidance (2021)');
+//   'cite': (an 'other' source) its words are a reporter or WL citation, the source's own only
+//     when it comes before the source's date parenthetical (citedAddresses);
+//   'other': anything else: another authority's link, never the source's address.
+// 'address', 'generic' and 'title' links are held as ADDR_MARK, 'cite' as CITE_MARK, 'other' as
+// LINK_MARK (a sign of a second authority, sourceSplit). A link's address is its destination; a
+// bare address ends where addressCut says (the double-hyphen rule gives `unclear`), and is held as
+// far as its characters run (addressCut without that rule).
 const ADDR_MARK = '\u0001'
 const LINK_MARK = '\u0002'
-function maskAddresses(t) {
+const CITE_MARK = '\u0003'
+const GENERIC_LINK_WORDS = new Set(['here', 'link', 'this link', 'link here', 'click here', 'available here', 'available at', 'available online',
+  'online', 'full text', 'text', 'pdf', 'html', 'web', 'website', 'web page', 'webpage', 'download', 'url', 'source'])
+const linkWords = (s) => wordsOf(dropEmphasis(String(s || '').replace(MD_LINK_RX, '$1').replace(/\\(.)/g, '$1'))).join(' ')
+// What the source's own title is, for the link classes above: from the citation fields as written.
+const linkContext = (v, searched = '') => {
+  const k = v.kind
+  const titles = k === 'case' ? [linkWords(v.caseName)] : (k === 'article' || k === 'note' || k === 'book') ? [linkWords(v.title)] : []
+  const rep = k === 'case' ? String(v.reporterCite || '').replace(MD_LINK_RX, '$1') : ''
+  const cites = rep ? [linkWords(rep), ...[...rep.matchAll(CITE_TRIPLE)].map((m) => linkWords(m[0])),
+    ...[...rep.matchAll(new RegExp(WL_CITE.source, 'g'))].map((m) => linkWords(m[0]))] : []
+  return { kind: k, titles: titles.filter(Boolean), cites: cites.filter(Boolean), searched: ` ${linkWords(searched)} ` }
+}
+function linkClass(t, start, end, rawWords, ctx) {
+  const words = rawWords.trim()
+  if (/^\S+$/.test(words) && LINKED_DEST_RX.test(words)) return 'address'
+  const w = linkWords(words)
+  if (!w) return 'other'
+  if (GENERIC_LINK_WORDS.has(w)) return 'generic'
+  if (!ctx) return 'other'
+  if (ctx.titles.includes(w) || ctx.cites.includes(w)) return 'title'
+  if (ctx.kind !== 'other') return 'other'
+  const before = t.slice(Math.max(0, start - 16), start), after = t.slice(end, end + 16)
+  if (start <= 16 && /^[\s*_]*$/.test(t.slice(0, start))) return 'title'
+  const plain = dropEmphasis(words.replace(/\\(.)/g, '$1')).replace(/\s+/g, ' ').trim()
+  if (CITE_WORDS_RX.test(plain)) return 'cite'
+  // a whole part: a comma (or the citation's start, taken above) before it, and after it a comma,
+  // a parenthesis, a semicolon, a full stop or the end
+  if (/,[\s*_]*$/.test(before) && /^[\s*_]*(?:[,(;.]|$)/.test(after) && ctx.searched.includes(` ${w} `)) return 'title'
+  return 'other'
+}
+function maskAddresses(t, ctx = null) {
   const addrs = []
   const links = []
   for (const m of t.matchAll(MD_LINK_RX)) {
     if (!linkDestination(m[2])) continue
-    const words = m[1].trim()
-    const wordsAddress = /^\S+$/.test(words) && LINKED_DEST_RX.test(words)
-    links.push({ start: m.index, end: m.index + m[0].length, mark: wordsAddress ? ADDR_MARK : LINK_MARK })
+    const end = m.index + m[0].length
+    const cls = linkClass(t, m.index, end, m[1], ctx)
+    links.push({ start: m.index, end, mark: cls === 'other' ? LINK_MARK : cls === 'cite' ? CITE_MARK : ADDR_MARK })
     const d = m[2].trim().match(ADDRESS_ONE)
     if (d) {
-      const { end, dashed } = addressCut(d[0])
-      addrs.push({ start: m.index, end: m.index + m[0].length, url: d[0].slice(0, end), unclear: dashed })
+      const { end: e, dashed } = addressCut(d[0])
+      addrs.push({ start: m.index, end, url: d[0].slice(0, e), unclear: dashed, cls })
     }
   }
   const bare = []
@@ -248,10 +293,14 @@ function maskAddresses(t) {
     while (k < links.length && links[k].end <= m.index) k++
     if (k < links.length && links[k].start <= m.index) continue        // inside a link
     const next = k < links.length ? links[k].start : t.length
-    const reach = Math.min(m.index + addressCut(m[0], false).end, next)
+    let reach = Math.min(m.index + addressCut(m[0], false).end, next)
     const { end, dashed } = addressCut(m[0])
-    addrs.push({ start: m.index, end: reach, url: m[0].slice(0, end), unclear: dashed })
-    bare.push({ start: m.index, end: reach, mark: ADDR_MARK })
+    // an autolink's angle brackets are the address's ('<https://...>', '< https://... >')
+    let from = m.index
+    const open = /<[ \t]{0,8}$/.exec(t.slice(Math.max(0, from - 9), from)), close = /^[ \t]{0,8}>/.exec(t.slice(reach, reach + 9))
+    if (open && close && reach + close[0].length <= next) { from -= open[0].length; reach += close[0].length }
+    addrs.push({ start: from, end: reach, url: m[0].slice(0, end), unclear: dashed, cls: 'bare' })
+    bare.push({ start: from, end: reach, mark: ADDR_MARK })
   }
   const spans = links.concat(bare).sort((a, b) => a.start - b.start)
   addrs.sort((a, b) => a.start - b.start)
@@ -290,13 +339,23 @@ function topLevel(mask) {
 }
 const CITE_ONE = new RegExp(CITE_TRIPLE.source)
 const WL_CITE = /\b\d{4} (?:WL|U\.S\. (?:Dist\. |App\. )?LEXIS) \d{1,9}\b/
-const citeForms = (s) => [...s.matchAll(CITE_TRIPLE)].length + [...s.matchAll(new RegExp(WL_CITE.source, 'g'))].length
+// a linked citation counts as one (CITE_MARK runs), so two of them, or one and a plain one, are two
+const citeForms = (s) => [...s.matchAll(CITE_TRIPLE)].length + [...s.matchAll(new RegExp(WL_CITE.source, 'g'))].length +
+  [...s.matchAll(/\u0003+/g)].length
+// a link's words that are a reporter or WL citation, with at most a pin (linkClass)
+const CITE_WORDS_RX = new RegExp(`^(?:${CITE_TRIPLE.source}|${WL_CITE.source})(?:,? (?:at )?\\*?\\d{1,5})?$`)
 // A date parenthetical: a date and nothing else, ending in a year ('2020', '9th Cir. 2005',
 // 'D. Me. Mar. 1, 2022', 'West 2020', '2d ed. 2020').
-const isDateParen = (c) => c.length <= 160 && !/[()\u0001\u0002;]/.test(c) && /(?:^|[^\p{L}\p{N}])(?:1[5-9]|20)\d\d\.?$/u.test(c) &&
+const isDateParen = (c) => c.length <= 160 && !/[()\u0001\u0002\u0003;]/.test(c) && /(?:^|[^\p{L}\p{N}])(?:1[5-9]|20)\d\d\.?$/u.test(c) &&
   !CITE_ONE.test(c) && !SIGNAL_RX.test(c) && !HISTORY_WORD_RX.test(c)
 // A parenthetical that shows a sign of another authority (step 3).
-const othersSign = (c) => /[\u0001\u0002;]/.test(c) || CITE_ONE.test(c) || WL_CITE.test(c) || SIGNAL_RX.test(c) || HISTORY_WORD_RX.test(c)
+const othersSign = (c) => /[\u0001\u0002\u0003;]/.test(c) || CITE_ONE.test(c) || WL_CITE.test(c) || SIGNAL_RX.test(c) || HISTORY_WORD_RX.test(c)
+// The address unit (Codex review 7): an introduction ('available at', 'retrieved from', 'at'),
+// then the address as maskAddresses holds it (angle brackets included), then sentence punctuation
+// (ADDRESS_END). 'Alder v. Pine, 410 F.3d 10 (2005), https://court.example/alder.' and
+// '..., <https://court.example/alder>' are the source's own address.
+const ADDRESS_INTRO = '(?:(?:(?:available|archived|accessible|retrievable|obtainable)(?: online)?|retrieved|reproduced) (?:at|from)|available online|online at|at)'
+const ADDRESS_END = '[.,;:!?)\\]\'"’”]*'
 // The closing parentheticals of the source itself (step 4); several may be joined by ';'.
 const NAME = "[\\p{Lu}][\\p{L}'.\\-]{0,40}"
 const SOURCE_PAREN = new RegExp('^(?:' + [
@@ -308,50 +367,69 @@ const SOURCE_PAREN = new RegExp('^(?:' + [
   '(?:internal )?(?:quotation marks?|citations?|footnotes?)(?:(?:,| and) (?:internal )?(?:quotation marks?|citations?|footnotes?|alterations?)){0,3} omitted',
   'last (?:visited|accessed|updated|modified) [^()]{1,40}', 'on file with [^()]{1,80}',
   '(?:repealed|expired|rescinded|effective)(?: [^()]{0,40})? (?:1[5-9]|20)\\d\\d',
-  '(?:(?:available|archived|accessible) (?:at|from) )?\\u0001+',
+  `(?:${ADDRESS_INTRO}:? ?)?\\u0001+${ADDRESS_END}`,
 ].join('|') + ')$', 'iu')
 const sourceParen = (c) => c.split(/\s*;\s*/).every((p) => SOURCE_PAREN.test(p.trim()))
 const PIN_TAIL = /^(?:at )?(?:\*?\d{1,5}(?:\s?[-–—]\s?\*?\d{1,5})?(?:,\s?\*?\d{1,5}(?:\s?[-–—]\s?\*?\d{1,5})?)*(?:\s?(?:&\s?)?nn?\.\s?\d{1,4}(?:\s?[-–—]\s?\d{1,4})?)?|nn?\.\s?\d{1,4}(?:\s?[-–—]\s?\d{1,4})?|(?:¶¶?|paras?\.)\s?\d{1,5}(?:\s?[-–—]\s?\d{1,5})?)$/u
 const PARALLEL_TAIL = new RegExp(`^(?:${CITE_TRIPLE.source}|${WL_CITE.source})$`)
-const ADDRESS_TAIL = /^(?:(?:available|archived|accessible) (?:at|from) )?\u0001+$/iu
+const ADDRESS_TAIL = new RegExp(`^(?:${ADDRESS_INTRO}:? ?)?\\u0001+$`, 'iu')
+// an address unit that ends a sentence, with more words after it in the same part
+// ('https://court.example/alder. See also Harbor Act § 2'): the source's part ends after the stop
+const ADDRESS_STOP = new RegExp(`^(?:${ADDRESS_INTRO}:? ?)?\\u0001+[.!?]+(?=\\s)`, 'iu')
+// what may close a part, with nothing else, after its last word: sentence punctuation, quotation
+// marks and a closing bracket (a part holds no '(': topLevel ends a part there). Walked back from
+// the end, one character at a time, so a long run of such marks inside a part costs one pass.
+const PART_END_CHARS = new Set([...' \t\r\n.,;:!?)]\'"’”'])
+const partBody = (s) => { let e = s.length; while (e > 0 && PART_END_CHARS.has(s[e - 1])) e--; return s.slice(0, e) }
 // Steps 1 to 5. Returns { own: the source's own part of the (quoting-free) citation, t: that
-// citation, addrs (each with inOwn), anchored: a date parenthetical was found, second: a sign of
-// a second authority }.
-function sourceSplit(text) {
+// citation, addrs (each with inOwn and cls), anchored: a date parenthetical was found, dateStart:
+// where it begins, second: a sign of a second authority (a link on another authority's words
+// included), secondPlain: the same without such links }. ctx: linkContext, for the link classes.
+function sourceSplit(text, ctx = null) {
   const t = withoutQuoting(String(text || '').replace(/[‘’ʼ]/g, "'"))
-  const { mask, addrs } = maskAddresses(t)
+  const { mask, addrs } = maskAddresses(t, ctx)
   const els = topLevel(mask)
   const piece = (e) => mask.slice(e.start, e.end)
   const inner = (e) => mask.slice(e.start + 1, mask[e.end - 1] === ')' ? e.end - 1 : e.end).trim()
-  const signed = (e) => (e.type === 'text' ? HISTORY_WORD_RX.test(piece(e)) || SIGNAL_RX.test(piece(e)) : othersSign(inner(e)))
+  // a part with nothing but closing punctuation, and a semicolon with nothing after it but such
+  // parts, end the citation and say nothing ('..., https://court.example/alder;', '... (2005).')
+  const bare = (e) => e.type === 'text' && !partBody(piece(e)).trim()
+  let last = els.length
+  while (last > 0 && (els[last - 1].type === 'semi' || bare(els[last - 1]))) last--
+  const live = els.slice(0, last)
+  const signedPlain = (e) => (e.type === 'text' ? HISTORY_WORD_RX.test(piece(e)) || SIGNAL_RX.test(piece(e)) : othersSign(inner(e)))
+  const signed = (e) => signedPlain(e) || (e.type === 'text' && piece(e).includes(LINK_MARK))
   // step 3: the date parenthetical, before any sign of another authority
   let dateAt = -1
-  for (let k = 0; k < els.length; k++) {
-    const e = els[k]
+  for (let k = 0; k < live.length; k++) {
+    const e = live[k]
     if (e.type === 'paren' && sourceParen(inner(e))) continue
     if (e.type === 'semi' || signed(e)) break
     if (e.type === 'paren' && isDateParen(inner(e))) { dateAt = k; break }
   }
   // step 4: after it (or after the first part), only what the source's own part may hold
   let cut = t.length
-  for (let k = dateAt >= 0 ? dateAt + 1 : 1; k < els.length; k++) {
-    const e = els[k]
-    if (e.type === 'paren' ? sourceParen(inner(e)) : e.type === 'text' && (() => {
-      const s = piece(e).trim().replace(/(\u0001)\[\^[^\]\s]+\]$/u, "$1")
-      if (ADDRESS_TAIL.test(s) || PIN_TAIL.test(s)) return true
-      const next = els[k + 1]
-      return PARALLEL_TAIL.test(s) && !(next && next.type === 'paren' && isDateParen(inner(next)))
-    })()) continue
+  for (let k = dateAt >= 0 ? dateAt + 1 : 1; k < live.length; k++) {
+    const e = live[k]
+    if (e.type === 'text') {
+      const raw = piece(e).trim(), s = partBody(raw.replace(/(\u0001)\[\^[^\]\s]+\]$/u, "$1"))
+      const stop = ADDRESS_STOP.exec(raw)
+      if (!s || ADDRESS_TAIL.test(s) || PIN_TAIL.test(s)) continue
+      if (stop) { cut = e.start + piece(e).indexOf(raw) + stop[0].length; break }
+      const next = live[k + 1]
+      if (PARALLEL_TAIL.test(s) && !(next && next.type === 'paren' && isDateParen(inner(next)))) continue
+    } else if (e.type === 'paren' && sourceParen(inner(e))) continue
     cut = e.start
     break
   }
-  const second = els.some((e) => e.type === 'semi' || (signed(e) && !(e.type === 'paren' && sourceParen(inner(e))))) || citeForms(mask) > 1
-  return { own: t.slice(0, cut), t, anchored: dateAt >= 0, second, addrs: addrs.map((a) => ({ ...a, inOwn: a.end <= cut })) }
+  const sign = (f) => live.some((e) => e.type === 'semi' || (f(e) && !(e.type === 'paren' && sourceParen(inner(e))))) || citeForms(mask) > 1
+  return { own: t.slice(0, cut), t, anchored: dateAt >= 0, dateStart: dateAt >= 0 ? live[dateAt].start : -1,
+    second: sign(signed), secondPlain: sign(signedPlain), addrs: addrs.map((a) => ({ ...a, inOwn: a.end <= cut })) }
 }
 const NO_OWN = { keys: new Set(), words: new Set() }
 const ownCitation = (v) => {
   const r = renderCitation({ ...v, subsequentHistory: '' }, '')
-  const c = v.kind === 'case' || v.kind === 'other' ? sourceSplit(r).own : r
+  const c = v.kind === 'case' || v.kind === 'other' ? sourceSplit(r, linkContext(v)).own : r
   return { keys: new Set([...c.matchAll(CITE_TRIPLE)].map(tripleKey)), words: new Set(wordsOf(`${c} ${v.pincite || ''}`)) }
 }
 const scrub = (s, own = NO_OWN) => {
@@ -494,6 +572,8 @@ const NO_LINK = {
   address_end_unclear: 'The address in the citation verified runs into the words after it, so where it ends is not certain.',
   other_authority: 'The address in the citation verified comes after the source\'s own citation, where another authority begins, so it is not used.',
   source_part_unclear: 'The citation verified names another authority, and where the source\'s own citation ends could not be placed, so no address in it is used.',
+  // reported with reason other_authority (Codex review 7)
+  other_link: 'The address in the citation verified is a link on words that are not the source\'s own title, so it is taken for another authority\'s and not used.',
 }
 const MATCH_WORDS = { book: ', matched by authors, title and year', journal: ', matched with the journal name abbreviated on one side' }
 // The search candidate's address belongs to the citation the search returned. The checking agent
@@ -571,7 +651,8 @@ const citationString = (s) => foldCase(dropEmphasis(String(s || '').normalize('N
 // Every step is a split, a slice or a comparison of strings no longer than BOOK_MAX, so the work
 // is linear and nothing can backtrack.
 const BOOK_MAX = 1000
-const bookTokens = (s) => dropEmphasis(String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase())
+// (keepCase: the same tokens with their letter case, for the editor's form below)
+const bookTokens = (s, keepCase = false) => dropEmphasis(((x) => (keepCase ? x : x.toLowerCase()))(String(s || '').normalize('NFKD').replace(/\p{M}/gu, '')))
   .replace(/['\u2018\u2019\u02BC\u2010-\u2015\u2212-]/g, '').replace(/&/g, ' and ').replace(/;/g, ',')
   .replace(/([,()])/g, ' $1 ').replace(/[^\p{L}\p{N}*_,()]+/gu, ' ').replace(/\s+/g, ' ').trim()
 const BOOK_ROLE = new Set(['ed', 'eds', 'editor', 'editors', 'trans', 'translator', 'translators'])
@@ -603,13 +684,22 @@ function bookPeople(t) {
 // edition searched, none verified, or the reverse): allowed, as before.
 // An edition the reader cannot interpret is still an edition stated (Codex review 6: 'Thirteenth
 // Edition' before 'thirteenth' was read, 'Anniversary ed.' and 'abr. ed.' were taken as none
-// stated). Every 'ed', 'edn' or 'edition' is an edition unless it is an editor's: one directly
-// after a word that is not a qualifier is read as 'unread' and the words before it back to a
-// comma or the parenthesis's start (at most four: 'unread anniversary', 'unread 2d anniversary'),
-// which only the same words on the other side match. It is an editor's, and set aside, only in
-// the editor's form: 'ed' directly followed by a comma, after two or more words back to a comma or
-// the start ('Mira Reed ed., 2020'). A verified edition field with no such word is read whole: its
-// qualifiers if every word is one, else 'unread' and its words ('Centennial').
+// stated). Detector and reader are apart (Codex review 7: 'First American ed., 2020' was read as an
+// editor, and 'Anniversary 2d ed.' as '2d ed.', because the reader took a prefix of the words):
+//   - the detector is crude: any 'ed', 'eds', 'edn', 'edition' (and a few spellings) as a word
+//     anywhere in a segment of the date parenthetical (segments are split at commas);
+//   - the reader must account for every word of that segment: the qualifiers from its start, one
+//     noun ('ed', 'edn', 'edition'), then at most a year. Anything else is an edition stated but
+//     not read: 'unread' and the segment's words (the nouns and a final year left out; each
+//     qualifier read as its value, so 'Anniversary 2d' and 'Anniversary Second' agree), which only
+//     the same words on the other side match;
+//   - an editor is only the editor's form: 'ed' or 'eds' directly followed by a comma, after two
+//     or more capitalised personal-name tokens back to a comma or the start (lower-case particles
+//     such as 'van der' and 'and' between names allowed), none of them a number, an ordinal, an
+//     edition word or a descriptor in EDITOR_STOP ('American', 'Student', 'Anniversary', a
+//     publisher's word). When unsure, it is an edition stated, unread.
+// A verified edition field with no such word is read whole: its qualifiers if every word is one,
+// else 'unread' and its words ('Centennial').
 const ORDINAL_WORD = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
   eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, sixteenth: 16, seventeenth: 17, eighteenth: 18,
   nineteenth: 19, twentieth: 20 }
@@ -626,30 +716,75 @@ const editionQualifier = (t) => {
   if (t === 'abr') return 'abridged'
   return EDITION_WORD.has(t) ? t : null
 }
-// The editions a list of tokens states, each as its qualifiers joined, or 'unread' and its words.
-function editionsIn(tokens) {
+const EDITION_DETECT = /^(?:ed|eds|edn|edns|edition|editions|edicion|edizione|edicao)$/
+const EDITOR_STOP = new Set([
+  'american', 'british', 'english', 'canadian', 'australian', 'indian', 'irish', 'scottish', 'european', 'french', 'german', 'spanish',
+  'international', 'intl', 'national', 'us', 'usa', 'uk', 'north', 'south', 'asian', 'african', 'global', 'world',
+  'student', 'students', 'teacher', 'teachers', 'instructor', 'instructors', 'lawyer', 'lawyers', 'practitioner', 'practitioners',
+  'professional', 'desk', 'pocket', 'paperback', 'hardcover', 'hardback', 'library', 'school', 'college', 'university', 'reprint',
+  'reprinted', 'annotated', 'illustrated', 'critical', 'definitive', 'popular', 'standard', 'anniversary', 'centennial',
+  'bicentennial', 'jubilee', 'golden', 'silver', 'diamond', 'memorial', 'commemorative', 'facsimile', 'electronic', 'digital',
+  'online', 'kindle', 'ebook', 'casebook', 'deluxe', 'limited', 'collector', 'collectors', 'complete', 'compact', 'condensed',
+  'classroom', 'official', 'unofficial', 'authorized', 'final', 'draft', 'the', 'a', 'an', 'old', 'press', 'publishing',
+  'publishers', 'publisher', 'books', 'west', 'thomson', 'reuters', 'lexis', 'lexisnexis', 'aspen', 'foundation', 'wolters',
+  'kluwer', 'bloomberg', 'oxford', 'cambridge'])
+const NAME_PARTICLE = new Set(['van', 'von', 'der', 'den', 'de', 'da', 'di', 'du', 'del', 'della', 'la', 'le', 'st', 'bin', 'ibn', 'al', 'y'])
+// Two or more capitalised personal-name tokens ('Mira Reed', 'J R Reed', 'Mira Reed and Lena Arbor').
+function editorNames(seg, cased) {
+  let names = 0
+  for (let i = 0; i < seg.length; i++) {
+    const t = seg[i]
+    if (t === 'and') { if (i === 0 || i === seg.length - 1 || seg[i - 1] === 'and') return false; continue }
+    if (/\d/.test(t) || editionQualifier(t) != null || EDITOR_STOP.has(t) || EDITION_DETECT.test(t)) return false
+    if (/^\p{Lu}/u.test(cased[i] || '')) { names++; continue }
+    if (!NAME_PARTICLE.has(t)) return false
+  }
+  return names >= 2
+}
+// One segment that the detector fired on: '' for an editor, else the edition as its qualifiers
+// joined, or 'unread' and its words.
+function readEdition(seg, cased, next) {
+  const n = seg.length
+  if ((seg[n - 1] === 'ed' || seg[n - 1] === 'eds') && next === ',' && editorNames(seg.slice(0, -1), cased.slice(0, -1))) return ''
+  const j = n > 1 && isYear(seg[n - 1]) ? n - 1 : n
+  const nouns = seg.filter((t) => EDITION_DETECT.test(t))
+  if (nouns.length === 1 && EDITION_NOUN.has(seg[j - 1])) {
+    const q = seg.slice(0, j - 1).map(editionQualifier)
+    if (q.length && q.every((x) => x != null)) return q.join(' ')
+  }
+  return ['unread', ...seg.slice(0, j - (EDITION_DETECT.test(seg[j - 1]) ? 1 : 0)).map((t) => EDITION_DETECT.test(t) ? 'edition' : editionQualifier(t) ?? t)].join(' ')
+}
+// The editions a list of tokens states (cased: the same tokens with their letter case).
+function editionsIn(tokens, cased = tokens) {
   const found = []
-  for (let i = 0; i < tokens.length; i++) {
-    if (!EDITION_NOUN.has(tokens[i])) continue
-    const q = []
-    for (let j = i - 1; j >= 0 && q.length < 4; j--) { const x = editionQualifier(tokens[j]); if (x == null) break; q.unshift(x) }
-    if (q.length) { found.push(q.join(' ')); continue }
-    const words = []
-    for (let j = i - 1; j >= 0 && words.length < 5 && tokens[j] !== ',' && tokens[j] !== '(' && tokens[j] !== ')'; j--) words.unshift(tokens[j])
-    if (tokens[i] === 'ed' && tokens[i + 1] === ',' && words.length >= 2) continue   // an editor ('Mira Reed ed.,')
-    found.push(['unread', ...words.slice(-4)].join(' '))
+  let from = 0
+  for (let i = 0; i <= tokens.length; i++) {
+    if (i < tokens.length && tokens[i] !== ',' && tokens[i] !== '(' && tokens[i] !== ')') continue
+    const seg = tokens.slice(from, i)
+    if (seg.some((t) => EDITION_DETECT.test(t))) {
+      const e = readEdition(seg, cased.slice(from, i), tokens[i])
+      if (e !== '') found.push(e)
+    }
+    from = i + 1
   }
   return found
+}
+// Tokens and their cased twins; the twins are used only when they line up one for one.
+const casedTokens = (raw, tokens) => {
+  const c = bookTokens(raw, true).split(' ').filter(Boolean)
+  return c.length === tokens.length && c.every((x, i) => x.toLowerCase() === tokens[i]) ? c : tokens
 }
 // The verified edition: '' when none is stated, null when more than one is.
 function verifiedEdition(field) {
   const t = bookTokens(field).split(' ').filter(Boolean)
   if (!t.length) return ''
-  const e = editionsIn(t)
+  const e = editionsIn(t, casedTokens(field, t))
   if (e.length === 1) return e[0]
   if (e.length) return null
-  const q = t.map(editionQualifier)
-  return q.every((x) => x != null) ? q.join(' ') : ['unread', ...t.slice(-4)].join(' ')
+  if (t.some((x) => EDITION_DETECT.test(x))) return ''     // an editor only
+  const w = t.filter((x) => x !== ',' && x !== '(' && x !== ')')
+  const q = w.map(editionQualifier)
+  return q.every((x) => x != null) ? q.join(' ') : ['unread', ...w.map((x) => editionQualifier(x) ?? x)].join(' ')
 }
 function sameBook(searchedRaw, v) {
   if (String(searchedRaw || '').length > BOOK_MAX) return false
@@ -664,7 +799,8 @@ function sameBook(searchedRaw, v) {
   let authors = before.slice(0, before.length - title.length - 3).trim().split(' ')
   const years = paren.filter(isYear), verifiedYears = bookTokens(v.year).split(' ').filter(isYear)
   if (years.length !== 1 || verifiedYears.length !== 1 || years[0] !== verifiedYears[0]) return false
-  const searchedEditions = editionsIn(paren), edition = verifiedEdition(v.edition)
+  const sc = casedTokens(searchedRaw, s.split(' '))
+  const searchedEditions = editionsIn(paren, sc.slice(sc.length - 1 - paren.length, sc.length - 1)), edition = verifiedEdition(v.edition)
   if (searchedEditions.length && edition !== '' && searchedEditions.some((e) => e !== edition)) return false
   const volumes = []
   if (/^\d{1,4}$/.test(authors[0])) volumes.push(authors.shift())
@@ -793,18 +929,34 @@ const distinct = (list) => {
   for (const a of list) if (!seen.has(a.url)) seen.set(a.url, { url: a.url, unclear: a.unclear })
   return [...seen.values()]
 }
-const citedAddresses = (v, raw) => {
-  const text = renderCitation({ ...v, ...raw, subsequentHistory: '' }, '')
-  if (v.kind !== 'case' && v.kind !== 'other') return { list: distinct(maskAddresses(text).addrs), refusal: '' }
-  const sp = sourceSplit(text)
-  const inside = sp.addrs.filter((a) => a.inOwn)
+// A link on words that are not the source's own (cls 'other', and 'cite' where it may not be the
+// source's) is never the source's address (Codex review 7). When every address in the citation is
+// such a link the refusal is other_link (reported as other_authority, with its own sentence).
+const LINK_OK = new Set(['bare', 'address', 'generic', 'title'])
+const citedAddresses = (v, raw, searched = '') => {
+  const f = { ...v, ...raw }
+  const text = renderCitation({ ...f, subsequentHistory: '' }, '')
+  const ctx = linkContext(f, searched)
+  if (v.kind !== 'case' && v.kind !== 'other') {
+    const all = maskAddresses(text, ctx).addrs, ok = all.filter((a) => LINK_OK.has(a.cls))
+    return { list: distinct(ok), refusal: all.length && !ok.length ? 'other_link' : '' }
+  }
+  const sp = sourceSplit(text, ctx)
+  // a link on a citation is the source's own only before the source's date parenthetical
+  const own = (a) => LINK_OK.has(a.cls) || (a.cls === 'cite' && sp.anchored && a.end <= sp.dateStart)
+  const inside = sp.addrs.filter((a) => a.inOwn && own(a))
   if (inside.length || !sp.addrs.length) return { list: distinct(inside), refusal: '' }
   const uncertain = sp.addrs.find(a => a.unclear)
   if (uncertain && sourceSplit(sp.t.slice(0, uncertain.end)).addrs.some(a => a.inOwn && a.unclear)) {
     return { list: [{ url: uncertain.url, unclear: true }], refusal: '' }
   }
   if (sp.anchored) return { list: [], refusal: 'other_authority' }
-  return sp.second ? { list: [], refusal: 'source_part_unclear' } : { list: distinct(sp.addrs), refusal: '' }
+  // no date parenthetical: an address past the first part only when it is bare or a link on the
+  // source's own title, generic words or the address itself, and the citation shows no sign of a
+  // second authority
+  const usable = sp.addrs.filter((a) => LINK_OK.has(a.cls))
+  if (!usable.length) return { list: [], refusal: sp.secondPlain ? 'source_part_unclear' : 'other_link' }
+  return sp.second ? { list: [], refusal: 'source_part_unclear' } : { list: distinct(usable), refusal: '' }
 }
 // Code chooses the link, in this order, taking the first address webAddress accepts:
 //   1. textUrl, or url when textUrl is empty and the cite counts as opened: kind text;
@@ -823,7 +975,7 @@ function chooseLink(v, cand, opened, cited) {
   const str = (x) => (typeof x === 'string' ? x.trim() : '')
   const textUrl = str(v.textUrl), url = str(v.url), recordUrl = str(v.recordUrl)
   const doi = v.kind === 'case' ? '' : str(v.doi)
-  const { list: inCitation, refusal: notOwn } = citedAddresses(v, cited.raw)
+  const { list: inCitation, refusal: notOwn } = citedAddresses(v, cited.raw, str(cand.citation))
   const tries = []
   const refused = []
   if (opened) { if (textUrl) tries.push(['textUrl', 'text', textUrl]); else if (url) tries.push(['url', 'text', url]) }
@@ -849,6 +1001,10 @@ function chooseLink(v, cand, opened, cited) {
       refused.push({ field, why: 'an address after the source\'s own citation, where another authority begins', reason: kind })
       continue
     }
+    if (kind === 'other_link') {
+      refused.push({ field, why: 'a link on words that are not the source\'s own title, so another authority\'s link', reason: 'other_authority', text: NO_LINK.other_link })
+      continue
+    }
     if (kind === 'source_part_unclear') {
       refused.push({ field, why: 'an address in a citation that names another authority, where the source\'s own citation ends cannot be placed', reason: kind })
       continue
@@ -866,7 +1022,7 @@ function chooseLink(v, cand, opened, cited) {
     const reason = refused.length ? refused[0].reason : 'none_returned'
     return {
       link: { kind: 'none', url: '', host: '', recordUrl: '', recordHost: '', reason, refused: refused.map(({ field, why }) => ({ field, why })) },
-      line: `no link. ${NO_LINK[reason] || NO_LINK.not_web_address}`,
+      line: `no link. ${(refused.length && refused[0].text) || NO_LINK[reason] || NO_LINK.not_web_address}`,
     }
   }
   let record = null

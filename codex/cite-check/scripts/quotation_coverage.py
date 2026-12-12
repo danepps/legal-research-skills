@@ -61,7 +61,7 @@ def collect(prepared, checks, units, sources, verdicts):
             continue
         verdict = verdicts.get(unit["unit_id"], {})
         pin = str(unit.get("pincite") or "")
-        occ = dict(source=source["canonical_citation"], pin=pin, quoteHash=text_hash(quote),
+        occ = dict(unit=row["prepared_unit_id"], source=source["canonical_citation"], pin=pin, quoteHash=text_hash(quote),
                    **place_of(row if any(row.get(k) for k in ("footnote_number", "paragraph_number", "note_id")) else unit))
         if occ["footnote"] is None and not occ.get("location"):
             complete = False
@@ -81,7 +81,10 @@ def collect(prepared, checks, units, sources, verdicts):
                 judgment = "elsewhere"
         verified.append(dict(occ, judgment=judgment,
                              **({"foundAt": check["pinFoundAt"]} if judgment == "elsewhere" and check.get("pinFoundAt") else {})))
-        units_quotes[unit["unit_id"]].append(dict(occ, quote=quote, matched=matched and verdict.get("status") == "verified",
+        assessed = (source.get("status") == "retrieved" and verdict.get("status") in {"verified", "mismatch"}
+                    and (matched or check.get("status") == "not_found"))
+        units_quotes[unit["unit_id"]].append(dict(occ, quote=quote, assessed=assessed,
+                                                  matched=matched and verdict.get("status") == "verified",
                                                   judgment=judgment))
     return occurrences if complete else None, verified, units_quotes
 
@@ -99,7 +102,7 @@ def named_quote(line, candidates):
     rest = line
     for pattern in MARKS:
         rest = re.sub(pattern, record, rest)
-    if re.search(r'''[“”„«»"‘]|(?<!\w)'|'(?!\w)|(?<!\w)’''', rest):
+    if re.search(r'''[“”„«»"‘]|(?<!\w)'|'(?!\w)|(?<!\w)’|’(?!\w)''', rest):
         return None
     pool = candidates
     for span in spans:
@@ -107,7 +110,15 @@ def named_quote(line, candidates):
     if not spans and len(pool) > 1:
         line_words = words(rest).split()
         phrases = {" ".join(line_words[i:i+4]) for i in range(len(line_words)-3)}
-        pool = [r for r in pool if any(f" {p} " in f" {words(r['quote'])} " for p in phrases)]
+        mentioned = [r for r in pool if any(f" {p} " in f" {words(r['quote'])} " for p in phrases)]
+        if mentioned:
+            pool = mentioned
+    if not pool and len(spans) == 1 and spans[0]:
+        # A correction may quote the source's spelling instead of the draft's.
+        # Bind it only to a uniquely stated page, never to an unrelated number.
+        pages = re.findall(r"\b(?:page|pincite|pin|at|p\.)\s*(\d+)\b", rest, re.I)
+        on_page = [row for row in candidates if row["pin"] in pages]
+        return on_page[0] if len(on_page) == 1 else None
     if len(pool) == 1:
         if not spans and re.search(r"\b(?:pin(?:cite)?|page|p\.)", rest, re.I):
             numbers = set(re.findall(r"\d+", rest))

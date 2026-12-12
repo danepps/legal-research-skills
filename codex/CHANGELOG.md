@@ -1,5 +1,14 @@
 # Codex plugin changes
 
+## 1.7.13 — 2026-12-12
+
+Companion to Claude plugin 1.6.45, including its seventh review.
+
+- The Find a Cite delivery gate and memo receipt validator run on Python 3 alone. Find a Cite distinguishes a source’s own address, linked title and complete edition from another authority’s.
+- Cite Check requires positive evidence for each resolved finding. It records rendered supra references, unread references and individual quotation units, and checks draft probes together.
+- Memo finishing protects linked footnote references, anchor words and reporter identity. Credit checks the author, date and edition. Recount verifies each issued row against the ledger. The Word export preserves literal code whitespace.
+- Memo quotation review identifies the first authority, resolves unambiguous Id. references and compares complete filing and exhibit identifiers.
+
 ## 1.7.12 — 2026-12-12
 
 Companion rules for Claude plugin 1.6.45.

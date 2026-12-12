@@ -3,6 +3,7 @@
 
 from copy import deepcopy
 from datetime import date
+import os
 import json
 from pathlib import Path
 import subprocess
@@ -65,7 +66,7 @@ def main() -> int:
     assert any("non-future" in error for error in validate(future, True))
 
     with tempfile.TemporaryDirectory() as tmp:
-        work = Path(tmp)
+        work = Path(tmp).resolve()
         authority = packet["authorities"][0]
         (work/"packet.json").write_text(json.dumps(packet))
         evidence = {"A1": {"verified": {"kind": "other", "citationText": authority["citation"],
@@ -77,12 +78,14 @@ def main() -> int:
         old = json.loads((work/"legacy.json").read_text())["authorities"][0]
         assert old["url"] == old["record_url"] == "" and old["link"]["reason"] == "none_returned"
         (work/"link-evidence.json").write_text(json.dumps(evidence))
-        assert subprocess.run(command, capture_output=True).returncode == 0
+        assert subprocess.run(command, capture_output=True, env={**os.environ, "PATH": str(work/"no-node")}).returncode == 0
         delivered = json.loads((work/"final.json").read_text())["authorities"][0]
         assert (delivered["url"], delivered["record_url"]) == ("https://archive.example/text", "https://archive.example/record")
         evidence["A1"]["verified"]["citationText"] = "Another Tide (2005)"
         (work/"link-evidence.json").write_text(json.dumps(evidence))
-        assert "differs" in subprocess.run(command, capture_output=True, text=True).stderr
+        refused = subprocess.run(command, capture_output=True, text=True,
+                                 env={**os.environ, "PATH": str(work / "no-node")})
+        assert refused.returncode != 0 and "differs" in refused.stderr
     print("find-cite evidence-packet tests passed")
     return 0
 

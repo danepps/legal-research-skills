@@ -1,6 +1,6 @@
 """Offline review inputs through the same filter the packet validator invokes."""
-import json
-import subprocess
+from build_packet import build_packet
+from source_links import strip_addresses
 from pathlib import Path
 import unittest
 
@@ -15,9 +15,8 @@ def build(verified, citation, searched="", receipt=None, **additional):
         "verified": verified, "search": {"citation": searched, "url": ADDRESS} if searched else {}}}}
     if receipt is not None:
         data["evidence"]["A"]["quoteReceipt"] = receipt
-    proc = subprocess.run(["node", str(HERE/"build_packet.mjs")], input=json.dumps(data),
-                          capture_output=True, text=True, check=True)
-    return json.loads(proc.stdout)["authorities"][0]
+    return build_packet(data["packet"], data["evidence"])["authorities"][0]
+
 
 DASH_ROWS = (
     ("https://rules.example/bulletins/2020--17 now", "X now", "https://rules.example/bulletins/2020", "https://rules.example/bulletins/2020--17", True),
@@ -65,13 +64,47 @@ MARK_ROWS = (
     ("https://agency.example/a[1] here", "X here", "https://agency.example/a[1]"),
 )
 
+TERMINAL_CITATIONS = ('Alder v. Pine, 410 F.3d 10 (2005), https://court.example/alder.',
+ 'Alder v. Pine, 410 F.3d 10 (2005), <https://court.example/alder>',
+ 'Alder v. Pine, 410 F.3d 10 (2005), <https://court.example/alder>.',
+ 'Alder v. Pine, 410 F.3d 10 (2005), < https://court.example/alder >',
+ 'Alder v. Pine, 410 F.3d 10 (2005), https://court.example/alder,',
+ 'Alder v. Pine, 410 F.3d 10 (2005), https://court.example/alder;',
+ 'Alder v. Pine, 410 F.3d 10 (2005), https://court.example/alder:',
+ 'Alder v. Pine, 410 F.3d 10 (2005) (https://court.example/alder)',
+ 'Alder v. Pine, 410 F.3d 10 (2005) (https://court.example/alder).',
+ 'Alder v. Pine, 410 F.3d 10 (2005) (<https://court.example/alder>)',
+ 'Alder v. Pine, 410 F.3d 10 (2005), https://court.example/alder)',
+ 'Alder v. Pine, 410 F.3d 10 (2005), https://court.example/alder).',
+ 'Alder v. Pine, 410 F.3d 10 (2005), available at https://court.example/alder.',
+ 'Alder v. Pine, 410 F.3d 10 (2005), available at <https://court.example/alder>.',
+ 'Alder v. Pine, 410 F.3d 10 (2005), available at: https://court.example/alder',
+ 'Alder v. Pine, 410 F.3d 10 (2005), retrieved from https://court.example/alder.',
+ 'Alder v. Pine, 410 F.3d 10 (2005) (available at https://court.example/alder).',
+ 'Alder v. Pine, 410 F.3d 10 (2005) (available at https://court.example/alder.)',
+ 'Alder v. Pine, 410 F.3d 10 (2005), https://court.example/alder (last visited May 5, 2023)',
+ 'Alder v. Pine, 410 F.3d 10 (2005), https://court.example/alder (last visited May 5, 2023).',
+ 'Alder v. Pine, 410 F.3d 10 (2005), <https://court.example/alder> (last visited May 5, 2023).',
+ 'Alder v. Pine, 410 F.3d 10 (2005), https://court.example/alder. (last visited May 5, 2023)',
+ 'Alder v. Pine, 410 F.3d 10 (2005), [https://court.example/alder](https://court.example/alder).',
+ 'Alder v. Pine, 410 F.3d 10 (2005), [here](https://court.example/alder).',
+ 'Alder v. Pine, 410 F.3d 10 (2005), available at [link](https://court.example/alder)',
+ 'Alder v. Pine, 410 F.3d 10 (2005), https://court.example/alder. See also Harbor Act § 2.',
+ 'Alder v. Pine, 410 F.3d 10 (2005), https://court.example/alder; Harbor Act § 2, https://law.example/act',
+ '[Alder v. Pine](https://court.example/alder), 410 F.3d 10 (2005).',
+ '*[Alder v. Pine](https://court.example/alder)*, 410 F.3d 10 (2005)',
+ 'Alder v. Pine, [410 F.3d 10](https://court.example/alder) (2005)',
+ 'Alder v. Pine, https://court.example/alder.',
+ 'Alder v. Pine, <https://court.example/alder>.',
+ 'Alder v. Pine, available at https://court.example/alder;',
+ 'Alder v. Pine, [here](https://court.example/alder)')
+
+
 class Links(unittest.TestCase):
     def test_address_boundaries(self):
         # All shared 5.2t inputs, including both apostrophes and the note marker.
         samples = [(r[0], r[1]) for r in DASH_ROWS + MARK_ROWS]
-        js = "import {stripAddresses} from " + json.dumps((HERE/"source_links.mjs").as_uri()) + ";import fs from 'node:fs';console.log(JSON.stringify(JSON.parse(fs.readFileSync(0)).map(s=>stripAddresses(s,'X'))))"
-        p = subprocess.run(["node", "--input-type=module", "-e", js], input=json.dumps([r[0] for r in samples]), capture_output=True, text=True, check=True)
-        self.assertEqual(json.loads(p.stdout), [r[1] for r in samples])
+        self.assertEqual([strip_addresses(r[0],"X") for r in samples], [r[1] for r in samples])
 
     def test_search_identity(self):
         v = dict(kind="book", authors="Mira Alder", title="Tides and Time", year="2020", edition="2d ed.")
@@ -87,12 +120,29 @@ class Links(unittest.TestCase):
         cite = "Tide Code § 4(a)(1)(A), (B)"
         self.assertFalse(build(dict(kind="other", citationText=cite), cite, cite[:-2]+"b)")["url"])
 
+    def test_source_address_terminal_forms(self):
+        for citation in TERMINAL_CITATIONS:
+            with self.subTest(citation=citation):
+                authority = build(dict(kind="other", citationText=citation), citation, "Alder v. Pine")
+                self.assertEqual(authority["url"], "https://court.example/alder")
+
+    def test_other_authority_and_complete_editions(self):
+        citation = "Harbor Guidance, implementing [Mooring Act](https://law.example/act)"
+        found = build(dict(kind="other", citationText=citation), citation)
+        self.assertEqual((found["url"], found["link"]["reason"]), ("", "other_authority"))
+        v = dict(kind="book", authors="Lena Vale", title="Harbor Practice", year="2020", edition="2d ed.")
+        own = "Lena Vale, Harbor Practice (2d ed. 2020)"
+        for tail, allowed in (("Anniversary 2d ed.", False), ("Mira Reed ed.,", True), ("Second Edition", True),
+                              ("2d ed. Student", False), ("First American ed.,", False)):
+            with self.subTest(tail=tail):
+                self.assertEqual(bool(build(v, own, own.replace("2d ed.", tail))["url"]), allowed)
+
     def test_receipt_never_supplies_a_range(self):
         v = dict(kind="case", caseName="Alder v. Quay", reporterCite="411 F.3d 40", courtYear="2005")
         receipt = dict(quote="The tide turns", match_excerpt="The tide turns", status="verbatim", page=42, page_end=98)
         r = build(v, "Alder v. Quay, 411 F.3d 40 (2005)", receipt=receipt, support=dict(mode="quote", text=receipt["quote"]))
         self.assertEqual(r["pinpoint"], "42")
-        with self.assertRaises(subprocess.CalledProcessError):
+        with self.assertRaises(ValueError):
             build(v, "Alder v. Quay, 411 F.3d 40 (2005)", receipt=receipt, support=dict(mode="quote", text="A different claim"))
 
     def test_citation_and_prose(self):

@@ -9,6 +9,8 @@ are retained together. An incomplete/narrower rerun cannot silently resolve issu
 from __future__ import annotations
 
 import argparse
+from md_render import render_inline
+from supra import read_supras
 import findings_comparison as comparison
 from quotation_coverage import collect, named_quote, place_of, text_hash
 import hashlib
@@ -30,7 +32,7 @@ def without_note_number(value):
 def key_of(item):
     # Recompute; trusting a stale caller-supplied key would hide content changes.
     kind = item.get("kind", "")
-    if kind in {"metadata", "metadata-confirm", "supra"}:
+    if kind in {"metadata", "metadata-confirm", "supra", "case-metadata"}:
         return comparison.key_of({k: v for k, v in item.items() if k != "key"})
     if kind == "support":
         fields = [item.get("category"), item.get("resolved_source_label", item.get("source")), item.get("claim"), item.get("verdict")]
@@ -69,7 +71,7 @@ def support_coverage(run, verdicts):
         support = verdict.get('support') or {}
         candidates = sorted({text for values in claim_bases(row).values() for text in values if text})
         coverage.append({
-            'source': row.get('resolved_source_label'), 'signal': row.get('signal', ''),
+            'unit_id': row['unit_id'], 'source': row.get('resolved_source_label'), 'signal': row.get('signal', ''),
             'claims': candidates, 'checked_claim': support.get('claim'),
             'read': not row.get('unread_reason') and verdict.get('support_read') is True
                     and support.get('verdict') in {'supported', 'supported_qualified', 'overstated', 'not_supported', 'contradicted'},
@@ -99,7 +101,8 @@ def snapshot(run):
     prepared_path = run / "prepared-units.jsonl"
     prepared = read_rows(prepared_path) if prepared_path.exists() else None
     verdicts = read_rows(run / "verdicts.jsonl")
-    occurrences, verified, by_unit = collect(prepared, checks, units, sources, {v["unit_id"]: v for v in verdicts})
+    verdicts_by_unit = {v["unit_id"]: v for v in verdicts}
+    occurrences, verified, by_unit = collect(prepared, checks, units, sources, verdicts_by_unit)
     # Retain every locating quote even in old ledgers that cannot prove which
     # occurrence an adverse unit verdict describes. These words supply no coverage.
     locating = {}
@@ -108,24 +111,61 @@ def snapshot(run):
         if uid in units and check.get("source_id") in {None, units[uid]["source_id"]} and check.get("quote"):
             locating.setdefault(uid, set()).add(check["quote"])
     extraction = run / "extraction.json"
-    notes = {n.get("number"): n.get("text") for n in json.loads(extraction.read_text()).get("footnotes", [])} if extraction.exists() else {}
+    extracted = json.loads(extraction.read_text()) if extraction.exists() else {}
+    notes = {n.get("number"): n.get("text") for n in extracted.get("footnotes", [])}
+    refs = extracted.get("supra_refs")
+    selected = manifest.get("selected_footnotes")
+    given = isinstance(refs, list)
+    refs = [r for r in refs or [] if not selected or r["footnote"] in selected]
+    unread = sum(r["status"] == "unread" for r in refs)
     whole = (manifest["scope"] in {"standard", "deep"} and not manifest.get("selected_footnotes")
              and manifest.get("completion_target", manifest.get("status")) in {"complete", "complete_with_limits"})
     coverage = {"partial": not whole, "footnotes": manifest.get("selected_footnotes"),
                 "metadata": {"verified": verified, "occurrences": occurrences},
-                "quote": {"all": whole and occurrences is not None and all(q["matched"] for qs in by_unit.values() for q in qs),
+                "quote": {"all": whole and occurrences is not None and all(q["assessed"] for qs in by_unit.values() for q in qs),
                           "checked": [q for qs in by_unit.values() for q in qs if q["matched"]]},
-                "identity": [], "supra": {"all": False}, "form": {"all": False}}
+                "identity": [], "existence": {"checked": []}, "secondary": {"checked": []},
+                "case-metadata": {"all": False, "checked": []},
+                "supra": {"all": whole and given and not unread, "unread": unread,
+                          "checked": [{"footnote": r["footnote"], "name": r["name"]} for r in refs if r["status"] == "right"]}, "form": {"all": False}}
     history_cases = []
     items = []
+    coverage["metadata"]["checked"] = []
     coverage["metadata"]["compared"] = []
+    screens_path = run / "case-identity-checks.jsonl"
+    screens = {r["unit_id"]: r for r in read_rows(screens_path)} if screens_path.exists() else {}
+    compared_cases = set()
+
     for verdict in verdicts:
         unit = units[verdict["unit_id"]]
+        reported_dimensions = set()
+        screen = screens.get(unit["unit_id"], {})
+        if screen.get("lookup_state") == "matched" and screen.get("source_id") == unit["source_id"]:
+            checked = {"cite": screen.get("lookup_citation")}
+            for dim, field in (("caption", "name"), ("year", "year")):
+                reading = screen.get("identity_comparison", {}).get(dim, {})
+                value = reading.get("draft")
+                if value and reading.get("result") in {"match", "mismatch"}:
+                    checked[field] = value
+                    resolution = (verdict.get("identity_resolutions") or {}).get(dim, {})
+                    if resolution.get("disposition") == "finding":
+                        reported_dimensions.add(resolution.get("category"))
+                        items.append(dict(unit_id=unit["unit_id"], find=verdict.get("draft_find_string"),
+                                          identity_resolutions=verdict.get("identity_resolutions"),
+                                          kind="case-metadata", cite=checked["cite"], field=field, draft=value,
+                                          label=resolution.get("reason"), **place_of(unit)))
+            if len(checked) > 1:
+                coverage["case-metadata"]["checked"].append(checked)
+                compared_cases.add(unit["unit_id"])
         if verdict.get("identity_confirmed") is True and verdict["status"] == "verified":
             source = sources[unit["source_id"]]["canonical_citation"]
             coverage["identity"].append(dict(source=source, **place_of(unit)))
+            kind = "existence" if unit.get("source_type") == "case" else "secondary"
+            coverage[kind]["checked"].append(source)
             record = verdict.get("metadata_record") or {}
             if record.get("opened") is True and record.get("exact_work_checked") is True and isinstance(record.get("compared_fields"), list):
+                if record["compared_fields"]:
+                    coverage["metadata"]["checked"].append(source)
                 coverage["metadata"]["compared"].append({"source": source, "fields": record["compared_fields"]})
         if verdict["status"] not in {"mismatch", "partial", "unverified"} and verdict.get("category") != "support_qualified":
             continue
@@ -140,19 +180,24 @@ def snapshot(run):
                           "paragraph_number": unit.get("paragraph_number")})
             continue
         category = verdict["category"]
+        if category in reported_dimensions:
+            continue
         loc = place_of(unit)
         common = dict(source=source, cite=source, sourceKey=source, verdict=category, problem=category,
                       find=verdict.get("draft_find_string"), label=verdict["suggested_action"],
                       unit_id=unit["unit_id"], note_id=unit.get("note_id"), paragraph_number=unit.get("paragraph_number"), **loc)
+        if category in {"unverified_identity", "not_found_in_sources_checked"} and unit.get("source_type"):
+            common["identityKind"] = "existence" if unit["source_type"] == "case" else "secondary"
         if "identity_resolutions" in verdict:
             common["identity_resolutions"] = verdict["identity_resolutions"]
         group = by_unit.get(unit["unit_id"], [])
         if category == "broken_cross_reference":
-            match = re.search(r"([^,;]+),\s*supra\s+note\s+(\d+)\b", unit.get("draft_citation_text") or common["find"] or "", re.I)
-            if match:
-                target = notes.get(int(match[2])) or ""
-                target = re.sub(r"\b(notes?|nn?\.)\s*\d+(?:\s*(?:[–—,&-]|and)\s*\d+)*", r"\1 #", target, flags=re.I)
-                items.append(dict(common, kind="supra", claims=match[1].strip(), supraNote=int(match[2]), targetHash=text_hash(target)))
+            refs_here = [r for r in read_supras(render_inline(unit.get("draft_citation_text") or common["find"] or "")) if r["read"] == "read"]
+            if len(refs_here) == 1:
+                ref = refs_here[0]
+                number = ref["notes"][0]
+                target = re.sub(r"\b(notes?|nn?\.)\s*\d+(?:\s*(?:[–—,&-]|and)\s*\d+)*", r"\1 #", render_inline(notes.get(number) or ""), flags=re.I)
+                items.append(dict(common, kind="supra", claims=ref["name"], supraNote=number, targetHash=text_hash(target)))
                 continue
         if category in {"form", "form_error"}:
             location = verdict.get("location") or loc.get("location")
@@ -191,6 +236,14 @@ def snapshot(run):
             items.append(dict(common, kind="quote", quote="\n".join(quotes), quotes=quotes))
         else:
             items.append(dict(common, kind="citation"))
+    coverage["case-metadata"]["all"] = whole and all(u["unit_id"] in compared_cases for u in units.values() if u.get("source_type") == "case")
+    for item in items:
+        if item["kind"] == "quote":
+            unit = units[item["unit_id"]]
+            item["ledgerKey"] = unit.get("lookup_citation") or sources[unit["source_id"]]["canonical_citation"]
+            verdict = verdicts_by_unit[unit["unit_id"]]
+            if not comparison.is_pin_complaint(item) and verdict.get("sourceText") and (len(item.get("quotes", [])) == 1 or item.get("quoteHash")):
+                item["sourceText"] = verdict["sourceText"]
     reviews = run / "case-review.jsonl"
     if reviews.exists():
         for row in read_rows(reviews):
@@ -206,11 +259,16 @@ def snapshot(run):
     coverage["reported_kinds"] = sorted({item["kind"] for item in items})
     for item in items:
         item["key"] = key_of(item)
+    support = {}
+    if manifest.get("support_pass", {}).get("enabled") is True:
+        rows = support_coverage(run, verdicts)
+        read = [{"source": sources[units[row["unit_id"]]["source_id"]]["canonical_citation"],
+                 "claim": row["checked_claim"]} for row in rows if row["read"]]
+        support = {"support_pass": manifest["support_pass"], "support_coverage": rows,
+                   "support": {"ran": True, "complete": whole and all(r["read"] for r in rows), "read": read}}
     return {"schema_version": 2, "coverage": coverage, "history": {"cases": history_cases}, "snapshotSha256": manifest["draft_sha256"],
             "date": manifest.get("created_at"), "scope": manifest["scope"],
-            **({"support_pass": manifest["support_pass"],
-                "support_coverage": support_coverage(run, verdicts)}
-               if manifest.get("support_pass", {}).get("enabled") is True else {}),
+            **support,
             "coverage_complete": manifest.get("completion_target", manifest.get("status")) == "complete"
                 and manifest["scope"] in {"standard", "deep"},
             "items": items}
@@ -253,18 +311,27 @@ def diff(previous, current, draft=None):
     cov = current.get("coverage") or {}
     def rechecked(item, moves):
         kind = item["kind"]
-        if kind == "support":
+        if kind == "support" and "support_coverage" in current:
+            if "support" in current:
+                source = norm(item.get("source") or item.get("resolved_source_label"))
+                read = current["support"].get("read") or []
+                return (any(norm(r.get("source")) == source and norm(r.get("claim")) == norm(item.get("claim")) for r in read)
+                        and support_rechecked(dict(item, occurrences=before[item["key"]]), current))
             return (previous.get("coverage_complete") is True and current.get("coverage_complete") is True
                     and support_rechecked(dict(item, occurrences=before[item["key"]]), current))
-        if kind == "supra" and not item.get("targetHash"):
-            return False
         if kind == "metadata" and comparison.meta_pass(item) == "existence":
-            return any(row.get("source") == item.get("sourceKey") and item.get("field") in row.get("fields", [])
+            if "compared" not in cov.get("metadata", {}):
+                return None
+            return item.get("sourceKey") in cov["metadata"].get("checked", []) and any(row.get("source") == item.get("sourceKey") and (not item.get("field") or item["field"] in row.get("fields", []))
                        for row in cov.get("metadata", {}).get("compared", []))
         if kind == "quote" and not comparison.is_pin_complaint(item):
             occurrences = cov.get("metadata", {}).get("occurrences")
-            if not isinstance(occurrences, list) or not comparison.place(item):
-                return False
+            checked = cov.get("quote", {}).get("checked", [])
+            if any(isinstance(row, dict) and row.get("quote") for row in checked):
+                return None  # Current receipts explicitly identify the checked words and source.
+            if not isinstance(occurrences, list) or not comparison.place(item) or not any(
+                    row.get("quoteHash") for row in checked if isinstance(row, dict)):
+                return None
             quote_hash = item.get("quoteHash") or text_hash(item.get("quote", ""))
             def same_occurrence(row):
                 return (isinstance(row, dict) and quote_hash and row.get("quoteHash") == quote_hash
@@ -273,11 +340,15 @@ def diff(previous, current, draft=None):
             occurrences_here = sum(bool(same_occurrence(row)) for row in occurrences)
             checked_here = sum(1 for row in cov.get("quote", {}).get("checked", [])
                                if same_occurrence(row) and (not row.get("pin") or row.get("judgment") == "confirmed"))
-            return occurrences_here > 0 and checked_here == occurrences_here
+            if occurrences_here:
+                return checked_here == occurrences_here
+            return None if item.get("sourceText") else False
         if kind == "citation":
             if item.get("verdict") in {"unverified_identity", "not_found_in_sources_checked"}:
-                return any(c["source"] == item.get("source") and comparison.place(c) == comparison.place(item)
-                           for c in cov.get("identity", []))
+                # Older native exports used the generic finding kind for both identity checks.
+                kinds = [item["identityKind"]] if item.get("identityKind") else ["existence", "secondary"]
+                source = norm(item.get("source"))
+                return bool(source) and any(norm(checked) == source for k in kinds for checked in cov.get(k, {}).get("checked", []))
             return False
         return None
     changes = comparison.diff(before, after, previous, current, confirm, draft=draft, unit_rechecked=rechecked)

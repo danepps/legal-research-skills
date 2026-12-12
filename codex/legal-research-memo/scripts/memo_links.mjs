@@ -8,14 +8,15 @@ const read = file => fs.readFileSync(file, 'utf8')
 const header = '**Links to sources.**'
 const marker = 'Recount-text-after-the-block-7f3a2c'
 
-function preserveLinks(before, after, scan) {
-  const previous = scan(before)
-  let next = 0
-  for (const link of scan(after)) {
-    const old = previous[next]
-    if (old && old.addr === link.addr && old.words === link.words) next++
+function validateRows(block, rowOk) {
+  let kind
+  for (const line of block.split('\n')) {
+    if (!line.startsWith('- ')) {
+      kind = line.endsWith(' Not linked:') ? 'not-linked'
+        : line.endsWith('vouches for it:') || line.endsWith('vouches for them:') ? 'after'
+        : line.endsWith('for a different source:') || line.endsWith('as linking any authority:') ? 'on' : null
+    } else if (!kind || !rowOk(kind, line)) throw Error(`link-check row does not belong to this run: ${line}`)
   }
-  if (next !== previous.length) throw Error('finishing edit changes or hides a rendered link')
 }
 
 function main([action, run, input, option, ...extra]) {
@@ -36,7 +37,7 @@ function main([action, run, input, option, ...extra]) {
     if (candidate.includes(marker) || candidate.includes(header)) throw Error('candidate already contains a link check or its reserved marker')
     original = digest(candidate)
     result = checkMemo(candidate, sources, runKey + original, '', true)
-    preserveLinks(saved, candidate, result.renderedLinks)
+    result.preserveLinks(saved, candidate)
     memo = result.memo
     originalRemovals = result.removed.length
   } else {
@@ -48,15 +49,17 @@ function main([action, run, input, option, ...extra]) {
     const file = path.join(dir, refs[0][1] + '.json')
     if (!fs.existsSync(file)) throw Error('no receipt for this memo in this run')
     const receipt = JSON.parse(read(file))
-    if (receipt.runKey !== runKey || receipt.block !== block) throw Error('source ledger or issued link-check block differs')
+    if (receipt.runKey !== runKey) throw Error('source ledger or issued link-check block differs')
+    if (action === 'recount') validateRows(block, checkMemo('', sources, runKey).blockRowOk)
+    if (receipt.block !== block) throw Error('issued link-check block differs')
     if (!option) {
       if (receipt.memoHash !== digest(saved)) throw Error('memo changed since its link check; recount with --edited')
       if (action === 'recount') process.stdout.write(saved)
       return
     }
     if (saved.includes(marker)) throw Error('memo contains the reserved recount marker')
-    const before = saved.slice(0, heads[0].index).trimEnd()
-    const tail = saved.slice(end).replace(/^(?:[ \t]*\n)+/, '').trimEnd()
+    const before = saved.slice(0, heads[0].index).replace(/\n+$/, '')
+    const tail = saved.slice(end).replace(/^(?:[ \t]*\n)+/, '').replace(/\n+$/, '')
     original = receipt.original
     originalRemovals = receipt.originalRemovals
     const note = 'These counts were made again after the memo was edited.' + (originalRemovals ? ' The initial link check removed '+originalRemovals+' address(es).' : '')
@@ -66,7 +69,7 @@ function main([action, run, input, option, ...extra]) {
       const at = memo.indexOf(marker)
       const stop = memo.lastIndexOf('\n'+header)
       if (at < 0 || stop < at) throw Error('could not locate the recounted sections')
-      memo = [memo.slice(0,at).trimEnd(), result.block, memo.slice(at+marker.length,stop).replace(/^(?:[ \t]*\n)+/,'').trimEnd()]
+      memo = [memo.slice(0,at).replace(/\n+$/, ''), result.block, memo.slice(at+marker.length,stop).replace(/^(?:[ \t]*\n)+/,'').replace(/\n+$/, '')]
         .filter(Boolean).join('\n\n') + '\n'
     }
   }

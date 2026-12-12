@@ -60,7 +60,7 @@ class DiffTests(unittest.TestCase):
         unknown = dict(kind="metadata", label="Check title in catalogue")
         partial = comparison.Moves(cur_meta={"coverage": {"partial": True}})
         self.assertFalse(comparison.may_cross(unknown, dict(unknown, footnote=8), partial))
-        self.assertTrue(comparison.may_cross(unknown, dict(unknown, sourceKey="Alder on Sound", footnote=8), partial))
+        self.assertFalse(comparison.may_cross(unknown, dict(unknown, sourceKey="Alder on Sound", footnote=8), partial))
         legacy_pin = dict(unknown, label="The pincite exceeds the final page")
         self.assertFalse(comparison.may_cross(legacy_pin, dict(legacy_pin, sourceKey="Alder on Sound", footnote=8), partial))
         prior = {"kind": "form", "find": "The quiet harbor", "problem": "spacing", "location": "n.8"}
@@ -94,6 +94,56 @@ class DiffTests(unittest.TestCase):
         self.assertEqual(len(f.diff({"items": [finding]}, new)["not_rechecked"]), 1)
         new["coverage"]["quote"]["checked"].append(checked)
         self.assertEqual(len(f.diff({"items": [finding]}, new)["resolved"]), 1)
+
+    def test_rendered_supra_coverage_and_unread_suffixes(self):
+        from md_render import render_inline
+        from supra import read_supras, supra_names_target
+        text = "[Vale](https://example.org/a_(b_(c))), *SUPRA* n.&nbsp;2"
+        ref, = read_supras(render_inline(text))
+        self.assertEqual((ref["read"], ref["name"], ref["notes"]), ("read", "Vale", [2]))
+        for tail in ("note 2a", "note 2.1", "note 2 through 4", "notes 2 and [4]"):
+            self.assertEqual(read_supras("Vale, supra " + tail)[0]["read"], "unread")
+        self.assertEqual(read_supras("Vale, Tide Law"), [])
+        for target in ("The Legacy of Park, 3 J. 7", "Legacies of Park, 3 J. 7", "Mara Vale, Parking Law", "Mara Parker, Tides"):
+            self.assertFalse(supra_names_target("Park", target))
+        target = "Lena Vale, Tide Law [hereinafter Coastal Tides]"
+        self.assertTrue(supra_names_target("Coastal Tides", target))
+        self.assertFalse(supra_names_target("Coastal Fraud", target))
+
+    def test_exported_quote_passage_and_reporter_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp).resolve()
+            unit = {"unit_id": "U", "source_id": "S", "lookup_citation": "411 F.3d 40", "footnote_number": 4}
+            source = {"source_id": "S", "canonical_citation": "https://archive.example/judgment"}
+            (run / "run-manifest.json").write_text(json.dumps({"scope": "standard", "status": "complete", "draft_sha256": "a"}))
+            for name, row in (("citation-units", unit), ("source-ledger", source),
+                              ("quote-checks", {"unit_id": "U", "quote": "The harbor should close"})):
+                (run / (name + ".jsonl")).write_text(json.dumps(row))
+            passage = "The harbor must close when the tide reaches the gate."
+            verdict = {"unit_id": "U", "status": "mismatch", "category": "quote_mismatch",
+                       "suggested_action": "Correct the quotation", "sourceText": passage}
+            (run / "verdicts.jsonl").write_text(json.dumps(verdict))
+            old = f.snapshot(run)
+            finding, = old["items"]
+            self.assertEqual((finding["sourceText"], finding["ledgerKey"]), (passage, "411 F.3d 40"))
+            current = {"items": [], "coverage": {"partial": False, "quote": {"all": True, "checked": [
+                {"quote": "must close when the tide reaches the gate", "source": source["canonical_citation"]}]}}}
+            self.assertEqual(len(f.diff(old, current)["resolved"]), 1)
+            current["coverage"]["quote"]["checked"].clear()
+            self.assertEqual(len(f.diff(old, current)["not_rechecked"]), 1)
+            verdict["category"] = "pincite_off"
+            (run / "verdicts.jsonl").write_text(json.dumps(verdict))
+            self.assertNotIn("sourceText", f.snapshot(run)["items"][0])
+
+    def test_form_requires_visible_evidence_and_complete_reader(self):
+        form = {"kind": "form", "find": "Hidden Location", "problem": "typeface"}
+        old = {"items": [form]}
+        new = {"items": [], "coverage": {"partial": False, "form": {"all": True}}}
+        def resolves(draft):
+            return bool(f.diff(old, new, draft)["resolved"])
+        self.assertFalse(resolves(None))
+        self.assertFalse(resolves({"texts": ["Visible words", "Hidden Location"]}))
+        self.assertTrue(resolves({"texts": ["Hidden Location"]}))
 
     def test_native_metadata_confirmation_and_pin_span(self):
         from verify_quotes import artifact_rows
@@ -163,7 +213,7 @@ class DiffTests(unittest.TestCase):
             prev, cur = root / "before.json", root / "after.json"
             prev.write_text(json.dumps({"items": rows, "snapshotSha256": "0"*64}))
             cur.write_text(json.dumps({"items": [], "snapshotSha256": hashlib.sha256(draft.read_bytes()).hexdigest()}))
-            args = [sys.executable, f.__file__, str(prev), str(cur), "--draft", str(draft)]
+            args = [sys.executable, f.__file__, str(prev), str(cur), "--draft="+str(draft)]
             changes = json.loads(subprocess.check_output(args + ["--json"]))
             self.assertTrue(changes["drop_check"]["ran"])
             self.assertEqual(changes["not_rechecked"][0]["kind"], "form")

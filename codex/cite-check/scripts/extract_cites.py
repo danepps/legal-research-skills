@@ -15,6 +15,8 @@ import sys
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
+import md_render
+from supra import read_supras, supra_names_target
 from symbol_spacing import collect_symbol_spacing, skipped_symbol_spacing, TEXT_LIMITATION
 
 
@@ -47,9 +49,6 @@ REPORTER = (
     r"N\.Y\.\s?(?:2d|3d)?|Cal\.\s?(?:2d|3d|4th|5th)?|Mass\.|Va\.|Tex\.|WL"
 )
 CASE_CITE = re.compile(rf"\b\d{{1,4}}\s+(?:{REPORTER})\s+(?:\([^)]*\)\s+)?\d{{1,10}}\b")
-SUPRA = re.compile(r"supra\s+notes?\s+(\d+(?:\s*[-–]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-–]\s*\d+)?)*)", re.IGNORECASE)
-SUPRA_WITH_NAME = re.compile(r"([A-Z][A-Za-z'’.-]+)(?:\s+(?:&|and)\s+[A-Z][A-Za-z'’.-]+)?\s*,?\s+$")
-SIGNAL_WORDS = {"see", "cf", "but", "compare", "accord", "also", "contra", "and"}
 LEADING_ID = re.compile(r"^\s*(?:(?:but\s+)?(?:see(?:\s+also)?|cf\.|accord|contra)\s*[,;]?\s*)?(?:e\.g\.,?\s*)?(?:id\.|ibid\.)", re.IGNORECASE)
 DELETED_TAGS = {W + "del", W + "moveFrom"}
 
@@ -83,21 +82,10 @@ def normalize(text: str) -> str:
 
 def cross_reference_metadata(text: str) -> dict[str, object]:
     """Return candidate structure only; do not pretend to parse Bluebook syntax."""
-    supra = []
-    for match in SUPRA.finditer(text):
-        named = SUPRA_WITH_NAME.search(text[:match.start()])
-        hint = named.group(1) if named and named.group(1).lower().rstrip(".") not in SIGNAL_WORDS else None
-        targets = match.group(1) if re.match(r"supra\s+notes\b", match.group(0), re.IGNORECASE) else re.match(r"\d+", match.group(1)).group(0)
-        for part in targets.split(","):
-            bounds = re.split(r"\s*[-–]\s*", part.strip())
-            low, high = int(bounds[0]), int(bounds[-1])
-            # Reject implausible expansions rather than allocating an unbounded range.
-            numbers = range(low, high + 1) if low <= high <= low + 1000 else [low]
-            for number in numbers:
-                supra.append({"note": number, "name_hint": hint})
+    refs = read_supras(text)
     return {
         "leading_id": bool(LEADING_ID.search(text)),
-        "supra": supra,
+        "supra": [{"note": n, "name_hint": r["name"] or None} for r in refs for n in r["notes"]],
         "case_cites": sorted(set(match.group(0) for match in CASE_CITE.finditer(text))),
     }
 
@@ -365,11 +353,9 @@ def parse_markdown_or_text(path: Path) -> dict[str, object]:
                 "xml_id": match.group(1),
                 "text": match.group(2).strip(),
             }
-            current.update(cross_reference_metadata(str(current["text"])))
             footnotes.append(current)
         elif current is not None and (line.startswith("    ") or line.startswith("\t")):
             current["text"] = normalize(str(current["text"]) + " " + line.strip())
-            current.update(cross_reference_metadata(str(current["text"])))
         else:
             current = None
             body_lines.append(line)
@@ -441,21 +427,24 @@ def extract_document(path: Path, min_quote_words: int = 8, include_deleted: bool
 
     notes_by_number = {item["number"]: item for item in parsed["footnotes"] if isinstance(item["number"], int)}
     supra_problem_candidates = []
+    render = md_render.render_inline if input_format in {"md", "markdown"} else str
+    supra_refs = []
     for footnote in parsed["footnotes"]:
-        for redirect in footnote.get("supra", []):
-            target = notes_by_number.get(int(redirect["note"]))
-            name_hint = redirect.get("name_hint")
-            if target is None or (
-                name_hint and name_hint.lower() not in str(target.get("text", "")).lower()
-            ):
-                supra_problem_candidates.append(
-                    {
-                        "footnote_number": footnote["number"],
-                        "target_note": redirect["note"],
-                        "name_hint": name_hint,
-                        "reason": "missing_target" if target is None else "name_not_found_in_target",
-                    }
-                )
+        shown = render(footnote["text"])
+        footnote.update(cross_reference_metadata(shown))
+        for ref in read_supras(shown):
+            entry = {"footnote": note_key(footnote), "name": ref["name"], "notes": ref["notes"], "status": ref["read"]}
+            if ref["read"] == "unread":
+                entry["context"] = ref["context"]
+            if ref["notes"]:
+                targets = [notes_by_number.get(n) for n in ref["notes"]]
+                right = any(t and supra_names_target(ref["name"], render(t["text"])) for t in targets)
+                if ref["name"]:
+                    entry["status"] = "right" if right else "broken"
+                if not any(targets) or entry["status"] == "broken":
+                    supra_problem_candidates.append({"footnote_number": footnote["number"], "target_note": ref["notes"][0],
+                        "name_hint": ref["name"] or None, "reason": "name_not_found_in_target" if any(targets) else "missing_target"})
+            supra_refs.append(entry)
     unique_case_cites = sorted(
         {cite for footnote in parsed["footnotes"] for cite in footnote.get("case_cites", [])}
     )
@@ -486,6 +475,7 @@ def extract_document(path: Path, min_quote_words: int = 8, include_deleted: bool
         "footnote_quotes": footnote_quotes,
         "unique_case_cites": unique_case_cites,
         "supra_problem_candidates": supra_problem_candidates,
+        "supra_refs": supra_refs,
     }
 
 

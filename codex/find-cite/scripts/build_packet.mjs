@@ -1,5 +1,5 @@
 // Bind every delivered link to the search/verification records for its authority.
-// The Python evidence gate calls this offline filter before validating and publishing.
+// Compatibility entry point for callers of the 1.7.12 stdin filter. The app uses build_packet.py.
 import fs from 'node:fs'
 import { chooseLink, firstPageOf, checkQuote, citationString, renderCitation, missingFields,
   CITATION_FIELDS, ownCitation, scrub, oneLine } from './source_links.mjs'

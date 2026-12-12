@@ -85,7 +85,9 @@ Drop a candidate that fails support verification. If the best available authorit
 
 Before answering, create a small JSON evidence packet following [references/evidence-packet.md](references/evidence-packet.md). Keep it under `<project>/.codex-memo/runs/<run-id>/` or an allowed temporary directory. Publish only the requested answer unless the user asks for the packet. The validator checks recorded evidence fields; the lead must still open the source and assess its meaning, provenance, and pagination.
 
-Save the checking and search records in link-evidence.json beside the proposed packet. Run the offline evidence gate with Python and Node.js. Use its delivery file for the answer.
+Save the checking and search records in link-evidence.json beside the proposed packet. Run the offline evidence gate with Python 3. Use its newly written delivery file for the answer.
+
+A terminal address can follow “available at,” “retrieved from” or “at,” including inside angle brackets. Sentence punctuation and unmatched closing parentheses end the address. A citation link may identify the work by its address, a generic label, its case name or reporter cite, or its article or book title. For another kind of work, look for its opening name or a complete citation part also present in the search record. A link on a different authority gives `other_authority` when it is the only address. Compare the whole edition phrase, including qualifiers before an ordinal. An unread edition requires the same normalized words. Recognize an editor only by capitalized personal-name words followed by “ed.” or “eds.” and a comma. Edition descriptors and ordinals cannot be editor names.
 
 ```bash
 python3 <skill-dir>/scripts/validate_packet.py <packet.json> --evidence <link-evidence.json> --output <delivery.json> --require-ready

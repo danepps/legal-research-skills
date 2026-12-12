@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
+from build_packet import build_packet
 import sys
 from datetime import date
 from pathlib import Path
@@ -257,13 +257,8 @@ def main() -> int:
         records = json.loads(evidence.read_text(encoding="utf-8")) if args.evidence or evidence.exists() else {}
         if not isinstance(records, dict):
             raise ValueError("link evidence must be an object keyed by authority ID")
-        payload = {"packet": packet, "evidence": records}
-        result = subprocess.run(["node", str(Path(__file__).with_name("build_packet.mjs"))], input=json.dumps(payload),
-                                text=True, capture_output=True)
-        if result.returncode:
-            raise ValueError(result.stderr.strip() or "packet address selection failed")
-        packet = json.loads(result.stdout)
-    except (ValueError, OSError) as exc:
+        packet = build_packet(packet, records)
+    except (ValueError, OSError, TypeError, KeyError, AttributeError) as exc:
         print(f"INVALID\n- {exc}", file=sys.stderr)
         return 1
 

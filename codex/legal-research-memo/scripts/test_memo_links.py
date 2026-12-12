@@ -63,7 +63,7 @@ class MemoLinks(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.run = Path(self.tmp.name)
+        self.run = Path(self.tmp.name).resolve()
         self.memo = self.run / "memo.md"
         (self.run / "manifest.json").write_text(json.dumps({"run_id": "harbor"}))
         self.ledger = self.run / "source-ledger.jsonl"
@@ -126,6 +126,54 @@ class MemoLinks(unittest.TestCase):
         self.assertEqual(self.counts(final)["sourcesLinked"], 0)
         self.assertEqual(self.counts(final)["linksRemoved"], 1)
 
+    def test_linked_notes_follow_sentences_and_code_markers_are_literal(self):
+        before = self.run / "before.md"
+        body = "Small boats use the inlet.[^a] Judges read the statute.[^b]"
+        notes = f"\n\n[^a]: [Alder v. Quay]({URL}).\n[^b]: [The record]({URL}).\n"
+        before.write_text(body + notes)
+        cases = ((body.replace("[^a]", ""), False), (body + "[^a]", False),
+                 ("Small boats use the inlet.[^b] Judges read the statute.[^a]", False),
+                 ("Judges read the statute.[^b] Small boats use the inlet.[^a]", True),
+                 (body + "\n\n> `[^a]`\n\n- `[^b]`", True))
+        for candidate, allowed in cases:
+            with self.subTest(candidate=candidate):
+                self.memo.write_text(candidate + notes)
+                changed = self.cli("finish", before, self.memo)
+                self.assertEqual(changed.returncode == 0, allowed, changed.stderr)
+
+    def test_pin_edit_keeps_reporter_identity(self):
+        before = self.run / "before.md"
+        text = f"Alder v. Quay, [411 F.3d 40, 52]({URL}) (2005)."
+        before.write_text(text)
+        for change, allowed in (("411 F.3d 40, 55", True), ("411 F.3d 41, 52", False),
+                                ("412 F.3d 40, 52", False), ("411 F.4th 40, 52", False)):
+            self.memo.write_text(text.replace("411 F.3d 40, 52", change))
+            self.assertEqual(self.cli("finish", before, self.memo).returncode == 0, allowed)
+
+    def test_recount_validates_row_even_with_the_saved_block(self):
+        self.ledger.write_text("\n".join(map(json.dumps, [
+            {"citation": CITE}, {"citation": "Harbor Report", "location": URL}])))
+        final = self.finish(CITE + " governs. See https://unheld.example/letter.")
+        ref = final.split("Link check reference: ")[-1].split(".")[0]
+        path = self.run / "link-checks" / (ref + ".json")
+        issued = json.loads(path.read_text())
+        for old, new in ((CITE, "A different source"), ("https://unheld.example/letter", URL)):
+            with self.subTest(old=old):
+                block = issued["block"].replace(old, new)
+                self.assertNotEqual(block, issued["block"])
+                path.write_text(json.dumps(dict(issued, block=block)))
+                self.memo.write_text(final.replace(issued["block"], block))
+                proc = self.cli("recount", self.memo, "--edited")
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("row does not belong", proc.stderr)
+
+    def test_author_date_and_format(self):
+        self.ledger.write_text(json.dumps({"citation": "Lena Arbor, *The Law of Tides* (2001)", "url": URL}))
+        for author, date, expected in (("L. Arbor", "paperback ed. 2001", 1), ("M. Arbor", "2001", 0),
+                                       ("Lena Vale", "2001", 0)):
+            text = self.finish(f"{author}, [*The Law of Tides*]({URL}) ({date}).")
+            self.assertEqual(self.counts(text)["sourcesLinked"], expected)
+
     def test_book_year_must_belong_to_the_citation(self):
         title = "Soundings at the Quay"
         works = [{"citation": f"Mira Reed, *{title}* ({year})", "location": URL+str(year)} for year in (1992, 2003)]
@@ -158,8 +206,8 @@ class MemoLinks(unittest.TestCase):
         word = self.run / "memo.docx"
         text = self.finish(f"[Alder v. Quay][q], 411 F.3d 40 (2005).\n\n[q]: {URL}\n\n"
                            f"> ~~~\n> [code]({URL})\n> ~~~\n\n- An item\n\n      [indented]({URL})\n\n"
-                           f'<a href="{URL}">anchor</a>\n\n![diagram]({URL})')
-        subprocess.run(["pandoc", "--from=gfm", "--lua-filter", str(HERE / "word_links.lua"), "-t", "docx", "-o", str(word)],
+                           f'<a href="{URL}">anchor</a>\n\n![diagram]({URL})\n\n~~~\nfirst  \n\n    ~~~\nlast\t \n~~~')
+        subprocess.run(["pandoc", "--from=gfm", "--preserve-tabs", "--lua-filter", str(HERE / "word_links.lua"), "-t", "docx", "-o", str(word)],
                        input=text, text=True, capture_output=True, check=True)
         with ZipFile(word) as archive:
             root = ET.fromstring(archive.read("word/document.xml"))
@@ -168,6 +216,10 @@ class MemoLinks(unittest.TestCase):
         links = ["".join(node.itertext()) for node in root.iter(ns+"hyperlink")]
         self.assertEqual(links, ["Alder v. Quay"])
         self.assertIn(URL, [r.get("Target") for r in rels])
+        code = next(p for p in root.iter(ns+"p") if "first  " in "".join(p.itertext()))
+        self.assertIn("    ~~~", "".join(code.itertext()))
+        self.assertGreaterEqual(len(list(code.iter(ns+"br"))), 3)
+        self.assertTrue(list(code.iter(ns+"tab")) or "\t" in "".join(code.itertext()))
         for words in ("[code]", "[indented]"):
             self.assertIn(words, "".join(root.itertext()))
 
