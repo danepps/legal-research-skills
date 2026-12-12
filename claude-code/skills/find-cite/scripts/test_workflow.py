@@ -1468,6 +1468,49 @@ for cited, want, line in (
             and "court.example" not in out["entry"]
     check(ok, "R5-4: citation %r -> %s (%s %s; %r)" % (cited, want or "no link", lk["kind"], lk.get("url") or lk.get("reason"), out["cites"][0]["citation"]))
 
+# 4t. One double-hyphen rule with the research memo's address scanner (legal-research.workflow.js,
+# addrPart): a run of two or more hyphens ends an address only when nothing but letters (or
+# nothing) and closing punctuation follow it to the address's end, and that end is uncertain, so no
+# address cut there is linked and the run and the words after it stay; any other run is part of
+# the address. The same rows are in legal-research's test_workflow_pipeline.py. Each row: what
+# follows 'See ' in an agent's words, what is left there (X for the placeholder), and the link the
+# same address gives in the citation verified (the address, or the reason there is none).
+NWA = "not_web_address"
+UNC = "address_end_unclear"
+for written, left, link in (
+        ("https://rules.example/bulletins/2020--17 now", "X now", "https://rules.example/bulletins/2020--17"),
+        ("https://rules.example/v10--a1b2 now", "X now", "https://rules.example/v10--a1b2"),
+        ("https://rules.example/v10--draft now", "X--draft now", UNC),
+        ("https://rules.example/bulletins/draft--final now", "X--final now", UNC),
+        ("https://court.example--only the dissent relied on it", "X--only the dissent relied on it", UNC),
+        ("https://court.example/brief--especially the dissent", "X--especially the dissent", UNC),
+        ("https://court.example/brief-- the dissent", "X-- the dissent", UNC),
+        ("https://court.example/brief--, the dissent", "X--, the dissent", UNC),
+        ("https://court.example/brief--.", "X--.", UNC),
+        ("https://xn--bcher-kva.example/brief now", "X now", "https://xn--bcher-kva.example/brief"),
+        ("https://xn--bcher-kva.example--only the dissent", "X--only the dissent", UNC),
+        ("https://--harbor.example/x now", "X now", NWA),
+        ("https://court.example/brief---only the dissent", "X---only the dissent", UNC),
+        ("https://rules.example/2020---17 now", "X now", "https://rules.example/2020---17"),
+        ("https://court.example/brief--Especially the dissent", "X--Especially the dissent", UNC),
+        ("(https://rules.example/v10--draft) here", "(X--draft) here", UNC),
+        ("(https://rules.example/v10--17) here", "(X) here", "https://rules.example/v10--17"),
+        ("www.court.example--only the dissent", "X--only the dissent", UNC),
+        ("www.rules.example/2020--17 now", "X now", NWA),
+        ("https://court.example/brief--élan of the dissent", "X--élan of the dissent", UNC),
+        ("https://rules.example/2020--١٧ now", "X now", "https://rules.example/2020--%D9%A1%D9%A7"),
+        ("https://rules.example/2020--17--only the dissent", "X--only the dissent", UNC),
+        ("https://rules.example/a--b/c now", "X now", "https://rules.example/a--b/c"),
+        ("https://court.example/brief--only—the dissent", "X--only—the dissent", UNC),
+        ("https://court.example/brief.--only the dissent", "X.--only the dissent", UNC)):
+    out = one_case(vcase(*A, fit="See " + written))
+    check(fit_of(out) == "See " + left.replace("X", GONE) and not linkable_outside_links(out),
+          "R5-4t: %r in the Fit line -> %r (%r)" % (written, left, fit_of(out)))
+    out = one_other("Harbor Access Rules", "Harbor Access Rules § 4, " + written, "https://rules.example/search-result")
+    lk = out["cites"][0]["link"]
+    got = lk["url"] if lk["kind"] == "record" else lk["reason"] if lk["kind"] == "none" else lk["kind"]
+    check(got == link, "R5-4t: %r in the citation verified -> %s (%s)" % (written, link, got))
+
 # 5. The small words of two spelled-out journal names must agree; an abbreviation may drop only
 # the words it conventionally drops (a, an, at, in, of, the).
 for searched, journal, kind, why in (

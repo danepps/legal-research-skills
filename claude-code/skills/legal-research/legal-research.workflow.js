@@ -3985,52 +3985,70 @@ const wordsOf = (md) => noAddr(md)
 const canonDest = (u) => linkDest(String(u)).replace(/ /g, '%20').replace(/</g, '%3C').replace(/>/g, '%3E').replace(/\\/g, '%5C').replace(/&(?=#?[A-Za-z0-9]{1,32};)/g, '\\&')
 // How much of a bare address, as GFM reads it on to the next space, is the address (fourth review,
 // bounded as Find a Cite bounds an address): the characters an address may hold (RFC 3986's, and
-// letters, digits and marks outside ASCII), up to a footnote reference '[^' or a '--' that no
-// letter or digit follows; then closing punctuation, and a closing bracket the address did not
-// open, go back to the sentence. A '--' with a letter or digit straight after it is part of the
-// address (fifth review: '/bulletins/2020--17' is one address, never '/2020' followed by text).
+// letters, digits and marks outside ASCII), up to a footnote reference '[^'; then closing
+// punctuation, and a closing bracket the address did not open, go back to the sentence.
+// A double hyphen, the rule in one sentence, the same as Find a Cite's (dashCut in
+// find-cite.workflow.js): a run of two or more hyphens ends an address only when nothing but
+// letters (or nothing) and closing punctuation follow it to the address's end, and that end is
+// uncertain, so no address cut there is linked and the run and the words after it stay; any other
+// run is part of the address. So '--only', '--draft', '-- ' and '--.' end it; '/bulletins/2020--17',
+// '--a1b2', 'xn--bcher-kva' and '--b/c' do not, and a shorter address before them is never linked.
+// addrPart gives { full, n, dashed }: the address's length read to the first character no address
+// holds (the whole address as written, which is linked only if the run holds it exactly), its
+// length under the double-hyphen rule, and whether it ended at such a run.
 // One pass, with the brackets counted once, so it is linear in the address.
 const ADDR_ASCII = /[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]/
 const ADDR_WIDE = /[\p{L}\p{N}\p{M}]/u
-const ALNUM_AT = (s, i) => i < s.length && (/[A-Za-z0-9]/.test(s[i]) || (s.charCodeAt(i) >= 128 && /[\p{L}\p{N}]/u.test(String.fromCodePoint(s.codePointAt(i)))))
-// Where an address written with a '--' run into what follows ('court.example--only') would be cut
-// for removal: the first such '--' after the host's start, not a punycode label's 'xn--'; -1 if none.
-const dashCut = (s) => {
-  const from = s.search(/:\/\/|^www\./i)
-  for (const m of s.matchAll(/-{2,}/g)) {
-    if (m.index <= from + 3 || !ALNUM_AT(s, m.index + m[0].length)) continue
-    if (/(?:^|[./])xn$/i.test(s.slice(Math.max(0, m.index - 3), m.index))) continue
-    return m.index
+const CLOSING_CHAR = /[.,:;!?'")\]*_~]/
+// Where the first run of two or more hyphens at or after `from` starts that only letters (any
+// script) and closing punctuation follow to the end of `m`; -1 if none. Each character is looked
+// at a bounded number of times.
+const dashCut = (m, from) => {
+  for (let i = m.indexOf('--', Math.max(0, from)); i >= 0; i = m.indexOf('--', i)) {
+    let k = i
+    while (m[k] === '-') k++
+    while (k < m.length) {
+      const ch = String.fromCodePoint(m.codePointAt(k))
+      if (!/\p{L}/u.test(ch)) break
+      k += ch.length
+    }
+    let e = k
+    while (e < m.length && CLOSING_CHAR.test(m[e])) e++
+    if (e === m.length) return i
+    i = k
   }
   return -1
 }
 const addrPart = (s) => {
   let n = 0
-  const opens = { ')': 0, ']': 0 }
-  const closes = { ')': 0, ']': 0 }
   while (n < s.length) {
     const ch = String.fromCodePoint(s.codePointAt(n))
-    if (ch === '-' && s[n + 1] === '-') {
-      let e = n
-      while (s[e] === '-') e++
-      if (!ALNUM_AT(s, e)) break
-      n = e
-      continue
-    }
     if (ch === '[' && s[n + 1] === '^') break
     if (!(ch.charCodeAt(0) < 128 ? ADDR_ASCII.test(ch) : ADDR_WIDE.test(ch))) break
-    if (ch === '(') opens[')']++
-    else if (ch === '[') opens[']']++
-    else if (ch === ')' || ch === ']') closes[ch]++
     n += ch.length
   }
-  while (n > 1) {
-    const c = s[n - 1]
-    if (/[.,:;!?'"*_~]/.test(c)) { n--; continue }
-    if ((c === ')' || c === ']') && closes[c] > opens[c]) { closes[c]--; n--; continue }
-    break
+  const at = s.indexOf('://')
+  const cut = dashCut(s.slice(0, n), at >= 0 ? at + 3 : /^www\./i.test(s) ? 4 : 0)
+  // Closing punctuation, and a closing bracket the address did not open, go back to the sentence.
+  const trim = (end) => {
+    const opens = { ')': 0, ']': 0 }
+    const closes = { ')': 0, ']': 0 }
+    for (let i = 0; i < end; i++) {
+      const ch = s[i]
+      if (ch === '(') opens[')']++
+      else if (ch === '[') opens[']']++
+      else if (ch === ')' || ch === ']') closes[ch]++
+    }
+    while (end > 1) {
+      const c = s[end - 1]
+      if (/[.,:;!?'"*_~]/.test(c)) { end--; continue }
+      if ((c === ')' || c === ']') && closes[c] > opens[c]) { closes[c]--; end--; continue }
+      break
+    }
+    return end
   }
-  return n
+  const full = trim(n)
+  return { full, n: cut >= 0 ? trim(cut) : full, dashed: cut >= 0 }
 }
 const decide = (tok, sc, s) => {
   const d = decideRaw(tok, sc, s)
@@ -4115,30 +4133,33 @@ const decideRaw = (tok, sc, s) => {
   if (tok.kind === 'autolink' || tok.kind === 'ext') {
     // A bare address GFM reads on to the next space is cut to the address alone (fourth review,
     // as Find a Cite bounds it): it ends at a character no address holds (an em dash, a quotation
-    // mark), at a '--' no letter or digit follows and at a footnote reference '[^', and closing
-    // punctuation goes back to the sentence. What follows it ('—especially the dissent', '.[^1]',
-    // '-- as the court did') stays as text. The whole address as GFM reads it is tried first, so a
-    // held address holding '--' is kept whole; a '--' run into letters or digits is part of the
-    // address (fifth review), so a shorter address before it is never the one linked.
+    // mark) and at a footnote reference '[^', and closing punctuation goes back to the sentence.
+    // What follows it ('—especially the dissent', '.[^1]') stays as text. The whole address as GFM
+    // reads it is tried first, then as written up to that character, so a held address holding
+    // '--' that the text gives exactly is kept whole. Otherwise a double
+    // hyphen follows addrPart's rule: a run inside the address keeps the address whole, so a
+    // shorter address before it is never the one linked; a run that ends it ('-- as the court
+    // did', '--only the dissent') leaves the end uncertain, so nothing is linked.
     let end = tok.b
     let url = tok.email ? '' : tok.url
     let a = url ? heldAddress(url) : null
+    let dashed = false
     if (!a && tok.kind === 'ext') {
-      const n = addrPart(tok.raw)
-      if (n < tok.raw.length) { end = tok.a + n; url = (tok.www ? 'http://' : '') + tok.raw.slice(0, n); a = heldAddress(url) }
+      const p = addrPart(tok.raw)
+      if (p.full < tok.raw.length) { end = tok.a + p.full; url = (tok.www ? 'http://' : '') + tok.raw.slice(0, p.full); a = heldAddress(url) }
+      if (!a && p.dashed) { dashed = true; end = tok.a + p.n }
     }
     const tail = c.slice(end, tok.b)
     const shown = tok.email || (tok.www ? url.replace(/^http:\/\//, '') : url)
     if (!a) {
-      // An unheld address with a '--' run into what follows (fifth review): no shorter address is
-      // linked, held or not. The part before the '--' is taken out and the rest stays as words, so
+      // An address ended at a double hyphen whose end is uncertain: no address is linked, held or
+      // not. The part before the run is taken out and the run and what follows stay as words, so
       // no word is lost ('court.example--only the dissent'); the list names that part, or the whole
       // address as written when the run holds the part (what it does not hold is the whole).
-      const cut = tok.kind === 'ext' ? dashCut(c.slice(tok.a, end)) : -1
-      if (cut > 0) {
-        const part = c.slice(tok.a, tok.a + cut)
+      if (dashed) {
+        const part = c.slice(tok.a, end)
         const listed = heldAddress((tok.www ? 'http://' : '') + part) ? shown : part
-        return { phase: 2, edits: [{ a: tok.a, b: tok.b, t: REMOVED_WORDS + c.slice(tok.a + cut, tok.b) }], rec: ['removed', { url: listed, before: before(tok.a) }] }
+        return { phase: 2, edits: [{ a: tok.a, b: tok.b, t: REMOVED_WORDS + tail }], rec: ['removed', { url: listed, before: before(tok.a) }] }
       }
       return { phase: 2, edits: [{ a: tok.a, b: tok.b, t: REMOVED_WORDS + tail }], rec: ['removed', { url: shown, before: before(tok.a) }] }
     }

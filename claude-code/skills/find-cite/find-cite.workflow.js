@@ -219,6 +219,11 @@ const HAS_ADDRESS_RX = new RegExp([ADDRESS_RX, HTML_TAG_RX, EMAIL_RX, ENTITY_RX,
 // of those) keeps it in the address. That holds in the host too ('court.example--only'). Such a
 // cut is not certain (a path may end '/draft--final'), so an address cut there is never offered
 // as a link (citedAddresses): its words are kept and no shorter address is linked.
+// The rule in one sentence, the same as the research memo's address scanner (addrPart in
+// legal-research.workflow.js): a run of two or more hyphens ends an address only when nothing but
+// letters (or nothing) and closing punctuation follow it to the address's end, and that end is
+// uncertain, so no address cut there is linked and the run and the words after it stay; any other
+// run is part of the address.
 // dashCut gives where the first such run starts at or after `from`, or -1.
 // One pass: each character is looked at a bounded number of times.
 const CLOSING_CHAR = /[.,:;!?'")\]*_~]/
