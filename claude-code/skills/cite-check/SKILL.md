@@ -786,7 +786,11 @@ support, findings, spend, … }`.
   is dropped when the finding's locating text is too short or generic, its kind is another, or the
   draft cannot be read, is not that snapshot, is unchanged since the previous report, or lacks
   text this run itself reported. Without `--draft` nothing is dropped. Every earlier item comes
-  out in exactly one list.
+  out in exactly one list. A quotation finding saved without what the comparison needs, its
+  `sourceText` (for a `pincite_off` finding, its source key, pin and quotation hash), as every
+  quotation finding saved by plugin 1.6.44 or earlier was, cannot be resolved however the draft
+  is corrected: its line under "Not rechecked" says 'not comparable' and why, and the count
+  paragraph says how many there are. Tell the author to check those by hand.
   Save the whole `findings` object, `coverage` included: a current file without it resolves
   nothing but support, history and treatment items. Insert that block into the report
   immediately after the TL;DR, before section A. Lead the deliver message with its counts (new,

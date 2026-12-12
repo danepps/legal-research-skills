@@ -185,6 +185,16 @@ partial run. The drop check reads Markdown through md_render (shared with extrac
 supra probe is '<name's last word> supra'; a quotation whose source is a URL is probed by its
 `ledgerKey` (or `sourceKey`) when that is a reporter-style key; every probe is found in one
 find_all pass (Aho-Corasick), linear in the draft plus the probes.
+
+Not comparable (2026-12-12, after the seventh review). A quotation finding saved by plugin 1.6.44
+or earlier holds only its kind, footnote, verdict, severity, the draft's words, the agent's
+description of the source and a label: nothing says what the source says, so no later run can show
+that a corrected quotation is that finding corrected, and a `pincite_off` finding has no source
+key, pin or hash for pin_verified. The rule is not loosened for them. Instead, in the Markdown
+block, the 'Not rechecked' line of a quotation finding without `sourceText` (or, for `pincite_off`,
+without the triple) says it is not comparable and why, and the count paragraph says how many such
+findings there are; a re-run that carries them forward (the app does) lists them again each time.
+The --json output is unchanged.
 """
 import hashlib
 import html
@@ -1555,6 +1565,38 @@ def line(it):
     return f"- {loc} [{it.get('kind')}{(': ' + it['verdict']) if it.get('verdict') else ''}] {(it.get('label') or '')[:160]}"
 
 
+# (2026-12-12, after the seventh review) A quotation finding that lacks what the comparison needs
+# to resolve it. The 1.6.44 export (and every earlier one) gave a quotation finding only its kind,
+# footnote, verdict, severity, the DRAFT's words (`quote`), the agent's description of the source
+# and a label: no `sourceText`, no source key, pin or quotation hash, and no field saying what the
+# source says. So a misquotation the author corrected to the source's words cannot be shown to be
+# that finding corrected (only the same words judged again resolve it), and a pin complaint
+# without the triple is never resolved (pin_verified). A re-run that carries such a finding
+# forward lists it as not rechecked every time; its line says why, so the reader can check it by
+# hand. The --json items are not changed (the app carries them as they are).
+NOTE_WORDS = ("not comparable: it was saved without the source's words, as every quotation finding saved by plugin "
+              "1.6.44 or earlier was, so a corrected quotation cannot be matched to it. Check it by hand.")
+NOTE_PIN = ("not comparable: it was saved without its source key, pin and quotation hash, as every quotation finding "
+            "saved by plugin 1.6.44 or earlier was, so it can never be marked resolved. Check the pin by hand.")
+
+
+def not_comparable(it):
+    """Why the comparison cannot resolve this earlier quotation finding however the draft is
+    corrected, or '': a pin complaint (`pincite_off`) without source key, pin and quotation hash;
+    any other quotation finding without `sourceText`."""
+    if it.get("kind") != "quote":
+        return ""
+    if is_pin_complaint(it):
+        return "" if triple(it) else NOTE_PIN
+    return "" if norm(it.get("sourceText")) else NOTE_WORDS
+
+
+def nr_line(it):
+    """A 'Not rechecked' line: line(), and when the finding is not comparable, why."""
+    why = not_comparable(it)
+    return line(it) + (f" — {why}" if why else "")
+
+
 def render(prev_meta, cur_meta, d):
     out = ["## Since the last report", ""]
     pd, cd = prev_meta.get("date") or "?", cur_meta.get("date") or "?"
@@ -1573,6 +1615,12 @@ def render(prev_meta, cur_meta, d):
         elif cov.get("partial") and cov.get("footnotes"):
             out.append("This run was a partial pass (footnotes " + ", ".join(str(n) for n in cov["footnotes"]) +
                        "): a finding it did not check again is listed as not rechecked, not as resolved.")
+        stuck = sum(1 for i in d["not_rechecked"] if not_comparable(i))
+        if stuck:
+            out.append(f"{stuck} of them cannot be resolved by this comparison, however the draft is corrected: they were "
+                       "saved without the source's words or the pin's identity, as every quotation finding saved by plugin "
+                       "1.6.44 or earlier was. Each is marked 'not comparable' below and is listed here again on every re-run "
+                       "that carries it forward. Check those by hand.")
         out.append("")
     if d.get("dropped_gone"):
         out.append(f"{len(d['dropped_gone'])} earlier finding(s) were dropped because the text they were about is no longer "
@@ -1585,7 +1633,8 @@ def render(prev_meta, cur_meta, d):
         sections.append(("Dropped (text no longer in the draft)", d["dropped_gone"]))
     for title, items in sections:
         out.append(f"### {title}")
-        out.extend([line(i) for i in items] or ["- none"])
+        fmt = nr_line if title.startswith("Not rechecked") else line
+        out.extend([fmt(i) for i in items] or ["- none"])
         out.append("")
     return "\n".join(out)
 

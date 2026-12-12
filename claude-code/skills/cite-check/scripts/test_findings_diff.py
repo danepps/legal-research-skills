@@ -1733,5 +1733,106 @@ check("7th/5: %d / %d / %d distinct absent probes over a draft growing alike: %.
 check("7th/5: one search finds every probe: the batch answers as the probes one by one would",
       fd.find_all("abcdefgh|xyz", ["cde", "zz", "xyz", "h|x", "abcdefgh", ""]) == {"cde", "xyz", "h|x", "abcdefgh"})
 
+# Quotation findings saved without what the comparison needs (2026-12-12, after the seventh review).
+# The 1.6.44 export of a quotation finding (cite-check.workflow.js at 45d81fb) is exactly {kind,
+# footnote, verdict, severity, quote (the DRAFT's words), source, label}: no sourceText, no pin
+# identity, no field giving what the source says. So the rule stays as it is (a corrected
+# misquotation cannot be shown to match the source), and the 'Not rechecked' line says why.
+print("Quotation findings the comparison cannot resolve: the 'Not rechecked' line says why")
+LEG_Q = {"kind": "quote", "footnote": 1, "verdict": "mismatch", "severity": "high", "quote": RIVER_BAD, "source": VALE7,
+         "label": 'mismatch: "%s" — %s' % (RIVER_BAD[:100], VALE7[:60])}
+LEG_P = {"kind": "quote", "footnote": 2, "verdict": "pincite_off", "severity": "medium", "quote": "the stones of the weir were laid in the spring",
+         "source": VALE7, "label": "pincite_off: stones"}
+WORDS_NOTE, PIN_NOTE = "saved without the source's words", "saved without its source key, pin and quotation hash"
+WQ = W7(quote={"all": True, "checked": [QC(RIVER)]})
+
+
+def nr_lines(md_):
+    sec = md_.split("### Not rechecked", 1)
+    return [ln for ln in sec[1].split("\n###", 1)[0].splitlines()[1:] if ln.startswith("- ")] if len(sec) == 2 else []
+
+
+dl = run_cov([LEG_Q], [], WQ)
+check("legacy: the corrected words judged on a whole run: still not rechecked, the rule unchanged (%s)" % cnt(dl),
+      len(dl["not_rechecked"]) == 1 and not dl["resolved"])
+mdl = fd.render({}, {"coverage": WQ}, dl)
+check("legacy: its 'Not rechecked' line says it was saved without the source's words (%s)" % nr_lines(mdl),
+      len(nr_lines(mdl)) == 1 and WORDS_NOTE in nr_lines(mdl)[0] and "1.6.44 or earlier" in nr_lines(mdl)[0])
+check("legacy: the line still opens with its place, kind and label", nr_lines(mdl)[0].startswith("- n.1 [quote: mismatch] mismatch: \"the river bends"))
+check("legacy: the count paragraph says how many cannot be compared", "1 of them cannot be resolved by this comparison" in mdl)
+check("legacy: the Markdown opens as the app requires", mdl.startswith("## Since the last report\n"))
+check("legacy: the --json item is unchanged (no field added; the app carries it as it is)", dl["not_rechecked"][0] == dict(LEG_Q, key=fd.key_of(LEG_Q)))
+dl = run_cov([LEG_P], [], WQ)
+mdl = fd.render({}, {"coverage": WQ}, dl)
+check("legacy pincite_off (no source key, pin or hash): not rechecked, and its line says why (%s)" % nr_lines(mdl),
+      len(dl["not_rechecked"]) == 1 and len(nr_lines(mdl)) == 1 and PIN_NOTE in nr_lines(mdl)[0])
+# what the comparison can resolve says nothing extra
+dl = run_cov([dict(QM7S)], [], P7([1], quote={"all": False, "checked": [QC(RIVER)]}))
+mdl = fd.render({}, {"coverage": P7([1])}, dl)
+check("with sourceText, not rechecked on a partial run: no note (%s)" % nr_lines(mdl),
+      len(nr_lines(mdl)) == 1 and WORDS_NOTE not in mdl and PIN_NOTE not in mdl and "cannot be resolved by this comparison" not in mdl)
+PIN_T = dict(LEG_P, sourceKey="30 example l rev 100", pin="804", quoteHash="aa11bb22cc33")
+dl = run_cov([PIN_T], [], WQ)
+mdl = fd.render({}, {"coverage": WQ}, dl)
+check("pincite_off with source key, pin and hash, not rechecked: no note (%s)" % nr_lines(mdl),
+      len(nr_lines(mdl)) == 1 and PIN_NOTE not in mdl and WORDS_NOTE not in mdl)
+for miss in ("sourceKey", "pin", "quoteHash"):
+    dl = run_cov([{k: v for k, v in PIN_T.items() if k != miss}], [], WQ)
+    check("pincite_off without %s: the line says why" % miss, PIN_NOTE in "".join(nr_lines(fd.render({}, {"coverage": WQ}, dl))))
+dl = run_cov([dict(EX7)], [], W7(existence={"all": True, "checked": []}))
+check("another kind, not rechecked: no note", WORDS_NOTE not in fd.render({}, {}, dl) and PIN_NOTE not in fd.render({}, {}, dl))
+dl = run_cov([dict(LEG_Q, sourceText="   ")], [], WQ)
+check("sourceText of spaces only: the line says why", WORDS_NOTE in "".join(nr_lines(fd.render({}, {"coverage": WQ}, dl))))
+dl = run_cov([LEG_Q], [dict(LEG_Q, footnote=1)], WQ)
+mdl = fd.render({}, {"coverage": WQ}, dl)
+check("legacy finding reported again (still open): its line is unchanged, no note anywhere (%s)" % cnt(dl),
+      len(dl["still_open"]) == 1 and WORDS_NOTE not in mdl)
+dl = run_cov([LEG_Q, dict(LEG_P), dict(QM7S, footnote=3)], [], P7([9], quote={"all": False, "checked": []}))
+mdl = fd.render({}, {"coverage": P7([9])}, dl)
+check("three not rechecked, two not comparable: the count says 2 and only their lines carry a note (%s)" % nr_lines(mdl),
+      "2 of them cannot be resolved by this comparison" in mdl and sum(1 for ln in nr_lines(mdl) if WORDS_NOTE in ln or PIN_NOTE in ln) == 2)
+
+# The three generations through the command line, as the app runs it: gen 1 exported by 1.6.44;
+# gen 2 the quotation corrected to the source's words (a whole 1.6.45 run judged it verbatim); gen 3
+# unchanged. The app carries gen 2's --json not_rechecked list (key removed, carriedFrom added) into
+# the previous file for the gen 3 comparison (CiteCheckFindings.withCarried).
+FDP = os.path.join(HERE, "findings_diff.py")
+G = lambda name, obj: (json.dump(obj, open(os.path.join(tmp, name), "w")), os.path.join(tmp, name))[1]
+
+
+def cli_runs(a, b, *extra):
+    j = json.loads(subprocess.run([sys.executable, "-I", "-B", FDP, a, b, "--json", *extra], check=True, capture_output=True, text=True).stdout)
+    m = subprocess.run([sys.executable, "-I", "-B", FDP, a, b, *extra], check=True, capture_output=True, text=True).stdout
+    return j, m
+
+
+COV3 = dict(W7(quote={"all": True, "checked": [QC(RIVER)]}), **{k: {"all": True, "checked": []} for k in ("existence", "case-metadata", "secondary", "supra")},
+            form={"all": True}, metadata={"all": True, "checked": [], "verified": [], "occurrences": []})
+DR1 = 'Vale wrote that "%s."[^1]\n\n[^1]: %s, 104 (2010).\n' % (RIVER_BAD, VALE7)
+DR2 = 'Vale wrote that "%s."[^1]\n\n[^1]: %s, 104 (2010).\n' % (RIVER, VALE7)
+DR3 = DR2 + "\n"
+for n_, t_ in (("g1.md", DR1), ("g2.md", DR2), ("g3.md", DR3)):
+    open(os.path.join(tmp, n_), "w", encoding="utf-8").write(t_)
+g1 = G("g1.json", {"snapshotSha256": sha(DR1.encode()), "date": "gen1", "items": [LEG_Q]})
+g2 = G("g2.json", {"snapshotSha256": sha(DR2.encode()), "date": "gen2", "items": [], "coverage": COV3})
+g3 = G("g3.json", {"snapshotSha256": sha(DR3.encode()), "date": "gen3", "items": [], "coverage": COV3})
+j2, m2 = cli_runs(g1, g2)
+check("3 gens: gen 2 (corrected): not rechecked, not resolved (%s)" % j2["counts"], j2["counts"]["not_rechecked"] == 1 and j2["counts"]["resolved"] == 0)
+check("3 gens: gen 2 Markdown opens as the app requires and the line says why",
+      m2.startswith("## Since the last report\n") and WORDS_NOTE in "".join(nr_lines(m2)))
+check("3 gens: gen 2 --json: every not_rechecked item has kind; no dropped_gone or drop_check without --draft",
+      all(i.get("kind") for i in j2["not_rechecked"]) and "dropped_gone" not in j2 and "drop_check" not in j2)
+carried3 = [dict({k: v for k, v in i.items() if k != "key"}, carriedFrom="run-gen1") for i in j2["not_rechecked"]]
+g2c = G("g2c.json", {"snapshotSha256": sha(DR2.encode()), "date": "gen2", "items": carried3, "coverage": COV3})
+j3, m3 = cli_runs(g2c, g3)
+check("3 gens: gen 3 with the carried list: not rechecked again, and the line still says why (%s)" % j3["counts"],
+      j3["counts"]["not_rechecked"] == 1 and WORDS_NOTE in "".join(nr_lines(m3)) and m3.startswith("## Since the last report\n"))
+j3n, m3n = cli_runs(g2, g3)
+check("3 gens: gen 3 without the carried list: the finding is in no list (%s)" % j3n["counts"], not any(j3n["counts"].values()))
+j3d, m3d = cli_runs(g2c, g3, "--draft", os.path.join(tmp, "g3.md"))
+check("3 gens: gen 3 with --draft: the citation is still in the draft, so not dropped; dropped_gone and drop_check as before (%s)" % j3d["counts"],
+      j3d["counts"]["not_rechecked"] == 1 and j3d["dropped_gone"] == [] and j3d["drop_check"] == {"ran": True, "reason": None}
+      and WORDS_NOTE in "".join(nr_lines(m3d)))
+
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)
