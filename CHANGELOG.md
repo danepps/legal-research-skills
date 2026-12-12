@@ -18,7 +18,7 @@ What a user will notice, in brief:
   by a whole-draft re-run that is given the draft and judges every quotation, even when the
   finding was saved by 1.6.44 or earlier. Such an older finding records neither the source's
   words nor the pin's identity, so it can never be called resolved: otherwise (a partial run, no
-  draft given, which is how the app runs the comparison today, or a pin complaint) it stays 'not
+  draft given, which is how Dubitante 0.1.4 and earlier run the comparison, or a pin complaint) it stays 'not
   rechecked' on every re-run that carries it forward, and its line says it is not comparable and
   should be checked by hand.
 
@@ -459,7 +459,7 @@ what is true now, at the end of this entry. Not tested against a live run.
   spaces had taken 91 ms). The tests check that 4,000 distinct footnote markers, a chain of 400
   'Infra note N' pointers, and the readers' worst inputs (long runs of spaces, 'Document says'
   32,000 times, a long possessive) take at most six times as long as a quarter as many.
-- `test_check_memo_quotes.py`: 1240 checks to 2834 (its table of ordinary footnote forms, each
+- `test_check_memo_quotes.py`: 1240 checks to 2856 (its table of ordinary footnote forms, each
   checked against its own source: 84 of 84); `test_check_memo_quotes_fetch.py`: 35 checks to 66.
 
 `cite-check`, the findings comparison ('Since the last report'):
@@ -512,8 +512,9 @@ what is true now, at the end of this entry. Not tested against a live run.
   read. `pincite_off`, misattributed, syllabus_quote and superseded_source are not about the words
   and keep the rule below. The finding's line under 'Dropped' says the quoted words as saved are
   no longer in the draft and the source was not compared with them again; `--json` lists it in
-  `dropped_gone`, which the app does not carry. The app does not pass `--draft` today, so in the
-  app such a finding is still carried as 'not comparable'.
+  `dropped_gone`, which the app does not carry. Dubitante 0.1.4 and earlier do not pass `--draft`,
+  so there such a finding is still carried as 'not comparable'; a later app passes it when its
+  bundled plugin is 1.6.45 or later.
 - **Findings whose text is gone (7dffb5a, 72770d2, df2d9a2, f0c9c91).** `findings_diff.py` takes `--draft PATH`, the snapshot
   the current run checked. An earlier finding that would be 'Not rechecked', with no current item
   of its key, is listed under 'Dropped (text no longer in the draft)' (`dropped_gone` in `--json`,
@@ -545,8 +546,8 @@ what is true now, at the end of this entry. Not tested against a live run.
   reporter citation nor a reporter-style ledger key, or a draft that cannot be read, is another format, is empty, is not the
   current file's `snapshotSha256`, is unchanged since the previous report, or lacks text the
   current run itself reported. Without `--draft`, the output is what it was. `SKILL.md` passes
-  `--draft "<scratch>/snapshot.docx"`. The Dubitante app does not pass `--draft` yet, so in the
-  app nothing is dropped yet.
+  `--draft "<scratch>/snapshot.docx"`. Dubitante 0.1.4 and earlier do not pass `--draft`, so there
+  nothing is dropped; a later app passes it when its bundled plugin is 1.6.45 or later.
 - **New or still open (228199f).** A current finding is 'Still open' only when it pairs with an
   earlier one; one that pairs with none is 'New', even when its key was there before.
 - **A broken supra reference (302c5ff, df2d9a2, 79de860, 87cb919).** A supra finding is identified by the name and
@@ -819,7 +820,7 @@ written; where a sentence below and the code differ, the code at 1.6.45 is as st
     "Brief for Respondent") does not reach the run's copy of it ...; so does one whose title
     differs by a word ("Brief for the Respondent")' (1.6.42): both now reach it; other differences
     in wording still do not.
-  - `test_check_memo_quotes.py` has 2834 checks, not 1240.
+  - `test_check_memo_quotes.py` has 2856 checks, not 1240.
 - The findings comparison (1.6.43):
   - An earlier metadata finding resolved only when the current run 'affirmatively judged again the
     pin of the same quotation ..., the same source, footnote, pin and quotation words': a judgment
