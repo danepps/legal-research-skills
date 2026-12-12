@@ -98,7 +98,7 @@ with tempfile.TemporaryDirectory() as td:
     args = {
         "skillsDir": os.path.dirname(os.path.dirname(HERE)), "extractPath": ex, "draftName": "d",
         "footnoteCount": data["footnote_count"], "unitCount": units["unit_count"], "unitNotes": units["unit_notes"],
-        "caseCites": data["unique_case_cites"], "supraProblems": data["supra_problem_candidates"],
+        "caseCites": data["unique_case_cites"], "supraProblems": data["supra_problem_candidates"], "supraRefs": data["supra_refs"],
         "formChecks": data["form_checks"], "ledger": ledger["instances"], "secondaryCites": ledger["secondary"],
         "unitIds": None, "deep": False, "history": False, "zotero": False, "support": False,
     }
@@ -336,7 +336,7 @@ with tempfile.TemporaryDirectory() as td:
     base = {
         "skillsDir": os.path.dirname(os.path.dirname(HERE)), "extractPath": ex, "draftName": "arbor",
         "footnoteCount": data["footnote_count"], "unitCount": units["unit_count"], "unitNotes": units["unit_notes"],
-        "caseCites": data["unique_case_cites"], "supraProblems": data["supra_problem_candidates"],
+        "caseCites": data["unique_case_cites"], "supraProblems": data["supra_problem_candidates"], "supraRefs": data["supra_refs"],
         "formChecks": data["form_checks"], "ledger": ledger["instances"], "secondaryCites": ledger["secondary"],
         "unitIds": None, "deep": False, "history": False, "zotero": False, "support": False,
     }
@@ -533,7 +533,7 @@ with tempfile.TemporaryDirectory() as td:
                    versionNote="Accepted manuscript" if not eligible else "Published version",
                    version={"pinciteEligible": eligible, "kind": "working_paper" if not eligible else "published", "pinciteReason": "Pincite not judged: manuscript." if not eligible else ""}, confirm=[])
         largs = dict(skillsDir=os.path.dirname(os.path.dirname(HERE)), extractPath="synthetic-extract.json", draftName="synthetic", footnoteCount=1, unitCount=1,
-                     unitNotes=[[0, 1]], caseCites=[], supraProblems=[], formChecks={}, ledger=[], secondaryCites=[dict(key="s", kind="article", cite=LCITE)],
+                     unitNotes=[[0, 1]], caseCites=[], supraProblems=[], supraRefs=[], formChecks={}, ledger=[], secondaryCites=[dict(key="s", kind="article", cite=LCITE)],
                      deep=False, history=False, zotero=False, support=False, sourceHits={"s": hit}, sourceLookupPath="lookup.json", testQuote=LQ,
                      testResolutions=[dict(id=0, footnote=1, quote=LQ, source=LCITE, ledgerKey="s", kind="article", pincite="42")])
         lp = os.path.join(td, "local-%s.json" % eligible)
@@ -575,7 +575,18 @@ with tempfile.TemporaryDirectory() as td:
             # so the line ties nothing rather than falling back to the page number
             ("sopen", "The words “bell rings twice actually appear at page 105.", [(None, None)]),
             ("sopen1", "The words ‘bell rings twice actually appear at page 105.", [(None, None)]),
-            ("sopens", "The words 'bell rings twice actually appear at page 105.", [(None, None)])):
+            ("sopens", "The words 'bell rings twice actually appear at page 105.", [(None, None)]),
+            # (seventh review) a closing mark with no opening one, and an opening mark followed by
+            # an ellipsis: the first is unread (ties nothing); the second is a quotation and names it
+            ("sclose", "The words bell rings twice’ actually appear at page 105.", [(None, None)]),
+            ("scloses", "The words bell rings twice' actually appear at page 105.", [(None, None)]),
+            ("sclosed", "The words bell rings twice” actually appear at page 105.", [(None, None)]),
+            ("sellip", "The words '…bell rings twice' actually appear at page 105.", [(2, "106")]),
+            ("sellipc", "The words ‘…bell rings twice’ actually appear at page 105.", [(2, "106")]),
+            ("sellip3", "The words '...bell rings twice' actually appear at page 105.", [(2, "106")]),
+            ("sellipopen", "The words '…bell rings twice actually appear at page 105.", [(None, None)]),
+            # a plural possessive cannot be told from a stray closing mark: declined, never guessed
+            ("splural", "The authors’ pincite 105 is wrong.", [(None, None)])):
         got = tied(tag, line)
         check(got == want, "14: %r tied to %s (%s)" % (line, want, got))
     # (sixth review) the ledger lookup is indexed now; it still takes the find-string only from a
@@ -617,7 +628,7 @@ with tempfile.TemporaryDirectory() as td:
                                                             "problem": "missing period after v", "fix": "Arbor v. Vale", "rule": "cite-typeface"}]
         base = {"skillsDir": os.path.dirname(os.path.dirname(HERE)), "extractPath": ex, "draftName": tag,
                 "footnoteCount": data["footnote_count"], "unitCount": units["unit_count"], "unitNotes": units["unit_notes"],
-                "caseCites": data["unique_case_cites"], "supraProblems": data["supra_problem_candidates"], "formChecks": fc,
+                "caseCites": data["unique_case_cites"], "supraProblems": data["supra_problem_candidates"], "supraRefs": data["supra_refs"], "formChecks": fc,
                 "ledger": ledger["instances"], "secondaryCites": ledger["secondary"],
                 "unitIds": [] if footnotes else None, "deep": False, "history": False, "zotero": False, "support": False}
         if footnotes:
