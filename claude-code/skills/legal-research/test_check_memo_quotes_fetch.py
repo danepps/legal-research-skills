@@ -212,6 +212,30 @@ rows, stub = run(memo([(QC, 1)], ["[^1]: %s (quoting %s, %s), %s." % (A, C, UC, 
 r = row_for(rows, 1)
 check(r["status"] in OK and r["checkedAgainst"] == "510 F.3d 200 — fetched: %s" % UC, "the quoted case is fetched from its own address (%s, %s)" % (r["status"], r["checkedAgainst"]))
 
+print("18. (sixth review) an address after a history phrase is the later decision's, never the cited case's")
+UJ = "https://supreme.justia.com/cases/federal/us/503/70/"
+PAGE_J = "Moss v. Reed, 503 U.S. 70 (2007). The statute is to be read as a whole, and its words taken in their ordinary sense.\n"
+for label, note in (("the review's linked affirmance", "%s, *aff’d*, [Moss v. Reed, 503 U.S. 70](%s) (2007)" % (V, UJ)),
+                    ("a bare address after the affirmance", "%s, aff'd, Moss v. Reed, 503 U.S. 70 (2007), %s" % (V, UJ)),
+                    ("reversed", "%s, *rev'd*, [503 U.S. 70](%s) (2007)" % (V, UJ)),
+                    ("cert. denied", "%s, *cert. denied*, [503 U.S. 70](%s) (2007)" % (V, UJ)),
+                    ("words not in the history table", "%s, on further review, [503 U.S. 70](%s) (2007)" % (V, UJ))):
+    rows, stub = run(memo([(QA, 1)], ["[^1]: %s." % note]), {UJ: PAGE_J})
+    notes, _ = cmq.parse_memo(memo([], ["[^1]: %s." % note]))
+    r = row_for(rows, 1)
+    check("411 f3d 40" not in (notes["1"].get("urlsFor") or {}), "%s: 411 F.3d 40 owns no address (%s)" % (label, notes["1"].get("urlsFor")))
+    check(not str(r.get("checkedAgainst") or "").startswith("411 F.3d 40") and not [u for k, u in stub.calls if k == "411_f3d_40" and u == UJ],
+          "%s: the later decision's page is not the case's text (%s, %s)" % (label, r["status"], r["checkedAgainst"]))
+notes, _ = cmq.parse_memo(memo([], ["[^1]: %s, *aff’d*, [Moss v. Reed, 503 U.S. 70](%s) (2007)." % (V, UJ)]))
+check(notes["1"].get("urlsFor") == {"503 us 70": [UJ]}, "the address on the affirmance's cite is the affirmance's (%s)" % notes["1"].get("urlsFor"))
+notes, _ = cmq.parse_memo(memo([], ["[^1]: %s, aff'd, Moss v. Reed, 503 U.S. 70 (2007), %s." % (V, UJ)]))
+check(notes["1"].get("urlsFor") == {}, "a bare address in a citation with history is given to neither decision (%s)" % notes["1"].get("urlsFor"))
+notes, _ = cmq.parse_memo(memo([], ["[^1]: %s (noting that the order was later vacated), %s." % (A, UA)]))
+check(notes["1"].get("urlsFor") == {"500 f3d 10": [UA]}, "a history word inside an explanatory parenthetical is no history: the address is the case's (%s)" % notes["1"].get("urlsFor"))
+notes, _ = cmq.parse_memo(memo([], ["[^1]: *Alpha v. Beta*, 500 U.S. 10, 12, 111 S. Ct. 100, 102 (1991), *aff'g* 400 F.3d 1 (2d Cir. 1990), %s." % J]))
+check("500 us 10" not in (notes["1"].get("urlsFor") or {}) and "111 sct 100" not in (notes["1"].get("urlsFor") or {}),
+      "an address after the history phrase is not given back to the parallel cites before it (%s)" % notes["1"].get("urlsFor"))
+
 print()
 print("%d failed" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)
