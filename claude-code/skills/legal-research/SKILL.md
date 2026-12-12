@@ -418,14 +418,26 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   and page that two kept documents share, unless the footnote's words name one of them; a short
   form whose name matches no single case cited in full, or whose page falls outside that case; a
   filed paper whose title, exhibit, docket entry, caption or date differs from the kept copy's;
-  a filed paper whose docket entry or exhibit the script sees but cannot read ('ECF No.
-  forty-five', 'Ex. Two'); a paper filed by a named party ('Alder’s Reply Br. in ...',
-  'Petitioner’s brief in ...') with no copy of its own, which is never checked against the
-  opinion; an `Id.` whose uses follow notes of different sources;
+  a filed paper whose docket entry or exhibit the script sees, in any spelling or letter case,
+  but cannot read whole ('ECF No. forty-five', 'Dkt. No. 21.2', 'ECF Nos. 21 and [22]',
+  'Exhibit Thirteen', 'Exhibits A through C'), unless the kept copy states it in the same words;
+  a declaration cited without an exhibit when the kept copy is one of its exhibits, or the
+  reverse; a note citing no docket entry when the kept copy is an attachment ('ECF No. 21-1');
+  a paper filed by a named party ('Alder’s Reply Br. in ...', 'Petitioner’s brief in ...',
+  'O’Brien’s brief in ...', 'Harbor, Inc.’s brief in ...') with no copy of its own, which is
+  never checked against the opinion; an `Id.` whose uses follow notes of different sources; an
+  `Id.` after a note whose own citation names more than one authority (a string cite, 'Compare
+  A, with B'), unless all but one are in 'quoting' or 'citing' parentheticals (the script does
+  not count the parts after the one holding such a parenthetical, so an `Id.` after 'A (quoting
+  B); see also C' is still checked against A: check that one by hand);
   an `Id.` after a note whose only case sits in a parenthetical; a note citing only the decision
-  in a kept copy's subsequent history.
+  in a kept copy's subsequent history. The later decision in a citation's own subsequent history
+  ('aff'd', 'rev'd', 'withdrawn') is never tried for the note's quotation; only the first
+  authority, before the history phrase, is, so a quotation the memo gives to the lower court is
+  not confirmed from the affirmance.
   An `Id.` follows the note rendered just before it, counting every use of a footnote and no
-  marker a reader does not see (in code, in an HTML comment, or escaped). In a part of a note
+  marker a reader does not see (in code, including code inside a block quote or a list item, in
+  an HTML comment, or escaped). In a part of a note
   that holds a subsequent-history phrase ('aff'd', 'rev'd'), a link belongs to the decision whose
   cite it stands with, so one after the phrase is the later decision's, never the cited case's,
   and a bare address in that part is given to neither.
@@ -568,9 +580,9 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   may not add or remove a reference to such a note, re-point one outside the passage it replaces,
   or leave a marker on a different sentence. A sentence moved together with its marker is
   allowed; the edit counts as a move only when each marker's sentence is at least half alike (in
-  shared words) to the sentence the same note's marker stood after, and more like it than like
-  any other note's or any nearby sentence. When the guard cannot tell a move from a swap it
-  refuses. Cutting trailing punctuation and unmatched ')' from an address takes time in
+  shared words) to the sentence the same note's marker stood after, more like it than like any
+  other note's sentence, and no less like it than like any nearby sentence. When the guard cannot
+  tell a move from a swap it refuses. Cutting trailing punctuation and unmatched ')' from an address takes time in
   proportion to the address, so a long run of closers does not slow the check (seventh review).
 - **Say how Finalize ran** in `Production details`: the Finalize model, and whether the
   session-model call-in ran, was not needed, or failed (`finalize.callIn`). If it reads `failed`

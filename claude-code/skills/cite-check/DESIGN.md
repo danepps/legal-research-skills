@@ -422,9 +422,9 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   it can show the source is gone, and that is the declining answer. Seventh review: the Markdown
   readings above had missed a link whose address holds parentheses and emphasis around 'supra';
   both the extractor and the drop check now read a Markdown note through one function,
-  `md_render.py` (emphasis, code spans, escapes, links and images with any address, reference
-  links, autolinks, footnote markers, tags, comments, entities), tested against Pandoc, and the
-  earlier readings are kept beside it. A supra finding's probe is the name's last word followed by
+  `md_render.py` (emphasis, code spans, escapes, links and images whose address holds one level
+  of parentheses or angle brackets, reference links, autolinks, footnote markers, tags, comments,
+  entities), tested against Pandoc, and the earlier readings are kept beside it. A supra finding's probe is the name's last word followed by
   'supra', so 'n.', 'nn.' and 'fn.' keep it as 'note' does. A quotation whose source the agent
   gave as a URL is looked for by the source's ledger key (`ledgerKey`, exported with the finding)
   when that is a reporter-style key. Every probe of every earlier finding, every form find-string
