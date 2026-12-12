@@ -393,6 +393,33 @@ Found by a code review of 1.6.36 (no live run); `scripts/test_workflow_partial.p
   not 'fn. a'). In the agent's metadata line any quotation mark left unpaired, a closing one
   too, ties nothing, and an opening mark followed by an ellipsis opens a span; a plural possessive
   ('the authors’ pincite') cannot be told from a stray closing mark and also ties nothing.
+  Findings saved by plugin 1.6.44 or earlier (2026-12-12, after the seventh review): their
+  quotation findings hold only the kind, footnote, verdict, severity, the draft's words, the
+  agent's description of the source and a label, and no field says what the source says, so
+  there is no positive evidence by which a corrected misquotation could resolve one (reading the
+  source's words from another field was considered and rejected: the old export has none), and a
+  `pincite_off` finding has no source key, pin or hash. The rule is not loosened. Such a finding
+  stays not rechecked, and the app, which carries every not-rechecked finding into the next
+  comparison and does not pass `--draft`, lists it on every re-run; so its 'Not rechecked' line
+  says 'not comparable' and why (any quotation finding without `sourceText`, or a `pincite_off`
+  one without the triple), and the count paragraph gives their number. The `--json` output is
+  unchanged. Follow-up the same day: the ordinary case, a misquotation the author corrected, is
+  now dropped rather than carried, on the drop check's own reasoning applied to the right text. A
+  complaint about the words (`mismatch`, `not_found_in_sources`) is about specific words of the
+  draft, so when those words are positively gone the thing complained of no longer exists,
+  whether or not the citation is still there (the old rule also wanted the citation gone, which a
+  corrected quotation never satisfies). The saved `quote` is the resolve agent's echo ('the quoted
+  text, echoed (short)' in the segment schema, in 1.6.44 as now), never replaced by the
+  extractor's unit text, so its absence proves the draft's words are gone only if the echo was
+  faithful. A cut-short echo is still a run of the draft's words; an elided one is probed by its
+  parts of 12 letters and digits or more, all of which must be gone; under 20 letters and digits
+  in all, never. An unmarked alteration ('&' echoed as 'and', words left out without an ellipsis)
+  cannot be seen, so the rule runs only on a whole-draft run whose quotation pass judged every
+  quotation (`coverage.quote.all`), which reports the complaint again if it still stands. A
+  partial run was rejected: with an altered echo of an unchanged, still-wrong quotation at a note
+  the run did not read, it would drop the complaint and nothing would report it. Not
+  `pincite_off` (about the pin), nor misattributed, syllabus_quote or superseded_source (about
+  which source or part of it), which a change of words need not cure.
 - **A finding fixed by deleting its text was 'not rechecked' forever (2026-12-11).** Nothing in a
   later run can match a finding whose citation, sentence or footnote the author deleted, and the
   app carries every 'not rechecked' finding into the next comparison, so it came back in every

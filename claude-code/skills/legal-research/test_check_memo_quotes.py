@@ -2139,6 +2139,48 @@ for n1, want in (("Alder, infra note 3.", True), ("Infra note 3.", False)):
     memo7 = 'A "x y z here."[^1] B "%s."[^2] C "p q r s."[^3]\n\n[^1]: %s\n[^2]: Id. at 12.\n[^3]: Alder v. Pine, 410 F.3d 10 (2005); see also Mora v. Beech, 412 F.3d 50 (2006).\n' % (HW, n1)
     out, rows = run_linked(memo7, AM7, {"a.txt": HOLDS, "b.txt": HOLDS_NOT})
     check(ok7(rows.get("n.2", {})) == want, "R7-2: an Id. after '%s' %s (%s)" % (n1, "is Alder" if want else "stands for none", st(rows, "n.2")))
+# R7-2b (documentation pass, 835bddb's known gap). The authorities a note names are counted over its whole citation,
+# every part after its own history is cut, leaving out what stands only inside a 'quoting' or 'citing' parenthetical
+# and parallel cites. Before, the count stopped at the end of the part holding the first such parenthetical, so an
+# Id. after 'A (quoting X); see also B' was checked against A.
+AMX = AM7 + [{"citation": "Moss v. Reed, 503 U.S. 70 (2007)", "file": "m.txt"}, {"citation": "Lark v. Fen, 420 F.3d 1 (2006)", "file": "l.txt"}]
+AL, MO, MR, LK = "Alder v. Pine, 410 F.3d 10, 12 (2005)", "Moss v. Reed, 503 U.S. 70 (2007)", "Mora v. Beech, 412 F.3d 50 (2006)", "Lark v. Fen, 420 F.3d 1 (2006)"
+for n1 in ("%s (quoting %s); see also %s." % (AL, MO, MR),
+           "%s (citing %s); see also %s." % (AL, MO, MR),
+           "%s; see also %s (quoting %s)." % (AL, MR, MO),
+           "%s (quoting %s); see also %s (citing %s)." % (AL, MO, MR, LK),
+           "%s (quoted in %s); see also %s." % (AL, MO, MR),
+           "%s (quoting %s; %s); see also %s." % (AL, MO, LK, MR),
+           "*Compare* %s (quoting %s), *with* %s." % (AL, MO, MR),
+           "%s (citing %s); %s; %s." % (AL, MO, MR, LK),
+           "%s (citing %s); Lena Arbor, River Rights, 12 Harbor L. Rev. 100 (2001)." % (AL, MO),
+           "*See* *Alder v. Pine*, 410 F.3d 10, 12, 125 S. Ct. 5, 7 (2005) (QUOTING %s); *cf.* %s." % (MO, MR),
+           "%s (quoting %s), aff'd, %s; see also %s." % (AL, MO, LK, MR)):
+    out, rows = run_linked(IDM % (HW, n1), AMX, {"a.txt": HOLDS, "b.txt": HOLDS_NOT, "m.txt": HOLDS_NOT, "l.txt": HOLDS_NOT})
+    r = rows.get("n.2", {})
+    check(nok(r) and not r.get("sources"), "R7-2b: an Id. after '%s' stands for none (%s)" % (n1[38:90], st(rows, "n.2")))
+for n1 in ("%s (quoting %s)." % (AL, MO),
+           "*Alder v. Pine*, 410 F.3d 10, 12, 125 S. Ct. 5, 7 (2005) (quoting %s)." % MR,
+           "%s (quoting %s; %s)." % (AL, MO, MR),
+           "%s (citing %s) (quoting %s)." % (AL, MO, MR),
+           "%s (quoting %s), aff'd, %s." % (AL, MO, MR),
+           "%s (citing %s; see also %s)." % (AL, MO, MR)):
+    out, rows = run_linked(IDM % (HW, n1), AMX, {"a.txt": HOLDS, "b.txt": HOLDS_NOT, "m.txt": HOLDS_NOT, "l.txt": HOLDS_NOT})
+    r = rows.get("n.2", {})
+    check(ok7(r) and r.get("sources") == ["410 F.3d 10"], "R7-2b: an Id. after '%s' is Alder (%s)" % (n1[38:90], st(rows, "n.2")))
+# the same when the first part is itself an Id.: 'Id. (quoting X); see also B' names Alder and Mora, so the Id. after it names none
+for n2, want in (("Id. at 11 (quoting %s); see also %s." % (MO, MR), False), ("Id. at 11 (quoting %s)." % MO, True)):
+    memo7 = 'A "x y z here."[^1] B "p q r s."[^2] C "%s."[^3]\n\n[^1]: %s.\n[^2]: %s\n[^3]: Id. at 12.\n' % (HW, AL, n2)
+    out, rows = run_linked(memo7, AMX, {"a.txt": HOLDS, "b.txt": HOLDS_NOT, "m.txt": HOLDS_NOT, "l.txt": HOLDS_NOT})
+    r = rows.get("n.3", {})
+    check(ok7(r) == want and (not want or r.get("sources") == ["410 F.3d 10"]), "R7-2b: an Id. after '%s' %s (%s)" % (n2[:40], "is Alder" if want else "stands for none", st(rows, "n.3")))
+# the note's own quotation is unchanged by the count: it is looked for in every source the note names (Alder,
+# Moss in the parenthetical, Mora in the later part), as before, and its pin is the lead's
+for f, who in (("a.txt", "Alder"), ("b.txt", "Mora"), ("m.txt", "Moss")):
+    tx = {k: (HOLDS if k == f else HOLDS_NOT) for k in ("a.txt", "b.txt", "m.txt", "l.txt")}
+    out, rows = run_linked(HQ1 + "[^1]: %s (quoting %s); see also %s.\n" % (AL, MO, MR), AMX, tx)
+    r = rows.get("n.1", {})
+    check(ok7(r) and (r.get("checkedAgainst") or "").startswith(who), "R7-2b: the note's own quotation, in %s's copy, is found there (%s, %s)" % (who, st(rows), r.get("checkedAgainst")))
 # R7-3. Exhibits. Detector: 'ex', 'exh', 'exs', 'exhibit(s)' as a word in any case (not 'ex parte', 'ex rel.');
 # reader: one designation or a list, complete up to the next comma, parenthesis or sentence end. A held exhibit
 # is not the declaration it is attached to, and an exhibit stated but not read matches only the same words.

@@ -1820,8 +1820,8 @@ def parse_memo(text, by_url=None, info=None):
         return part if cut is None else part[:cut] + " " * (len(part) - cut)
 
     def authorities(s):
-        """(seventh review) How many authorities the note's own citation (s: its lead, with its
-        'quoting' and 'citing' parentheticals blanked) names: in each part, before any history
+        """(seventh review) How many authorities the note's own citation (s: the whole note, every
+        part, with its 'quoting' and 'citing' parentheticals blanked) names: in each part, before any history
         (primary), each run of a reporter cite and its parallels is one ('Compare A, with B' is two),
         and a part with no reporter cite that looks like a citation is one, whether or not the run
         kept a copy of it (a journal or short-form cite, a source the part resolves to, a pointer,
@@ -2016,7 +2016,11 @@ def parse_memo(text, by_url=None, info=None):
         # 'Compare A, with B') is no Id.'s antecedent: an Id. after it stands for none, unless all
         # but one are inside 'quoting' or 'citing' parentheticals (not in own), parallel cites of
         # one case, or later history (authorities). Before, both paths took the first authority.
-        n["single"] = keys[0] if keys and authorities(lead) <= 1 else None
+        # The count is over the whole note, every 'quoting' and 'citing' parenthetical blanked,
+        # not over the lead: the lead stops at the end of the part holding the first such
+        # parenthetical, so an Id. after 'A (quoting X); see also B' had been checked against A
+        # (documentation pass, 835bddb's known gap).
+        n["single"] = keys[0] if keys and authorities(drop_quoting(n["raw"])) <= 1 else None
         carry[fid] = n["single"]
     # "Supra note 12, at 4" (the form a renumbered Id. note takes) points at note 12's source. The
     # loop above has resolved a supra to an earlier note; this one takes an infra, and a pointer to

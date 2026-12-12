@@ -786,7 +786,21 @@ support, findings, spend, … }`.
   is dropped when the finding's locating text is too short or generic, its kind is another, or the
   draft cannot be read, is not that snapshot, is unchanged since the previous report, or lacks
   text this run itself reported. Without `--draft` nothing is dropped. Every earlier item comes
-  out in exactly one list.
+  out in exactly one list. A complaint about a quotation's words (`mismatch`,
+  `not_found_in_sources`) is also dropped when the words it saved are gone from the draft, even
+  with the source's citation still there (the author corrected the quotation), but only on a
+  whole-draft run whose quotation pass judged every quotation (`coverage.quote.all`): the saved
+  words are the resolve agent's echo, which may not be the draft's exact words, and only such a
+  run reports the complaint again if it still stands. The saved words must hold 20 letters and
+  digits and two words of substance; an echo elided with an ellipsis is dropped only when every
+  part of 12 letters and digits or more is gone. Its line under "Dropped" says the quoted words
+  as saved are no longer in the draft and that the source was not compared with them again. A
+  quotation finding saved without what the comparison needs, its `sourceText` (for a
+  `pincite_off` finding, its source key, pin and quotation hash), as every quotation finding saved
+  by plugin 1.6.44 or earlier was, cannot be resolved however the draft is corrected: if it is
+  not dropped, its line under "Not rechecked" says 'not comparable' and why (for a complaint about
+  the words, that a whole-draft re-run given the draft drops it once its words are gone), and the
+  count paragraph says how many there are. Tell the author to check those by hand.
   Save the whole `findings` object, `coverage` included: a current file without it resolves
   nothing but support, history and treatment items. Insert that block into the report
   immediately after the TL;DR, before section A. Lead the deliver message with its counts (new,
