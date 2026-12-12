@@ -212,8 +212,9 @@ const HAS_ADDRESS_RX = new RegExp([ADDRESS_RX, HTML_TAG_RX, EMAIL_RX, ENTITY_RX,
 // A double hyphen (Codex review 5). A match runs on through '-', so a run of two or more ASCII
 // hyphens may be inside the address ('/bulletins/2020--17', 'xn--bcher-kva') or prose written
 // against it ('https://court.example--only the dissent'). The run is prose when what follows it,
-// to the end of the match, is letters and nothing else but closing punctuation
-// ('--only', '--especially.'); then the address ends at the run and the words after it stay.
+// to the end of the match, is letters (or none) and nothing else but closing punctuation
+// ('--only', '--especially.', '/a-- the dissent'); then the address ends at the run and the words
+// after it stay.
 // Anything else after the run (a digit, '/', '.', another '-', a letter run that goes on with any
 // of those) keeps it in the address. That holds in the host too ('court.example--only'). Such a
 // cut is not certain (a path may end '/draft--final'), so an address cut there is never offered
@@ -225,17 +226,14 @@ const dashCut = (m, from) => {
   for (let i = m.indexOf('--', Math.max(0, from)); i >= 0; i = m.indexOf('--', i)) {
     let k = i
     while (m[k] === '-') k++
-    const letters = k
     while (k < m.length) {
       const ch = String.fromCodePoint(m.codePointAt(k))
       if (!/\p{L}/u.test(ch)) break
       k += ch.length
     }
-    if (k > letters) {
-      let e = k
-      while (e < m.length && CLOSING_CHAR.test(m[e])) e++
-      if (e === m.length) return i
-    }
+    let e = k
+    while (e < m.length && CLOSING_CHAR.test(m[e])) e++
+    if (e === m.length) return i
     i = k
   }
   return -1
@@ -984,7 +982,7 @@ function bookPeople(t) {
 // The edition (Codex review 5): the rest of the date parenthetical is not compared, except that
 // when BOTH sides state an edition they must state the same one. An edition is 'ed', 'edn' or
 // 'edition' after one to four qualifiers: an ordinal ('1st', '2d', '2nd', '3rd', '4th', 'second',
-// 'Third'), 'rev.'/'revised' or another edition word ('expanded', 'updated', ...); so
+// 'Third'), a year ('2020 ed.'), 'rev.'/'revised' or another edition word ('expanded', ...); so
 // 'Mira Reed ed.' (an editor) is no edition. Read as the ordinal's number and the other words, in
 // order: '2nd ed.' and 'Second Edition' are '2', '2d rev. ed.' is '2 rev'. A verified edition
 // field that cannot be read so ('Centennial') is an edition stated but not known, which no
@@ -995,7 +993,10 @@ const ORDINAL_WORD = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth
 const EDITION_WORD = new Set(['rev', 'expanded', 'enlarged', 'updated', 'new', 'abridged', 'unabridged', 'international', 'student', 'concise', 'special'])
 const EDITION_NOUN = new Set(['ed', 'edn', 'edition'])
 const editionQualifier = (t) => {
-  const m = /^(\d{1,3})(?:st|nd|rd|th|d)$/.exec(t)
+  // a year's edition ('2020 ed.') is an edition too, comparable only with the same year's
+  if (isYear(t)) return `year ${t}`
+  // English and French ordinals ('2d', '2nd', '3e', '1re', '2eme'; accents are already gone)
+  const m = /^(\d{1,3})(?:st|nd|rd|th|d|e|er|re|eme)$/.exec(t)
   if (m) return String(Number(m[1]))
   if (Object.prototype.hasOwnProperty.call(ORDINAL_WORD, t)) return String(ORDINAL_WORD[t])
   if (t === 'revised') return 'rev'

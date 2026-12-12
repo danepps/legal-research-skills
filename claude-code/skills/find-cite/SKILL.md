@@ -166,7 +166,7 @@ as authors, then the verified title whole (subtitle included; punctuation, accen
 rest of that parenthetical (publisher, editors, translators) is not compared, nor an edition
 stated on one side only; but when both sides state an edition they must state the same one
 (`2nd ed.` and `Second Edition` agree, `1st ed.` and `2d ed.` do not, nor `rev. ed.` and `2d
-ed.`). The
+ed.`, nor `2020 ed.` and `2d ed.`). The
 authors must be the verified ones, as many and in the same order, each with the same surname and
 given names that agree (the same, or one an initial of the other); a role such as `ed.` and a
 suffix such as `Jr.` are set aside, and `et al.` must be on both or neither. A volume searched must
@@ -192,9 +192,10 @@ classifier's reason) is put on one line, and what a Markdown reader would make a
 with until none is left: an address with a scheme, a `www.` address or an email address is
 replaced by `(address removed)` (in a citation field it goes without one), and only the address
 goes: it ends at white space or at a character no address holds, such as a dash. An ASCII
-double hyphen followed by letters that end the address (`https://court.example--only the
-dissent`) is prose, and the address ends before it, so the words after it stay; one followed by
-anything else (`/bulletins/2020--17`, `xn--`) is part of the address. A real HTML tag (a known element name,
+double hyphen followed only by letters, or by nothing, before the address ends
+(`https://court.example--only the dissent`, `/a-- the dissent`) is prose, and the address ends
+before it, so the words after it stay; one followed by anything else (`/bulletins/2020--17`,
+`xn--`) is part of the address. A real HTML tag (a known element name,
 attributes with values, a closing `>`) is taken out; any other `<` or `>`, as in 'x<y/2 and
 z>10', is escaped and kept. A Markdown link to an address keeps its words; a destination is one
 run of characters, so a parenthesis holding words and spaces is not one, and only the address

@@ -1409,6 +1409,13 @@ for cit, ed, kind, why in (
         ("Lena Vale, Harbor Practice (2d ed. 2020)", "2d rev. ed.", "none", "2d against 2d rev."),
         ("Lena Vale, Harbor Practice (Mira Reed ed., 4th ed. 2020)", "2d ed.", "none", "an editor and another edition"),
         ("Lena Vale, Harbor Practice (2d ed. 2020)", "Centennial ed.", "none", "a verified edition that cannot be read"),
+        ("Lena Vale, Harbor Practice (2020 ed.)", "2d ed.", "none", "a year's edition against 2d"),
+        ("Lena Vale, Harbor Practice (Harbor Press, 2020 ed.)", "2020 ed.", "search", "the same year's edition"),
+        ("Lena Vale, Harbor Practice (2020 ed.)", "", "search", "a year's edition searched only"),
+        ("Lena Vale, Harbor Practice (revised ed. 2020)", "rev. ed.", "search", "revised and rev."),
+        ("Lena Vale, Harbor Practice (revised ed. 2020)", "2d ed.", "none", "revised against 2d"),
+        ("Lena Vale, Harbor Practice (3e éd. 2020)", "2d ed.", "none", "a French ordinal against 2d"),
+        ("Lena Vale, Harbor Practice (3e éd. 2020)", "3d ed.", "search", "a French ordinal and 3d"),
         ("Lena Vale, Harbor Practice (2nd ed. 2020)", "2d ed.", "search", "2nd and 2d"),
         ("Lena Vale, Harbor Practice (Second Edition 2020)", "2d ed.", "search", "Second Edition and 2d"),
         ("Lena Vale, Harbor Practice (3rd ed. 2020)", "Third edition", "search", "3rd and Third edition"),
@@ -1438,7 +1445,9 @@ for txt, want in (
         ("see https://rules.example/a--b2 now", "see (address removed) now"),
         ("see https://rules.example/2020--17--only the dissent", "see (address removed)--only the dissent"),
         ("see https://court.example--only—the dissent", "see (address removed)--only—the dissent"),
-        ("see https://court.example--élan of the dissent", "see (address removed)--élan of the dissent")):
+        ("see https://court.example--élan of the dissent", "see (address removed)--élan of the dissent"),
+        ("see https://court.example/a-- the dissent", "see (address removed)-- the dissent"),
+        ("see https://court.example/a--, the dissent", "see (address removed)--, the dissent")):
     out = one_case(vcase(*A, fit=txt))
     check(fit_of(out) == want and not linkable_outside_links(out), "R5-4: %r -> %r (%r)" % (txt, want, fit_of(out)))
 UNCLEAR = SRC + "no link. The address in the citation verified runs into the words after it, so where it ends is not certain."
@@ -1448,7 +1457,8 @@ for cited, want, line in (
         ("[Harbor Access Rules § 4](https://rules.example/bulletins/2020--17)", "https://rules.example/bulletins/2020--17", None),
         ("Harbor Access Rules § 4, https://rules.example/bulletins/draft--final", None, UNCLEAR),
         ("Harbor Access Rules § 4, https://rules.example/bulletins/draft--final, 2020", None, UNCLEAR),
-        ("Harbor Access Rules § 4, https://court.example--only", None, UNCLEAR)):
+        ("Harbor Access Rules § 4, https://court.example--only", None, UNCLEAR),
+        ("Harbor Access Rules § 4, https://rules.example/a--", None, UNCLEAR)):
     out = one_other("Harbor Access Rules", cited, "https://rules.example/search-result")
     lk = out["cites"][0]["link"]
     if want:
