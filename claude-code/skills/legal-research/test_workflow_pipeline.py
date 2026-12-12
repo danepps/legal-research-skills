@@ -2050,11 +2050,30 @@ for label, text, find, rep, port in (
         ("both sentences reworded, markers in place", PM, PM, "The port must close now.[^f] The ferry may sail later.[^m]", "The port must close now."),
         ("a sentence added between the two", PM, "close.[^f] The ferry", "close.[^f] The dock may open. The ferry", "The port must close."),
         ("a tense change in the find with no marker", PM, "The ferry may sail.", "The ferry might sail.", "The port must close."),
-        ("a reference to a note with no link removed", PM + " The dock is old.[^n]", " The dock is old.[^n]", "", "The port must close.")):
+        ("a reference to a note with no link removed", PM + " The dock is old.[^n]", " The dock is old.[^n]", "", "The port must close."),
+        # Rewording with no evidence of a swap: nothing more alike than the sentence's own, or only
+        # as alike, or alike only below one half, is a reason to refuse.
+        ("a marked sentence rewritten in new words", PM, "The port must close.[^f]", "Gates may shut now.[^f]", "Gates may shut now."),
+        ("a typo fixed after an earlier sentence of the paragraph", "Rules apply. " + PM, "The port must close.[^f]", "The port must shut.[^f]", "The port must shut."),
+        ("two clauses of one sentence reordered with their markers", "Fern holds the port must close[^f] and Mora holds the ferry may sail.[^m]",
+         "Fern holds the port must close[^f] and Mora holds the ferry may sail.[^m]", "Mora holds the ferry may sail[^m] and Fern holds the port must close.[^f]", "Fern holds the port must close."),
+        ("a reference in a table cell past the header's width (it renders nothing) removed", PM + "\n\n| a |\n|---|\n| b | c[^f] |", " c[^f] |", " c |", "The port must close.")):
     t = text + NOTES + ("\n\n[^n]: The harbor master's log." if "[^n]" in text else "")
     r = spec(t, [FERN1, MORA], verdictUrls=FMV, edits=[{"find": find, "replace": rep, "why": "w"}])
     check(unap(r) == [] and re.sub(r"\[\^\w+\]", "", rep)[:12] in re.sub(r"\[\^\w+\]", "", r["memo"]) and "Fern" in note_of(r, port) and nums(r)[:2] == (2, 2),
           "(7.1) control: %s applies, Fern still on the port's holding (%s, %s)" % (label, unap(r), nums(r)))
+# Reorderings the guard cannot tell from a swap: refused.
+W400 = " ".join("w%d" % i for i in range(400))
+for label, text, find, rep in (
+        ("a sentence moved and reworded past recognition", PM, PM, "Boats sail.[^m] Gates must close.[^f]"),
+        ("a moved sentence as like the other note's sentence as its own", "The port must close.[^f] The port may open.[^m]",
+         "The port must close.[^f] The port may open.[^m]", "The port may close.[^m] The port must close.[^f]"),
+        ("a moved sentence more like a nearby unmarked sentence than its own", "Rules apply. The dock may open. " + PM, PM, "The ferry may sail.[^m] The dock must open.[^f]"),
+        ("a long sentence copied before the other note's marker", W400 + " port must close.[^f] The ferry may sail.[^m]",
+         "port must close.[^f] The ferry may sail.[^m]", "port must close.[^f] " + W400 + " again.[^m]")):
+    r = spec(text + NOTES, [FERN1, MORA], verdictUrls=FMV, edits=[{"find": find, "replace": rep, "why": "w"}])
+    check(unap(r) == [(find, FN_SWAP)] and "Fern" in note_of(r, "port must close.") and nums(r)[:2] == (2, 2),
+          "(7.1) %s: refused, Fern stays on the port's holding (%s, %s)" % (label, unap(r), nums(r)))
 
 print("links (seventh review): an HTML anchor's visible words are compared too")
 for label, text, find, rep in (
@@ -2065,6 +2084,8 @@ for label, text, find, rep in (
     check(unap(r) == [(find, PAIRING)] and "Alder v. Moss" not in r["memo"], "(7.2) %s: refused (%s)" % (label, unap(r)))
 r = spec('<a href="%s">Fern v. Pines</a>, 411 F.3d 40 (9th Cir. 2005), holds it.' % F1U, [FERN1], verdictUrls=F1V, edits=[{"find": "holds it.", "replace": "held it.", "why": "w"}])
 check(unap(r) == [] and "held it." in r["memo"], "(7.2) control: text after the anchor changes (%s)" % (unap(r),))
+r = spec('<a href="%s">Fern v. Pines</a>, 411 F.3d 40 (9th Cir. 2005), holds it.' % F1U, [FERN1], verdictUrls=F1V, edits=[{"find": ">Fern v. Pines</a>", "replace": ">Fern v. Pines<!-- checked --></a>", "why": "w"}])
+check(unap(r) == [] and nums(r)[:2] == (1, 1), "(7.2) control: a comment put inside the anchor leaves its visible words as they were: applied (%s, %s)" % (unap(r), nums(r)))
 
 print("links (seventh review): a pin corrected inside a link's words, its address unchanged")
 # Only a pin: the number after a reporter cite's first page (', 44') or after 'at'. The volume, the
@@ -2106,6 +2127,10 @@ for who in ("R. Arbor, ", "Robin Arbor, ", "Lena Arbor and Robin Hart, ", "Lena 
     check(nums(r)[:2] == (1, 0), "(7.4) %r before Arbor's own work (listed alone): no credit (%s)" % (who, nums(r)))
 r = spec(AU_LINK % ("Robin Hart, ", "(2001)"), ["*The Law of Tides* (2001)"], verdictUrls={"Law of Tides": "https://archive.example/tides"})
 check(nums(r)[:2] == (1, 0), "(7.4) a named author before a work listed with no author: no credit (%s)" % (nums(r),))
+# With no author before the link, a parenthetical with short lower-case words is not a date either.
+for paren in ("(pre-2001 law)", "(law in 2001)", "(up to 2001)"):
+    r = spec(AU_LINK % ("", paren), [TIDES_A, TIDES_B], verdictUrls=TIDES_U)
+    check(nums(r)[:2] == (1, 0), "(7.4) %s after the title, no author before it: not the date, no credit (%s)" % (paren, nums(r)))
 r = spec(AU_LINK % ("", "(2001)"), ["*The Law of Tides* (2001)"], verdictUrls={"Law of Tides": "https://archive.example/tides"})
 check(nums(r)[:2] == (1, 1), "(7.4) control: no author before a work listed with no author: credited (%s)" % (nums(r),))
 
@@ -2149,11 +2174,15 @@ for label, row, line in (
         ("a backticked sentence after the last untied row (the review's edit)", "\n- `https://archive.example/fern` (on:", "- `The new injunction expires Friday.`"),
         ("the same with an 'on' note", "\n- `https://archive.example/fern` (on:", "- `The new injunction expires Friday.` (on: the order)"),
         ("a backticked sentence after the last unheld-address row", "\n- `https://evil.example/order`", "- `The new injunction expires Friday.` (after: the order)"),
-        ("a not-linked row naming no authority", "\n- Lark", "- The new injunction expires Friday: the run holds no address for it.")):
+        ("a not-linked row naming no authority", "\n- Lark", "- The new injunction expires Friday: the run holds no address for it."),
+        ("an untied row naming an address the run does not hold", "\n- `https://archive.example/fern` (on:", "- `https://evil.example/elsewhere` (on: The new injunction expires Friday)"),
+        ("an unheld-address row naming an address the run holds", "\n- `https://evil.example/order`", "- `https://archive.example/fern` (after: The new injunction expires Friday)"),
+        ("an unheld-address row holding no address", "\n- `https://evil.example/order`", "- `The-new-injunction-expires-Friday`"),
+        ("an untied row whose note is an unheld row's", "\n- `https://archive.example/fern` (on:", "- `https://archive.example/fern` (after: x)` (on: The new injunction expires Friday)")):
     end = last_row_end(base7, row)
     memo = base7[:end] + "\n" + line + base7[end:] if end >= 0 else base7
     code7, rc = recount(r6f, memo, edited=True)
-    check(end >= 0 and code7 == 3 and "The new injunction expires Friday" in rc and "not one the recount writes" in rc,
+    check(end >= 0 and code7 == 3 and line in rc and "not one the recount writes" in rc,
           "(7.6) %s: refused (exit 3), the line named, nothing deleted (%s)" % (label, (end, code7, rc[-160:] if code7 else rc["counts"])))
 # The same line put into the run's own block (no earlier recount) is refused too.
 end = last_row_end(sf, "\n- Lark")
@@ -2162,11 +2191,16 @@ check(end >= 0 and code7 == 3 and "The new injunction expires Friday" in rc, "(7
 
 print("links (seventh review): a run of closing parentheses after an address is read in linear time")
 ts = {}
-for n in (8000, 32000):
+for n in (16000, 64000):
     ts[n], rr = timed_spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. See https://court.example/a" + ")" * n + " for more.", [C(0)], limit=60)
     check(rr is not None, "(7.7) an address followed by %d ')': the run finishes, in %.2fs" % (n, ts[n]))
-grow = (ts[32000] - base_t) / max(ts[8000] - base_t, 0.05)
-check(grow < 8, "(7.7) four times the closers take at most about four times as long, not sixteen (%.1fx; %.2fs and %.2fs, base %.2fs)" % (grow, ts[8000], ts[32000], base_t))
+grow = (ts[64000] - base_t) / max(ts[16000] - base_t, 0.05)
+check(grow < 8, "(7.7) four times the closers take at most about four times as long, not sixteen (%.1fx; %.2fs and %.2fs, base %.2fs)" % (grow, ts[16000], ts[64000], base_t))
+# The counted cut still gives back an entity at an address's end, as GFM does.
+for ent in ("&hl;", "&amp;", "&copy;"):
+    r = spec("*Fern v. Pines*, 411 F.3d 40 (9th Cir. 2005), holds it. See https://archive.example/fern%s now." % ent, [FERN1], verdictUrls=F1V)
+    check(nums(r)[3] == 0 and "[archive.example](https://archive.example/fern)%s now." % ent in r["memo"],
+          "(7.7) an address followed by %s: the entity is not part of it, the held address is kept (%s)" % (ent, nums(r)))
 
 print("links: memos without links")
 r = run("baseline")

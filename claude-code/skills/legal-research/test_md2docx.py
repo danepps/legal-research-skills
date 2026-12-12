@@ -335,6 +335,13 @@ for label, md, want in (
 doc, rels, err = convert("Before.\n\n    code\n\n\n\nAfter.\n")
 paras = paras_of(doc) if doc else []
 check(paras == ["Before.", "code", "After."], "(7.9) control: blank lines after an indented code block are not part of it (%s)" % ([ascii(p) for p in paras],))
+# The reading of reference definitions follows the same fences: a definition-shaped line after a
+# fence 'closed' by four spaces is inside the block and defines nothing.
+for close in ("    ```", "     ```", "\t```"):
+    doc, rels, err = convert("See [Alder][a].\n\n```\nfirst\n%s\n\n[a]: https://press.example/alder\n```\n" % close)
+    check(doc is not None and links_of(doc, rels) == [], "(7.9) a definition after a fence 'closed' by %r defines nothing: no hyperlink (%s)" % (close, links_of(doc, rels) if doc else err))
+doc, rels, err = convert("See [Alder][a].\n\n```\nfirst\n   ```\n\n[a]: https://press.example/alder\n")
+check(doc is not None and [l[:2] for l in links_of(doc, rels)] == [("Alder", "https://press.example/alder")], "(7.9) control: after a fence closed by three spaces the definition counts (%s)" % (links_of(doc, rels) if doc else err))
 
 
 def pandoc_code(md):
