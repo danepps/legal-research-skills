@@ -1385,8 +1385,8 @@ out, rows = run_manifest(HQ1 + "[^1]: Order, Fern v. Pines, No. 23-9, 411 F.3d 4
 check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "3: an order in docket 23-9 does not take the one in 22-1, both at 411 F.3d 40 (%s)" % (st(rows),))
 out, rows = run_manifest(HQ1 + "[^1]: Order, Fern v. Pines, No. 22-1, 411 F.3d 40 (2005).\n", ORD, {"o1.txt": HOLDS})
 check(ok7(rows.get("n.1", {})), "3: the order in docket 22-1 takes it (%s)" % (st(rows),))
-check(cmq.filed_ident("Pretrial Order No. 5, Fern v. Pines")[4] == frozenset() and cmq.filed_ident("ECF No. 45, Fern v. Pines, No. 22-66")[4] == frozenset({"2266"})
-      and cmq.filed_ident("ECF No. 45-2, Fern v. Pines, No. 22-66")[4] == frozenset({"2266"}),
+check(cmq.filed_ident("Pretrial Order No. 5, Fern v. Pines")[4] == frozenset() and cmq.filed_ident("ECF No. 45, Fern v. Pines, No. 22-66")[4] == frozenset({"22-66"})
+      and cmq.filed_ident("ECF No. 45-2, Fern v. Pines, No. 22-66")[4] == frozenset({"22-66"}),
       "3: a paper's own number and a docket entry are not docket numbers")
 # 4. subsequent history spelled out; checkedAgainst names the copy's own citation
 PO = [{"citation": "Pine v. Oak, 300 F. Supp. 3d 10, affirmed, 920 F.3d 5 (1st Cir. 2019)", "file": "po.txt"}]
@@ -1565,6 +1565,259 @@ for lead in ("*See, e.g.*, Br. for Resp't", "*See generally* Brief for Responden
 out, rows = run_manifest(HQ1 + "[^1]: Generally Applicable Order at 3, *Fern v. Pines*, No. 22-1 (D. Me. 2023).\n",
                          [{"citation": "Applicable Order, Fern v. Pines, No. 22-1 (D. Me. 2023)", "file": "ao.txt"}], {"ao.txt": HOLDS})
 check(not ok7(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "a title's own first word 'Generally' is kept: no source (%s)" % (st(rows),))
+
+print("Codex fourth review (45d81fb): whole titles, filed papers, dates and dockets, history, shared addresses, duplicate notes")
+# 2026-12-12. Every name and text is invented. HW's words are only in the file the probe says should not be used.
+nok = lambda r: not ok7(r)
+# R1. A plain-text title conflict is a conflict: the correction is not the notice, in roman type as in italics
+TN = [{"citation": "Harbor Tidal Notice, 88 Fed. Reg. 7711 (Jan. 3, 2023)", "file": "n1.txt"}]
+TC = [{"citation": "Correction to Harbor Tidal Notice, 88 Fed. Reg. 7711 (Feb. 9, 2023)", "file": "n2.txt"}]
+out, rows = run_manifest(HQ1 + "[^1]: Correction to Harbor Tidal Notice, 88 Fed. Reg. 7711, 7712 (Feb. 9, 2023).\n", TN, {"n1.txt": HOLDS})
+check(nok(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "R1: the plain correction title does not take the notice kept alone at its page (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Harbor Tidal Notice, 88 Fed. Reg. 7711, 7712 (Jan. 3, 2023).\n", TC, {"n2.txt": HOLDS})
+check(nok(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "R1: the plain notice title does not take the correction kept alone (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Harbor Tidal Notice, 88 Fed. Reg. 7711, 7712 (Jan. 3, 2023).\n", TN, {"n1.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "R1: the plain notice title takes the notice (%s)" % (st(rows),))
+# W1. A sub-run of a title is not the title
+BL = [{"citation": "Avery Cole, Harbors, Bells, and Tides, 12 Harbor L. Rev. 100 (2001)", "file": "a.txt"}]
+for label, note in (("italic", "Avery Cole, *Bells*, 12 Harbor L. Rev. 100, 105 (2001)."), ("roman", "Avery Cole, Bells, 12 Harbor L. Rev. 100, 105 (2001)."),
+                    ("italic, last part", "Avery Cole, *Tides*, 12 Harbor L. Rev. 100, 105 (2001)."), ("roman, last two parts", "Avery Cole, Bells, and Tides, 12 Harbor L. Rev. 100, 105 (2001).")):
+    out, rows = run_manifest(HQ1 + "[^1]: %s\n" % note, BL, {"a.txt": HOLDS})
+    check(nok(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "W1: '%s' (%s) is not 'Harbors, Bells, and Tides' (%s)" % (note[:40], label, st(rows)))
+for note in ("Avery Cole, *Harbors, Bells, and Tides*, 12 Harbor L. Rev. 100, 105 (2001).", "Avery Cole, Harbors, Bells, and Tides, 12 Harbor L. Rev. 100, 105 (2001).",
+             "*Harbors, Bells, and Tides*, 12 Harbor L. Rev. 100, 105 (2001).", "Cole, 12 Harbor L. Rev. 100, at 105."):
+    out, rows = run_manifest(HQ1 + "[^1]: %s\n" % note, BL, {"a.txt": HOLDS})
+    check(ok7(rows.get("n.1", {})), "W1: '%s' takes the article (%s)" % (note[:50], st(rows)))
+# an italic run is a title: the author's name in italics is not read as the author
+out, rows = run_linked(HQ1 + "[^1]: *Cole*, 12 Harbor L. Rev. 100, at 105.\n", BL, {"a.txt": HOLDS})
+check(nok(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "W1: '*Cole*' in italics names a title, not the author (%s)" % (st(rows),))
+check(cmq.title_reading("Avery Cole, *Bells*, ")[0] == {("bells",)} and cmq.title_reading("Avery Cole, Harbors, Bells, and Tides, ")[0]
+      == {("avery", "cole", "harbors", "bells", "and", "tides"), ("harbors", "bells", "and", "tides")}
+      and cmq.title_reading("Lena Arbor, *Fern v. Pines* Revisited, ")[0] == {("lena", "arbor", "fern", "v", "pines", "revisited"), ("fern", "v", "pines", "revisited")},
+      "W1: title_reading: an italic run that ends the words is the title; one inside the title is not")
+# the title index holds the readings of where the title is, not every run of comma parts (quadratic before)
+cmq.load_run_sources([])
+with tempfile.TemporaryDirectory() as td:
+    f = Path(td) / "a.txt"
+    f.write_text(HOLDS, encoding="utf-8")
+    long_cite = "Avery Cole, " + ", ".join("Part%d" % i for i in range(120)) + ", 12 Harbor L. Rev. 100 (2001)"
+    files, _ = cmq.load_run_sources([{"citation": long_cite, "file": str(f)}])
+    segs = cmq.DOC_SEGS.get(next(iter(files)))
+    n_read = len(segs[0]) if isinstance(segs, tuple) else len(segs or ())
+check(segs is not None and n_read <= 3, "W1: a 121-part title is indexed by at most 3 readings (%s)" % n_read)
+# W2. Ordinary brief captions are filed papers: with only the opinion kept, no source
+for t in ("Appellee's Brief in Fern v. Pines, 411 F.3d 40 (2005)", "Appellee’s Brief in Fern v. Pines, 411 F.3d 40 (2005)",
+          "Opening Brief of Appellant in Fern v. Pines, 411 F.3d 40 (2005)", "Brief of Appellee in Fern, Inc. v. Pines, 411 F.3d 40 (2005)",
+          "Reply Brief for Appellant in Fern v. Pines, 411 F.3d 40 (2005)", "Appellant's Opening Brief in Fern v. Pines, 411 F.3d 40 (2005)",
+          "Brief for Appellee, Fern, Inc. v. Pines, 411 F.3d 40 (2005)", "Petitioner's Reply Brief in In re Lark, 411 F.3d 40 (2005)"):
+    check(cmq.is_filed(t), "W2: a filed paper: %s" % t)
+    out, rows = run_linked(HQ1 + "[^1]: %s.\n" % t, OPN, {"op.txt": HOLDS})
+    check(nok(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "W2: '%s' with only the opinion kept: no source (%s)" % (t[:45], st(rows)))
+check(cmq.is_filed("*See* Appellee's Brief in Fern v. Pines, 411 F.3d 40") and cmq.is_filed("See, e.g., Opening Brief of Appellant in Fern v. Pines, 411 F.3d 40"),
+      "W2: and after a signal")
+check(not cmq.is_filed("Fern, Inc. v. Pines, 411 F.3d 40 (2005)") and not cmq.is_filed("Opening Statement Co. v. Pines, 411 F.3d 40 (2005)"),
+      "W2: a caption with a corporate suffix, or a party named with a paper's word, is still the case")
+out, rows = run_manifest(HQ1 + "[^1]: Appellee's Brief in Fern v. Pines, 411 F.3d 40 (2005).\n",
+                         [{"citation": "Appellee's Brief, Fern v. Pines, 411 F.3d 40 (2005)", "file": "br.txt"}], {"br.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "W2: 'Appellee's Brief in Fern v. Pines' takes the brief kept as 'Appellee's Brief, Fern v. Pines' (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Brief of Appellee in Fern, Inc. v. Pines, 411 F.3d 40 (2005).\n",
+                         [{"citation": "Brief of Appellee, Fern, Inc. v. Pines, 411 F.3d 40 (2005)", "file": "br.txt"}], {"br.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "W2: 'Brief of Appellee in Fern, Inc. v. Pines' takes the brief kept for that caption (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Fern, Inc. v. Pines, 411 F.3d 40, 42 (2005).\n", [{"citation": "Fern, Inc. v. Pines, 411 F.3d 40 (1st Cir. 2005)", "file": "op.txt"}], {"op.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "W2: the case with a corporate suffix still takes its opinion (%s)" % (st(rows),))
+# Coordinator's case: a signal before an abbreviated title is not part of the paper's identity, in filed_ident itself
+for sig in ("*See* ", "See ", "*See, e.g.*, ", "*Cf.* ", "*See generally* "):
+    check(cmq.filed_ident(sig + "Br. for Resp't at 12, Gamma v. Delta, 603 U.S. 593 (2024) (No. 23-939)")
+          == cmq.filed_ident("Brief for Respondent at 12, Gamma v. Delta, 603 U.S. 593 (2024) (No. 23-939)"),
+          "C1: '%sBr. for Resp't' is the same paper as 'Brief for Respondent'" % sig)
+check(cmq.filed_ident("Pet'r's Br. at 12, Gamma v. Delta, 603 U.S. 593 (2024)") != cmq.filed_ident("Brief for Petitioner at 12, Gamma v. Delta, 603 U.S. 593 (2024)"),
+      "C1: the possessive reordering 'Pet'r's Br.' stays a different title")
+# W3. The paper's own date against the paper's own date, the court's against the court's; dockets keep their structure
+out, rows = run_manifest(HQ1 + "[^1]: Letter (Jan. 4, 2023), Fern v. Pines, No. 22-8 (D. Me. Mar. 5, 2023).\n",
+                         [{"citation": "Letter (Mar. 5, 2023), Fern v. Pines, No. 22-8 (D. Me. Jan. 4, 2023)", "file": "l.txt"}], {"l.txt": HOLDS})
+check(nok(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "W3: a January 4 letter with a March 5 court date is not the March 5 letter with a January 4 court date (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Letter (Mar. 5, 2023), Fern v. Pines, No. 22-8 (D. Me. Jan. 4, 2023).\n",
+                         [{"citation": "Letter (Mar. 5, 2023), Fern v. Pines, No. 22-8 (D. Me. Jan. 4, 2023)", "file": "l.txt"}], {"l.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "W3: the same letter with the same dates matches (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Order, Fern v. Pines, No. 22-345, 411 F.3d 40 (2005).\n",
+                         [{"citation": "Order, Fern v. Pines, No. 2:23-45, 411 F.3d 40 (2005)", "file": "o.txt"}], {"o.txt": HOLDS})
+check(nok(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "W3: an order in No. 22-345 is not the order in No. 2:23-45 (%s)" % (st(rows),))
+out, rows = run_manifest(HQ1 + "[^1]: Order at 2, Fern v. Pines, No. 1:22-CV-8 (D. Me. 2023).\n",
+                         [{"citation": "Order, Fern v. Pines, No. 1:22-cv-00008 (D. Me. 2023)", "file": "o.txt"}], {"o.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "W3: '1:22-CV-8' and '1:22-cv-00008' are one docket (%s)" % (st(rows),))
+check(cmq.filed_ident("Order, Fern v. Pines, No. 22-345")[4] != cmq.filed_ident("Order, Fern v. Pines, No. 2:23-45")[4]
+      and cmq.filed_ident("Order, Fern v. Pines, No. 22–8")[4] == cmq.filed_ident("Order, Fern v. Pines, No. 22-8")[4]
+      and cmq.filed_ident("Order, Fern v. Pines, No. 23 Civ. 1234")[4] == cmq.filed_ident("Order, Fern v. Pines, No. 23 Civ 1234")[4],
+      "W3: dockets compare with their structure; an en dash is a hyphen, a period is not identity")
+# W4. Every history phrase begins a later decision; two cites joined by an unknown phrase are not parallel
+for ph in ("on reconsideration", "on reh'g", "on rehearing", "on remand", "modified", "vacated", "rev'd", "aff'd", "affirmed", "reversed",
+           "vacated and remanded", "reconsideration denied", "on appeal", "and", "see also"):
+    for form in ("Pine v. Oak, 300 F. Supp. 3d 10, %s, 920 F.3d 5 (1st Cir. 2019)", "Pine v. Oak, 300 F. Supp. 3d 10 (D. Me. 2018), %s, 920 F.3d 5 (1st Cir. 2019)"):
+        k = keys_of([form % ph])
+        check(k.get(0) == ["300 fsupp3d 10"], "W4: '%s' — only the first decision keys the file (%s)" % ((form % ph)[:70], k.get(0)))
+k, k1 = keys_of(["Eta v. Theta, 502 U.S. 12, 15, 112 S. Ct. 300, 302 (1992)"]), keys_of(["Eta v. Theta, 502 U.S. 12, 112 S. Ct. 300, 116 L. Ed. 2d 1 (1992)"])
+check(k.get(0) == ["502 us 12", "112 sct 300"] and k1.get(0) == ["502 us 12", "112 sct 300", "116 led2d 1"], "W4: parallel cites (with pins between them) still all key the file (%s, %s)" % (k, k1))
+for ph in ("on reconsideration", "on reh'g"):
+    out, rows = run_manifest(HQ1 + "[^1]: Pine v. Oak, 920 F.3d 5, 7 (1st Cir. 2019).\n",
+                             [{"citation": "Pine v. Oak, 300 F. Supp. 3d 10, %s, 920 F.3d 5" % ph, "file": "po.txt"}], {"po.txt": HOLDS})
+    check(nok(rows.get("n.1", {})) and rows["n.1"].get("status") == "no_source", "W4: a note citing only the decision '%s' does not get the earlier file (%s)" % (ph, st(rows)))
+for ph in ("on reconsideration", "on reh'g", "on rehearing", "on rehearing en banc", "on remand", "reconsideration denied", "recons. denied", "on recons.",
+           "modified", "vacated", "rev'd", "aff'd", "affirmed", "vacating", "reversing", "cert. denied"):
+    check(cmq.HISTORY.split("Pine v. Oak, 300 F. Supp. 3d 10, %s, 920 F.3d 5" % ph, maxsplit=1)[0] == "Pine v. Oak, 300 F. Supp. 3d 10", "W4: ', %s,' is in the history table" % ph)
+check(cmq.HISTORY.split("Justice on Remand, 12 Example L. Rev. 100", maxsplit=1)[0] == "Justice on Remand, 12 Example L. Rev. 100", "W4: 'on Remand' in a title with no comma before it is not history")
+check(bool(getattr(cmq, "HISTORY_PHRASES", None)) and all(isinstance(p, tuple) and len(p) == 2 for p in cmq.HISTORY_PHRASES), "W4: the history phrases are one table")
+# W5. A shared address identifies neither copy; the title must agree. A query keeps its slash.
+SH = [{"citation": "North Harbor Survey, https://harbor.example/records", "url": "https://harbor.example/records", "file": "north.txt"},
+      {"citation": "South Harbor Survey, https://harbor.example/records", "url": "https://harbor.example/records", "file": "south.txt"}]
+SH_TX = {"north.txt": HOLDS, "south.txt": HOLDS_NOT}
+for note in ("South Harbor Survey, https://harbor.example/records.", "[South Harbor Survey](https://harbor.example/records)."):
+    out, rows = run_linked(HQ1 + "[^1]: %s\n" % note, SH, SH_TX)
+    check(nok(rows.get("n.1", {})) and "north" not in str(rows["n.1"].get("checkedAgainst") or "").lower()[:40],
+          "W5: '%s' at the address North shares is not checked against North (%s)" % (note[:30], st(rows)))
+out, rows = run_linked(HQ1 + "[^1]: North Harbor Survey, https://harbor.example/records.\n", SH, SH_TX)
+check(ok7(rows.get("n.1", {})), "W5: North's own title at the shared address takes North (%s)" % (st(rows),))
+out, rows = run_linked(HQ1 + "[^1]: Harbor records, https://harbor.example/records.\n", SH, SH_TX)
+check(nok(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "W5: a title neither copy has, at the shared address: no source (%s)" % (st(rows),))
+out, rows = run_linked(HQ1 + "[^1]: https://harbor.example/records.\n", SH, SH_TX)
+check(nok(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "W5: the shared address alone, with no title: no source (%s)" % (st(rows),))
+out, rows = run_linked(HQ1 + "[^1]: North Harbor Survey, https://harbor.example/records.\n", SH + [dict(SH[0], file="north2.txt")], dict(SH_TX, **{"north2.txt": HOLDS}))
+check(ok7(rows.get("n.1", {})), "W5: one source listed twice under its address is still one source (%s)" % (st(rows),))
+out, rows = run_linked(HQ1 + "[^1]: North Harbor Survey, https://harbor.example/r?key=A.\n",
+                       [{"citation": "North Harbor Survey", "url": "https://harbor.example/r?key=A/", "file": "north.txt"}], {"north.txt": HOLDS})
+check(nok(rows.get("n.1", {})) and not rows["n.1"].get("sources"), "W5: '?key=A' does not reach the copy kept from '?key=A/' (%s)" % (st(rows),))
+check(cmq.norm_url("https://h.example/r?key=A/") != cmq.norm_url("https://h.example/r?key=A") and cmq.norm_url("https://h.example/r/") == "https://h.example/r"
+      and cmq.norm_url("https://h.example/a/b/?q=1") == "https://h.example/a/b?q=1" and cmq.norm_url("https://h.example/r/#top") == "https://h.example/r#top",
+      "W5: norm_url drops only the path's trailing slash")
+# W6. An address in quoted words, or in a 'quoting'/'citing' parenthetical, is not the note's own source
+NS = [{"citation": "North Harbor Survey", "url": "https://harbor.example/n", "file": "north.txt"}]
+by_open = lambda out, words: next((r for r in out.get("rows", []) if r.get("opening", "").startswith(words)), {})
+for note in ("South Harbor Survey (quoting “visit https://harbor.example/n for news”).", 'South Harbor Survey (stating "visit https://harbor.example/n for news").',
+             "South Harbor Survey (quoting “visit [here](https://harbor.example/n) for news”)."):
+    out, rows = run_linked(HQ1 + "[^1]: %s\n" % note, NS, {"north.txt": HOLDS})
+    r = by_open(out, "the harbor closes")
+    check(nok(r) and not r.get("sources"), "W6: '%s' — the address in quoted words names no source (%s, %s)" % (note[:50], r.get("status"), r.get("sources")))
+for note in ("South Harbor Survey (quoting North Harbor Survey, https://harbor.example/n).", "South Harbor Survey (citing [North Harbor Survey](https://harbor.example/n))."):
+    out, rows = run_linked('A "first words here."[^1] B "%s."[^2]\n\n[^1]: %s\n[^2]: *Id.*\n' % (HW, note), NS, {"north.txt": HOLDS})
+    r = rows.get("n.2", {})
+    check(nok(r) and not r.get("sources"), "W6: the Id. after '%s' does not inherit the parenthetical's address (%s)" % (note[:45], st(rows, "n.2")))
+    check(rows.get("n.1", {}).get("sources") == ["North Harbor Survey"], "W6: the parenthetical's address is a second place to look, as its cite would be (%s)" % (st(rows),))
+# W7. Duplicate footnote labels: the first definition is the one a reader sees; the duplicate is flagged
+FR2 = [{"citation": "Fern v. Pines, 411 F.3d 40 (2005)", "file": "fern.txt"}, {"citation": "Rill v. Vane, 500 U.S. 80 (2007)", "file": "rill.txt"}]
+out, rows = run_linked(HQ1 + "[^1]: Fern v. Pines, 411 F.3d 40, 42 (2005).\n[^1]: Rill v. Vane, 500 U.S. 80, 82 (2007).\n", FR2, {"fern.txt": HOLDS_NOT, "rill.txt": HOLDS})
+r = rows.get("n.1", {})
+check(r.get("sources") == ["411 F.3d 40"] and r.get("status") == "not_found", "W7: the first definition (Fern) is used, as Pandoc shows it (%s)" % (st(rows),))
+check(out.get("duplicateFootnotes") == ["1"] and "defined more than once" in str(r.get("footnoteWarning") or ""), "W7: the duplicate is flagged (%s, %s)" % (out.get("duplicateFootnotes"), r.get("footnoteWarning")))
+out, rows = run_linked(HQ1 + "[^1]: Fern v. Pines, 411 F.3d 40, 42 (2005).\n\n[^1]: Rill v. Vane, 500 U.S. 80, 82 (2007).\n    More of the second.\n", FR2, {"fern.txt": HOLDS_NOT, "rill.txt": HOLDS})
+check(rows.get("n.1", {}).get("sources") == ["411 F.3d 40"], "W7: also with a blank line and a continuation under the second (%s)" % (st(rows),))
+out, rows = run_linked('A "%s."[^A]\n\n[^a]: Rill v. Vane, 500 U.S. 80, 82 (2007).\n' % HW, FR2, {"fern.txt": HOLDS_NOT, "rill.txt": HOLDS})
+check(ok7(rows.get("n.a", {})), "W7: a footnote label matches in any case, as Pandoc reads it (%s)" % (sorted(rows),))
+# B1. The abbreviated brief form (fixed by 7f73e4a; kept here)
+out, rows = run_manifest(HQ1 + "[^1]: Br. for Resp't at 12, Fern v. Pines, No. 04-1234 (1st Cir. 2004).\n",
+                         [{"citation": "Brief for the Respondent, Fern v. Pines, No. 04-1234 (1st Cir. 2004)", "file": "b.txt"}], {"b.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "B1: 'Br. for Resp't' takes the copy kept as 'Brief for the Respondent' (%s)" % (st(rows),))
+# B2. A reference definition where Pandoc (GFM) reads one, checked with pandoc -f gfm 3.14
+DEF = "[a]: https://x.example/a\n"
+for label, before, want in (("after a thematic break", "para\n\n---\n", True), ("after *** right under a paragraph", "para\n***\n", True),
+                            ("after a setext heading (===)", "Title\n=====\n", True), ("after a setext heading (---)", "Title\n-----\n", True),
+                            ("after a closing code fence", "```\ncode\n```\n", True), ("after a table", "| h |\n|---|\n| b |\n", True),
+                            ("after a list item's line (its continuation)", "- item\n", False), ("after a block quote's line (its continuation)", "> quote\n", False),
+                            ("after a footnote's line (its continuation)", "[^1]: note\n", False), ("after a paragraph's line", "Some words.\n", False),
+                            ("after a list and a blank line", "- item\n\n", True), ("after a code span alone on a line", "`code`\n", False)):
+    _, ds = cmq.delink(before + DEF + "\n[a]\n")
+    check((ds[:1] == ["https://x.example/a"]) == want, "B2: a definition %s %s (%s)" % (label, "is one" if want else "is not", ds))
+NS2 = [{"citation": "North Harbor Survey", "url": "https://harbor.example/n", "file": "north.txt"}]
+out, rows = run_linked(HQ1 + "[^1]: [North].\n\n---\n[North]: https://harbor.example/n\n", NS2, {"north.txt": HOLDS})
+check(ok7(rows.get("n.1", {})), "B2: a definition right after a thematic break gives the note its source (%s)" % (st(rows),))
+
+print("Ordinary footnote forms against their own held sources: every one still checked")
+# The risk of a round of refusals is refusing too much. Each form here is one a model writes for a lawyer;
+# the words quoted are only in the form's own source (t.txt), so each must be verbatim against it.
+FERN_E = {"citation": "Fern v. Pines, 411 F.3d 40 (1st Cir. 2005)", "file": "t.txt"}
+ARB_E = {"citation": "Lena Arbor, River Rights, 12 Harbor L. Rev. 100 (2001)", "file": "t.txt"}
+GD_C = "Gamma v. Delta, 603 U.S. 593 (2024) (No. 23-939)"
+GB = {"citation": "Harbor Commission, Guidance Bulletin (Jan. 2, 2023)", "url": "https://harbor.example/bulletin", "file": "t.txt"}
+CH = {"citation": "Avery Cole & Robin Hart, Synthetic Title of the Article, 12 Example L. Rev. 100 (1990)", "file": "t.txt"}
+ORDINARY = [
+    ("case, roman, pin", ["Fern v. Pines, 411 F.3d 40, 42 (1st Cir. 2005)."], 1, [FERN_E]),
+    ("case, italic, pin", ["*Fern v. Pines*, 411 F.3d 40, 42 (1st Cir. 2005)."], 1, [FERN_E]),
+    ("case after a signal", ["*See* *Fern v. Pines*, 411 F.3d 40, 42 (1st Cir. 2005)."], 1, [FERN_E]),
+    ("case, parallel cites, held with both", ["*Alpha v. Beta*, 501 U.S. 11, 15, 111 S. Ct. 20, 24 (1991)."], 1, [{"citation": "Alpha v. Beta, 501 U.S. 11, 111 S. Ct. 20 (1991)", "file": "t.txt"}]),
+    ("case, parallel cites, held with U.S. only", ["*Alpha v. Beta*, 501 U.S. 11, 15, 111 S. Ct. 20, 24 (1991)."], 1, [{"citation": "Alpha v. Beta, 501 U.S. 11 (1991)", "file": "t.txt"}]),
+    ("case, S. Ct. cite only, held with both", ["*Alpha v. Beta*, 111 S. Ct. 20, 24 (1991)."], 1, [{"citation": "Alpha v. Beta, 501 U.S. 11, 111 S. Ct. 20 (1991)", "file": "t.txt"}]),
+    ("short form after full", ["*Fern v. Pines*, 411 F.3d 40, 42 (1st Cir. 2005).", "*Fern*, 411 F.3d at 43."], 2, [FERN_E]),
+    ("Id. at pin", ["*Fern v. Pines*, 411 F.3d 40, 42 (1st Cir. 2005).", "*Id.* at 44."], 2, [FERN_E]),
+    ("Id. alone", ["*Fern v. Pines*, 411 F.3d 40, 42 (1st Cir. 2005).", "*Id.*"], 2, [FERN_E]),
+    ("district court, held with later history", ["*Pine v. Oak*, 300 F. Supp. 3d 10, 12 (D. Me. 2018)."], 1,
+     [{"citation": "Pine v. Oak, 300 F. Supp. 3d 10 (D. Me. 2018), aff'd, 920 F.3d 5 (1st Cir. 2019)", "file": "t.txt"}]),
+    ("district court, note gives later history", ["*Pine v. Oak*, 300 F. Supp. 3d 10, 12 (D. Me. 2018), *aff'd*, 920 F.3d 5 (1st Cir. 2019)."], 1,
+     [{"citation": "Pine v. Oak, 300 F. Supp. 3d 10 (D. Me. 2018)", "file": "t.txt"}]),
+    ("case quoting another", ["*Fern v. Pines*, 411 F.3d 40, 42 (1st Cir. 2005) (quoting *Rill v. Vane*, 500 U.S. 80, 82 (2007))."], 1, [FERN_E]),
+    ("caption with a corporate suffix", ["*Harbor Co., Inc. v. Tide Corp.*, 411 F.3d 70, 72 (1st Cir. 2005)."], 1, [{"citation": "Harbor Co., Inc. v. Tide Corp., 411 F.3d 70 (1st Cir. 2005)", "file": "t.txt"}]),
+    ("In re caption", ["*In re Lark*, 411 F.3d 90, 92 (1st Cir. 2005)."], 1, [{"citation": "In re Lark, 411 F.3d 90 (1st Cir. 2005)", "file": "t.txt"}]),
+    ("OLC opinion", ["*Constitutionality of Harbor Rules*, 25 Op. O.L.C. 1, 5 (2001)."], 1, [{"citation": "Constitutionality of Harbor Rules, 25 Op. O.L.C. 1 (2001)", "file": "t.txt"}]),
+    ("statute with its address", ["42 U.S.C. § 1983 (2018), https://www.law.cornell.edu/uscode/text/42/1983."], 1,
+     [{"citation": "42 U.S.C. § 1983", "url": "https://www.law.cornell.edu/uscode/text/42/1983", "file": "t.txt"}]),
+    ("statute linked", ["[42 U.S.C. § 1983](https://www.law.cornell.edu/uscode/text/42/1983) (2018)."], 1,
+     [{"citation": "42 U.S.C. § 1983", "url": "https://www.law.cornell.edu/uscode/text/42/1983", "file": "t.txt"}]),
+    ("article, italic title", ["Lena Arbor, *River Rights*, 12 Harbor L. Rev. 100, 105 (2001)."], 1, [ARB_E]),
+    ("article, roman title", ["Lena Arbor, River Rights, 12 Harbor L. Rev. 100, 105 (2001)."], 1, [ARB_E]),
+    ("article, held with italics", ["Lena Arbor, *River Rights*, 12 Harbor L. Rev. 100, 105 (2001)."], 1, [{"citation": "Lena Arbor, *River Rights*, 12 Harbor L. Rev. 100 (2001)", "file": "t.txt"}]),
+    ("article, two authors", ["Avery Cole & Robin Hart, *Synthetic Title of the Article*, 12 Example L. Rev. 100, 104 (1990)."], 1, [CH]),
+    ("article, three authors", ["Avery Cole, Robin Hart & Lee Park, *Tidal Law*, 30 Sample L.J. 200, 205 (1995)."], 1,
+     [{"citation": "Avery Cole, Robin Hart & Lee Park, Tidal Law, 30 Sample L.J. 200 (1995)", "file": "t.txt"}]),
+    ("article, commas in the title", ["Avery Cole, *Harbors, Bells, and Tides*, 12 Harbor L. Rev. 100, 105 (2001)."], 1, [dict(BL[0], file="t.txt")]),
+    ("article, roman title with commas", ["Avery Cole, Harbors, Bells, and Tides, 12 Harbor L. Rev. 100, 105 (2001)."], 1, [dict(BL[0], file="t.txt")]),
+    ("article, a case name in italics inside the title", ["Lena Arbor, *Fern v. Pines* Revisited, 12 Harbor L. Rev. 100, 105 (2001)."], 1,
+     [{"citation": "Lena Arbor, Fern v. Pines Revisited, 12 Harbor L. Rev. 100 (2001)", "file": "t.txt"}]),
+    ("article, subtitle",["Lena Arbor, *River Rights: A Reply*, 12 Harbor L. Rev. 100, 105 (2001)."], 1, [{"citation": "Lena Arbor, River Rights: A Reply, 12 Harbor L. Rev. 100 (2001)", "file": "t.txt"}]),
+    ("article, held by title only", ["Lena Arbor, *River Rights*, 12 Harbor L. Rev. 100, 105 (2001)."], 1, [{"citation": "River Rights, 12 Harbor L. Rev. 100 (2001)", "file": "t.txt"}]),
+    ("article, address after it", ["Lena Arbor, *River Rights*, 12 Harbor L. Rev. 100, 105 (2001), https://harbor.example/arbor."], 1, [dict(ARB_E, url="https://harbor.example/arbor")]),
+    ("article, short form by author", ["Lena Arbor, *River Rights*, 12 Harbor L. Rev. 100, 105 (2001).", "Arbor, 12 Harbor L. Rev. 100, at 106."], 2, [ARB_E]),
+    ("article, short form by two authors", ["Avery Cole & Robin Hart, *Synthetic Title of the Article*, 12 Example L. Rev. 100, 104 (1990).", "Cole & Hart, 12 Example L. Rev. 100, at 105."], 2, [CH]),
+    ("article, supra", ["Lena Arbor, *River Rights*, 12 Harbor L. Rev. 100, 105 (2001).", "Arbor, *supra* note 1, at 106."], 2, [ARB_E]),
+    ("article in a second part after see also", ["*See* *Fern v. Pines*, 411 F.3d 40, 42 (1st Cir. 2005); *see also* Lena Arbor, *River Rights*, 12 Harbor L. Rev. 100, 105 (2001)."], 1,
+     [dict(FERN_E, file="o1.txt"), ARB_E]),
+    ("book with its address", ["Lena Arbor, *The Law of River Records* 45 (2d ed. 2001), https://books.example/arbor."], 1,
+     [{"citation": "Lena Arbor, The Law of River Records (2d ed. 2001)", "url": "https://books.example/arbor", "file": "t.txt"}]),
+    ("Federal Register notice", ["*Harbor Tidal Notice*, 88 Fed. Reg. 7711, 7712 (Jan. 3, 2023)."], 1, [dict(TN[0], file="t.txt")]),
+    ("Federal Register notice, roman", ["Harbor Tidal Notice, 88 Fed. Reg. 7711, 7712 (Jan. 3, 2023)."], 1, [dict(TN[0], file="t.txt")]),
+    ("Federal Register notice, agency first", ["Harbor Comm'n, *Harbor Tidal Notice*, 88 Fed. Reg. 7711, 7712 (Jan. 3, 2023)."], 1, [dict(TN[0], file="t.txt")]),
+    ("Federal Register notice, agency first, roman", ["Harbor Comm'n, Harbor Tidal Notice, 88 Fed. Reg. 7711, 7712 (Jan. 3, 2023)."], 1,
+     [{"citation": "Harbor Commission, Harbor Tidal Notice, 88 Fed. Reg. 7711 (Jan. 3, 2023)", "file": "t.txt"}]),
+    ("brief, full", ["Brief for Respondent at 12, *Fern v. Pines*, No. 04-1234 (1st Cir. 2004)."], 1, [{"citation": "Brief for Respondent, Fern v. Pines, No. 04-1234 (1st Cir. 2004)", "file": "t.txt"}]),
+    ("brief, abbreviated", ["Br. for Resp't at 12, *Fern v. Pines*, No. 04-1234 (1st Cir. 2004)."], 1, [{"citation": "Brief for the Respondent, Fern v. Pines, No. 04-1234 (1st Cir. 2004)", "file": "t.txt"}]),
+    ("brief, Supreme Court", ["Brief for Petitioner at 20, *Gamma v. Delta*, 603 U.S. 593 (2024) (No. 23-939)."], 1, [{"citation": "Brief for Petitioner, " + GD_C, "file": "t.txt"}]),
+    ("brief after an italic signal", ["*See* Br. for Resp't at 12, Gamma v. Delta, 603 U.S. 593 (2024) (No. 23-939)."], 1, [{"citation": "Brief for Respondent at 12, " + GD_C, "file": "t.txt"}]),
+    ("brief named in its case", ["Brief of Appellee in *Fern v. Pines*, No. 04-1234 (1st Cir. 2004)."], 1, [{"citation": "Brief of Appellee, Fern v. Pines, No. 04-1234 (1st Cir. 2004)", "file": "t.txt"}]),
+    ("possessive brief named in its case", ["Appellee's Brief in *Fern v. Pines*, No. 04-1234 (1st Cir. 2004)."], 1, [{"citation": "Appellee's Brief, Fern v. Pines, No. 04-1234 (1st Cir. 2004)", "file": "t.txt"}]),
+    ("oral argument transcript", ["Tr. of Oral Arg. 30, *Gamma v. Delta*, 603 U.S. 593 (2024) (No. 23-939)."], 1, [{"citation": "Transcript of Oral Argument, " + GD_C, "file": "t.txt"}]),
+    ("district court order", ["Order at 3, *Tau v. Upsilon*, No. 1:23-cv-1234 (S.D.N.Y. Mar. 1, 2024)."], 1, [{"citation": "Order, Tau v. Upsilon, No. 1:23-cv-1234 (S.D.N.Y. Mar. 1, 2024)", "file": "t.txt"}]),
+    ("letter with its date", ["Letter from Sen. Rho to Att'y Gen. Sigma at 2 (Mar. 9, 2022)."], 1, [{"citation": "Letter from Sen. Rho to Att'y Gen. Sigma (Mar. 9, 2022)", "file": "t.txt"}]),
+    ("web page, address after it", ["Harbor Commission, *Guidance Bulletin* (Jan. 2, 2023), https://harbor.example/bulletin."], 1, [GB]),
+    ("web page, link on the title", ["Harbor Commission, [*Guidance Bulletin*](https://harbor.example/bulletin) (Jan. 2, 2023)."], 1, [GB]),
+    ("web page, address with a trailing slash", ["Harbor Commission, *Guidance Bulletin* (Jan. 2, 2023), https://harbor.example/bulletin/."], 1, [GB]),
+    ("web page, hereinafter short name", ["Harbor Commission, *Guidance Bulletin* (Jan. 2, 2023) [hereinafter Harbor Bulletin], https://harbor.example/bulletin.", "Harbor Bulletin at 3."], 2, [GB]),
+]
+
+
+def ordinary_memo(notes, target):
+    body = " ".join('S%d "%s."[^%d]' % (i, HW if i == target else "unrelated filler words here", i) for i in range(1, len(notes) + 1))
+    return body + "\n\n" + "".join("[^%d]: %s\n" % (i + 1, n) for i, n in enumerate(notes))
+
+
+checked = 0
+for label, notes_, target, ents in ORDINARY:
+    texts, ents2 = {}, []
+    for i, e in enumerate(ents):
+        e = dict(e, file=e["file"] if e["file"] == "t.txt" else "o%d.txt" % i)
+        texts[e["file"]] = HOLDS if e["file"] == "t.txt" else HOLDS_NOT
+        ents2.append(e)
+    out, rows = run_linked(ordinary_memo(notes_, target), ents2, texts)
+    r = rows.get("n.%d" % target, {})
+    good = ok7(r) and "t.txt" in (r.get("checkedAgainst") or "")
+    checked += good
+    check(good, "ordinary: %s (%s)" % (label, st(rows, "n.%d" % target)))
+check(checked == len(ORDINARY) and len(ORDINARY) >= 25, "ordinary: %d of %d forms checked against their own source" % (checked, len(ORDINARY)))
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)
