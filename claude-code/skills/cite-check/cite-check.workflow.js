@@ -2957,7 +2957,23 @@ const secMetaWhere = (s) => {
 // its find-string comes only from a ledger instance of the source in that same note, and
 // quoteHash is a short hash of the quotation's words, so a replacement quotation at the same note
 // and pin is another quotation.
-const quoteWords = (q) => String(q || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+// Fourth review: punctuation between two digits is part of the quotation ('1.5' is not '1–5', and
+// '105, 107' is not '105–107'), so it is kept, spaces taken out and every dash written '-'; any
+// other run of punctuation and spaces is one space, as before.
+const DIGIT_DASH = /[‐-―−﹘﹣－-]/g
+const quoteWords = (q) => {
+  const parts = String(q || '').toLowerCase().split(/([^\p{L}\p{N}]+)/u)
+  let out = ''
+  for (let i = 0; i < parts.length; i += 2) {
+    if (i > 0) {
+      const sep = parts[i - 1].replace(/\s+/gu, '')
+      const between = /\p{N}$/u.test(parts[i - 2] || '') && /^\p{N}/u.test(parts[i] || '')
+      out += between && sep ? sep.replace(DIGIT_DASH, '-') : ' '
+    }
+    out += parts[i]
+  }
+  return out.trim()
+}
 const quoteHash = (q) => {
   const s = quoteWords(q)
   if (!s) return ''
@@ -2979,8 +2995,9 @@ const occurrenceOf = (r) => {
 // Which of the batch's quotations a verify agent's metadata line is about (third review: the
 // earliest one in the batch had been named, so a complaint about the ferry quotation's pin 804 at
 // note 20 went out as note 1, pin 105). Only positive evidence ties it: the one quotation whose
-// pin the line names as a number, else the one whose words (four in a row) the line repeats;
-// a batch of one quotation also ties a line that does not speak of a pin (a year, a parallel
+// words (four in a row) the line repeats, a pin breaking a tie among occurrences of those same
+// words (fourth review: the words come first), else the one quotation whose pin the line names
+// as a number; a batch of one quotation also ties a line that does not speak of a pin (a year, a parallel
 // cite), but not one that speaks of a pin without naming that quotation's. Anything else ties
 // nothing, and the item goes out with no footnote, pin or hash, so it is never resolved.
 const tieMetaLine = (rs, line) => {
@@ -2997,10 +3014,19 @@ const tieMetaLine = (rs, line) => {
     for (let i = 0; i + 4 <= w.length; i++) if (words.includes(` ${w.slice(i, i + 4).join(' ')} `)) return true
     return false
   })
+  // Fourth review: quoted words name the quotation, a number in the line does not ('the words
+  // "…ferry…" actually appear at page 105' is about the ferry quotation, cited at 804, not the
+  // harbor quotation cited at 105). When the line repeats one quotation's words, that quotation
+  // is the one; a pin only breaks a tie among occurrences of the same words, and words of two
+  // different quotations tie nothing. Without words, the one quotation whose pin the line names.
+  if (byWords.length) {
+    if (new Set(byWords.map((e) => e.o.quoteHash)).size !== 1) return null
+    if (byWords.length === 1) return byWords[0]
+    const both = byWords.filter((e) => byPin.includes(e))
+    return both.length === 1 ? both[0] : null
+  }
   if (byPin.length === 1) return byPin[0]
-  if (byPin.length > 1) { const both = byPin.filter((e) => byWords.includes(e)); return both.length === 1 ? both[0] : null }
-  if (byWords.length === 1) return byWords[0]
-  if (!byWords.length && occ.length === 1 && !/\bpin(?:cite|point)?s?\b|\bpages?\s+\d|\bp\.\s*\d|\bat\s+\d/i.test(text)) return occ[0]
+  if (!byPin.length && occ.length === 1 && !/\bpin(?:cite|point)?s?\b|\bpages?\s+\d|\bp\.\s*\d|\bat\s+\d/i.test(text)) return occ[0]
   return null
 }
 const verifyMetaWhere = (v, line) => {
@@ -3310,7 +3336,13 @@ const exitState = degradation.length ? 'complete_with_limits' : 'complete'
 const findingItems = [
   ...findings.filter((f) => !f.artifact && FINDING_V.has(f.verdict) && f.verdict !== 'unverifiable').map((f) => {
     const q = resById.get(f.id)
-    return { kind: 'quote', footnote: f.footnote, verdict: f.verdict, severity: f.severity, quote: (q && q.quote) || '', source: f.sourceIdentified || f.source, label: `${f.verdict}: "${((q && q.quote) || '').slice(0, 100)}" — ${(f.sourceIdentified || f.source || '').slice(0, 60)}` }
+    // Fourth review: a pincite_off finding is a pin complaint, like a verify-pass metadata finding
+    // about a pin, and findings_diff.py resolves both on the same evidence: an entry in
+    // coverage.metadata.verified for the same source, pin and quotation. So it carries the
+    // quotation's source key, pin and hash, placed as that entry is (occurrenceOf).
+    const o = f.verdict === 'pincite_off' && q && q.ledgerKey && q.footnote != null && Number.isFinite(Number(q.footnote)) ? occurrenceOf(q) : null
+    const pinId = o && o.pin && o.quoteHash ? { sourceKey: q.ledgerKey, pin: o.pin, quoteHash: o.quoteHash } : {}
+    return { kind: 'quote', footnote: f.footnote, verdict: f.verdict, severity: f.severity, quote: (q && q.quote) || '', source: f.sourceIdentified || f.source, ...pinId, label: `${f.verdict}: "${((q && q.quote) || '').slice(0, 100)}" — ${(f.sourceIdentified || f.source || '').slice(0, 60)}` }
   }),
   // T15 (1.6.40): metadata findings carry footnote, find-string, source and their whole text;
   // the items to confirm (the report's two UNEVIDENCED lists) follow as `metadata-confirm`.
@@ -3362,10 +3394,18 @@ const findingItems = [
 // quotation at the same pin has another hash, and a quotation the local/Zotero text sweep matched
 // (in this work or another), or whose pin finding is empty, unverifiable or not judged, had no
 // pin judged (third review of the merge).
-const PIN_UNJUDGED = /not judged|unverifiab|could not|cannot|can't|unable|not checked|no star pagination|unknown/i
+// Fourth review: the pin finding must say affirmatively that the pin was judged (confirmed, or the
+// quotation found at or away from it, or the pin past the work's end). Any wording that says the
+// pagination could not be used (unavailable, absent, no page numbers, unpaginated, cannot be
+// verified, ...) is not a judgment, and neither is wording this list does not recognise: the
+// verify agent's schema has no structured field for it, so the words decide, and an unknown
+// phrasing leaves the earlier pin complaint not rechecked rather than resolved.
+const PIN_NOT_JUDGED = /not\s+(?:be\s+)?(?:judged|checked|confirmed|verified|verifiable|determined|assessed|located|found|available|paginated|shown|provided|given)|unverifi|unconfirm|could\s*n[o']t|couldn't|cannot|can't|can\s+not|unable|unavailable|absent|missing|lack|unknown|unclear|uncertain|unpaginated|\bno\s+(?:star\s+)?(?:pagination|page|pages|page\s+numbers?|pin|reporter\s+pages?|star|way|match)\b|without\s+(?:page|pagination)|\bn\/a\b|impossible|insufficient|\bhtml\b/i
+const PIN_JUDGED = /\bconfirm(?:ed|s)?\b|\bverified\b|\bcorrect\b|\baccurate\b|\bsits?\s+(?:at|on)\b|\b(?:appears?|is|are|lies|falls?|found|located|begins?|starts?|runs?)\s+(?:at|on)\s+(?:page\s+|p\.\s*|pp\.\s*)?\d|\bpast\s+the\b|\bexceeds?\b|\boutside\s+the\b|\bbeyond\s+the\b/i
+const pinJudged = (s) => { const t = String(s || '').trim(); return !!t && !PIN_NOT_JUDGED.test(t) && PIN_JUDGED.test(t) }
 const quoteCovered = findings.filter((f) => VERIFIED_V.has(f.verdict) || FINDING_V.has(f.verdict))
 const verifiedSources = ((xs) => [...new Map(xs.map((x) => [JSON.stringify(x), x])).values()])(quoteCovered
-  .filter((f) => !f.swept && !f.attributionUnresolved && String(f.pinciteFinding || '').trim() && !PIN_UNJUDGED.test(String(f.pinciteFinding)))
+  .filter((f) => !f.swept && !f.attributionUnresolved && pinJudged(f.pinciteFinding))
   .map((f) => resById.get(f.id))
   .filter((r) => r && r.ledgerKey && r.footnote != null && Number.isFinite(Number(r.footnote)) && String(r.pincite || '').trim() && quoteHash(r.quote))
   .map((r) => { const o = occurrenceOf(r); return { source: r.ledgerKey, footnote: o.footnote, pin: o.pin, quoteHash: o.quoteHash } }))
