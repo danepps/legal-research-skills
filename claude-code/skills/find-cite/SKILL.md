@@ -138,7 +138,18 @@ the DOI from the record, else the address the search returned. That last is used
 citation verified and the citation searched are the same string after trivial normalising (letter
 case, white space, Markdown emphasis marks, typographic quotation marks and dashes, one final
 period); nothing is dropped, so another parenthetical, date, subsection, volume, edition or author
-gives no link (`other_citation`), even when it is the same work written another way. The address
+gives no link (`other_citation`), even when it is the same work written another way. A book is the
+one exception: when the strings differ, the address is still used if the searched citation reads
+as authors, then the verified title whole (subtitle included; punctuation, accents and `&` for
+'and' ignored), then one closing parenthetical holding exactly one year, the verified one. The
+rest of that parenthetical (publisher, edition, editors, translators) is not compared. The
+authors must be the verified ones, as many and in the same order, each with the same surname and
+given names that agree (the same, or one an initial of the other); a role such as `ed.` and a
+suffix such as `Jr.` are set aside, and `et al.` must be on both or neither. A volume searched must
+be the verified volume. Anything else refuses: another or a second year, no year, a pincite or
+section, an extra or missing author, a chapter `in` the book, a review of it, a parenthetical
+after the date. The Source line then says the address was 'matched by authors, title and year'.
+Every other kind keeps the exact rule. The address
 is checked as a browser would resolve it: HTML character references (`&amp;`) are decoded once,
 the platform's URL parser removes dot segments (`/x/../api` is `/api`), and that normalised
 address is the one checked and printed. It is a link only if it is an http
