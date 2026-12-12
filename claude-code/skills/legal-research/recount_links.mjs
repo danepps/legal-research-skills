@@ -11,17 +11,32 @@
 // and the addresses the run held taken from the output file's links.recheck. Nothing is fetched
 // and nothing is written: it prints one JSON object.
 //
-// The memo must be this run's (third review). Its text is compared with the hash of the memo the
-// run returned (links.recheck.memoHash): from its first "## " heading to its "Links to sources"
-// block. A memo whose text differs is refused (exit 3) unless --edited says it is this run's memo
-// changed by hand; even then the block the run wrote must stand in it word for word. With
-// --edited, what the run's own check took out is not listed as if it described the edited memo:
-// the block says how many addresses that check took out before the edit, and that they are not
-// listed.
+// The memo must be this run's (third and fourth reviews). What is required:
+//
+//   without --edited  the memo is the run's as saved: its text from its first "## " heading to its
+//                     "Links to sources" block hashes to links.recheck.memoHash, it carries the
+//                     run's block word for word, and the recount of it gives back that same block
+//                     and changes no text (so text after the block, such as the footer save_memo.py
+//                     writes, adds nothing the block does not already say). The run's removals are
+//                     then listed as the run listed them.
+//   with --edited     the memo is the run's changed by hand. Its text may differ anywhere except
+//                     the block, which must stand in it word for word. The block ends with the
+//                     run's check reference (a hash of the authorities and addresses the run held
+//                     and of the counts of what its check took out), so another run's memo, whose
+//                     block would otherwise read the same, is not taken for this one; two runs
+//                     with the same reference hold the same authorities and addresses, and a
+//                     recount comes out the same with either output file. A run that wrote no
+//                     block cannot vouch for a changed memo: refused. What the run's own check took
+//                     out is never listed (the list described the memo before the change); the new
+//                     block says how many addresses it took out and how many relative links it
+//                     reduced, even when the edited memo leaves nothing else to count.
+//
+// Anything else is refused (exit 3). The check is of identity, not of authorship: a memo copied
+// with this run's block in it would pass, as it would carry this run's authorities and addresses.
 //
 // Everything after the block (a section added by the session, the footer save_memo.py writes, the
-// quotation check's addendum) is memo text: it is checked and counted like the rest, and the new
-// block takes the old one's place.
+// quotation check's addendum) is memo text: it is checked and counted like the rest, its
+// indentation kept, and the new block takes the old one's place.
 //
 //   block       the new "Links to sources" block, to put in place of oldBlock
 //   oldBlock    the block the saved memo carries now
@@ -94,7 +109,9 @@ const oldBlock = runAt >= 0 ? runMemo.slice(runAt + 1).replace(/\s+$/, '') : ''
 const at = oldBlock ? saved.lastIndexOf(oldBlock) : -1
 if (oldBlock && at < 0) refuse("the memo given does not carry the \"Links to sources\" block this run wrote: it is not this run's memo, or its block was changed by hand; give the run's saved memo")
 const before = at >= 0 ? saved.slice(0, at).replace(/\s+$/, '') : saved.replace(/\s+$/, '')
-const after = at >= 0 ? saved.slice(at + oldBlock.length).replace(/^\s+/, '').replace(/\s+$/, '') : ''
+// Text after the block, its first line's indentation kept (fourth review: four spaces there make
+// code, which no reader links): only the blank lines before it and the white space after it go.
+const after = at >= 0 ? saved.slice(at + oldBlock.length).replace(/^(?:[ \t]*\n)+/, '').replace(/^[ \t]+$/, '').replace(/\s+$/, '') : ''
 
 // Is it the memo the run saved? Its text up to the block, hashed as the workflow hashed it (a
 // memo with no block: as many characters as the run's had, and then nothing but a footer).
@@ -103,6 +120,10 @@ const len = Number(want.split(':')[1])
 const same = Boolean(want) && Number.isFinite(len) && memoHashOf(at >= 0 ? before : saved, len) === want
   && (at >= 0 ? memoBodyOf(before).length === len : /^\s*(?:(?:---+|\*\*\*+|___+)[ \t]*\n[\s\S]*)?$/.test(memoBodyOf(saved).slice(len)))
 if (!same && !edited) refuse(`the memo given is not the memo this run saved: its text differs from the run's (${want ? 'a different memo, or this one changed by hand' : 'the output file records no hash of the memo'}). If it is this run's memo edited by hand, run again with --edited; the run's own removals will then be counted but not listed.`)
+// With --edited the memo is this run's only if it carries the run's block, which ends with the
+// run's check reference (fourth review). A run that wrote no block left nothing to identify a
+// changed memo by.
+if (edited && !oldBlock && !same) refuse("this run wrote no \"Links to sources\" block, so a memo changed by hand cannot be identified as this run's; the counts cannot be recomputed")
 
 // What the check reads from the rest of the workflow, rebuilt from links.recheck. A source known
 // only as a local file or a Zotero record keeps that standing (knownOf); everything else the run
@@ -124,6 +145,8 @@ const tagged = RECHECK.authorities.map((a, i) => ({ citation: a.citation, url: a
 const surveyed = RECHECK.known.map((k) => ({ citation: k.citation, url: k.local ? '/local-file' : '', zoteroKey: k.zotero ? 'z' : '' }))
 const pool = [], readFindings = [], gapFindings = []
 const LINKS_PRIOR = PRIOR
+const LINKS_REF = String(RECHECK.ref || '')
+const LINKS_NOTE = NOTE
 `
 const body = `${prelude}
 ${regions('helpers')}
@@ -133,31 +156,44 @@ const lastPass = neutralise(memo, true)
 return { memo: lastPass.text, linkBlock, marker: RECOUNT_AFTER, counts: { sourcesCited: nCited, sourcesLinked: nLinked, sourcesUnlinked: unlinkedRows.length, linksRemoved: linksRemoved.length, linksOther: linksOther.length, linksUntied: linksUntied.length, linksRelative: linksRelative.length, linksHtml: htmlKept.length, citationsUnlisted: nUnlisted } }
 `
 // eslint-disable-next-line no-new-func
-const run = new Function('RECHECK', 'RECHECK_MEMO', 'PRIOR', body)
+const run = new Function('RECHECK', 'RECHECK_MEMO', 'PRIOR', 'NOTE', body)
 const MARK = 'Recount-text-after-the-block-7f3a2c'
 if (saved.includes(MARK)) refuse('the memo contains the recount marker text; it cannot be recounted')
-const r = run(recheck, after ? `${before}\n\n${MARK}\n\n${after}` : before, same ? prior : { removed: [], other: [], relative: [], html: [] })
-if (r.marker !== MARK) throw new Error('the workflow and recount_links.mjs disagree on the marker for text after the block')
-let blockAt = r.memo.lastIndexOf('\n**Links to sources.**')
-let block = blockAt >= 0 ? r.memo.slice(blockAt + 1).replace(/\s+$/, '') : ''
-if (block && !same) {
+// One recount: the new block, the memo's text before it and the text after it (its indentation
+// kept: only the blank lines between the marker and it go).
+const recount = (pri, note) => {
+  const r = run(recheck, after ? `${before}\n\n${MARK}\n\n${after}` : before, pri, note)
+  if (r.marker !== MARK) throw new Error('the workflow and recount_links.mjs disagree on the marker for text after the block')
+  const blockAt = r.memo.lastIndexOf('\n**Links to sources.**')
+  const block = blockAt >= 0 ? r.memo.slice(blockAt + 1).replace(/\s+$/, '') : ''
+  let text = blockAt >= 0 ? r.memo.slice(0, blockAt) : r.memo
+  let tail = ''
+  const mk = text.indexOf(MARK)
+  if (mk >= 0) { tail = text.slice(mk + MARK.length).replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, ''); text = text.slice(0, mk) }
+  text = text.replace(/\s+$/, '')
+  return { block, text, tail, counts: r.counts, changed: text !== before || tail !== after }
+}
+// Without --edited (fourth review) the memo must be the run's as saved: its text up to the block
+// as the run hashed it, and the recount must give back the run's own block and change no text, so
+// that text after the block (the footer, an addendum) adds nothing the block does not already say.
+// Then the run's removals are listed as they were. With --edited they never are: the block gives
+// their count (LINKS_NOTE), since the list described the memo before the change.
+let res
+if (!edited) {
+  res = recount(prior, '')
+  if (res.block !== oldBlock || res.changed) refuse("the memo given is not the memo this run saved: the text after its \"Links to sources\" block changes the counts or holds a link the check takes out. If that text was added by hand, run again with --edited; the run's own removals will then be counted but not listed.")
+} else {
   const n = prior.removed.length + prior.other.length, m = prior.relative.length
   const one = (k, a, b) => (k === 1 ? a : b)
-  block += ` These counts were made again after the memo was changed by hand.${n || m ? ` Before that change the run's own check had ${[n ? `taken ${n} ${one(n, 'address', 'addresses')} out of the memo` : '', m ? `reduced ${m} relative ${one(m, 'link', 'links')} to ${one(m, 'its', 'their')} words` : ''].filter(Boolean).join(' and ')}; ${one(n + m, 'it is', 'they are')} not listed here, because the list described the memo before the change.` : ''}`
+  const note = `These counts were made again after the memo was changed by hand.${n || m ? ` Before that change the run's own check had ${[n ? `taken ${n} ${one(n, 'address', 'addresses')} out of the memo` : '', m ? `reduced ${m} relative ${one(m, 'link', 'links')} to ${one(m, 'its', 'their')} words` : ''].filter(Boolean).join(' and ')}; ${one(n + m, 'it is', 'they are')} not listed here, because the list described the memo before the change.` : ''}`
+  res = recount({ removed: [], other: [], relative: [], html: [] }, note)
 }
-let text = blockAt >= 0 ? r.memo.slice(0, blockAt) : r.memo
-let tail = ''
-const mk = text.indexOf(MARK)
-if (mk >= 0) { tail = text.slice(mk + MARK.length).replace(/^\s+/, '').replace(/\s+$/, ''); text = text.slice(0, mk) }
-text = text.replace(/\s+$/, '')
-const memoOut = [text, block, tail].filter(Boolean).join('\n\n') + '\n'
-const savedOut = [before, oldBlock, after].filter(Boolean).join('\n\n') + '\n'
+const memoOut = [res.text, res.block, res.tail].filter(Boolean).join('\n\n') + '\n'
 console.log(JSON.stringify({
-  block,
+  block: res.block,
   oldBlock,
   memo: memoOut,
-  bodyChanged: text !== before || tail !== after,
+  bodyChanged: res.changed,
   edited,
-  counts: r.counts,
+  counts: res.counts,
 }, null, 1))
-void savedOut

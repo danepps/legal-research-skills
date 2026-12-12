@@ -21,7 +21,8 @@ for byte as plugin 1.6.43's converter did; that does not hold for every document
 span runs across are now joined, for one).
 Usage: python3 md2docx.py input.md output.docx ["Document Title"]
 """
-import sys, re, zipfile, html
+import sys, re, zipfile, html, bisect
+from html.entities import html5 as HTML5_ENTITIES
 
 def esc(s):
     return html.escape(s, quote=False)
@@ -52,14 +53,19 @@ DEST_DECODE = re.compile(r'\\([!-/:-@\[-`{-~])|&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,
 ALT_OPEN, ALT_CLOSE = '\ue002', '\ue003'
 
 def decode_dest(d):
-    """A link destination as Pandoc reads it: an escaped mark is the mark; "&name;", "&#n;" and
-    "&#xh;" are their characters when they name one; anything else is left as it stands."""
+    """A link destination as Pandoc reads it: an escaped mark is the mark; "&name;" is its
+    character only when the whole name is an HTML entity's (fourth review: "&notarealentity;"
+    stays as written, where Python's html.unescape reads a known prefix, "&not"); "&#n;" and
+    "&#xh;" are their character, or U+FFFD for 0, a surrogate or a number past U+10FFFF."""
     def one(m):
         if m.group(1) is not None:
             return m.group(1)
-        ent = m.group(0)
-        out = html.unescape(ent)
-        return out if out != ent else ent
+        ref = m.group(2)
+        if ref.startswith('#'):
+            n = int(ref[2:], 16) if ref[1:2] in ('x', 'X') else int(ref[1:])
+            return '�' if n == 0 or n > 0x10FFFF or 0xD800 <= n <= 0xDFFF else chr(n)
+        v = HTML5_ENTITIES.get(ref + ';')
+        return v if v is not None else m.group(0)
     return DEST_DECODE.sub(one, d)
 
 def ref_label(s):
@@ -166,10 +172,15 @@ def runs(text, nolink=False):
         alts = [(m.start(), m.end()) for m in re.finditer(ALT_OPEN + '[^' + ALT_CLOSE + ']*' + ALT_CLOSE, text)]
         # Free: overlapping no code span or link already found, and no image's alt text unless it
         # holds the whole of it (a link around an image).
-        free = lambda a, b: not any(a < y and x < b for x, y in busy) and not any(a < y and x < b and not (a <= x and y <= b) for x, y in alts)
+        # A code span wholly inside a link's words (fourth review) does not stop the link: Pandoc
+        # makes the link, with the code in its words, so the Word link is made with the Markdown
+        # destination exactly (never left to the bare-address pass, which trims a final period).
+        free = lambda a, b, inner=(): (not any(a < y and x < b for x, y in busy if (x, y) not in inner)
+                                       and not any(a < y and x < b and not (a <= x and y <= b) for x, y in alts))
+        inside = lambda a, b: [(x, y) for x, y in code if a <= x and y <= b]
         for m in LINK.finditer(text):
             img = m.group(0).startswith('!')
-            if not free(m.start(), m.end()) or escaped(text, m.start() + (1 if img else 0)):
+            if not free(m.start(), m.end(), inside(m.start(1), m.end(1))) or escaped(text, m.start() + (1 if img else 0)):
                 continue
             dest = m.group(2).strip()
             if dest.startswith('<') and dest.endswith('>'):
@@ -184,7 +195,7 @@ def runs(text, nolink=False):
             busy.append((m.start(), m.end()))
         for m in REF_USE.finditer(text):
             label = m.group(3) if m.group(3) else m.group(2)
-            if not free(m.start(), m.end()) or escaped(text, m.start() + len(m.group(1))) or ref_label(label) not in REFS:
+            if not free(m.start(), m.end(), inside(m.start(2), m.end(2))) or escaped(text, m.start() + len(m.group(1))) or ref_label(label) not in REFS:
                 continue
             found.append((m.start(), m.end(), m.group(2), None if m.group(1) else REFS[ref_label(label)]))
             busy.append((m.start(), m.end()))
@@ -249,6 +260,9 @@ def _runs(text, link=False, extra=(), links=None):
             if at < len(t):
                 out.append(_runs(t[at:], link, props))
             continue
+        if (b or i) and re.search(r'`[^`]+?`', t):
+            out.append(_runs(t, link, props))  # code inside emphasis (fourth review: '*Fern v. `Pines`*')
+            continue
         if c: props.append('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>')
         if link: props.append('<w:color w:val="0563C1"/><w:u w:val="single"/>')
         rpr = f'<w:rPr>{"".join(props)}</w:rPr>' if props else ''
@@ -275,47 +289,159 @@ def continues(s, nxt):
     t = nxt.strip()
     return bool(t and s.strip() and not BLOCK_START.match(t))
 
-def join_lines(lines, i, s):
+def join_lines(lines, i, s, cache=None):
     """The lines a link or code span starting at line i (read as s) runs across, joined by spaces,
     and the index of the last line taken (third review: a code span may run across any number of
-    lines). Lines no link or code span crosses into are left as they are."""
+    lines). Lines no link or code span crosses into are left as they are.
+    The paragraph is read once (fourth review: reading the rest of it again from each of its lines
+    was quadratic): every piece of it, from each line no link or code span runs into, goes into
+    cache, keyed by its first line, and a later call for one of those lines takes it from there.
+    A piece read from a line where no span runs in is the same whichever earlier line the reading
+    began at, since every span lies wholly before or wholly after that line."""
+    if cache is not None and i in cache:
+        return cache[i]
     parts, j = [s], i
     while j + 1 < len(lines) and continues(parts[-1], lines[j + 1]):
         parts.append(lines[j + 1].strip())
         j += 1
     joined = ' '.join(parts)
     spans = code_spans(joined) + [(m.start(), m.end()) for m in LINK.finditer(joined)]
-    k, off = 0, len(parts[0])
-    while k + 1 < len(parts) and any(a < off < b for a, b in spans):
-        k += 1
-        off += 1 + len(parts[k])
-    return ' '.join(parts[:k + 1]), i + k
+    # The joins between parts, and how many spans run across each (a difference array).
+    bounds, off = [], len(parts[0])
+    for p in parts[1:]:
+        bounds.append(off)
+        off += 1 + len(p)
+    depth = [0] * (len(bounds) + 1)
+    for a, b in spans:
+        lo, hi = bisect.bisect_right(bounds, a), bisect.bisect_left(bounds, b)
+        if lo < hi:
+            depth[lo] += 1
+            depth[hi] -= 1
+    pieces, start, run = {}, 0, 0
+    for k in range(len(parts)):
+        if k < len(bounds):
+            run += depth[k]
+            if run > 0:
+                continue
+        pieces[i + start] = (' '.join(parts[start:k + 1]), i + k)
+        start = k + 1
+    if cache is not None:
+        cache.update(pieces)
+    return pieces[i]
 
-INDENTED = re.compile(r'^(?: {4}|\t| {1,3}\t)')
+def _indent(t, c0=0):
+    """Columns of t's leading white space, t starting at column c0 (a tab runs to the next
+    multiple of four)."""
+    n = c0
+    for ch in t:
+        if ch == ' ':
+            n += 1
+        elif ch == '\t':
+            n += 4 - n % 4
+        else:
+            break
+    return n - c0
+
+def _strip(t, cols, c0=0):
+    """(t with cols columns of leading white space taken off, the column it then starts at). A tab
+    that spans past them is left, its remaining columns counted from the new column."""
+    n, k = c0, 0
+    while k < len(t) and n - c0 < cols and t[k] in ' \t':
+        w = 4 - n % 4 if t[k] == '\t' else 1
+        if n + w - c0 > cols:
+            return t[k:], c0 + cols
+        n += w
+        k += 1
+    return t[k:], n
+
+LEAF_START = re.compile(r'(?:#{1,6}(?:[ \t]|$)|>|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$|`{3,}|~{3,}|[-*+](?:[ \t]|$)|1[.)](?:[ \t]|$))')
+LIST_MARK = re.compile(r'( {0,3})([-+*]|\d{1,9}[.)])([ \t]+|$)')
+THEMATIC_T = re.compile(r' {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$')
 
 def indented_code(lines):
-    """The lines of indented code blocks (third review): a line indented four spaces or a tab that
-    follows a blank line or starts the document, outside a fenced block and not continuing a list
-    item, and the indented or blank lines after it."""
-    out, fence, prev_blank, in_list, code = set(), None, True, False, False
+    """The lines of indented code blocks, as Pandoc's GFM reader reads them (fourth review): block
+    quotes and list items are read as containers, with tabs counted in columns, so a line indented
+    four columns past its container's content (a list item's text, or the text after '>') that
+    does not continue a paragraph is code, inside a list item or a quotation too; a line that
+    continues a list item's text is not."""
+    out = set()
+    stack = []  # ('bq', 0) or ('li', the item's content column, relative to its container's)
+    leaf = None  # 'para', 'code' or None
+    fence = None  # (character, length, depth) of an open fenced block
     for i, line in enumerate(lines):
-        s = line.strip()
-        f = re.match(r'^(`{3,}|~{3,})(.*)$', s)
-        if code and (not s or INDENTED.match(line)):
+        t, tc, matched = line, 0, 0
+        for kind, col in stack:
+            if kind == 'bq':
+                m = re.match(r' {0,3}>', t)
+                if not m:
+                    break
+                k, c = m.end(), tc + m.end()
+                if t[k:k + 1] == ' ':
+                    k, c = k + 1, c + 1
+                elif t[k:k + 1] == '\t':
+                    k, c = (k + 1 if 4 - c % 4 == 1 else k), c + 1
+                t, tc = t[k:], c
+            elif t.strip() and _indent(t, tc) < col:
+                break
+            elif t.strip():
+                t, tc = _strip(t, col, tc)
+            matched += 1
+        if fence is not None:
+            if matched >= fence[2]:
+                f = re.match(r'^ {0,3}(`{3,}|~{3,})[ \t]*$', t)
+                if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= fence[1]:
+                    fence = None
+                continue
+            fence = None
+        # A lazy continuation line of a paragraph keeps its containers and is never code.
+        if matched < len(stack) and leaf == 'para' and t.strip() and not (_indent(t, tc) < 4 and LEAF_START.match(t.lstrip())):
+            continue
+        if matched < len(stack):
+            stack, leaf = stack[:matched], None
+        # New containers.
+        while _indent(t, tc) < 4:
+            m = re.match(r' {0,3}>', t)
+            if m:
+                k, c = m.end(), tc + m.end()
+                if t[k:k + 1] == ' ':
+                    k, c = k + 1, c + 1
+                elif t[k:k + 1] == '\t':
+                    k, c = (k + 1 if 4 - c % 4 == 1 else k), c + 1
+                stack.append(('bq', 0))
+                t, tc, leaf = t[k:], c, None
+                continue
+            m = LIST_MARK.match(t)
+            if not m or THEMATIC_T.match(t):
+                break
+            empty = not t[m.end():].strip()
+            if leaf == 'para' and (empty or (m.group(2)[0].isdigit() and not re.match(r'1[.)]$', m.group(2)))):
+                break
+            mc = tc + len(m.group(1)) + len(m.group(2))
+            w = _indent(m.group(3), mc) if m.group(3) else 0
+            if w >= 5 or empty:
+                k = len(m.group(1)) + len(m.group(2)) + (1 if m.group(3)[:1] == ' ' or (m.group(3)[:1] == '\t' and 4 - mc % 4 == 1) else 0)
+                stack.append(('li', len(m.group(1)) + len(m.group(2)) + 1))
+                t, tc = t[k:], mc + 1
+            else:
+                stack.append(('li', len(m.group(1)) + len(m.group(2)) + w))
+                t, tc = t[m.end():], mc + w
+            leaf = None
+        s = t.strip()
+        if leaf == 'code' and (not s or _indent(t, tc) >= 4):
             out.add(i)
             continue
-        code = False
-        if fence is None and f and not INDENTED.match(line) and not (f.group(1)[0] == '`' and '`' in f.group(2)):
-            fence = f.group(1)
-        elif fence is not None:
-            if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
-                fence = None
-        elif s and INDENTED.match(line) and prev_blank and not in_list:
+        if not s:
+            leaf = None
+            continue
+        if _indent(t, tc) >= 4 and leaf != 'para':
             out.add(i)
-            code = True
-        elif s and not INDENTED.match(line):
-            in_list = bool(re.match(r'^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)', line)) or (in_list and not prev_blank and not BLOCK_START.match(s))
-        prev_blank = not s
+            leaf = 'code'
+            continue
+        f = re.match(r'^ {0,3}(`{3,}|~{3,})(.*)$', t)
+        if f and not (f.group(1)[0] == '`' and '`' in f.group(2)):
+            fence, leaf = (f.group(1)[0], len(f.group(1)), len(stack)), None
+            continue
+        leaf = None if re.match(r'^ {0,3}(?:#{1,6}(?:[ \t]|$))', t) or THEMATIC_T.match(t) else 'para'
     return out
 
 def read_defs(lines, skip=frozenset()):
@@ -368,6 +494,7 @@ def convert(md):
     REFS.update(refs)
     i = 0
     fence = None  # the opening fence of the code block the line is in, if any
+    joins = {}  # join_lines's pieces, read once per paragraph
     while i < len(lines):
         line = lines[i].rstrip()
         s = line.strip()
@@ -388,7 +515,7 @@ def convert(md):
         # of lines, third review): those lines are read as one, joined by spaces, so the link is a
         # hyperlink and the code span code. Only then; any other line break is laid out as before.
         if not nl and fence is None:
-            s, i = join_lines(lines, i, s)
+            s, i = join_lines(lines, i, s, joins)
         if s.startswith('### '):
             body.append(para(s[4:], 'Heading3', nolink=nl))
         elif s.startswith('## '):
