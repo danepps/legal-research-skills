@@ -13,7 +13,8 @@ HTML anchor <a href=...>text</a> is its text alone. A link in a code span (of an
 backticks, which may begin any number of lines earlier in the paragraph), a fenced block (inside a
 quotation or a list item too) or an indented code block is printed
 as written; each line of such a block, its fences too, is one Consolas paragraph of the line as
-written, with nothing in it read as Markdown (sixth review); a link or code span that runs across lines of a paragraph joins those lines into one.
+written, with nothing in it read as Markdown (sixth review), its blank lines and trailing white space
+kept; a fence indented four spaces or more neither opens nor closes a block (seventh review); a link or code span that runs across lines of a paragraph joins those lines into one.
 A backslash before a punctuation mark is an escape: the mark is printed and starts nothing. A
 link's destination, inline or in a definition, is read as Pandoc reads it (third review): a
 backslash escape gives its mark, and a character reference ("&amp;", "&#38;") written with its
@@ -377,6 +378,24 @@ def _strip(t, cols, c0=0):
         k += 1
     return t[k:], n
 
+# Fences (seventh review): an opening or closing fence is indented at most three spaces (a tab is
+# four columns, so it is never one); a closing fence is a run of the opening's character at least as
+# long, with nothing after it but white space. A line indented further is a line of the block.
+FENCE_OPEN_RE = re.compile(r'^( {0,3})(`{3,}|~{3,})(.*)$')
+FENCE_CLOSE_RE = re.compile(r'^ {0,3}(`{3,}|~{3,})[ \t]*$')
+
+def fence_opens(line):
+    """(the fence's run, its indentation) when line opens a fenced block, else None."""
+    f = FENCE_OPEN_RE.match(line)
+    if not f or (f.group(2)[0] == '`' and '`' in f.group(3)):
+        return None
+    return f.group(2), len(f.group(1))
+
+def fence_closes(line, run):
+    """Whether line closes the fenced block opened with the run of fence characters run."""
+    f = FENCE_CLOSE_RE.match(line)
+    return bool(f and f.group(1)[0] == run[0] and len(f.group(1)) >= len(run))
+
 LEAF_START = re.compile(r'(?:#{1,6}(?:[ \t]|$)|>|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$|`{3,}|~{3,}|[-*+](?:[ \t]|$)|1[.)](?:[ \t]|$))')
 LIST_MARK = re.compile(r'( {0,3})([-+*]|\d{1,9}[.)])([ \t]+|$)')
 THEMATIC_T = re.compile(r' {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$')
@@ -395,6 +414,7 @@ def indented_code(lines):
     stack = []  # ('bq', 0) or ('li', the item's content column, relative to its container's)
     leaf = None  # 'para', 'code' or None
     fence = None  # (character, length, depth, indentation) of an open fenced block
+    pending = []  # blank lines inside an indented code block, kept if a line of the block follows
     for i, line in enumerate(lines):
         t, tc, matched = line, 0, 0
         for kind, col in stack:
@@ -460,9 +480,17 @@ def indented_code(lines):
                 t, tc = t[m.end():], mc + w
             leaf = None
         s = t.strip()
-        if leaf == 'code' and (not s or _indent(t, tc) >= 4):
+        # A blank line inside an indented code block is part of it (seventh review), but only when
+        # a line of the block follows: blank lines after the block's last line are not.
+        if leaf == 'code' and not s:
+            pending.append((i, _strip(t, 4, tc)[0]))
+            continue
+        if leaf == 'code' and _indent(t, tc) >= 4:
+            out.update(pending)
+            pending = []
             out[i] = _strip(t, 4, tc)[0]
             continue
+        pending = []
         if not s:
             leaf = None
             continue
@@ -490,13 +518,13 @@ def read_defs(lines, skip=frozenset()):
     i = 0
     while i < len(lines):
         s = lines[i].strip()
-        f = re.match(r'^(`{3,}|~{3,})(.*)$', s)
+        f = fence_opens(lines[i]) if fence is None else None
         if i in skip:  # indented code defines nothing
             prev = 'block'
-        elif fence is None and f and not (f.group(1)[0] == '`' and '`' in f.group(2)):
-            fence, prev = f.group(1), 'block'
+        elif f:
+            fence, prev = f[0], 'block'
         elif fence is not None:
-            if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
+            if fence_closes(lines[i], fence):  # indented at most three spaces (seventh review)
                 fence = None
         elif not s:
             prev = 'blank'
@@ -531,30 +559,34 @@ def convert(md):
     fence = None  # the opening fence of the code block the line is in, if any
     joins = {}  # join_lines's pieces, read once per paragraph
     while i < len(lines):
-        line = lines[i].rstrip()
-        s = line.strip()
-        if not s or i in def_lines:  # a definition renders as nothing
-            i += 1
-            continue
+        raw = lines[i]
         # A line of a code block, fenced or indented, its fences too, is printed as written, in one
         # Consolas run (sixth review: it was laid out as Markdown, so a numbered line became a list
-        # item, '---' a rule and underscores emphasis); a link in it is never a hyperlink.
-        f = re.match(r'^(`{3,}|~{3,})(.*)$', s)
+        # item, '---' a rule and underscores emphasis); a link in it is never a hyperlink. Its blank
+        # lines and trailing white space are part of it and kept (seventh review), and a fence
+        # indented four spaces or more neither opens nor closes a block: inside one it is a line
+        # of the block.
         if i in icode:
             body.append(code_para(icode[i]))
             i += 1
             continue
-        if fence is None and f and not (f.group(1)[0] == '`' and '`' in f.group(2)):
-            fence, find = f.group(1), len(line) - len(line.lstrip(' '))
-            body.append(code_para(s))
+        if fence is not None:
+            if fence_closes(raw, fence):
+                fence = None
+                body.append(code_para(raw.strip()))
+            else:
+                body.append(code_para(re.sub(r'^ {0,%d}' % find, '', raw)))
             i += 1
             continue
-        if fence is not None:
-            if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
-                fence = None
-                body.append(code_para(s))
-            else:
-                body.append(code_para(re.sub(r'^ {0,%d}' % find, '', line)))
+        line = raw.rstrip()
+        s = line.strip()
+        if not s or i in def_lines:  # a definition renders as nothing
+            i += 1
+            continue
+        f = fence_opens(raw)
+        if f:
+            fence, find = f
+            body.append(code_para(s))
             i += 1
             continue
         nl = False
