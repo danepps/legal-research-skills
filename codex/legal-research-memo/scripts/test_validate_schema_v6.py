@@ -20,6 +20,74 @@ def write_json(path: Path, value: object) -> None:
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
+def prepare_audit(run, citation="Test Authority", location="local:test"):
+    claim = {
+        "id": "C1",
+        "proposition": "The governing rule supports the answer.",
+        "claim_type": "doctrinal_synthesis",
+        "claim_strength": "existence",
+        "coverage_cells": ["issue-rule"],
+        "importance": "dispositive",
+        "status": "supported",
+        "supporting_source_ids": ["S1"],
+        "adverse_source_ids": [],
+        "included_in_memo": True,
+        "memo_section": "Analysis",
+        "analysis_roles": ["conclusion", "rule_or_synthesis"],
+        "draft_anchor": "The governing rule supports the answer.",
+    }
+    source = {
+        "id": "S1",
+        "citation": citation,
+        "location": location,
+        "authority_level": "binding",
+        "verification": "direct-full-text",
+        "pinpoint": "1",
+        "claim_ids": ["C1"],
+        "coverage_cells": ["issue-rule"],
+        "source_role": "direct_answer",
+        "classification_status": "decided",
+        "precedential_effect": "majority_holding",
+        "distinct_contribution": "Supplies the governing rule.",
+    }
+    (run / "claim-ledger.jsonl").write_text(json.dumps(claim) + "\n", encoding="utf-8")
+    (run / "source-ledger.jsonl").write_text(json.dumps(source) + "\n", encoding="utf-8")
+    manifest_path = run / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["coverage_cells"] = ["issue-rule"]
+    manifest["phase"] = "audit"
+    manifest["artifacts"]["memo"] = "memo.md"
+    for name, gate in manifest["completion_gates"].items():
+        if name == "direct_source_audit":
+            gate.update({"status": "not_applicable", "evidence": [], "note": ""})
+        elif name == "quantifier_audit":
+            gate.update(
+                {
+                    "status": "pass",
+                    "evidence": ["artifact:quantifier_audit"],
+                    "note": "Reviewed the final memo for quantifier occurrences.",
+                }
+            )
+        elif name == "draft_claim_map":
+            gate.update(
+                {
+                    "status": "pass",
+                    "evidence": ["artifact:memo", "claim:C1"],
+                    "note": "Final claim anchors checked.",
+                }
+            )
+        else:
+            gate.update(
+                {
+                    "status": "pass",
+                    "evidence": ["claim:C1", "source:S1"],
+                    "note": "Test evidence.",
+                }
+            )
+    write_json(manifest_path, manifest)
+    return manifest, claim
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
@@ -71,80 +139,16 @@ def main() -> int:
             "# Test Memo\n\n## Analysis\n\nThe governing rule supports the answer.\n",
             encoding="utf-8",
         )
-        claim = {
-            "id": "C1",
-            "proposition": "The governing rule supports the answer.",
-            "claim_type": "doctrinal_synthesis",
-            "claim_strength": "existence",
-            "coverage_cells": ["issue-rule"],
-            "importance": "dispositive",
-            "status": "supported",
-            "supporting_source_ids": ["S1"],
-            "adverse_source_ids": [],
-            "included_in_memo": True,
-            "memo_section": "Analysis",
-            "analysis_roles": ["conclusion", "rule_or_synthesis"],
-            "draft_anchor": "The governing rule supports the answer.",
-        }
-        source = {
-            "id": "S1",
-            "citation": "Test Authority",
-            "location": "local:test",
-            "authority_level": "binding",
-            "verification": "direct-full-text",
-            "pinpoint": "1",
-            "claim_ids": ["C1"],
-            "coverage_cells": ["issue-rule"],
-            "source_role": "direct_answer",
-            "classification_status": "decided",
-            "precedential_effect": "majority_holding",
-            "distinct_contribution": "Supplies the governing rule.",
-        }
-        (run / "claim-ledger.jsonl").write_text(json.dumps(claim) + "\n", encoding="utf-8")
-        (run / "source-ledger.jsonl").write_text(json.dumps(source) + "\n", encoding="utf-8")
+        manifest, claim = prepare_audit(run)
         manifest_path = run / "manifest.json"
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest["run_id"] = "6bc9a3bd-cdf4-4afb-9f18-81121fb4e8c3"
         write_json(manifest_path, manifest)
-        # This fixture was issued by the real finishing command for the source ledger above.
-        # Keeping it lets the entire readiness test run on a machine with Python alone.
+        # Also verify that a receipt from the earlier Node writer remains valid.
         issued = json.loads((HERE / "fixtures" / "schema-v6-link-receipt.json").read_text())
         memo.write_text(issued["memo"], encoding="utf-8")
         ref = issued["memo"].split("Link check reference: ")[-1].strip().rstrip(".")
         (run / "link-checks").mkdir(exist_ok=True)
         write_json(run / "link-checks" / (ref + ".json"), issued["receipt"])
-        manifest["coverage_cells"] = ["issue-rule"]
-        manifest["phase"] = "audit"
-        manifest["artifacts"]["memo"] = "memo.md"
-        for name, gate in manifest["completion_gates"].items():
-            if name == "direct_source_audit":
-                gate.update({"status": "not_applicable", "evidence": [], "note": ""})
-            elif name == "quantifier_audit":
-                gate.update(
-                    {
-                        "status": "pass",
-                        "evidence": ["artifact:quantifier_audit"],
-                        "note": "No trigger occurrences.",
-                    }
-                )
-            elif name == "draft_claim_map":
-                gate.update(
-                    {
-                        "status": "pass",
-                        "evidence": ["artifact:memo", "claim:C1"],
-                        "note": "Final claim anchors checked.",
-                    }
-                )
-            else:
-                gate.update(
-                    {
-                        "status": "pass",
-                        "evidence": ["claim:C1", "source:S1"],
-                        "note": "Test evidence.",
-                    }
-                )
-        write_json(manifest_path, manifest)
-
         valid = subprocess.run(
             [sys.executable, str(VALIDATOR), str(run), "--require-ready"],
             env={**os.environ, "PATH": str(root / "empty-path")},

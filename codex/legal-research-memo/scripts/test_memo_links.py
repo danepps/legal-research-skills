@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from xml.etree import ElementTree as ET
@@ -70,7 +71,7 @@ class MemoLinks(unittest.TestCase):
         self.ledger.write_text(json.dumps({"id": "S", "citation": CITE, "location": URL}))
 
     def cli(self, *args):
-        return subprocess.run(["node", str(HERE / "memo_links.mjs"), args[0], str(self.run), *map(str, args[1:])],
+        return subprocess.run([sys.executable, str(HERE / "memo_links.py"), args[0], str(self.run), *map(str, args[1:])],
                               capture_output=True, text=True)
 
     def finish(self, text):
@@ -150,6 +151,13 @@ class MemoLinks(unittest.TestCase):
             self.memo.write_text(text.replace("411 F.3d 40, 52", change))
             self.assertEqual(self.cli("finish", before, self.memo).returncode == 0, allowed)
 
+    def test_numeric_origins_keep_the_full_path_and_fragment(self):
+        self.ledger.write_text(json.dumps({"citation": CITE, "location": "http://127.0.0.1/read#5"}))
+        for dest, linked in (("http://0177.1:80/read#5", 1), ("http://127.1/read#6", 0),
+                             ("http://other.1/read#5", 0)):
+            memo = self.finish(f"[{CITE}]({dest}).")
+            self.assertEqual(self.counts(memo)["sourcesLinked"], linked)
+
     def test_recount_validates_row_even_with_the_saved_block(self):
         self.ledger.write_text("\n".join(map(json.dumps, [
             {"citation": CITE}, {"citation": "Harbor Report", "location": URL}])))
@@ -185,14 +193,12 @@ class MemoLinks(unittest.TestCase):
     def test_all_address_boundaries(self):
         # The same 5.2t input table used by Find a Cite; compare the rendered body.
         refs = [(r[0], r[1]) for r in DASH_ROWS + MARK_ROWS]
-        js = ("import {checkMemo} from " + json.dumps((HERE/"memo_link_check.mjs").as_uri()) +
-              ";import fs from 'node:fs';const rows=JSON.parse(fs.readFileSync(0));"
-              "console.log(JSON.stringify(rows.map(s=>checkMemo('See '+s,[],'run').memo.split('\\n\\n')[0])))")
-        proc = subprocess.run(["node", "--input-type=module", "-e", js], input=json.dumps([r[0] for r in refs]),
-                              capture_output=True, text=True, check=True)
+        from memo_authorities import Authorities
+        from memo_link_check import check_memo
+        rendered = [check_memo("See "+s, Authorities([]), "run")["memo"].split("\n\n")[0] for s, _ in refs]
         removed = "[address removed: not from this run's sources]"
         expected = ["See " + left.replace("X", removed).replace("][", chr(92) + "][") for _, left in refs]
-        self.assertEqual(json.loads(proc.stdout), expected)
+        self.assertEqual(rendered, expected)
 
     def test_conflicting_year_and_caption(self):
         for label, tail in (("Alder v. Quay", ", 411 F.3d 40 (2006), discussing 2005."),
@@ -200,6 +206,51 @@ class MemoLinks(unittest.TestCase):
                             ("Alder v. Quay", ", 419 F.3d at 83 (2005).")):
             text = self.finish(f"[{label}]({URL}){tail}")
             self.assertEqual(self.counts(text)["sourcesLinked"], 0)
+
+    def test_escaped_receipt_rows_and_legacy_retry(self):
+        from memo_receipt import compact_json
+
+        citation = CITE + " (correspondence of harbor@archive.example)"
+        self.ledger.write_text(json.dumps({"citation": citation}))
+        before = self.run / "before.md"
+        before.write_text(citation + ". Write to x@evil.example or see https://absent.example/rule.")
+        completed = self.cli("finish", before, before)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.memo.write_text(completed.stdout)
+        path, = (self.run / "link-checks").glob("*.json")
+        issued = json.loads(path.read_text())
+        self.assertIn(r"harbor\@archive.example", issued["block"])
+        self.assertIn(r"x\@evil.example", issued["block"])
+        self.assertIn(issued["block"], completed.stdout)
+
+        old = dict(issued, block=issued["block"].replace(r"\@", "@"))
+        path.write_text(compact_json(old))
+        self.assertNotEqual(self.cli("check", self.memo).returncode, 0)
+        self.assertEqual(self.cli("finish", before, before).stdout, completed.stdout)
+        self.assertEqual(json.loads(path.read_text()), issued)
+        self.assertEqual(self.cli("check", self.memo).returncode, 0)
+        self.assertEqual(self.cli("recount", self.memo, "--edited").returncode, 0)
+        path.write_text(compact_json(dict(old, originalRemovals=99)))
+        self.assertNotEqual(self.cli("finish", before, before).returncode, 0)
+        self.assertEqual(json.loads(path.read_text())["originalRemovals"], 99)
+
+    def test_malformed_address_evidence_and_ambiguous_block(self):
+        self.memo.write_text(f"[{CITE}]({URL}).")
+        self.ledger.write_text(json.dumps({"citation": CITE, "urls": URL}))
+        self.assertNotEqual(self.cli("finish", self.memo, self.memo).returncode, 0)
+        self.ledger.write_text(json.dumps({"citation": CITE, "urls": [URL]}))
+        self.memo.write_text("Link check reference: " + "a"*64 + ".\n")
+        self.assertNotEqual(self.cli("finish", self.memo, self.memo).returncode, 0)
+        self.assertFalse(list((self.run / "link-checks").glob("*.json")))
+
+    def test_long_paragraph_with_unclosed_destinations(self):
+        text = "[order](" * 10000
+        self.memo.write_text(text + "\n\nA ruling followed.\n")
+        proc = subprocess.run([sys.executable, str(HERE / "memo_links.py"), "finish",
+                               self.run, self.memo, self.memo], capture_output=True, text=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.count(r"[order\]("), 10000)
+        self.assertIn("A ruling followed.", proc.stdout)
 
     @unittest.skipUnless(shutil.which("pandoc"), "Pandoc needed for Word export")
     def test_word_links_and_nested_code(self):

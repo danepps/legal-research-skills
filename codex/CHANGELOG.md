@@ -1,5 +1,9 @@
 # Codex plugin changes
 
+## 1.7.15 — 2026-12-12
+
+The research memo can now reach host readiness using Python 3.9 alone. Both finishing and recounting an edited memo issue a receipt bound to the saved Markdown and the run’s source ledger.
+
 ## 1.7.13 — 2026-12-12
 
 Companion to Claude plugin 1.6.45, including its seventh review.

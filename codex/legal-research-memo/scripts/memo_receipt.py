@@ -1,7 +1,6 @@
-"""Verify the finishing command's receipt with the bundled Python runtime."""
+"""Read and verify the memo link receipt. Hash the ledger with its original line endings."""
 import hashlib
 import json
-from pathlib import Path
 import re
 
 
@@ -9,20 +8,46 @@ def digest(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def check_receipt(run, manifest, memo):
-    saved = memo.read_text(encoding="utf-8")
+def compact_json(value):
+    # JSON.stringify escapes an unpaired surrogate, including one at a UTF-16 truncation boundary.
+    return re.sub(r"[\ud800-\udfff]", lambda m: "\\u%04x" % ord(m[0]),
+                  json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+
+
+def digest_json(value):
+    return digest(compact_json(value))
+
+
+def ledger_identity(run, manifest):
+    ledger = run / ((manifest.get("artifacts") or {}).get("source_ledger") or "source-ledger.jsonl")
+    text = ledger.read_bytes().decode("utf-8")
+    return text, digest_json([manifest["run_id"], text])
+
+
+def block_span(saved):
     heads = list(re.finditer(r"^\*\*Links to sources\.\*\*", saved, re.M))
     refs = list(re.finditer(r"^Link check reference: ([a-f0-9]{64})\.$", saved, re.M))
     if len(heads) != 1 or len(refs) != 1 or refs[0].start() < heads[0].start():
         raise ValueError("missing or ambiguous link-check block")
-    receipt_file = run / "link-checks" / (refs[0][1] + ".json")
-    receipt = json.loads(receipt_file.read_text(encoding="utf-8"))
-    # The issuing CLI hashes the UTF-8 ledger as read, including its original newlines.
-    ledger = run / ((manifest.get("artifacts") or {}).get("source_ledger") or "source-ledger.jsonl")
-    pair = [manifest["run_id"], ledger.read_bytes().decode("utf-8")]
-    key = digest(json.dumps(pair, ensure_ascii=False, separators=(",", ":")))
-    block = saved[heads[0].start():refs[0].end()]
-    if not isinstance(receipt, dict) or receipt.get("runKey") != key or receipt.get("block") != block:
+    return heads[0].start(), refs[0].end(), refs[0][1]
+
+
+def issued_block(run, key, saved):
+    start, end, ref = block_span(saved)
+    path = run / "link-checks" / (ref + ".json")
+    receipt = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(receipt, dict) or receipt.get("runKey") != key or receipt.get("block") != saved[start:end]:
         raise ValueError("source ledger or issued link-check block differs")
+    return receipt, start, end
+
+
+def verify_hash(receipt, saved):
     if receipt.get("memoHash") != digest(saved):
         raise ValueError("memo changed since its link check; recount with --edited")
+
+
+def check_receipt(run, manifest, memo):
+    saved = memo.read_text(encoding="utf-8")
+    _, key = ledger_identity(run, manifest)
+    receipt, _, _ = issued_block(run, key, saved)
+    verify_hash(receipt, saved)
