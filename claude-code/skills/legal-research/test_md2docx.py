@@ -181,6 +181,76 @@ doc, rels, err = convert("See [F](https://archive.example/f?a=1\\&amp;b=2), [G](
 check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://archive.example/f?a=1&amp;b=2", "https://archive.example/g?a=1&b=2", "https://archive.example/h?a=1&ampx=2"],
       "(11) inline too, once: an escaped ampersand stays literal, a reference without its semicolon is left (%s)" % (links_of(doc, rels) if doc else err))
 
+print("fourth review: code in containers, credited destinations, references, long paragraphs")
+import shutil  # noqa: E402
+import time  # noqa: E402
+PANDOC = shutil.which("pandoc")
+
+
+def pandoc_links(md):
+    """The (href) of every link Pandoc's GFM reader renders from md; [] without pandoc."""
+    if not PANDOC:
+        return None
+    import json
+    out = []
+
+    def walk(x):
+        if isinstance(x, list):
+            for y in x:
+                walk(y)
+        elif isinstance(x, dict):
+            if x.get("t") == "Link":
+                out.append(x["c"][2][0])
+            for v in x.values():
+                walk(v)
+    walk(json.loads(subprocess.run([PANDOC, "-f", "gfm", "-t", "json"], input=md, capture_output=True, text=True).stdout)["blocks"])
+    return out
+
+
+for label, md in (("a list item", "- Exhibit\n\n      [Record](https://archive.example/record)\n"),
+                  ("a numbered item", "1. Exhibit\n\n       [Record](https://archive.example/record)\n"),
+                  ("a block quote", ">     [Record](https://archive.example/record)\n"),
+                  ("a quoted list item", "> - Exhibit\n>\n>       [Record](https://archive.example/record)\n"),
+                  ("an item opened with a tab", "-\tExhibit\n\n\t    [Record](https://archive.example/record)\n")):
+    doc, rels, err = convert(md)
+    check(doc is not None and links_of(doc, rels) == [] and "[Record](https://archive.example/record)" in text_of(doc) and pandoc_links(md) in (None, []),
+          "(4.6) indented code nested in %s is code, as Pandoc shows it: printed as written, no hyperlink (%s)" % (label, (links_of(doc, rels), pandoc_links(md)) if doc else err))
+for label, md in (("a tabbed list item's paragraph", "-\tExhibits\n\n      [Record](https://archive.example/record)\n"),
+                  ("a list item's second paragraph", "- Exhibit\n\n  [Record](https://archive.example/record)\n"),
+                  ("a quoted paragraph", "> See\n> [Record](https://archive.example/record)\n"),
+                  ("a paragraph's indented continuation line", "Para line\n    [Record](https://archive.example/record)\n"),
+                  ("a quoted paragraph's indented continuation line", "> Para\n>     [Record](https://archive.example/record)\n")):
+    doc, rels, err = convert(md)
+    check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://archive.example/record"] and pandoc_links(md) in (None, ["https://archive.example/record"]),
+          "(4.6) and %s is text, as Pandoc shows it: a hyperlink (%s)" % (label, (links_of(doc, rels), pandoc_links(md)) if doc else err))
+md = "See [*Fern v. `Pines`*](https://archive.example/f?q=No.), 411 F.3d 40.\n"
+doc, rels, err = convert(md)
+check(doc is not None and links_of(doc, rels) == [("Fern v. Pines", "https://archive.example/f?q=No.", "External")] and pandoc_links(md) in (None, ["https://archive.example/f?q=No."]),
+      "(4.6) a link whose words hold a code span keeps its Markdown destination exactly, as Pandoc does: no trimmed bare address (%s)" % (links_of(doc, rels) if doc else err))
+md = "See [Fern v. `Pines`][f].\n\n[f]: https://archive.example/f?q=No.\n"
+doc, rels, err = convert(md)
+check(doc is not None and links_of(doc, rels) == [("Fern v. Pines", "https://archive.example/f?q=No.", "External")], "(4.6) so does a reference-style one (%s)" % (links_of(doc, rels) if doc else err))
+md = "See [a](https://h.example/X&notarealentity;Y), [b](https://h.example/X&not;Y), [c](https://h.example/X&#0;Y) and [d](https://h.example/X&#x41;Y).\n"
+doc, rels, err = convert(md)
+want = ["https://h.example/X&notarealentity;Y", "https://h.example/X¬Y", "https://h.example/X�Y", "https://h.example/XAY"]
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == want and pandoc_links(md) in (None, want),
+      "(4.6) character references decoded as Pandoc decodes them: an unknown name stays as written (%s)" % ([ascii(g[1]) for g in links_of(doc, rels)] if doc else err))
+
+
+def timed_build(n):
+    md = "The clerk entered the order.\n" * n
+    t0 = time.time()
+    md2docx.build(md, "")
+    return time.time() - t0
+
+
+t1, t4 = timed_build(1000), timed_build(4000)
+check(t4 < 1.0 and t4 < 8 * max(t1, 0.01), "(4.6) a hard-wrapped paragraph of 4,000 lines converts in linear time (1,000 lines %.3fs, 4,000 lines %.3fs)" % (t1, t4))
+md = "See [Fern](https://archive.example/f) and `a\nb` and [Lark\nv. Reed](https://archive.example/l).\nNext line.\n"
+doc, rels, err = convert(md)
+check(doc is not None and [g[1] for g in links_of(doc, rels)] == ["https://archive.example/f", "https://archive.example/l"] and len(ET.fromstring(doc).findall(".//" + W + "p")) == 2,
+      "(4.6) the joins are the same as before: lines a span runs across are one paragraph, the next line its own (%s)" % (links_of(doc, rels) if doc else err))
+
 print("a document with no link is unchanged")
 MD = "# Venue for Claims\n\nThe rule is **settled** in *Alpha v. Beta*, 500 U.S. 1 (1991).[^1]\n\n- a `code` item\n1. numbered\n\n> quoted\n\n---\n\n[^1]: *Id.* at 2; see snake_case_word and a [bracket] (paren) and [sic](1990).\n"
 check(hashlib.sha256(md2docx.build(MD, "Title").encode()).hexdigest() == "4d37ce801fb37e26b0bc8a25819052cbbd3e9374675482026d3f18fae80b2365",
