@@ -18,7 +18,8 @@
 // "verify" throws (an unstubbed call is a test bug).
 import fs from 'node:fs'
 const [,, wfPath, planJson = '{}'] = process.argv
-const plan = JSON.parse(planJson)
+// '@<path>' names a file holding the plan: Linux refuses a single argument over 128 KB.
+const plan = JSON.parse(planJson.startsWith('@') ? fs.readFileSync(planJson.slice(1), 'utf8') : planJson)
 const src = fs.readFileSync(wfPath, 'utf8').replace(/^export const meta/m, 'const meta')
 const AF = Object.getPrototypeOf(async function () {}).constructor
 const run = new AF('args', 'budget', 'agent', 'parallel', 'phase', 'log', 'pipeline', src)

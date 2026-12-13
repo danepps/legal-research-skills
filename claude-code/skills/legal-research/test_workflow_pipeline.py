@@ -838,11 +838,23 @@ EVIL = "https://evil.example"
 C = lambda i: "Case v1-%d, %d U.S. 1%d (1990)" % (i, 100 + i, i)
 
 
+def spec_env(d):
+    """The environment for a links-spec run: the spec goes in a temporary file, because Linux
+    refuses a single argument or environment string over 128 KB ('Argument list too long')."""
+    import tempfile
+    f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+    json.dump(d, f)
+    f.close()
+    return dict(os.environ, LINKS_SPEC_FILE=f.name)
+
+
 def spec(text, cites, extra=None, **kw):
     d = {"memo": HEAD + text, "cites": cites}
     d.update(kw)
+    env = spec_env(d)
     p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "links-spec", "0", json.dumps(extra or {})], capture_output=True, text=True,
-                       env=dict(os.environ, LINKS_SPEC=json.dumps(d)))
+                       env=env)
+    os.unlink(env["LINKS_SPEC_FILE"])
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("harness failed for a links-spec run")
@@ -1536,12 +1548,15 @@ def timed_spec(text, cites, limit=20, **kw):
     """(seconds, result or None) for a links-spec run, stopped after limit seconds."""
     d = {"memo": HEAD + text, "cites": cites}
     d.update(kw)
+    env = spec_env(d)
     t0 = time.time()
     try:
         p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "links-spec", "0", "{}"], capture_output=True, text=True,
-                           env=dict(os.environ, LINKS_SPEC=json.dumps(d)), timeout=limit)
+                           env=env, timeout=limit)
     except subprocess.TimeoutExpired:
         return time.time() - t0, None
+    finally:
+        os.unlink(env["LINKS_SPEC_FILE"])
     return time.time() - t0, (json.loads(p.stdout.strip().splitlines()[-1]) if p.returncode == 0 else None)
 
 

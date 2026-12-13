@@ -155,7 +155,9 @@ const BOOK = 'Avery Cole, *A Book of Invented Things* (1990)'
 const ZOTERO_ITEM = 'Robin Hart, *An Invented Treatise on Remedies* (1991)'
 const LOCAL_ITEM = 'Local memo: *Notes on Invented Remedies*'
 let SECOND_DRAFT = null // links-twice: the first run's memo, given back as the draft
-const SPEC = has('links-spec') ? JSON.parse(process.env.LINKS_SPEC || '{}') : null
+// The spec arrives in a file named by LINKS_SPEC_FILE: Linux refuses to start a program with a
+// single argument or environment string over 128 KB, and one links test is larger than that.
+const SPEC = has('links-spec') ? JSON.parse(process.env.LINKS_SPEC_FILE ? fs.readFileSync(process.env.LINKS_SPEC_FILE, 'utf8') : (process.env.LINKS_SPEC || '{}')) : null
 // What each reader reports as the address it read, in a links-* scenario.
 const readUrl = (cit) => {
   const id = (cit.match(/^Case (v\d-\d+),/) || [])[1]

@@ -40,6 +40,13 @@ legal-research (Claude Code), `legal-research.workflow.js`:
 - `SKILL.md` describes the rule and tells the session when to report the queries on delivery.
 - `test_workflow_pipeline.py`: 12 new checks (harness scenarios `seeded-query` and `no-queries`).
 
+Tests, and the red `offline-checks` on `main`: `test_workflow_pipeline.py` and find-cite's
+`test_workflow.py` each handed node one input larger than 128 KB (the first in the `LINKS_SPEC`
+environment variable, the second as an argument), which Linux refuses ("Argument list too long"),
+so both files stopped partway on CI and on any Linux machine. The tests now write that input to a
+temporary file (`LINKS_SPEC_FILE`; an `@<path>` argument for find-cite) and the two harnesses read
+it. No workflow or shipped script changed for this. Both files now run to the end and pass.
+
 Not changed: find-cite and cite-check. They look for a named authority or check a given one,
 which the post reports agents do well; find-cite searches for support for the author's own
 proposition by design.
