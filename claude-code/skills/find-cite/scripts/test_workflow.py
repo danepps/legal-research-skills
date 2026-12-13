@@ -35,6 +35,13 @@ Drives scripts/workflow_harness.mjs and asserts that:
     subsection identifier keeps its case; an unread edition matches only the same words; an
     apostrophe between letters stays with the word after a double hyphen; an address ends before
     '[^'; a small word both journal names state must agree; and the ordinary results table holds.
+  * PLUGIN-1 (2026-12-12): every run's result carries recordsVersion 1 and records, one authority
+    per cite in the same order, agreeing with it on citation text, pincite, address and
+    verification level; the records are plain text (no escape, emphasis mark or link the workflow
+    added, no address replaced) and pass a mirror of the app's validator; an italic case name is
+    its own part; a source with no address says why; a proposition and a quotation keep every
+    character; and entry, proposition and cites are byte-identical to what 45071c6 (plugin 1.6.46)
+    returned for every plan that version's suite ran (workflow_baseline_45071c6.json).
 Skipped without node.
 """
 from __future__ import annotations
@@ -69,6 +76,36 @@ if not node:
     sys.exit(0)
 
 SKILLS = "/plugin/skills"
+
+
+def _canon(x):
+    return json.dumps(x, ensure_ascii=False, separators=(",", ":"))
+
+
+def _short_hash(text):
+    import hashlib
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def plan_key(plan):
+    """A plan's key in the PLUGIN-1 baseline: its canonical JSON, hashed."""
+    return _short_hash(json.dumps(plan, sort_keys=True, ensure_ascii=False, separators=(",", ":")))
+
+
+def plan_strings(x):
+    """Every string in a plan (keys too): what the stubbed agents and the arguments supplied."""
+    if isinstance(x, str):
+        return [x]
+    if isinstance(x, dict):
+        return [s for k, v in x.items() for s in [k] + plan_strings(v)]
+    if isinstance(x, list):
+        return [s for v in x for s in plan_strings(v)]
+    return []
+
+
+def result_hash(out):
+    """proposition, entry and cites exactly as returned (key order and every character), hashed."""
+    return _short_hash(_canon([out["proposition"], out["entry"], out["cites"]]))
 CITE_RX = re.compile(r"\b\d{1,4} (?:U\.S\.|S\. Ct\.|F\.(?: ?\dd)?|[A-Z][A-Za-z.]{1,20} L\. ?(?:Rev|J)\.) \d{1,5}\b")
 all_runs = []
 
@@ -90,6 +127,9 @@ def run(plan):
         raise SystemExit("harness failed")
     r = json.loads(p.stdout.strip().splitlines()[-1])
     if r.get("ok"):
+        # the plan's key, taken now: a test may change a plan after running it (PLUGIN-1 baseline)
+        r["_plan_key"] = plan_key(plan)
+        r["_plan_text"] = "\n".join(plan_strings(plan))   # every string the stubs supplied
         all_runs.append(r)
         if r["unstubbed"]:
             print("  unstubbed agent calls: %s" % r["unstubbed"])
@@ -2316,6 +2356,295 @@ check("*Breadth: cases from more than one line of authority" in wide["out"]["ent
 r = run({"args": args(authorityType="scholarship", breadth="across"), "search": {"scholarship": []}})
 check("Breadth:" not in r["out"]["entry"], "a scholarship-only run does not mention breadth")
 check(refused(run({"args": args(breadth="wide")}), "breadth must be one of leading, across"), "an unknown breadth is refused")
+
+# ---------------------------------------------------------------------------------------
+# PLUGIN-1 (2026-12-12): the authority records beside entry and cites. Synthetic text only.
+print("records: the authorities in plain text beside the entry (PLUGIN-1)")
+REC_KINDS = {"case", "article", "note", "book", "statute", "regulation", "report", "dataset", "archive", "other"}
+REC_SIGNALS = {"", "See", "See, e.g.,", "See also", "Cf.", "See generally", "Accord"}   # the ticket's list (no "none")
+REC_PARTS = {"majority", "per curiam", "plurality", "concurrence", "dissent", "n/a"}
+REC_SOURCE_KINDS = {"text", "record", "doi", "search", "none"}
+REC_MATCHES = {"", "book", "journal"}
+REC_REASONS = {"", "none_returned", "not_web_address", "search_page", "unopened_text", "other_citation", "two_addresses",
+               "address_end_unclear", "other_authority", "source_part_unclear"}
+REC_AUTH_KEYS = {"rank", "kind", "citation", "pin", "support", "fit", "treatment", "verification", "signal", "opinionPart",
+                 "notes", "source", "record"}
+CONTROL_RX = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+APP_HOST_RX = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.?", re.I)
+
+
+def has_content(s):
+    return isinstance(s, str) and CONTROL_RX.sub("", s).strip() != ""
+
+
+def app_address_ok(a):
+    """A mirror of the app's one address check (FindCiteLink.check): http or https, ASCII host,
+    no credentials, no white space or control character, none of < > " \\ `, at most 2,000."""
+    if not a or len(a) > 2000 or re.search(r"[\s\x00-\x1f\x7f-\x9f]", a):
+        return False
+    m = re.match(r"(?i)(https?)://([^/?#]*)", a)
+    if not m:
+        return False
+    auth = m.group(2)
+    if any(ord(c) > 127 for c in auth) or any(c in a for c in '<>"\\`') or "@" in auth:
+        return False
+    host, colon, port = auth.partition(":")
+    return bool(APP_HOST_RX.fullmatch(host)) and (not colon or bool(re.fullmatch(r"[0-9]{1,5}", port)))
+
+
+def records_problems(out):
+    """The app validator's rules (AuthorityRecords.validate, rec3 branch), with the ticket's
+    closed signal list: every field present and of its type, the closed lists closed, ranks
+    positive and unique, text with content where the validator requires it, addresses that pass
+    the app's check, and a source whose kind, address, reason and match agree."""
+    bad = []
+    is_int = lambda x: isinstance(x, int) and not isinstance(x, bool)  # noqa: E731
+    is_bool = lambda x: isinstance(x, bool)  # noqa: E731
+    if out.get("recordsVersion") != 1 or not is_int(out.get("recordsVersion")):
+        return ["recordsVersion is %r" % out.get("recordsVersion")]
+    rec = out.get("records")
+    if not isinstance(rec, dict):
+        return ["records missing"]
+    if not has_content(rec.get("proposition")):
+        bad.append("records.proposition")
+    if "authorityTypeBasis" in rec and not isinstance(rec["authorityTypeBasis"], str):
+        bad.append("records.authorityTypeBasis")
+    if "breadth" in rec and rec["breadth"] not in ("leading", "across"):
+        bad.append("records.breadth")
+    for f in ("limits", "gaps"):
+        if not isinstance(rec.get(f), list) or not all(has_content(x) for x in rec[f]):
+            bad.append("records." + f)
+    if "counts" in rec and not (isinstance(rec["counts"], dict) and all(has_content(k) and is_int(v) and v >= 0 for k, v in rec["counts"].items())):
+        bad.append("records.counts")
+    auths = rec.get("authorities")
+    if not isinstance(auths, list):
+        return bad + ["records.authorities"]
+    ranks = set()
+    for i, a in enumerate(auths):
+        at = "records.authorities[%d]" % i
+        if not isinstance(a, dict):
+            bad.append(at)
+            continue
+        if set(a) - REC_AUTH_KEYS:
+            bad.append(at + " has keys outside the schema: %s" % sorted(set(a) - REC_AUTH_KEYS))
+        if not is_int(a.get("rank")) or a["rank"] < 1 or a["rank"] in ranks:
+            bad.append(at + ".rank")
+        else:
+            ranks.add(a["rank"])
+        if a.get("kind") not in REC_KINDS:
+            bad.append(at + ".kind")
+        cit = a.get("citation")
+        if not isinstance(cit, list) or not cit or not all(isinstance(p, dict) and isinstance(p.get("text"), str) and is_bool(p.get("italic")) for p in cit) \
+                or not any(has_content(p["text"]) for p in cit):
+            bad.append(at + ".citation")
+        for f in ("pin", "fit", "treatment"):
+            if not isinstance(a.get(f), str):
+                bad.append(at + "." + f)
+        sup = a.get("support")
+        if not isinstance(sup, dict) or sup.get("mode") not in ("quotation", "paraphrase") or not isinstance(sup.get("text"), str) \
+                or (sup.get("mode") == "quotation" and not has_content(sup.get("text"))):
+            bad.append(at + ".support")
+        ver = a.get("verification")
+        if not isinstance(ver, dict) or ver.get("level") not in ("verified", "partial") or not isinstance(ver.get("basis"), str) \
+                or not is_bool(ver.get("opened")) or not is_bool(ver.get("quotationChecked")):
+            bad.append(at + ".verification")
+        if a.get("signal") not in REC_SIGNALS:
+            bad.append(at + ".signal %r" % a.get("signal"))
+        if a.get("opinionPart") not in REC_PARTS:
+            bad.append(at + ".opinionPart %r" % a.get("opinionPart"))
+        if not isinstance(a.get("notes"), list) or not all(has_content(x) for x in a["notes"]):
+            bad.append(at + ".notes")
+        src = a.get("source")
+        if not isinstance(src, dict) or not isinstance(src.get("address"), str) or src.get("kind") not in REC_SOURCE_KINDS \
+                or not is_bool(src.get("opened")) or src.get("match") not in REC_MATCHES or src.get("reason") not in REC_REASONS:
+            bad.append(at + ".source")
+        else:
+            addr = src["address"]
+            if addr and not app_address_ok(addr):
+                bad.append(at + ".source.address refused: %s" % addr)
+            if src["kind"] == "none" and addr:
+                bad.append(at + ".source: an address with kind none")
+            if src["kind"] != "none" and not addr and not src["reason"]:
+                bad.append(at + ".source: no address and no reason")
+            if addr and src["reason"]:
+                bad.append(at + ".source: a reason beside an address")
+            if src["match"] and src["kind"] != "search":
+                bad.append(at + ".source: a match without a search address")
+        if "record" in a:
+            r_ = a["record"]
+            if not isinstance(r_, dict) or not isinstance(r_.get("address"), str) or (r_["address"] and not app_address_ok(r_["address"])):
+                bad.append(at + ".record")
+    return bad
+
+
+def plain_fields(rec):
+    """Every P field of the records, with where it is."""
+    out = [("proposition", rec["proposition"])]
+    if "authorityTypeBasis" in rec:
+        out.append(("authorityTypeBasis", rec["authorityTypeBasis"]))
+    out += [("limits", x) for x in rec["limits"]] + [("gaps", x) for x in rec["gaps"]]
+    for i, a in enumerate(rec["authorities"]):
+        at = "authorities[%d]." % i
+        out += [(at + "citation", p["text"]) for p in a["citation"]]
+        out += [(at + f, a[f]) for f in ("pin", "fit", "treatment")]
+        out += [(at + "support", a["support"]["text"]), (at + "basis", a["verification"]["basis"])]
+        out += [(at + "notes", x) for x in a["notes"]]
+    return out
+
+
+MD_ADDRESS_LINK_RX = re.compile(r"\[[^\]\n]{0,256}\]\(\s*(?:[a-z][a-z0-9]{0,31}://|//|www\.|mailto:)", re.I)
+
+
+def unmark(s):
+    """A citation as the reader shows it, for comparing the cite's with the record's: the escapes
+    the workflow writes for the entry undone, emphasis marks dropped, and the space the entry
+    inserts to keep link syntax inert closed up."""
+    s = s.replace("*", "")
+    for a, b in (("\\<", "<"), ("\\>", ">"), ("\\&", "&"), ("] (", "]("), ("] [", "]["), ("] :", "]:")):
+        s = s.replace(a, b)
+    return s
+
+
+# Fixtures for the records (all text synthetic).
+PX = "Snake_case *terms* [sic] mean x < y & z \\ w."
+QX = "the rule *applies* to snake_case [sic] where x < y & z \\ w"
+rx = run({"args": args(authorityType="cases", proposition=PX),
+          "search": {"cases": [cand(cc(A)), cand(cc(B), url="")]},
+          "verify": {cc(A): vcase(*A, quote=QX, rc=receipt(QX)),
+                     cc(B): vcase(*B, pin="5", url="", signal="none", opinionPart="dissent", opinionAuthor="Vale")}})
+check(rx["ok"], "the records fixture runs")
+ox = rx["out"]
+rec = ox["records"]
+check(ox["recordsVersion"] == 1 and rec["proposition"] == PX, "a proposition with * _ [ < & and a backslash is carried unchanged")
+qa = rec["authorities"][0]
+check(qa["support"] == {"mode": "quotation", "text": QX} and ox["cites"][0]["support"]["text"] == QX,
+      "a quotation with the same characters is carried unchanged (%r)" % qa["support"])
+check("x \\< y" in ox["entry"] and "x < y" not in ox["entry"], "while the entry escapes the quotation's '<' for its reader")
+check(qa["citation"] == [{"text": "Alpha v. Beta", "italic": True}, {"text": ", 485 U.S. 58, 62 (1988)", "italic": False}],
+      "an italic case name is its own part, italic, and the rest is plain (%s)" % qa["citation"])
+check(qa["verification"] == {"level": "verified", "basis": "opened at the pincite on CAP; quotation checked by script against the fetched text",
+                             "opened": True, "quotationChecked": True}, "the verification record (%s)" % qa["verification"])
+check(qa["source"] == {"address": "https://static.case.law/x", "kind": "text", "opened": True, "match": "", "reason": ""} and "record" not in qa,
+      "a text address read is the source, opened (%s)" % qa["source"])
+nb = rec["authorities"][1]
+check(nb["source"] == {"address": "", "kind": "none", "opened": False, "match": "", "reason": "none_returned"}
+      and ox["cites"][1]["link"]["kind"] == "none", "a cite with no address: kind none, empty address, a listed reason (%s)" % nb["source"])
+check(nb["signal"] == "" and "Signal (tentative): none (direct support)." in nb["notes"] and ox["cites"][1]["signal"] == "none",
+      "the signal 'none' is '' in the records, and its wording is a note")
+check(nb["opinionPart"] == "dissent" and nb["citation"][1]["text"] == ", 500 U.S. 1, 5 (1991) (Vale, J., dissenting)"
+      and nb["fit"].endswith("The supporting passage is in a dissent, not the majority."), "an opinion part on the closed list is kept")
+check(rec["counts"] == ox["counts"] and rec["limits"] == ox["degradation"] and rec["breadth"] == "leading"
+      and rec["authorityTypeBasis"] == "requested", "counts, limits, breadth and the type's basis")
+
+r = run({"args": args(authorityType="cases"), "search": {"cases": [cand(cc(A), url="")]},
+         "verify": {cc(A): vcase(*A, url="file:///tmp/alpha.html")}})
+src = r["out"]["records"]["authorities"][0]["source"]
+check(src == {"address": "", "kind": "none", "opened": False, "match": "", "reason": "not_web_address"},
+      "an address that is not a web address: kind none and its reason (%s)" % src)
+
+HC = "Harbor Comm'n, Guidance <Draft> & Notes &amp; Rules § 4(a) (2021), https://harbor.example/g"
+rh = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(HC, kind="other")]},
+          "verify": {HC: {"exists": True, "kind": "other", "citationText": HC, "opened": True, "textUrl": "https://harbor.example/g",
+                          "supports": "partially", "paraphrase": "explaining that [the rule](https://harbor.example/r) applies to x < y",
+                          "fit": 'Shown at https://harbor.example/fit-page for the "rule".', "basis": "opened the page", "opinionPart": "n/a",
+                          "signal": "Cf."}}})
+hc, ha = rh["out"]["cites"][0], rh["out"]["records"]["authorities"][0]
+check(hc["citation"] == "Harbor Comm'n, Guidance \\<Draft\\> & Notes \\&amp; Rules § 4(a) (2021)",
+      "the cite's citation is escaped for the entry, its address taken out (%r)" % hc["citation"])
+check(ha["citation"] == [{"text": "Harbor Comm'n, Guidance <Draft> & Notes &amp; Rules § 4(a) (2021)", "italic": False}],
+      "the record's citation has the same words with nothing escaped (%r)" % ha["citation"])
+check(ha["support"] == {"mode": "paraphrase", "text": "explaining that the rule applies to x < y"} and "\\<" in hc["paraphrase"],
+      "a Markdown link to an address in free text is its words; '<' is not escaped (%r)" % ha["support"])
+check(ha["fit"] == "Shown at https://harbor.example/fit-page for the 'rule'." and "(address removed)" in hc["fit"],
+      "an address in free text stays as written; an unchecked double quotation mark is still a single one (%r)" % ha["fit"])
+check(ha["source"]["address"] == "https://harbor.example/g" and ha["source"]["kind"] == "text" and ha["kind"] == "other"
+      and ha["signal"] == "Cf." and ha["opinionPart"] == "n/a", "the source address is the one address field used")
+
+RJ = "Ann Reed, The Harbor Doctrine, 12 Harvard Law Review 100 (2020)"
+rj = run({"args": args(authorityType="scholarship"), "search": {"scholarship": [cand(RJ, kind="article", url="https://journal.example/reed")]},
+          "verify": {RJ: varticle("Ann Reed", "The Harbor Doctrine", "12", "Harv. L. Rev.", "100", "2020", opened=False, url="")}})
+ja = rj["out"]["records"]["authorities"][0]
+check(ja["source"] == {"address": "https://journal.example/reed", "kind": "search", "opened": False, "match": "journal", "reason": ""}
+      and rj["out"]["cites"][0]["link"]["kind"] == "search", "a search address matched with the journal abbreviated says so (%s)" % ja["source"])
+check(ja["citation"] == [{"text": "Ann Reed, ", "italic": False}, {"text": "The Harbor Doctrine", "italic": True},
+                         {"text": ", 12 Harv. L. Rev. 100 (2020)", "italic": False}] and ja["pin"] == ""
+      and ja["verification"]["level"] == "partial" and ja["verification"]["opened"] is False,
+      "an article's title is its italic part; an unopened source carries no pin (%s)" % ja["citation"])
+
+# Every run of this suite: the records validate, agree with the cites and are plain text.
+validity, agree, plain = [], [], []
+for x in all_runs:
+    o = x["out"]
+    probs = records_problems(o)
+    if probs:
+        validity.append((x["_plan_key"], probs[:3]))
+        continue
+    rec = o["records"]
+    if len(rec["authorities"]) != len(o["cites"]) or rec["proposition"] != o["proposition"]:
+        agree.append((x["_plan_key"], "count or proposition"))
+        continue
+    for i, (c, a) in enumerate(zip(o["cites"], rec["authorities"])):
+        joined = "".join(p["text"] for p in a["citation"])
+        want_source = {"address": c["link"]["url"], "kind": c["link"]["kind"]}
+        got_source = {"address": a["source"]["address"], "kind": a["source"]["kind"]}
+        problems = []
+        if a["rank"] != i + 1 or a["rank"] != c["rank"]:
+            problems.append("rank")
+        if unmark(c["citation"]) != unmark(joined):
+            problems.append("citation %r / %r" % (c["citation"], joined))
+        if a["pin"] != c["pincite"]:
+            problems.append("pin")
+        if want_source != got_source or (c["link"]["kind"] == "none" and a["source"]["reason"] != c["link"]["reason"]):
+            problems.append("source %s / %s" % (c["link"], a["source"]))
+        if a.get("record", {}).get("address", "") != c["link"]["recordUrl"]:
+            problems.append("record")
+        if a["verification"]["level"] != c["verification"]["level"] or a["kind"] != c["kind"]:
+            problems.append("level or kind")
+        if a["support"]["mode"] != c["support"]["type"] or (c["support"]["type"] == "quotation" and a["support"]["text"] != c["support"]["text"]):
+            problems.append("support")
+        if (c["signal"] if c["signal"] != "none" else "") != a["signal"] or bool(c["studentNote"]) != any(n.startswith("Student note:") for n in a["notes"]):
+            problems.append("signal or student note")
+        if problems:
+            agree.append((x["_plan_key"], i, problems))
+    for where, text in plain_fields(rec):
+        why = []
+        if "(address removed)" in text:
+            why.append("an address replaced by words")
+        if MD_ADDRESS_LINK_RX.search(text):
+            why.append("a Markdown link")
+        for esc in ("\\<", "\\>", "\\&"):
+            if esc in text and esc not in x["_plan_text"]:
+                why.append("the escape " + esc)
+        if "\\" in text and "\\" not in x["_plan_text"]:
+            why.append("a backslash")
+        if "*" in text and "*" not in x["_plan_text"]:
+            why.append("an emphasis mark")
+        if why:
+            plain.append((x["_plan_key"], where, text[:80], why))
+check(not validity, "every run's records pass the app validator's rules (%d runs; first failures: %s)" % (len(all_runs), validity[:3]))
+check(not agree, "every record agrees with its cite: rank, citation text, pin, address, record, level, support (%s)" % agree[:3])
+check(not plain, "no plain field carries an escape, emphasis mark or link the workflow added, or a replaced address (%s)" % plain[:3])
+check(sum(len(x["out"]["cites"]) for x in all_runs) > 1000, "and the runs hold many cites (%d)" % sum(len(x["out"]["cites"]) for x in all_runs))
+
+# entry, proposition and cites are byte-identical to what the workflow returned before records
+# were added: 45071c6 (plugin 1.6.46), for every plan that version's suite ran. The baseline was
+# captured by running that commit's own test_workflow.py against its own workflow; regenerate it
+# (FIND_CITE_WRITE_BASELINE=<new file>) or retire it when entry or cites change on purpose.
+BASELINE = HERE / "workflow_baseline_45071c6.json"
+import os  # noqa: E402
+if os.environ.get("FIND_CITE_WRITE_BASELINE"):
+    with open(os.environ["FIND_CITE_WRITE_BASELINE"], "x", encoding="utf-8") as fh:
+        json.dump({"runs": {x["_plan_key"]: result_hash(x["out"]) for x in all_runs}}, fh, indent=0, sort_keys=True)
+base = json.loads(BASELINE.read_text(encoding="utf-8"))["runs"]
+seen_keys, differs = set(), []
+for x in all_runs:
+    k = x["_plan_key"]
+    if k in base:
+        seen_keys.add(k)
+        if result_hash(x["out"]) != base[k]:
+            differs.append(k)
+check(not differs, "entry, proposition and cites are byte-identical to 45071c6's for every plan it ran (%d differ: %s)" % (len(differs), differs[:5]))
+check(seen_keys == set(base), "and every one of its %d plans ran here (%d missing)" % (len(base), len(set(base) - seen_keys)))
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

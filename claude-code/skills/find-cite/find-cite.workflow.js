@@ -309,6 +309,53 @@ const stripAddresses = (s, gone = ADDRESS_GONE) => {
 // Text from an agent that goes into one line of the entry: one line, no address.
 const oneLine = (s, gone = ADDRESS_GONE) => stripAddresses(String(s || '').replace(/\s+/g, ' ').trim(), gone)
 
+// ---- plain text for the authority records (PLUGIN-1, 2026-12-12) ---------------------------
+// The result also carries `records` (recordsVersion 1): the same authorities as `cites`, in plain
+// text, for a host that writes its own document (the Dubitante app). Plain text means no
+// backslash escape, no emphasis mark, no Markdown link and no address replaced by words; italics
+// are carried by citation parts, and addresses only by the source and record fields. The plain
+// values are made from what the agents wrote, beside the Markdown ones, never by undoing the
+// Markdown escaping.
+// A citation field loses what it loses for the entry (an address, a Markdown link's syntax around
+// an address, an HTML tag, an autolink's brackets, a backslash the agent typed before
+// punctuation), so the records' citation reads as the entry's does; but nothing is escaped and
+// nothing is inserted to make link syntax inert ('] (', '[label] :'): the host escapes plain text.
+const HAS_PLAIN_RX = new RegExp([ADDRESS_RX, HTML_TAG_RX, EMAIL_RX, ESCAPE_RX].map((r) => r.source).join('|'), 'iu')
+const stripOncePlain = (t, gone) => t
+  .replace(ESCAPE_RX, '$1')
+  .replace(MD_LINK_RX, (m, words, dest) => (linkDestination(dest) ? words : m))
+  .replace(HTML_TAG_RX, '')
+  .replace(ADDRESS_RX, (m) => addressGone(m, gone))
+  .replace(EMAIL_RX, (m) => emailGone(m, gone))
+  .replace(/<\s*((?:\(address removed\))?)\s*>/g, '$1')
+  .replace(/\s{2,}/g, ' ')
+  .trim()
+const stripPlain = (s, gone) => {
+  let t = String(s || '')
+  for (let i = 0; i < 8 && HAS_PLAIN_RX.test(t); i++) t = stripOncePlain(t, gone)
+  return HAS_PLAIN_RX.test(t) ? '' : t
+}
+// A citation field, as oneLine(s, '') reads it for the entry, in plain text.
+const plainCitationField = (s) => stripPlain(String(s || '').replace(/\s+/g, ' ').trim(), '')
+// Free text (fit, basis, treatment, a parenthetical, the classifier's reason): one line, no
+// control character, and a Markdown link to an address left as its words. An address written in
+// the text stays as it was (the host shows it as code). A link here is any '[words](' whose
+// destination begins with an address, a title after it ('[w](https://x "t")') or a destination
+// of any length included: the entry makes those inert with a space ('] ('), and the records,
+// which insert nothing, keep the words. Each pass takes out at least a link's brackets, so the
+// loop ends; 64 passes is far more than any real text needs.
+const PLAIN_LINK_RX = /!?\[([^\]\n]{0,256})\]\(\s*(?:[a-z][a-z0-9]{0,31}:\/\/|\/\/|www\.|mailto:)[^)\n]*\)/giu
+const plainLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').replace(/\p{Cc}/gu, '').trim()
+const plainText = (s) => {
+  let t = plainLine(s)
+  for (let i = 0; i < 64; i++) {
+    const n = t.replace(MD_LINK_RX, (m, words, dest) => (linkDestination(dest) ? words : m)).replace(PLAIN_LINK_RX, '$1')
+    if (n === t) break
+    t = n
+  }
+  return plainLine(t)
+}
+
 const ACCESS = `ACCESS DISCIPLINE: at most 3 fetch attempts per source, through WebSearch, WebFetch and the
 capped fetcher only. Never browser automation, library proxies, SSO or login flows. A paywalled or
 bot-walled source is an honest opened=false; say which wall in notes. WebFetch returns a model's
@@ -369,6 +416,8 @@ const CANDIDATES_SCHEMA = {
   },
 }
 const SIGNALS = ['none', 'See', 'See, e.g.,', 'See also', 'Cf.', 'See generally', 'Accord']
+// The opinion parts the verification schema allows; the records' closed list (PLUGIN-1).
+const OPINION_PARTS = ['majority', 'per curiam', 'plurality', 'concurrence', 'dissent', 'n/a']
 const VERIFY_SCHEMA = {
   type: 'object',
   required: ['exists', 'kind', 'opened', 'supports', 'paraphrase', 'fit', 'basis'],
@@ -441,10 +490,11 @@ function typeByRule(p) {
 
 let authorityType = REQUESTED_TYPE
 let authorityTypeBasis = 'requested'
+let plainTypeBasis = 'requested'   // the same in plain text, for the records (PLUGIN-1)
 if (REQUESTED_TYPE === 'auto') {
   phase('Scope')
   const ruled = typeByRule(PROPOSITION)
-  if (ruled) { authorityType = ruled.type; authorityTypeBasis = ruled.basis }
+  if (ruled) { authorityType = ruled.type; authorityTypeBasis = ruled.basis; plainTypeBasis = ruled.basis }
   else {
     const r = await retryOnce('scope', `Classify ONE proposition for a law-review footnote by the kind of authority it needs. Use no tools.
 
@@ -459,9 +509,11 @@ If the constraints above say which they want, that controls. Return the type and
     if (r.value && ['cases', 'scholarship', 'both'].includes(r.value.authorityType)) {
       authorityType = r.value.authorityType
       authorityTypeBasis = `classifier: ${oneLine(r.value.reason).replace(/["“”]/g, "'").trim()}`
+      plainTypeBasis = `classifier: ${plainText(r.value.reason).replace(/["“”]/g, "'").trim()}`
     } else {
       authorityType = 'both'
       authorityTypeBasis = 'default: the classifier did not return, so both cases and scholarship were searched'
+      plainTypeBasis = authorityTypeBasis
       degradation.push(r.failure === 'cap' ? 'The agent cap stopped the authority-type classifier; both cases and scholarship were searched.' : 'The authority-type classifier failed twice; both cases and scholarship were searched by default.')
     }
   }
@@ -1018,6 +1070,20 @@ const scrub = (s, own = NO_OWN) => {
   // once more after the sentence filter, in case what it joined forms an address
   return oneLine(sentences(t).filter(keep).join(' '))
 }
+// The same free text for the records (PLUGIN-1): the same content rules (no double quotation
+// marks, since only checked quotations carry them; no sentence citing another authority by
+// reporter citation), but plain: nothing escaped, and an address left as written.
+const plainScrub = (s, own = NO_OWN) => {
+  let t = plainText(s)
+  t = t.replace(/“/g, '‘').replace(/”/g, '’').replace(/"/g, "'")
+  const keep = (p) => {
+    const found = [...p.matchAll(CITE_TRIPLE)]
+    if (!found.length) return true
+    if (found.some((m) => !own.keys.has(tripleKey(m)))) return false
+    return !wordsOf(p).every((w) => own.words.has(w))
+  }
+  return plainText(sentences(t).filter(keep).join(' '))
+}
 
 // webAddress: an address may become a link only if it is an http or https address with a real
 // host name, no user name or password, no white space or control character, none of the
@@ -1143,6 +1209,10 @@ const NO_LINK = {
   // reported with reason other_authority (Codex review 7)
   other_link: 'The address in the citation verified is a link on words that are not the source\'s own title, so it is taken for another authority\'s and not used.',
 }
+// The reason codes a link's `reason` takes (other_link is reported as other_authority): the
+// records' closed list for a source with no address (PLUGIN-1).
+const NO_LINK_CODES = ['none_returned', 'not_web_address', 'search_page', 'unopened_text', 'other_citation', 'two_addresses',
+  'address_end_unclear', 'other_authority', 'source_part_unclear']
 const MATCH_WORDS = { book: ', matched by authors, title and year', journal: ', matched with the journal name abbreviated on one side' }
 // The search candidate's address belongs to the citation the search returned. The checking agent
 // may have corrected that citation (its step 1 says to), so the address is used only when the
@@ -1606,6 +1676,8 @@ function chooseLink(v, cand, opened, cited) {
     link: { kind: chosen.kind, url: chosen.url, host: chosen.host, recordUrl: record ? record.url : '', recordHost: record ? record.host : '',
       reason: '', refused: refused.map(({ field, why }) => ({ field, why })) },
     line: `${mdLink(chosen.host, chosen.url)} (${words})`,
+    // for the records (PLUGIN-1): how a search address was matched; '' for an exact match
+    match: chosen.kind === 'search' && (matched === 'book' || matched === 'journal') ? matched : '',
   }
 }
 const fold = (s) => String(s || '')
@@ -1644,25 +1716,33 @@ const firstPageOf = (v) => {
   return m ? Number(m[1]) : null
 }
 
-function renderCitation(v, pin) {
+// The citation as parts, each plain or italic (PLUGIN-1): the entry's citation is the parts joined
+// with each italic part between '*'s (renderCitation); the records carry the parts themselves,
+// made from the plain citation fields.
+function citationParts(v, pin) {
   const k = v.kind
   const pinPart = pin ? `, ${pin}` : ''
+  const it = (text) => ({ text, italic: true })
+  const rm = (text) => ({ text, italic: false })
   if (k === 'case') {
-    let s = `*${v.caseName.trim()}*, ${v.reporterCite.trim()}${pinPart} (${v.courtYear.trim()})`
+    let s = `, ${v.reporterCite.trim()}${pinPart} (${v.courtYear.trim()})`
     const part = v.opinionPart
     if (part === 'plurality') s += ' (plurality opinion)'
     else if ((part === 'concurrence' || part === 'dissent') && (v.opinionAuthor || '').trim())
       s += ` (${v.opinionAuthor.trim()}, J., ${part === 'dissent' ? 'dissenting' : 'concurring'})`
     if ((v.subsequentHistory || '').trim()) s += `, ${v.subsequentHistory.trim().replace(/[.,;]+$/, '')}`
-    return s
+    return [it(v.caseName.trim()), rm(s)]
   }
   if (k === 'article' || k === 'note') {
     const au = (v.authors || '').trim()
     const lead = k === 'note' && !/\bNote\b|\bComment\b/.test(au) ? `${au ? au + ', ' : ''}Note` : au
-    return `${lead}, *${v.title.trim()}*, ${v.volume.trim()} ${v.journal.trim()} ${v.firstPage.trim()}${pinPart} (${v.year.trim()})`
+    return [rm(`${lead}, `), it(v.title.trim()), rm(`, ${v.volume.trim()} ${v.journal.trim()} ${v.firstPage.trim()}${pinPart} (${v.year.trim()})`)]
   }
-  if (k === 'book') return `${v.authors.trim()}, *${v.title.trim()}*${pin ? ' ' + pin : ''} (${(v.edition || '').trim() ? v.edition.trim() + ' ' : ''}${v.year.trim()})`
-  return (v.citationText || '').trim()
+  if (k === 'book') return [rm(`${v.authors.trim()}, `), it(v.title.trim()), rm(`${pin ? ' ' + pin : ''} (${(v.edition || '').trim() ? v.edition.trim() + ' ' : ''}${v.year.trim()})`)]
+  return [rm((v.citationText || '').trim())]
+}
+function renderCitation(v, pin) {
+  return citationParts(v, pin).map((p) => (p.italic ? `*${p.text}*` : p.text)).join('')
 }
 const missingFields = (v) => {
   const need = v.kind === 'case' ? ['caseName', 'reporterCite', 'courtYear']
@@ -1714,12 +1794,20 @@ function judge(x) {
   // What the agent wrote is kept too (cited.raw), and whether cleaning changed it: the search
   // address is compared with that (Codex review 4).
   const cited = { raw: {}, cleaned: false }
+  // The same fields in plain text, for the records (PLUGIN-1): v's copies are escaped for the
+  // entry, so the plain ones are made here from what the agent wrote, and the trailing
+  // punctuation is trimmed exactly when it is trimmed from v's.
+  const plainCited = {}
   for (const f of CITATION_FIELDS) {
     if (typeof v[f] === 'string') {
       const before = v[f].replace(/\s+/g, ' ')
       cited.raw[f] = before
       v[f] = oneLine(before, '')
-      if (v[f] !== before.trim()) { v[f] = v[f].replace(/[\s,;:]+$/, ''); cited.cleaned = true }
+      plainCited[f] = plainCitationField(before)
+      if (v[f] !== before.trim()) {
+        v[f] = v[f].replace(/[\s,;:]+$/, ''); cited.cleaned = true
+        plainCited[f] = plainCited[f].replace(/[\s,;:]+$/, '')
+      }
     }
   }
   // These fields begin a citation line, where '[label]: dest' would be a Markdown definition
@@ -1785,7 +1873,47 @@ function judge(x) {
   let fit = scrubbed(v.fit)
   if (isCase && ['concurrence', 'dissent', 'plurality'].includes(v.opinionPart)) fit = `${fit ? fit + ' ' : ''}The supporting passage is in a ${v.opinionPart === 'plurality' ? 'plurality opinion' : v.opinionPart}, not the majority.`.trim()
   const chosenLink = chooseLink(v, cand, opened, cited)
+  // The authority's record (PLUGIN-1), in plain text, built from the same decisions as the cite
+  // above; its rank is given at assembly.
+  const plainScrubbed = (s) => plainScrub(s, own)
+  const pv = { ...v, ...plainCited }
+  const plainParaphrase = plainScrubbed(v.paraphrase)
+  const plainBasis = [plainScrubbed(v.basis).replace(/[.;,\s]+$/, '') || (opened ? 'source opened' : 'existence confirmed only')]
+  if (!full) plainBasis.push(basisBits[1])
+  if (pinNote && full) plainBasis.push(pinNote)
+  if (qc.ok) plainBasis.push('quotation checked by script against the fetched text')
+  let plainFit = plainScrubbed(v.fit)
+  if (isCase && ['concurrence', 'dissent', 'plurality'].includes(v.opinionPart)) plainFit = `${plainFit ? plainFit + ' ' : ''}The supporting passage is in a ${v.opinionPart === 'plurality' ? 'plurality opinion' : v.opinionPart}, not the majority.`.trim()
+  const notes = []
+  if (v.studentNote) notes.push('Student note: last resort; cited only because nothing better was found.')
+  if (!qc.ok && quotationCheck.startsWith('proposed quotation not confirmed')) notes.push('The parenthetical is a paraphrase: a proposed quotation could not be confirmed against the source text.')
+  const signal = SIGNALS.includes(v.signal) ? v.signal : ''
+  if (signal === 'none') notes.push('Signal (tentative): none (direct support).')
+  const part = v.opinionPart || (isCase ? 'majority' : 'n/a')
+  if (!OPINION_PARTS.includes(part)) notes.push(`Opinion part as returned: ${plainText(part)}.`)
+  const L = chosenLink.link
+  const record = {
+    kind: v.kind,
+    citation: citationParts(pv, deliveredPin).filter((p) => p.text !== ''),
+    pin: deliveredPin,
+    support: qc.ok ? { mode: 'quotation', text: support.text } : { mode: 'paraphrase', text: plainParaphrase },
+    fit: plainFit,
+    treatment: isCase
+      ? (v.treatmentChecked === true && plainScrubbed(v.treatment) ? plainScrubbed(v.treatment) : 'Treatment not checked.')
+      : 'Treatment not checked (scholarship).',
+    verification: { level, basis: plainBasis.filter(Boolean).join('; '), opened, quotationChecked: qc.ok },
+    signal: signal === 'none' ? '' : signal,
+    opinionPart: OPINION_PARTS.includes(part) ? part : 'n/a',
+    notes,
+    source: L.kind === 'none'
+      ? { address: '', kind: 'none', opened: false, match: '', reason: NO_LINK_CODES.includes(L.reason) ? L.reason : 'none_returned' }
+      : { address: L.url, kind: L.kind, opened: L.kind === 'text', match: chosenLink.match || '', reason: '' },
+  }
+  if (L.recordUrl) record.record = { address: L.recordUrl }
   judged.push({
+    record,
+    plainShortName: isCase ? pv.caseName.trim() : v.kind === 'other' ? (pv.citationText || '').trim().slice(0, 60) : pv.title.trim(),
+    plainShortfall: plainScrubbed(v.shortfall),
     lane, slot, order: x.order,
     kind: v.kind,
     citation: renderCitation(v, deliveredPin),
@@ -1891,19 +2019,23 @@ const cites = delivered.map((j, i) => ({
 
 // Gaps: honest statements built from the fields. They name only authorities in `cites`.
 const gaps = []
+const plainGaps = []   // the same sentences in plain text, for the records (PLUGIN-1)
 for (const lane of LANES) {
   const mine = cites.filter((c) => c.lane === lane)
   const dropN = dropped.filter((d) => d.lane === lane).length
   if (!mine.length) {
     gaps.push(`No ${LANE_WORD[lane]} could be verified for this proposition${dropN ? ` (${dropN} candidate${dropN === 1 ? '' : 's'} failed verification)` : ''}.`)
+    plainGaps.push(gaps[gaps.length - 1])
   } else if (!mine.some((c) => c.supports === 'squarely')) {
     const closest = delivered.find((j) => j.lane === lane)
     const rank = cites.find((c) => c.lane === lane).rank
     gaps.push(`No ${LANE_WORD[lane]} found squarely supports the proposition as stated. The closest is ${closest.shortName} (no. ${rank})${closest.shortfall ? `: ${closest.shortfall.replace(/[.\s]+$/, '')}` : ''}.`)
+    plainGaps.push(`No ${LANE_WORD[lane]} found squarely supports the proposition as stated. The closest is ${closest.plainShortName} (no. ${rank})${closest.plainShortfall ? `: ${closest.plainShortfall.replace(/[.\s]+$/, '')}` : ''}.`)
   }
 }
 if (cites.length && !cites.some((c) => c.verification.level === 'verified')) gaps.push('None of the authorities below was confirmed at a pincite; each is partially verified and carries no pincite.')
 if (cites.some((c) => c.studentNote)) gaps.push('A student note is included only because nothing better was found; it is marked below.')
+plainGaps.push(...gaps.slice(plainGaps.length))
 
 const counts = {
   candidatesFound: LANES.reduce((n, l) => n + ((laneState[l] && laneState[l].candidates.length) || 0), 0),
@@ -1955,6 +2087,19 @@ entryLines.push(`*Checked: ${counts.candidatesFound} candidates found; ${counts.
 const entry = entryLines.join('\n') + '\n'
 
 const exitState = degradation.length ? 'complete_with_limits' : 'complete'
+
+// The authority records (PLUGIN-1, 2026-12-12): the same run in plain text, for a host that
+// writes its own document. Added beside entry and cites, which are unchanged; a host that does
+// not know these fields ignores them. One authority per cite, in the same order, ranked 1, 2, 3.
+const records = {
+  proposition: PROPOSITION,
+  authorityTypeBasis: plainTypeBasis,
+  breadth: ACROSS ? 'across' : 'leading',
+  limits: degradation.slice(),
+  gaps: plainGaps,
+  counts: { ...counts },
+  authorities: delivered.map((j, i) => ({ rank: i + 1, ...j.record })),
+}
 log(`Done: ${cites.length} cite(s) delivered, ${dropped.length} dropped, exit ${exitState}.`)
 
 // `entry` comes early so a completion notice that cuts a long result still carries it whole.
@@ -1969,4 +2114,6 @@ return {
   counts,
   cites,
   dropped,
+  recordsVersion: 1,
+  records,
 }

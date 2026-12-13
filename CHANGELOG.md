@@ -2,6 +2,51 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.47 (2026-12-12)
+
+What a user will notice, in brief:
+- Nothing in Claude Code: Find a Cite prints the same entry as before. The workflow's result now
+  also carries the same authorities as plain-text records, for the Dubitante app to write its
+  own document from instead of reading Markdown.
+
+Ticket PLUGIN-1 (Dubitante's `Handoffs/`, 2026-12-12), from the design map 'Find a Cite from
+authority records instead of scanning Markdown'. No Codex skill changed; the companion Codex
+version stays **1.7.16**. Codex's matching change (CODEX-1) is a separate handoff, to be
+published with this one. Not tested against a live run; not reviewed by Codex.
+
+`find-cite` (Claude Code), `find-cite.workflow.js`:
+- The result gains `recordsVersion: 1` and `records` after `dropped`: `proposition`,
+  `authorityTypeBasis`, `breadth`, `limits` (the run's `degradation`), `gaps`, `counts`, and
+  `authorities`, one per cite in the same order, ranked 1, 2, 3. Each authority has `kind`,
+  `citation` (a list of parts `{text, italic}`: a case name, or an article's or book's title, is
+  its own italic part), `pin`, `support` `{mode: quotation | paraphrase, text}`, `fit`,
+  `treatment`, `verification` `{level, basis, opened, quotationChecked}`, `signal`,
+  `opinionPart`, `notes`, `source` `{address, kind: text | record | doi | search | none, opened,
+  match: '' | book | journal, reason}` and, when a second address is held, `record` `{address}`.
+- The records are plain text, made from what the agents wrote beside the Markdown values (never by
+  undoing the Markdown escaping): no backslash escape, no emphasis mark, no Markdown link to an
+  address (its words are kept), no address replaced by '(address removed)'. A citation loses what
+  it loses for the entry (an address, a link's syntax, an HTML tag), so its words agree with the
+  cite's; free text keeps an address as written. The content rules of the entry still apply to
+  free text: no double quotation mark (only a checked quotation carries one) and no sentence
+  citing another authority by reporter citation.
+- Signal `none` (direct support) is `''` in the records, with the note 'Signal (tentative): none
+  (direct support).'; an opinion part outside the closed list is `n/a`, with the wording as a
+  note. A cite with no link has source kind `none`, an empty address and its reason code.
+- `entry`, `proposition` and `cites` are unchanged, byte for byte: the citation is now rendered
+  from the same parts the records carry, which the test below checks.
+- `SKILL.md` names the new fields and says they change nothing the session does.
+
+Tests (`find-cite/scripts/test_workflow.py`): every run's records pass a mirror of the app
+validator's rules (`AuthorityRecords.validate`) and agree with their cites on rank, citation text,
+pincite, address and verification level; no plain field carries an escape, emphasis mark or link
+the workflow added, or a replaced address; new fixtures for an italic case name, a source with no
+address, a proposition and a quotation holding `*`, `_`, `[`, `<`, `&` and a backslash, an escaped
+citation and free text with an address, and a search address matched by journal. And `entry`,
+`proposition` and `cites` are byte-identical to what 45071c6 (plugin 1.6.46) returned for each of
+the plans its own suite ran (`workflow_baseline_45071c6.json`, hashes captured by running that
+commit's test file against its own workflow).
+
 ## 1.6.46 (2026-12-13)
 
 What a user will notice, in brief:

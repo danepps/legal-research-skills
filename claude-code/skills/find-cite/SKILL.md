@@ -126,7 +126,7 @@ recorded in `degradation` and makes the run `complete_with_limits`.
 
 ## 4. Deliver
 The workflow returns `{ proposition, authorityType, authorityTypeBasis, exitState, degradation,
-entry, gaps, counts, cites, dropped }`. `entry` is the whole footnote-ready answer: the ranked
+entry, gaps, counts, cites, dropped, recordsVersion, records }`. `entry` is the whole footnote-ready answer: the ranked
 cites (each with its Source line, fit, verification level and basis, treatment, tentative
 signal, and a student-note flag), the gaps, any limits of the run, how the authority type was
 chosen, and the counts. It comes early in the result, so the completion notice carries it whole.
@@ -287,6 +287,13 @@ not_web_address, search_page, unopened_text, other_citation, two_addresses, addr
 `support` {`type`: quotation | paraphrase, `text`}, `paraphrase`, `quotationCheck`, `fit`,
 `supports`, `verification` {`level`: verified | partial, `basis`}, `treatment`, `studentNote`,
 `signal`, `opinionPart`) to show as a list.
+
+The result also carries `recordsVersion: 1` and `records` (1.6.47): the same authorities, one per
+cite and in the same order, in plain text for a host that writes its own document (the Dubitante
+app) instead of reading `entry`. Nothing in them is escaped for Markdown: a citation is a list of
+parts, each marked italic or not; addresses appear only in each authority's `source` and `record`;
+signal and opinion part come from closed lists. `entry` and `cites` are unchanged. Nothing here
+changes what you do: print `entry` as described above.
 
 ## Guardrails
 - All global authority rules apply: never invent a case, cite, quote, holding, or
