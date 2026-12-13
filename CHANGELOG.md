@@ -19,7 +19,8 @@ published with this one. Not tested against a live run; not reviewed by Codex.
   `authorityTypeBasis`, `breadth`, `limits` (the run's `degradation`), `gaps`, `counts`, and
   `authorities`, one per cite in the same order, ranked 1, 2, 3. Each authority has `kind`,
   `citation` (a list of parts `{text, italic}`: a case name, or an article's or book's title, is
-  its own italic part), `pin`, `support` `{mode: quotation | paraphrase, text}`, `fit`,
+  its own italic part, and the citation reads as it would with no pinpoint, so the pin is in `pin`
+  only, which the app prints on a line of its own), `pin`, `support` `{mode: quotation | paraphrase, text}`, `fit`,
   `treatment`, `verification` `{level, basis, opened, quotationChecked}`, `signal`,
   `opinionPart`, `notes`, `source` `{address, kind: text | record | doi | search | none, opened,
   match: '' | book | journal, reason}` and, when a second address is held, `record` `{address}`.
@@ -33,13 +34,17 @@ published with this one. Not tested against a live run; not reviewed by Codex.
 - Signal `none` (direct support) is `''` in the records, with the note 'Signal (tentative): none
   (direct support).'; an opinion part outside the closed list is `n/a`, with the wording as a
   note. A cite with no link has source kind `none`, an empty address and its reason code.
+- An empty or white-space-only entry is left out of `limits`, `gaps` and each `notes` list (the
+  app refuses the whole records for one); every entry the workflow writes there has words, so this
+  is a guard.
 - `entry`, `proposition` and `cites` are unchanged, byte for byte: the citation is now rendered
   from the same parts the records carry, which the test below checks.
 - `SKILL.md` names the new fields and says they change nothing the session does.
 
 Tests (`find-cite/scripts/test_workflow.py`): every run's records pass a mirror of the app
 validator's rules (`AuthorityRecords.validate`) and agree with their cites on rank, citation text,
-pincite, address and verification level; no plain field carries an escape, emphasis mark or link
+pincite, address and verification level, the record's citation being the cite's with exactly the
+pin part taken out; no plain field carries an escape, emphasis mark or link
 the workflow added, or a replaced address; new fixtures for an italic case name, a source with no
 address, a proposition and a quotation holding `*`, `_`, `[`, `<`, `&` and a backslash, an escaped
 citation and free text with an address, and a search address matched by journal. And `entry`,

@@ -291,7 +291,8 @@ not_web_address, search_page, unopened_text, other_citation, two_addresses, addr
 The result also carries `recordsVersion: 1` and `records` (1.6.47): the same authorities, one per
 cite and in the same order, in plain text for a host that writes its own document (the Dubitante
 app) instead of reading `entry`. Nothing in them is escaped for Markdown: a citation is a list of
-parts, each marked italic or not; addresses appear only in each authority's `source` and `record`;
+parts, each marked italic or not, and reads as it would with no pinpoint (the pin is in `pin`
+only; the host prints it on a line of its own); addresses appear only in each authority's `source` and `record`;
 signal and opinion part come from closed lists. `entry` and `cites` are unchanged. Nothing here
 changes what you do: print `entry` as described above.
 

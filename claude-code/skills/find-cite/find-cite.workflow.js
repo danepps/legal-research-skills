@@ -346,6 +346,9 @@ const plainCitationField = (s) => stripPlain(String(s || '').replace(/\s+/g, ' '
 // loop ends; 64 passes is far more than any real text needs.
 const PLAIN_LINK_RX = /!?\[([^\]\n]{0,256})\]\(\s*(?:[a-z][a-z0-9]{0,31}:\/\/|\/\/|www\.|mailto:)[^)\n]*\)/giu
 const plainLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').replace(/\p{Cc}/gu, '').trim()
+// A list entry the host can show: the app refuses the whole records for one empty or
+// white-space-only entry in limits, gaps or notes, so such an entry is left out (PLUGIN-1.1).
+const hasText = (s) => typeof s === 'string' && plainLine(s) !== ''
 const plainText = (s) => {
   let t = plainLine(s)
   for (let i = 0; i < 64; i++) {
@@ -1894,7 +1897,9 @@ function judge(x) {
   const L = chosenLink.link
   const record = {
     kind: v.kind,
-    citation: citationParts(pv, deliveredPin).filter((p) => p.text !== ''),
+    // the citation as it reads with no pinpoint: the host prints the pin on a line of its own
+    // (PLUGIN-1.1), so it is in `pin` only
+    citation: citationParts(pv, '').filter((p) => p.text !== ''),
     pin: deliveredPin,
     support: qc.ok ? { mode: 'quotation', text: support.text } : { mode: 'paraphrase', text: plainParaphrase },
     fit: plainFit,
@@ -1904,7 +1909,7 @@ function judge(x) {
     verification: { level, basis: plainBasis.filter(Boolean).join('; '), opened, quotationChecked: qc.ok },
     signal: signal === 'none' ? '' : signal,
     opinionPart: OPINION_PARTS.includes(part) ? part : 'n/a',
-    notes,
+    notes: notes.filter(hasText),
     source: L.kind === 'none'
       ? { address: '', kind: 'none', opened: false, match: '', reason: NO_LINK_CODES.includes(L.reason) ? L.reason : 'none_returned' }
       : { address: L.url, kind: L.kind, opened: L.kind === 'text', match: chosenLink.match || '', reason: '' },
@@ -2095,8 +2100,8 @@ const records = {
   proposition: PROPOSITION,
   authorityTypeBasis: plainTypeBasis,
   breadth: ACROSS ? 'across' : 'leading',
-  limits: degradation.slice(),
-  gaps: plainGaps,
+  limits: degradation.filter(hasText),
+  gaps: plainGaps.filter(hasText),
   counts: { ...counts },
   authorities: delivered.map((j, i) => ({ rank: i + 1, ...j.record })),
 }

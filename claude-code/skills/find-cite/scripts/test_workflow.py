@@ -2520,8 +2520,9 @@ qa = rec["authorities"][0]
 check(qa["support"] == {"mode": "quotation", "text": QX} and ox["cites"][0]["support"]["text"] == QX,
       "a quotation with the same characters is carried unchanged (%r)" % qa["support"])
 check("x \\< y" in ox["entry"] and "x < y" not in ox["entry"], "while the entry escapes the quotation's '<' for its reader")
-check(qa["citation"] == [{"text": "Alpha v. Beta", "italic": True}, {"text": ", 485 U.S. 58, 62 (1988)", "italic": False}],
-      "an italic case name is its own part, italic, and the rest is plain (%s)" % qa["citation"])
+check(qa["citation"] == [{"text": "Alpha v. Beta", "italic": True}, {"text": ", 485 U.S. 58 (1988)", "italic": False}] and qa["pin"] == "62"
+      and ox["cites"][0]["citation"] == "*Alpha v. Beta*, 485 U.S. 58, 62 (1988)",
+      "an italic case name is its own part, italic, the rest is plain, and the pin is in pin only (%s)" % qa["citation"])
 check(qa["verification"] == {"level": "verified", "basis": "opened at the pincite on CAP; quotation checked by script against the fetched text",
                              "opened": True, "quotationChecked": True}, "the verification record (%s)" % qa["verification"])
 check(qa["source"] == {"address": "https://static.case.law/x", "kind": "text", "opened": True, "match": "", "reason": ""} and "record" not in qa,
@@ -2531,7 +2532,7 @@ check(nb["source"] == {"address": "", "kind": "none", "opened": False, "match": 
       and ox["cites"][1]["link"]["kind"] == "none", "a cite with no address: kind none, empty address, a listed reason (%s)" % nb["source"])
 check(nb["signal"] == "" and "Signal (tentative): none (direct support)." in nb["notes"] and ox["cites"][1]["signal"] == "none",
       "the signal 'none' is '' in the records, and its wording is a note")
-check(nb["opinionPart"] == "dissent" and nb["citation"][1]["text"] == ", 500 U.S. 1, 5 (1991) (Vale, J., dissenting)"
+check(nb["opinionPart"] == "dissent" and nb["citation"][1]["text"] == ", 500 U.S. 1 (1991) (Vale, J., dissenting)" and nb["pin"] == "5"
       and nb["fit"].endswith("The supporting passage is in a dissent, not the majority."), "an opinion part on the closed list is kept")
 check(rec["counts"] == ox["counts"] and rec["limits"] == ox["degradation"] and rec["breadth"] == "leading"
       and rec["authorityTypeBasis"] == "requested", "counts, limits, breadth and the type's basis")
@@ -2572,7 +2573,7 @@ check(ja["citation"] == [{"text": "Ann Reed, ", "italic": False}, {"text": "The 
       "an article's title is its italic part; an unopened source carries no pin (%s)" % ja["citation"])
 
 # Every run of this suite: the records validate, agree with the cites and are plain text.
-validity, agree, plain = [], [], []
+validity, agree, plain, pin_left, blank = [], [], [], [], []
 for x in all_runs:
     o = x["out"]
     probs = records_problems(o)
@@ -2590,7 +2591,22 @@ for x in all_runs:
         problems = []
         if a["rank"] != i + 1 or a["rank"] != c["rank"]:
             problems.append("rank")
-        if unmark(c["citation"]) != unmark(joined):
+        # PLUGIN-1.1: the record's citation is the cite's with the pin part renderCitation
+        # inserted (', <pin>', or ' <pin>' after a book's title) taken out, compared after
+        # unmark (the entry's escapes undone, emphasis marks dropped), not exactly.
+        pin_part = ("" if not c["pincite"] else (" " if c["kind"] == "book" else ", ") + c["pincite"])
+        uc, uj = unmark(c["citation"]), unmark(joined)
+        if pin_part:
+            spots = [i for i in range(len(uc)) if uc.startswith(pin_part, i) and uc[:i] + uc[i + len(pin_part):] == uj]
+            if not spots:
+                problems.append("citation without its pin %r / %r" % (c["citation"], joined))
+            # the pin part as a whole number or range (', 5' is not inside ', 500 U.S. 1'); the same
+            # words may occur in the citation itself (pin 12 in ', 12 Example L. Rev. 100'), so the
+            # record must hold exactly one fewer of them than the cite: the one renderCitation added
+            pin_rx = re.compile(re.escape(pin_part) + r"(?![0-9A-Za-z])")
+            if len(pin_rx.findall(uj)) != len(pin_rx.findall(uc)) - 1:
+                pin_left.append((x["_plan_key"], i, joined))
+        elif uc != uj:
             problems.append("citation %r / %r" % (c["citation"], joined))
         if a["pin"] != c["pincite"]:
             problems.append("pin")
@@ -2606,6 +2622,9 @@ for x in all_runs:
             problems.append("signal or student note")
         if problems:
             agree.append((x["_plan_key"], i, problems))
+    for f in ("limits", "gaps"):
+        blank += [(x["_plan_key"], f) for e in rec[f] if not isinstance(e, str) or not e.strip()]
+    blank += [(x["_plan_key"], "notes") for a in rec["authorities"] for e in a["notes"] if not isinstance(e, str) or not e.strip()]
     for where, text in plain_fields(rec):
         why = []
         if "(address removed)" in text:
@@ -2623,6 +2642,10 @@ for x in all_runs:
             plain.append((x["_plan_key"], where, text[:80], why))
 check(not validity, "every run's records pass the app validator's rules (%d runs; first failures: %s)" % (len(all_runs), validity[:3]))
 check(not agree, "every record agrees with its cite: rank, citation text, pin, address, record, level, support (%s)" % agree[:3])
+check(not pin_left and sum(1 for x in all_runs for c in x["out"]["cites"] if c["pincite"]) > 100,
+      "no record's citation holds the pin part the cite's citation has (PLUGIN-1.1; %d cites with a pin; %s)"
+      % (sum(1 for x in all_runs for c in x["out"]["cites"] if c["pincite"]), pin_left[:3]))
+check(not blank, "no empty or white-space-only entry in limits, gaps or any notes list (%s)" % blank[:3])
 check(not plain, "no plain field carries an escape, emphasis mark or link the workflow added, or a replaced address (%s)" % plain[:3])
 check(sum(len(x["out"]["cites"]) for x in all_runs) > 1000, "and the runs hold many cites (%d)" % sum(len(x["out"]["cites"]) for x in all_runs))
 
