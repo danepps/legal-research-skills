@@ -2,6 +2,51 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.46 (2026-12-13)
+
+What a user will notice, in brief:
+- Research memos: the agents that write and run the searches are told to keep the answer they
+  expect out of the search terms, a question that has sides gets one search lane looking for
+  authority against the expected answer, and the run returns every search query so it can be
+  read. A query carrying a dollar amount or a percentage the question never gave is marked.
+- A figure or "most courts" count the memo built from whatever the searches returned is stated
+  as a count of what was located, not as a rate or a majority.
+
+Prompted by Dan Shapiro's post of 2026-12-08, "Search Smuggling: How Your AI Rigs Its Research to
+Prove Its Point" (danshapiro.com/blog/2026/12/search-smuggling/). He found that agents asked a
+question whose answer must be assembled from gathered data guess the answer and type the guess
+into their searches (a search for Seattle therapists' top rates that includes "$250" "$300"), in
+579 of 1,075 runs across 11 models, more often on larger models and at higher effort. The sources
+such a search returns are real and say what is reported, so cite-checking does not catch it. His
+measurements are of price questions; applying the rule to a guessed holding ("courts have held
+that ...") is an extension his post did not test. He did not compare the accuracy of runs that
+did this with runs that did not.
+
+legal-research (Claude Code), `legal-research.workflow.js`:
+- A `QUERY_RULE` block goes to Scope (which writes the queries the scouts are handed, on the
+  session model), to every web search scout and to the gap-fill agent: a query describes the
+  question and the kind of source that would answer it, and never carries an expected figure,
+  holding or outcome; finding a named document is retrieval and is allowed. A scout rewords a
+  suggested query that breaks the rule.
+- Scope gives a question that could come out more than one way at least one vector whose goal is
+  authority against the expected answer, tagged `[OTHER-SIDE]`.
+- The survey schema gains `queriesRun`. The result gains `searchQueries`: per web vector,
+  `planned`, `run`, `reported`, `otherSide` and `flagged` (queries carrying a money amount or a
+  percentage found nowhere in the question or the notes), and `counts.searchQueriesFlagged`. The
+  flag is a pattern match on numbers; a guessed holding in words is not detected. A flagged query
+  is logged and reported and does not change `exitState`.
+- The claim-calibration brief gains a rule on figures and frequencies assembled from search
+  results.
+- `SKILL.md` describes the rule and tells the session when to report the queries on delivery.
+- `test_workflow_pipeline.py`: 12 new checks (harness scenarios `seeded-query` and `no-queries`).
+
+Not changed: find-cite and cite-check. They look for a named authority or check a given one,
+which the post reports agents do well; find-cite searches for support for the author's own
+proposition by design.
+
+Not run live: no research memo was produced with this version. The checks are offline, with
+stubbed agents, so whether the rule changes what the models type is untested here.
+
 ## 1.6.45 (2026-12-12)
 
 What a user will notice, in brief:

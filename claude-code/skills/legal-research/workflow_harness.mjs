@@ -11,6 +11,9 @@
 // ranks as many backups, every reader opens its source and
 // reports two authorities it relies on, the draft cites one load-bearing and one ordinary case.
 // Scenarios (what the stubbed agents do differently):
+//   seeded-query   Scope plans a query for v2 that carries two prices, the v3 scout reports two
+//                  queries with figures in them, and v4 is the other-side lane
+//   no-queries     no scout reports the queries it ran
 //   triage-null    the triage agent dies (agent() returns null)
 //   triage-dupes   the triage agent returns repeated and out-of-range indices
 //   dead-read      the reader for triage's first pick dies twice
@@ -235,13 +238,13 @@ async function agent(prompt, opts) {
   optsByLabel[L] = { model: opts.model, effort: opts.effort }
   spent += 2000
   if (opts.phase === 'Scope') return { mustRead: has('must-read') ? [{ source: 'Named Opinion A (O.L.C. 1995)', kind: 'other' }, { source: candidate('v3', 9) }] : [], issues: has('many-issues') ? ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'] : ['i1', 'i2'], jurisdiction: 'federal', methodClass: 'doctrinal', historical: false,
-    searchVectors: [1, 2, 3, 4].map((n) => ({ label: 'v' + n, kind: 'caselaw', goal: 'g', queries: ['q'] })) }
+    searchVectors: [1, 2, 3, 4].map((n) => ({ label: 'v' + n, kind: 'caselaw', goal: has('seeded-query') && n === 4 ? 'g [OTHER-SIDE]' : 'g', queries: has('seeded-query') && n === 2 ? ['therapist fees Seattle "$250" "$300"', 'fee survey'] : ['q'] })) }
   if (L.startsWith('survey')) {
     const v = L.split(':')[1]
     if (has('dead-survey') && v === 'v1') return null
     const extra = has('links-reasons') && v === 'v4' ? [{ kind: 'article', citation: ZOTERO_ITEM, zoteroKey: 'ABCD1234', url: '', why: 'w', authority: 'low' }, { kind: 'other', citation: LOCAL_ITEM, url: '/Users/someone/Research/remedies-notes.md', why: 'w', authority: 'low' }] : []
     const surveyUrl = (i) => (SPEC && SPEC.surveyUrls && `${v}-${i}` in SPEC.surveyUrls ? SPEC.surveyUrls[`${v}-${i}`] : 'https://example.org/' + v + i)
-    return { candidates: [...Array.from({ length: 10 }, (_, i) => ({ kind: 'case', citation: candidate(v, i), url: surveyUrl(i), why: 'w', authority: 'high' })), ...extra] }
+    return { ...(has('no-queries') ? {} : { queriesRun: ['q ' + v, ...(has('seeded-query') && v === 'v3' ? ['damages reduced 40 percent  typical award', 'award over $1,000 cap'] : [])] }), candidates: [...Array.from({ length: 10 }, (_, i) => ({ kind: 'case', citation: candidate(v, i), url: surveyUrl(i), why: 'w', authority: 'high' })), ...extra] }
   }
   if (L === 'triage') {
     triagePrompt = prompt
@@ -415,6 +418,11 @@ try {
     finalMentionsResearchGaps: /RESEARCH COVERAGE GAPS/.test(finalPrompt),
     researchGaps: cut('- RESEARCH COVERAGE GAPS', '- Append two sections'),
     memo: out.memo,
+    searchQueries: out.searchQueries,
+    scopeHasQueryRule: prompts.some((x) => x.label === 'Scope' && /QUERY WORDING: a search query describes the QUESTION/.test(x.prompt) && /OTHER-SIDE LANE/.test(x.prompt)),
+    surveysWithQueryRule: prompts.filter((x) => /^survey:v\d/.test(x.label) && /QUERY WORDING: a search query describes the QUESTION/.test(x.prompt) && /In queriesRun, list every query you ran/.test(x.prompt)).length,
+    gapHasQueryRule: prompts.some((x) => x.label.startsWith('gapfill') && /QUERY WORDING: a search query describes the QUESTION/.test(x.prompt)),
+    draftHasFigureRule: prompts.some((x) => /Figures and frequencies assembled from search results/.test(x.prompt)),
     draft: DRAFT,
     finalize: out.finalize,
     labels,

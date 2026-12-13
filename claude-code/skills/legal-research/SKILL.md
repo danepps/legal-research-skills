@@ -259,6 +259,21 @@ voters lead with different routes — the record, the passage in context, the st
 reading — meant to reduce correlated omissions; all three still run on the same model, so this is
 not independence, and a refutation the majority outvotes is carried into the memo as a disclosed
 objection rather than erased).
+**Search-query wording (1.6.46; always on).** An agent that guesses an answer and then
+types the guess into its searches gets back pages that agree with the guess ("search smuggling";
+Dan Shapiro's post of 2026-12-08 found it in more than half of 1,075 agent runs, more often on
+larger models and at higher effort). The sources are real and say what the memo reports, so the
+cite-check cannot see it; the only check is to read the queries. Three things address it. Scope,
+every search scout and the gap-fill agent are told that a query describes the question and the
+kind of source that would answer it and never carries an expected figure, holding or outcome
+(finding a named document is retrieval and is fine). Scope gives a question that has sides at
+least one vector looking for authority against the answer it expects (`[OTHER-SIDE]`). And the
+result returns `searchQueries`: per web vector, the queries Scope planned (`planned`), the ones
+the scout reports having run (`run`; `reported: false` when it did not say), whether it is the
+other-side lane, and `flagged`, the queries carrying a money amount or percentage that appears
+nowhere in the question or the notes (`counts.searchQueriesFlagged`). The flag is a pattern
+match: it sees a guessed number and nothing else. A guessed holding written in words is not
+flagged, so the list is there to be read, not trusted as clean.
 **Sources the question names (1.6.27; always on).** Scope returns `mustRead`:
 the specific sources the question or the notes name, or each member of a set the question is
 built around (at most 15). They are read first, whatever triage ranks, in addition to the read
@@ -626,6 +641,13 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   cost. Orchestrator overhead is in none of these. If rescue/fill passes ran after the
   workflow, add their agent counts and note the duration covers the workflow run only. These
   figures are how the read budget gets calibrated, so do not skip them.
+- **Report the search queries when they matter** (`searchQueries` in the result). If
+  `counts.searchQueriesFlagged` is above zero, quote each flagged query in the delivery message
+  and say which figure in the memo, if any, rests on sources it returned; do not present that
+  figure without the caveat. If the memo's answer turns on a number, a frequency or a "most
+  courts" count, give the queries behind it (or offer them) even when none is flagged, and say if
+  no vector was an other-side lane. Otherwise one line is enough: the queries are in the result
+  and can be listed on request.
 - **Say what happened to the sources the question named** (`mustRead` in the result), first in
   the delivery message when any was not opened: name each one that was not read and why. Do not
   deliver a memo about a document the run could not read without either reading it yourself (one
@@ -678,6 +700,10 @@ search designed to support them, else sample-scoped language), readers tag each 
 (including arguendo and nonprecedential dispositions) and bearing (process-only / assumes the
 premise / adjacent doctrine), historical runs get selection-bias, boundary-date, and
 harm/exclusion checks, and deep runs add a dedicated adversarial calibration pass on the draft.
+A further rule (1.6.46): a figure, range, share or "most courts" count that no single source
+states, built from whatever the searches returned, describes what was searched for, not what
+exists; the draft says how the instances were found and how many there are, and does not call
+it a rate, a percentile or a majority unless a source that did the counting says so.
 Two further rules ride in the same brief (added 2026-11-03): repetitions of the same underlying
 evidence are not independent corroboration and a head count is not a confidence level (confidence
 is assessed from authority, verification basis, independent contributions, contrary evidence and
