@@ -13,6 +13,26 @@ import tempfile
 from validate_packet import validate
 
 
+def check_delivery(path, packet, url="", record_url="", level="verified"):
+    """All fields of the original single-case fixtures must survive delivery."""
+    data = json.loads(path.read_text())
+    assert data.pop("recordsVersion") == 1
+    records = data.pop("records")
+    expected = deepcopy(packet)
+    expected["authorities"][0].update(
+        url=url, record_url=record_url,
+        link={"kind": "text" if url else "none", "reason": "" if url else "none_returned"},
+    )
+    assert data == expected
+    assert records["breadth"] == packet.get("breadth", "leading")
+    assert records["limits"] == packet["limitations"]
+    [entry] = records["authorities"]
+    assert entry["verification"]["level"] == level
+    assert entry["notes"] == packet["authorities"][0]["limitations"]
+    assert entry["source"]["address"] == url
+    assert entry.get("record", {}).get("address", "") == record_url
+
+
 def main() -> int:
     packet = {
         "proposition": "The court adopted a historical rule.", "jurisdiction": "United States",
@@ -75,12 +95,17 @@ def main() -> int:
                    "--require-ready", "--output", str(work/"final.json")]
         legacy = command[:-1] + [str(work/"legacy.json")]
         assert subprocess.run(legacy, capture_output=True).returncode == 0
-        old = json.loads((work/"legacy.json").read_text())["authorities"][0]
-        assert old["url"] == old["record_url"] == "" and old["link"]["reason"] == "none_returned"
+        check_delivery(work/"legacy.json", packet)
+        for name, fixture in (("historical", historical), ("limited", current),
+                              ("leading", dict(packet, breadth="leading")), ("across", dict(packet, breadth="across"))):
+            output = work / f"{name}.json"
+            result = subprocess.run([sys.executable, command[1], "-", "--output", str(output)],
+                                    input=json.dumps(fixture), capture_output=True, text=True, cwd=work)
+            assert result.returncode == 0, result.stderr
+            check_delivery(output, fixture, level="partial" if name == "limited" else "verified")
         (work/"link-evidence.json").write_text(json.dumps(evidence))
         assert subprocess.run(command, capture_output=True, env={**os.environ, "PATH": str(work/"no-node")}).returncode == 0
-        delivered = json.loads((work/"final.json").read_text())["authorities"][0]
-        assert (delivered["url"], delivered["record_url"]) == ("https://archive.example/text", "https://archive.example/record")
+        check_delivery(work/"final.json", packet, "https://archive.example/text", "https://archive.example/record")
         evidence["A1"]["verified"]["citationText"] = "Another Tide (2005)"
         (work/"link-evidence.json").write_text(json.dumps(evidence))
         refused = subprocess.run(command, capture_output=True, text=True,

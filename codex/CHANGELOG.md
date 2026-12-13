@@ -1,5 +1,9 @@
 # Codex plugin changes
 
+## 1.7.17 — 2026-12-12
+
+Find a Cite adds version 1 authority records to the delivery file alongside the existing packet fields. The gate checks the records before writing, including the selected addresses, reasons for missing addresses, and any pinpoint corrected by a quotation receipt.
+
 ## 1.7.16 — 2026-12-13
 
 Companion to Claude plugin 1.6.46. Text only; no script changed.

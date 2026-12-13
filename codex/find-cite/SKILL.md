@@ -87,6 +87,8 @@ Before answering, create a small JSON evidence packet following [references/evid
 
 Save the checking and search records in link-evidence.json beside the proposed packet. Run the offline evidence gate with Python 3. Use its newly written delivery file for the answer.
 
+With `--output`, the delivery file also carries `recordsVersion` (1) and `records` so a host can render the ranked authorities from plain text, citation parts, checked pinpoints, and the gate’s chosen addresses. Treat punctuation in record text as literal. Only `source.address` and `record.address` supply link destinations.
+
 A terminal address can follow “available at,” “retrieved from” or “at,” including inside angle brackets. Sentence punctuation and unmatched closing parentheses end the address. A citation link may identify the work by its address, a generic label, its case name or reporter cite, or its article or book title. For another kind of work, look for its opening name or a complete citation part also present in the search record. A link on a different authority gives `other_authority` when it is the only address. Compare the whole edition phrase, including qualifiers before an ordinal. An unread edition requires the same normalized words. Recognize an editor only by capitalized personal-name words followed by “ed.” or “eds.” and a comma. Edition descriptors and ordinals cannot be editor names.
 
 ```bash

@@ -17,13 +17,13 @@ def clean(value):
     return value
 
 
-def fit_text(text, verified):
+def filter_fit(text, verified):
+    """Keep the same source-specific sentences in plain and Markdown delivery."""
     own = source_parts(dict(verified, subsequentHistory=""))[0]
     def triples(s):
         return {tuple(word_key(x) for x in m.groups()) for m in REPORTER.finditer(s)}
     own_keys, words = triples(own), set(word_key(own + " " + verified.get("pincite","")).split())
     kept, pending = [], ""
-    text = one_line(text).translate(str.maketrans({'“':'‘','”':'’','"':"'"}))
     for piece in re.split(r"(?<=[.;])\s+",text):
         pending = (pending + " " + piece).strip()
         if re.search(r"\b(?:v|U\.S|S\.\s?Ct|L|Rev|J|Ct|Cir|F|Supp|App|e\.g|i\.e|cf|Inc|Co|No|Nos|ed|eds|al|Jr|St|Dist|[A-Z])\.$", pending):
@@ -32,8 +32,13 @@ def fit_text(text, verified):
         pending = ""
     if pending:
         kept.append(pending)
-    return one_line(" ".join(s for s in kept if not triples(s) or
-                    triples(s) <= own_keys and not set(word_key(s).split()) <= words))
+    return " ".join(s for s in kept if not triples(s) or
+                    triples(s) <= own_keys and not set(word_key(s).split()) <= words)
+
+
+def fit_text(text, verified):
+    text = one_line(text).translate(str.maketrans({'“':'‘','”':'’','"':"'"}))
+    return one_line(filter_fit(text, verified))
 
 
 def compact_match(q, rc):

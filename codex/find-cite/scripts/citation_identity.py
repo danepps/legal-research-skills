@@ -10,7 +10,8 @@ REQUIRED = {"case": "caseName reporterCite courtYear", "book": "authors title ye
             "other": "citationText"}
 
 
-def render(v):
+def citation_parts(v):
+    """Keep the verified name or title separate from the legacy Markdown delimiters."""
     k = v.get("kind")
     if not isinstance(k, str) or k not in REQUIRED or any(not isinstance(v.get(f), str) or not v[f].strip() for f in REQUIRED[k].split()):
         raise ValueError("incomplete verified citation fields")
@@ -18,23 +19,30 @@ def render(v):
         raise ValueError("verified citation fields must be text")
     f = {key: v.get(key, "").strip() for key in FIELDS}
     if k == "case":
-        cite = "*{caseName}*, {reporterCite} ({courtYear})".format(**f)
+        tail = ", {reporterCite} ({courtYear})".format(**f)
         part = v.get("opinionPart")
         if part == "plurality":
-            cite += " (plurality opinion)"
+            tail += " (plurality opinion)"
         if part in {"concurrence", "dissent"} and f["opinionAuthor"]:
-            cite += " (%s, J., %s)" % (f["opinionAuthor"], "dissenting" if part == "dissent" else "concurring")
+            tail += " (%s, J., %s)" % (f["opinionAuthor"], "dissenting" if part == "dissent" else "concurring")
         if f["subsequentHistory"]:
-            cite += ", " + f["subsequentHistory"].rstrip(".,;")
-        return cite
+            tail += ", " + f["subsequentHistory"].rstrip(".,;")
+        return [{"text": f["caseName"], "italic": True}, {"text": tail, "italic": False}]
     if k == "book":
         date = " ".join(filter(None, (f["edition"], f["year"])))
-        return "{authors}, *{title}*".format(**f) + f" ({date})"
-    if k in {"article", "note"}:
+        tail = f" ({date})"
+    elif k in {"article", "note"}:
         if k == "note" and not re.search(r"\b(?:Note|Comment)\b", f["authors"]):
             f["authors"] = (f["authors"] + ", " if f["authors"] else "") + "Note"
-        return "{authors}, *{title}*, {volume} {journal} {firstPage} ({year})".format(**f)
-    return f["citationText"]
+        tail = ", {volume} {journal} {firstPage} ({year})".format(**f)
+    else:
+        return [{"text": f["citationText"], "italic": False}]
+    return [{"text": f["authors"] + ", ", "italic": False},
+            {"text": f["title"], "italic": True}, {"text": tail, "italic": False}]
+
+
+def render(v):
+    return "".join("*" + p["text"] + "*" if p["italic"] else p["text"] for p in citation_parts(v))
 
 
 def emphasis(s):

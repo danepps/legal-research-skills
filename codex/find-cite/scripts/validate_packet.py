@@ -6,12 +6,14 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from build_packet import build_packet
 import sys
 from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+from authority_records import build_records, packet_opinion, validate_records
+from build_packet import build_packet
 
 
 AUTHORITY_TYPES = {
@@ -80,7 +82,7 @@ def load_packet(path: str) -> dict[str, Any]:
     return data
 
 
-def validate(packet: dict[str, Any], require_ready: bool) -> list[str]:
+def validate(packet: dict[str, Any], require_ready: bool, *, original: dict[str, Any] | None = None) -> list[str]:
     errors: list[str] = []
 
     for field in ("proposition", "jurisdiction"):
@@ -201,9 +203,16 @@ def validate(packet: dict[str, Any], require_ready: bool) -> list[str]:
                 errors.append(f"{prefix}.case_context: required for case authority")
                 context = {}
             opinion_part = context.get("opinion_part")
-            if opinion_part not in OPINION_PARTS:
+            if original is not None and nonempty_string(opinion_part):
+                # Unknown wording in a records run still requires the same
+                # disclosure as an uncertain opinion in the packet schema.
+                raw = original["authorities"][index - 1]["case_context"]["opinion_part"]
+                opinion_part = packet_opinion(raw)
+                if opinion_part not in OPINION_PARTS:
+                    opinion_part = "other"
+            if not isinstance(opinion_part, str) or opinion_part not in OPINION_PARTS:
                 errors.append(f"{prefix}.case_context.opinion_part: invalid value {opinion_part!r}")
-            if opinion_part in NONMAJORITY_PARTS and not authority_limitations:
+            elif opinion_part in NONMAJORITY_PARTS and not authority_limitations:
                 errors.append(
                     f"{prefix}.limitations: explain reliance on a nonmajority or uncertain opinion part"
                 )
@@ -252,17 +261,17 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        packet = load_packet(args.packet)
+        original = load_packet(args.packet)
         evidence = args.evidence or Path(args.packet).resolve().with_name("link-evidence.json")
-        records = json.loads(evidence.read_text(encoding="utf-8")) if args.evidence or evidence.exists() else {}
-        if not isinstance(records, dict):
+        links = json.loads(evidence.read_text(encoding="utf-8")) if args.evidence or evidence.exists() else {}
+        if not isinstance(links, dict):
             raise ValueError("link evidence must be an object keyed by authority ID")
-        packet = build_packet(packet, records)
+        packet = build_packet(original, links)
     except (ValueError, OSError, TypeError, KeyError, AttributeError) as exc:
         print(f"INVALID\n- {exc}", file=sys.stderr)
         return 1
 
-    errors = validate(packet, args.require_ready)
+    errors = validate(packet, args.require_ready, original=original if args.output else None)
     if errors:
         print("INVALID", file=sys.stderr)
         for error in errors:
@@ -271,9 +280,16 @@ def main() -> int:
 
     if args.output:
         try:
-            with args.output.open("x", encoding="utf-8") as out:
-                json.dump(packet, out, ensure_ascii=False, indent=2)
-                out.write("\n")
+            packet["recordsVersion"] = 1
+            packet["records"] = build_records(original, packet, links)
+            validate_records(packet)
+            content = (json.dumps(packet, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            print(f"INVALID\n- {exc}", file=sys.stderr)
+            return 1
+        try:
+            with args.output.open("xb") as out:
+                out.write(content)
         except OSError as exc:
             print(f"INVALID\n- could not create delivery packet: {exc}", file=sys.stderr)
             return 1
