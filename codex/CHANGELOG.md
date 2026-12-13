@@ -1,5 +1,11 @@
 # Codex plugin changes
 
+## 1.7.16 — 2026-12-13
+
+Companion to Claude plugin 1.6.46. Text only; no script changed.
+
+- Deep Research and the research memo keep the expected answer out of every search query, the lead’s own included: no guessed figure, holding or outcome in the search terms. The queries are kept as run and read before synthesis or drafting. A figure or frequency built from the sources located is stated as a count of what was located. Prompted by Dan Shapiro’s 2026-12-08 post on search smuggling.
+
 ## 1.7.15 — 2026-12-12
 
 The research memo can now reach host readiness using Python 3.9 alone. Both finishing and recounting an edited memo issue a receipt bound to the saved Markdown and the run’s source ledger.

@@ -838,11 +838,23 @@ EVIL = "https://evil.example"
 C = lambda i: "Case v1-%d, %d U.S. 1%d (1990)" % (i, 100 + i, i)
 
 
+def spec_env(d):
+    """The environment for a links-spec run: the spec goes in a temporary file, because Linux
+    refuses a single argument or environment string over 128 KB ('Argument list too long')."""
+    import tempfile
+    f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+    json.dump(d, f)
+    f.close()
+    return dict(os.environ, LINKS_SPEC_FILE=f.name)
+
+
 def spec(text, cites, extra=None, **kw):
     d = {"memo": HEAD + text, "cites": cites}
     d.update(kw)
+    env = spec_env(d)
     p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "links-spec", "0", json.dumps(extra or {})], capture_output=True, text=True,
-                       env=dict(os.environ, LINKS_SPEC=json.dumps(d)))
+                       env=env)
+    os.unlink(env["LINKS_SPEC_FILE"])
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("harness failed for a links-spec run")
@@ -1536,12 +1548,15 @@ def timed_spec(text, cites, limit=20, **kw):
     """(seconds, result or None) for a links-spec run, stopped after limit seconds."""
     d = {"memo": HEAD + text, "cites": cites}
     d.update(kw)
+    env = spec_env(d)
     t0 = time.time()
     try:
         p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "links-spec", "0", "{}"], capture_output=True, text=True,
-                           env=dict(os.environ, LINKS_SPEC=json.dumps(d)), timeout=limit)
+                           env=env, timeout=limit)
     except subprocess.TimeoutExpired:
         return time.time() - t0, None
+    finally:
+        os.unlink(env["LINKS_SPEC_FILE"])
     return time.time() - t0, (json.loads(p.stdout.strip().splitlines()[-1]) if p.returncode == 0 else None)
 
 
@@ -2212,6 +2227,40 @@ r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.", [{"citation": C(0), "url"
 check(r["links"]["unlinked"] == [{"citation": "Case v1-0, 100 U.S. 10 (1990)", "reason": "no-address", "url": ""}]
       and "- Case v1-0, 100 U.S. 10 (1990): the run holds no address for it." in r["block"],
       "(15 review) with no confirmed cite and no reported address, the row says the run holds none (%s)" % r["links"]["unlinked"])
+
+# Search queries: the wording rule, the other-side lane, and the queries returned for reading.
+r = run("baseline")
+sq = r["searchQueries"]
+check(r["scopeHasQueryRule"] and r["surveysWithQueryRule"] == 4 and r["draftHasFigureRule"],
+      "Scope and all four scouts get the query-wording rule; the draft gets the rule on figures built from search results")
+check([q["vector"] for q in sq] == ["v1", "v2", "v3", "v4"] and all(q["planned"] == ["q"] and q["run"] == ["q " + q["vector"]] and q["reported"] and q["flagged"] == [] and not q["otherSide"] for q in sq),
+      "the result lists each vector's planned queries and the ones its scout ran (%s)" % sq[:1])
+check(r["counts"]["searchQueriesFlagged"] == 0 and not any("a figure the question does not give" in l for l in r["logs"]) and r["exitState"] == "complete",
+      "a run with no figure in its queries flags none and says nothing")
+r = run("seeded-query")
+sq = {q["vector"]: q for q in r["searchQueries"]}
+check(sq["v2"]["flagged"] == [{"query": 'therapist fees Seattle "$250" "$300"', "stage": "planned", "figures": ["$250", "$300"]}],
+      "a planned query carrying prices the question does not give is flagged, with the figures (%s)" % sq["v2"]["flagged"])
+check(sq["v3"]["flagged"] == [{"query": "damages reduced 40 percent typical award", "stage": "run", "figures": ["40%"]},
+                              {"query": "award over $1,000 cap", "stage": "run", "figures": ["$1000"]}],
+      "so is a query a scout ran: a percentage in words, and an amount with a comma (%s)" % sq["v3"]["flagged"])
+check(sq["v4"]["otherSide"] and not sq["v1"]["otherSide"] and sq["v1"]["flagged"] == [], "the other-side lane is marked; a clean vector has no flags")
+check(r["counts"]["searchQueriesFlagged"] == 3 and any("3 search queries carry a figure the question does not give" in l for l in r["logs"]),
+      "the count and the log report three flagged queries (%s)" % r["counts"]["searchQueriesFlagged"])
+check(r["exitState"] == "complete", "a flagged query is reported, not treated as a failed run (%s)" % r["exitState"])
+r = run("seeded-query", extra={"question": "Is a $250 fee or a 40% reduction typical?"})
+sq = {q["vector"]: q for q in r["searchQueries"]}
+check(sq["v2"]["flagged"] == [{"query": 'therapist fees Seattle "$250" "$300"', "stage": "planned", "figures": ["$300"]}]
+      and [f["figures"] for f in sq["v3"]["flagged"]] == [["$1000"]],
+      "a figure the question itself gives is not a guess: only the others are flagged (%s)" % [q["flagged"] for q in sq.values()])
+r = run("no-queries")
+check(all(not q["reported"] and q["run"] == [] and q["planned"] == ["q"] for q in r["searchQueries"]) and r["exitState"] == "complete",
+      "a scout that does not report its queries is shown as not reported, and the planned ones are still listed")
+r = run("dead-survey")
+check(r["searchQueries"][0]["vector"] == "v1" and not r["searchQueries"][0]["reported"] and r["searchQueries"][1]["reported"],
+      "a vector whose scout died is listed with its planned queries and nothing run")
+r = run("gapfill")
+check(r["gapHasQueryRule"], "the gap-fill agent gets the query-wording rule")
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

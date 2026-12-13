@@ -178,6 +178,21 @@ const withMainModel = (opts) => (MAIN_MODEL ? { ...opts, model: MAIN_MODEL } : o
 const withFinalizeModel = (opts) => (FINALIZE_MODEL ? { ...opts, model: FINALIZE_MODEL } : withMainModel(opts))
 const ESCALATE = A.escalate !== false && A.escalate !== 'false'
 
+// Query wording (1.6.46). An agent that guesses an answer and then puts the guess into its search
+// terms gets back pages that match the guess ("search smuggling": Dan Shapiro's post of
+// 2026-12-08, which found it in more than half of 1,075 agent runs, and more often on larger
+// models and at higher effort). The sources such a search returns are real and say what the memo
+// reports, so no cite-check catches it; the check is to read the queries. Scope writes the
+// queries the scouts are handed, so the rule goes to Scope, to every scout and to gap fill, and
+// the queries come back in the result (searchQueries).
+const QUERY_RULE = `QUERY WORDING: a search query describes the QUESTION and the kind of source that would answer
+it. It never contains the answer you expect: no guessed figure, amount, rate, count, share or
+date, and no guessed holding or outcome ("courts have held that ...", "the majority rule is
+..."). A search engine returns pages that match whatever it is given, so a query seeded with a
+guess returns agreement and hides everything else. Search for the data, the survey, the line of
+cases or the debate, and let the results say what the answer is. Looking for a specific document
+by its name, citation or author is fine: that is retrieval, not a guess about the answer.`
+
 const SOURCES = `Opinions, articles and dockets that POSTDATE your training data are real — a 2025 or 2026
 decision you do not recognize is not a hallucination signal; the fetched record is, your recall is not.
 FREE / OPEN-WEB LEGAL SOURCES ONLY (no Westlaw/Lexis):
@@ -315,6 +330,11 @@ const CLAIM_CALIBRATION = `CLAIM-STRENGTH CALIBRATION (applies to every thesis-l
   word, ask what search could support it. A priority claim ("first case to...") requires a search
   DESIGNED to find earlier instances; if none was run, write "the earliest clean statement in the
   materials reviewed" instead.
+- Figures and frequencies assembled from search results: a number, range, share, typical amount
+  or "most courts" count that no single source states, and that you built from the sources the
+  searches happened to return, describes what was searched for, not what exists. Say how the
+  instances were found and how many there are ("in the N decisions located"), and do not present
+  it as a rate, a percentile or a majority unless a source that did the counting says so.
 - Distinguish what an authority HELD from what it conceded arguendo, assumed, or said in dictum —
   and never let a nonprecedential disposition (equally divided affirmance, cert. denial, plurality)
   carry weight as a holding. Say "left standing without creating precedent", not "affirmed".
@@ -758,6 +778,7 @@ const CANDIDATES_SCHEMA = {
   type: 'object',
   required: ['candidates'],
   properties: {
+    queriesRun: { type: 'array', items: { type: 'string' }, description: 'web survey only: every search query you ran, exactly as typed, in order' },
     candidates: {
       type: 'array',
       items: {
@@ -1338,6 +1359,12 @@ the authorities most likely central. Produce up to ${VECTOR_CAP} NON-OVERLAPPING
       : `All vectors kind="${MODE === 'caselaw' ? 'caselaw' : 'scholarship'}".`
   }
 Give each vector concrete queries tuned for free legal sources.
+${QUERY_RULE}
+OTHER-SIDE LANE: if the question could come out more than one way (whether a rule exists, which
+way courts lean, whether a claim holds), give at least one vector the goal of finding authority
+or scholarship AGAINST the answer you expect, worded in the terms its proponents use, and tag
+that vector's goal with "[OTHER-SIDE]". Skip it only where the question has no sides (locating or
+describing a named set of documents).
 ${DO_SCHOLARSHIP ? `DIRECT-ANSWER LANE (required for scholarship/both): the question names a specific
 PHENOMENON. Dedicate at least ONE vector to scholarship that treats THAT phenomenon as its own
 object of study — not the broader categories it belongs to. Build its queries from the specialist
@@ -1425,6 +1452,10 @@ HARD RULES — this is a SEARCH-ONLY sweep:
 - Run several focused searches; cast a WIDE net for the most relevant, authoritative sources.
 - NO-PROGRESS RULE: if two consecutive searches surface nothing new (same hits, equivalent
   queries), stop and report what you have — diminishing returns is a valid stopping reason.
+- ${QUERY_RULE}
+  This applies to the SUGGESTED QUERIES too: if one contains a guessed answer, reword it before
+  you run it.
+- In queriesRun, list every query you ran, exactly as you typed it, in order.
 - Report up to ${CANDIDATES_PER_VECTOR} distinct candidate authorities. For each: the best
   citation you can read off the snippet, the URL, and ONE line on why it's on-point.
 - Capture a citation only if the snippet actually supports it. NEVER invent a citation, a quote,
@@ -1494,6 +1525,34 @@ if (DO_SCHOLARSHIP) surveyPlan.push({ label: 'survey:zotero-library', what: "the
 if (PROJECT_DIR) surveyPlan.push({ label: 'survey:local-corpus', what: 'the sweep of the local project files', prompt: localSurveyPrompt })
 const surveys = await parallel(surveyPlan.map((j) => () => retryOnce(j.label, () => agent(j.prompt, surveyOpts(j.label)))))
 const deadSurveys = surveyPlan.filter((_, i) => !surveys[i])
+
+// Search queries (1.6.46): for each web vector, what Scope planned and what the scout says it
+// typed, returned in the result so they can be read after the run. Plain code also marks any
+// query that carries a money amount or a percentage found nowhere in the question or the notes:
+// that is the one form of a guessed answer a pattern can see. A guessed holding in words is not
+// detected here; reading the list is the check.
+const FIGURE_RX = /[$\u20AC\u00A3]\s?\d[\d,.]*(?:\s?(?:k|m|bn|million|billion)\b)?|\b\d[\d,.]*\s?(?:%|percent\b|per cent\b)/gi
+const figuresIn = (x) => (String(x || '').match(FIGURE_RX) || []).map((f) => f.toLowerCase().replace(/[\s,]/g, '').replace(/\.$/, '').replace(/percent$/, '%'))
+const GIVEN_FIGURES = new Set(figuresIn(`${QUESTION} ${NOTES}`))
+const queryList = (xs) => (Array.isArray(xs) ? xs : []).filter((q) => typeof q === 'string' && q.trim()).map((q) => q.replace(/\s+/g, ' ').trim().slice(0, 300)).slice(0, 40)
+const searchQueries = vectors.map((v, i) => {
+  const planned = queryList(v.queries)
+  const reported = !!surveys[i] && Array.isArray(surveys[i].queriesRun)
+  const run = reported ? queryList(surveys[i].queriesRun) : []
+  const seen = new Set()
+  const flagged = []
+  for (const [stage, list] of [['planned', planned], ['run', run]]) {
+    for (const query of list) {
+      const figures = [...new Set(figuresIn(query).filter((f) => !GIVEN_FIGURES.has(f)))]
+      if (!figures.length || seen.has(query)) continue
+      seen.add(query)
+      flagged.push({ query, stage, figures })
+    }
+  }
+  return { vector: v.label, otherSide: /\[OTHER-SIDE\]/.test(v.goal || ''), planned, run, reported, flagged }
+})
+const queriesFlagged = searchQueries.reduce((n, q) => n + q.flagged.length, 0)
+if (queriesFlagged) log(`${queriesFlagged} search quer${queriesFlagged === 1 ? 'y carries' : 'ies carry'} a figure the question does not give (searchQueries lists ${queriesFlagged === 1 ? 'it' : 'them'}): read ${queriesFlagged === 1 ? 'it' : 'them'} before relying on a number in the memo.`)
 
 // Lever 1: dedup the candidate pool in PLAIN CODE before any page is fetched, so the same source
 // is never read twice across overlapping vectors.
@@ -2058,6 +2117,11 @@ if (missing.length) {
 
 NEEDED: ${m}
 OVERALL QUESTION: ${QUESTION}
+
+${QUERY_RULE}
+If the NEEDED line names a document, search for that document. If it describes a point the draft
+wants support for, search for the point's subject and report what the source says, including
+where it cuts against the draft.
 
 - ${retry
     ? `A first retrieval attempt FAILED. Try harder but stay bounded: up to THREE WebSearches with
@@ -5139,6 +5203,7 @@ return {
     panelDisputedCorrections: panelDisputes.length,
     panelTreatmentSplits: panelTreatmentSplits.length,
     surveyLanesFailed: deadSurveys.length,
+    searchQueriesFlagged: queriesFlagged, // queries carrying a figure the question does not give (1.6.46)
     readsFailed: deadReads.length,
     editsApplied,
     editsUnapplied: unapplied.length,
@@ -5205,5 +5270,9 @@ return {
     unappliedEdits: unapplied,
     ran: finalizeRan, // false: the pass failed twice and the memo is the draft as written (1.6.33)
   },
+  // The search queries (1.6.46): per web vector, the ones Scope planned, the ones the scout
+  // reports having run (reported=false: it did not say), whether the vector is the other-side
+  // lane, and any query carrying a money amount or percentage the question does not give.
+  searchQueries,
   memo,
 }

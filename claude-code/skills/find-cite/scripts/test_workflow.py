@@ -74,7 +74,17 @@ all_runs = []
 
 
 def run(plan):
-    p = subprocess.run([node, str(HARNESS), str(WORKFLOW), json.dumps(plan)], capture_output=True, text=True)
+    # The plan goes in a temporary file: Linux refuses a single argument over 128 KB
+    # ('Argument list too long'), and some plans here are larger.
+    import os
+    import tempfile
+    f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+    json.dump(plan, f)
+    f.close()
+    try:
+        p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "@" + f.name], capture_output=True, text=True)
+    finally:
+        os.unlink(f.name)
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("harness failed")
