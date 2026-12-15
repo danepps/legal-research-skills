@@ -2,6 +2,123 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.48 (2026-12-15)
+
+What a user will notice, in brief:
+- A research memo can follow up an earlier one. Ask for a follow-up ('follow up on this memo')
+  and the skill passes that memo to the run as `priorMemo`. The run reads it first and builds on it
+  rather than redoing it. Anything it takes from the earlier memo is checked again against the
+  sources. The new memo says what it takes from the earlier one and never cites it.
+- A cite-check of chosen footnotes no longer claims to have checked notes the draft does not have.
+  Asking for note 99 of a 13-note draft is refused with a plain message. Asking for 2 and 99 checks
+  note 2 and says that 99 does not exist.
+
+Ticket SK1 (Dubitante app repository, 2026-12-15): the halves of the app's tickets FU2 and CR1
+that belong in the plugin.
+
+legal-research (Claude Code), `legal-research.workflow.js`, new `prior_memo.py`:
+- The new optional argument is `priorMemo`, the absolute path of one earlier memo (`.md` or
+  `.markdown`). It is checked like `scratchDir`: an absolute path, with no double quote, backtick,
+  dollar sign, backslash or line break; a Windows path is written with forward slashes. A path not
+  of that form is refused before any agent starts.
+- The run's first agent (Sonnet, low effort) runs `prior_memo.py` on the file.
+  - The script checks that the file exists and is a regular, non-empty UTF-8 file of at most 8 MiB.
+    It prints the file's SHA-256, size and line count.
+  - A file that fails is an argument error and stops the run before Scope, with the script's
+    reason. A check agent that dies twice also stops it. Nothing is skipped silently.
+  - Otherwise the agent reads the memo in full and lists up to 20 authorities it relies on.
+- Scope and Draft are each given the memo's path and one rule. The rule says:
+  - the earlier memo is earlier work on a related question, not authority;
+  - read it first, in full;
+  - build on it and do not redo what it already settles;
+  - verify anything relied on from it (each authority, quotation and proposition) as any other
+    source, and cite the sources themselves, never the earlier memo;
+  - the new memo must stand on its own and say what it takes from the earlier one;
+  - never write, move, copy or rename the earlier memo.
+
+  Scope is also told to spend its vectors on what the earlier memo leaves open. Draft is told to
+  write a short paragraph near the start, naming the earlier memo by title with no link or
+  citation.
+- The short form goes to the search side.
+  - The web scouts get the list of the earlier memo's authorities, so they do not search for them
+    again.
+  - Those authorities join the candidate pool tagged `[IN THE EARLIER MEMO]`, matched to a
+    survey candidate where they are the same source. Triage is told to give a full read to the ones
+    the question will rest on.
+  - The unread ones lead the unread leads, so the lead cap does not cut them.
+  - Any of them the memo cites is cite-checked like every other citation.
+  - The readers, cite-checkers and refutation panel are not told about the earlier memo. They check
+    sources, and the earlier memo is not one.
+  - Finalize is told to keep it out of the citations and the Table of Authorities.
+- The earlier memo itself never counts as a source. The workflow drops it wherever it would enter:
+  - as a candidate the local-corpus sweep reports;
+  - as a Scope must-read entry;
+  - as a Draft citedAuthorities or missingAuthorities entry, so it is neither cite-checked nor
+    counted as an unrecovered gap;
+  - as a reader's kept text, so it is not in `sourceTexts`, which the quotation check reads;
+  - in the link check's records. A local path is never a held address anyway.
+- The result gains `priorMemo` only when the argument is given. It holds the memo's path,
+  `sha256`, `bytes` and `title`, and counts: `authoritiesListed`, `authoritiesInCandidates`,
+  `authoritiesSelectedForReading`, `authoritiesReadOpened`, `candidatesDropped` and
+  `citedEntriesDropped`. The hash is copied from the script's output by the agent. The workflow
+  checks only that it is 64 hexadecimal characters, because a workflow script cannot read files.
+- Without `priorMemo`, nothing changes. With every one of the 58 harness scenarios that do not
+  pass it (all but `links-spec`, which needs its spec file), every agent's
+  prompt and options and the whole result were compared with 1.6.46's. All were identical. This
+  was a one-off check, not a committed test.
+- `SKILL.md` covers:
+  - how to recognise a follow-up and pass the memo (step 1 and the step 4 arguments);
+  - what the run does with it;
+  - what to say on delivery: the earlier memo, how many of its authorities were read again, and a
+    `Production details` line with its path and hash. If the Draft cited the memo, fix the
+    citation by Edit;
+  - never edit the earlier memo or pass it to the quotation check as a source.
+
+cite-check (Claude Code), `scripts/prepare_units.py`, `cite-check.workflow.js`, `SKILL.md`:
+- `prepare_units.py --footnotes` settles the request against the draft's own footnote numbers.
+  - It prints `unit_ids`, `footnotes` (only notes the draft has) and the new `missing` (requested
+    numbers it lacks, as `"99"` or `"14-20"`).
+  - A range is intersected with the draft's notes, never expanded, so `1-9223372036854775807` is
+    answered at once.
+  - It exits 1 when no requested note exists, printing the message both in the object's `error`
+    and on stderr. It names any missing notes on stderr when some do exist.
+  - It exits 2 on a selection it cannot read (`abc`, `0`, `5-3`). Before this change such a
+    selection raised a traceback or produced an empty list.
+  - Commas and an en dash are now read (`7,12–13`).
+  - Codex's review found that a 13-note draft asked for note 99 came back complete with
+    `footnotesChecked: [99]`.
+  - It also prints `last_footnote`, the draft's highest footnote number.
+- `unit_ids` and `footnotes` keep their form: the app passes them through as printed.
+- The workflow refuses a `footnotes` number the draft cannot have before any agent starts, and
+  names it. The limit is `footnoteCount`, or the new optional `lastFootnote` (the printed
+  `last_footnote`) where that is higher: a Markdown draft with a marker whose note was never
+  written has notes 1 and 3 and a count of 2. A missing number below the limit cannot be detected
+  there.
+- `SKILL.md` tells the session never to pass `missing`. It also says to tell the user, before the
+  launch and on delivery, which notes do not exist, never to list them as checked, and not to
+  launch when none exists.
+
+Tests:
+- New test files:
+  - `legal-research/test_prior_memo.py`
+  - `cite-check/scripts/test_prepare_units_footnotes.py`, which runs the real extractor on the
+    13-note DOCX from `test_extract_cites.py`
+- New checks:
+  - `legal-research/test_workflow_args.py`: priorMemo forms accepted and refused.
+  - `legal-research/test_workflow_pipeline.py`: 21 checks. New harness scenarios are `prior-memo`,
+    `prior-memo-missing`, `prior-memo-dead`, `prior-memo-nohash`, `prior-memo-must`,
+    `prior-memo-cited`, `prior-memo-textfile` and `prior-memo-read`.
+  - `cite-check/scripts/test_workflow_args.py`: footnotes beyond `footnoteCount`, and `lastFootnote`.
+- One existing check in `cite-check/scripts/test_workflow_args.py` passed footnotes `[2, 3]` with
+  `footnoteCount` 0, which is now refused. That check now gives the draft six notes.
+
+Not changed: anything under `codex/`. `reviews/2026-12-15-claude-prior-memo-and-footnotes-note-for-codex.md`
+says what the Codex packages would need to match. Codex cite-check already refuses a selection
+with a missing note.
+
+Not run live: no research memo or cite-check was produced with this version. The checks are
+offline, with stubbed agents.
+
 ## 1.6.47 (2026-12-15)
 
 What a user will notice, in brief:

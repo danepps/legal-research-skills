@@ -111,6 +111,22 @@
 //                  ({ text in the checker's line: url }), unverified ([text in the checker's line]:
 //                  that verdict is 'unverified'), surveyUrls ({ 'v1-0': url }: what the survey
 //                  agent reports), toa, edits, limits
+// An earlier memo (args.priorMemo, 1.6.48). Every prior-memo* scenario passes PRIOR as priorMemo and
+// its folder as projectDir, so the local-corpus sweep runs too:
+//   prior-memo          the check agent reports the file readable, its hash, its title and three
+//                       authorities: one the survey also finds (Case v2-3), one it does not, and the
+//                       memo's own title (which must be left out); the local-corpus sweep reports the
+//                       earlier memo itself and one other local file
+//   prior-memo-missing  the check agent reports that prior_memo.py found no file
+//   prior-memo-dead     the check agent dies twice
+//   prior-memo-nohash   the check agent says it read the file but gives no SHA-256
+//   prior-memo-must     (with prior-memo) Scope lists the earlier memo in mustRead
+//   prior-memo-cited    (with prior-memo) the Draft lists the earlier memo in citedAuthorities (by
+//                       title, and by path) and in missingAuthorities, and cites the authority only
+//                       the earlier memo had
+//   prior-memo-textfile (with prior-memo) the reader of Case v1-0 says the text it kept is the
+//                       earlier memo
+//   prior-memo-read     (with prior-memo) triage picks the earlier memo's authorities first
 import fs from 'node:fs'
 const [,, wfPath, scenario = 'baseline', spent0 = '0', extra = '{}'] = process.argv
 const has = (name) => scenario.split('+').includes(name)
@@ -120,7 +136,9 @@ let windowsTextN = 0
 const src = fs.readFileSync(wfPath, 'utf8').replace(/^export const meta/m, 'const meta')
 const fn = new Function('args', 'budget', 'agent', 'parallel', 'phase', 'log', 'pipeline', `return (async () => { ${src} })()`)
 const deep = ['refuted', 'treatment', 'correction', 'correction-majority', 'calibrate'].some(has)
-const args = { question: 'Q', mode: 'caselaw', deep, asOfDate: '2026-11-15', ...JSON.parse(extra) }
+const PRIOR = '/Users/someone/AI Memos/Earlier Memo on Remedies.md'
+const PRIOR_MODE = scenario.split('+').some((x) => x.startsWith('prior-memo'))
+const args = { question: 'Q', mode: 'caselaw', deep, asOfDate: '2026-11-15', ...(PRIOR_MODE ? { priorMemo: PRIOR, projectDir: '/Users/someone/AI Memos' } : {}), ...JSON.parse(extra) }
 let spent = Number(spent0)
 const budget = has('budget-1m')
   ? { spent: () => spent, total: 1_000_000, remaining: () => Math.max(0, 1_000_000 - spent) }
@@ -244,11 +262,21 @@ async function agent(prompt, opts) {
   calls[L] = (calls[L] || 0) + 1
   optsByLabel[L] = { model: opts.model, effort: opts.effort }
   spent += 2000
-  if (opts.phase === 'Scope') return { mustRead: has('must-read') ? [{ source: 'Named Opinion A (O.L.C. 1995)', kind: 'other' }, { source: candidate('v3', 9) }] : [], issues: has('many-issues') ? ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'] : ['i1', 'i2'], jurisdiction: 'federal', methodClass: 'doctrinal', historical: false,
+  if (L === 'prior-memo') {
+    if (has('prior-memo-dead')) return null
+    if (has('prior-memo-missing')) return { opened: false, error: 'no file at this path' }
+    if (has('prior-memo-nohash')) return { opened: true, sha256: '', title: 'Earlier Memo on Remedies' }
+    return { opened: true, sha256: '3F'.repeat(32), bytes: 2048, title: 'Earlier Memo on Remedies', question: 'Is the remedy available?',
+      authorities: ['Case v2-3, 102 U.S. 23 (1990)', 'Prior Only v. Case, 600 U.S. 1 (2020)', 'Earlier Memo on Remedies', 'Prior Only v. Case, 600 U.S. 1 (2020)'] }
+  }
+  if (opts.phase === 'Scope') return { mustRead: has('must-read') ? [{ source: 'Named Opinion A (O.L.C. 1995)', kind: 'other' }, { source: candidate('v3', 9) }] : has('prior-memo-must') ? [{ source: PRIOR, kind: 'other' }] : [], issues: has('many-issues') ? ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'] : ['i1', 'i2'], jurisdiction: 'federal', methodClass: 'doctrinal', historical: false,
     searchVectors: [1, 2, 3, 4].map((n) => ({ label: 'v' + n, kind: 'caselaw', goal: has('seeded-query') && n === 4 ? 'g [OTHER-SIDE]' : 'g', queries: has('seeded-query') && n === 2 ? ['therapist fees Seattle "$250" "$300"', 'fee survey'] : ['q'] })) }
   if (L.startsWith('survey')) {
     const v = L.split(':')[1]
     if (has('dead-survey') && v === 'v1') return null
+    if (v === 'local-corpus' && PRIOR_MODE) return { candidates: [
+      { kind: 'other', citation: 'Local memo: Earlier Memo on Remedies', url: PRIOR, why: 'a prior AI memo: a map, not authority', authority: 'low' },
+      { kind: 'other', citation: 'Local memo: Notes on remedies', url: '/Users/someone/AI Memos/notes.md', why: 'notes', authority: 'low' }] }
     const extra = has('links-reasons') && v === 'v4' ? [{ kind: 'article', citation: ZOTERO_ITEM, zoteroKey: 'ABCD1234', url: '', why: 'w', authority: 'low' }, { kind: 'other', citation: LOCAL_ITEM, url: '/Users/someone/Research/remedies-notes.md', why: 'w', authority: 'low' }] : []
     const surveyUrl = (i) => (SPEC && SPEC.surveyUrls && `${v}-${i}` in SPEC.surveyUrls ? SPEC.surveyUrls[`${v}-${i}`] : 'https://example.org/' + v + i)
     return { ...(has('no-queries') ? {} : { queriesRun: ['q ' + v, ...(has('seeded-query') && v === 'v3' ? ['damages reduced 40 percent  typical award', 'award over $1,000 cap'] : [])] }), candidates: [...Array.from({ length: 10 }, (_, i) => ({ kind: 'case', citation: candidate(v, i), url: surveyUrl(i), why: 'w', authority: 'high' })), ...extra] }
@@ -257,6 +285,11 @@ async function agent(prompt, opts) {
     triagePrompt = prompt
     if (has('triage-null')) return null
     if (has('triage-dupes')) return { selected: [3, 3, 5, 5, 999, -1, 7] }
+    // prior-memo-read: triage picks the candidates tagged as the earlier memo's authorities first
+    if (has('prior-memo-read')) {
+      const tagged = [...prompt.matchAll(/^\[(\d+)\] \[IN THE EARLIER MEMO\]/gm)].map((m) => Number(m[1]))
+      return { selected: [...tagged, ...Array.from({ length: 12 }, (_, i) => i)] }
+    }
     // as many picks as asked for, then as many backups as asked for
     const picks = Number((prompt.match(/choose the\s+(\d+) sources/) || [])[1] || 8)
     const backups = Number((prompt.match(/up to (\d+) BACKUPS/) || [])[1] || 0)
@@ -297,6 +330,7 @@ async function agent(prompt, opts) {
     if (has('must-partial') && /Named Opinion A/.test(cit)) return { kind: 'other', citation: cit, proposition: 'p', quote: 'q', pincite: '4', opened: true, isNamedSource: true, readBasis: 'partial', readBasisNote: 'pp. 1, 4 and 5 of 9; the PDF is a scan' }
     if (has('analysis-read')) return { kind: 'case', citation: cit, proposition: 'p', quote: 'q', pincite: '1', opened: true, readBasis: 'analysis-tool', readBasisNote: 'Midpage analyzeCaseDocument' }
     if (has('must-other') && /Named Opinion A/.test(cit)) return { kind: 'other', citation: 'A Later Summary of Opinion A (1975)', proposition: 'p', quote: 'q', pincite: '4', opened: true, isNamedSource: false, fetchNote: 'summary only' }
+    if (has('prior-memo-textfile') && /Case v1-0,/.test(cit)) return { kind: 'case', citation: cit, proposition: 'p', quote: 'q', pincite: '1', opened: true, textFile: PRIOR, url: 'file://' + encodeURI(PRIOR) }
     if (has('passages')) return { kind: 'case', citation: readCit, proposition: 'p', quote: 'q', pincite: '1', opened: true, textFile: (has('windows-text') ? WINDOWS_TEXT[windowsTextN++ % 4] : '/tmp/lr-x-') + cit.slice(5, 9) + '.txt', url: 'https://example.org/x',
       passages: [{ quote: 'the rule applies', pincite: '12', speaker: 'opinion of the court (Griffith, J.)', point: 'the rule' }, { quote: 'I would not reach it', pincite: '31', speaker: 'dissent (Rogers, J.)' }] }
     return { kind: 'case', citation: readCit, proposition: 'p', quote: 'q', pincite: '1', opened: true,
@@ -310,6 +344,11 @@ async function agent(prompt, opts) {
     if (has('foreign-index')) for (let i = 2; i < 10; i++) citedAuthorities.push({ citation: `Filler${i} v. Other, ${510 + i} U.S. ${i} (1993)`, kind: 'case', proposition: 'p', loadBearing: false })
     // 44 authorities, as in the 2026-11 lean run that left 34 unchecked
     if (has('many-cites')) for (let i = 2; i < 44; i++) citedAuthorities.push({ citation: `Filler${i} v. Other, ${510 + i} U.S. ${i} (1993)`, kind: 'case', proposition: 'p', loadBearing: false })
+    if (has('prior-memo-cited')) citedAuthorities.push(
+      { citation: 'Earlier Memo on Remedies', kind: 'other', proposition: 'p', loadBearing: false },
+      { citation: 'Local memo: Earlier Memo on Remedies', kind: 'other', proposition: 'p', loadBearing: false, url: PRIOR },
+      { citation: 'Prior Only v. Case, 600 U.S. 1 (2020)', kind: 'case', proposition: 'p', loadBearing: false })
+    if (has('prior-memo-cited')) return { memoDraft: DRAFT, skeleton: 's', missingAuthorities: ['Earlier Memo on Remedies'], citedAuthorities }
     if (has('costly-draft')) spent += 150_000
     if (has('runaway-draft')) spent += 360_000
     const memoDraft = has('footnotes')
@@ -490,6 +529,17 @@ try {
     readCited: out.readCited,
     finalHasReadAfterBullet: /- READ AFTER DRAFTING: the authorities listed/.test(finalPrompt),
     finalReadAfterSection: cut('=== READ AFTER DRAFTING ===', '=== DRAFT MEMO ==='),
+    // An earlier memo (1.6.48): what the result records, and the prompts that should and should not
+    // carry it (each agent's label and whether its prompt names the earlier memo's path or a tag).
+    priorMemo: out.priorMemo,
+    hasPriorKey: Object.prototype.hasOwnProperty.call(out, 'priorMemo'),
+    priorText: prompts.filter((p) => p.prompt.includes(PRIOR) || /EARLIER MEMO/.test(p.prompt)).map((p) => p.label),
+    scopePrompt: (prompts.find((x) => x.label === 'Scope') || {}).prompt || '',
+    priorCheckPrompt: (prompts.find((x) => x.label === 'prior-memo') || {}).prompt || '',
+    draftPromptFull: draftPrompt,
+    triagePromptFull: triagePrompt,
+    finalPromptHead: finalPrompt.slice(0, finalPrompt.indexOf('=== CITE-CHECK RESULTS ===')),
+    surveyPrompts: prompts.filter((x) => x.label.startsWith('survey')).map((x) => ({ label: x.label, prompt: x.prompt })),
     limitsCoverage: (finalPrompt.match(/open it with the read coverage[\s\S]*?another source's description\./) || [''])[0].replace(/\s+/g, ' '),
     finalMemoSection: finalPrompt.slice(finalPrompt.indexOf('=== DRAFT MEMO ===')),
   }))

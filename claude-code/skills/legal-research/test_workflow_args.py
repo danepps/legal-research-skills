@@ -138,5 +138,17 @@ for bad, why in (("C:\\Users\\me\\scratch", "a Windows path with backslashes"), 
     check(refused(r, "scratchDir must be the absolute path of a folder") and "forward slashes, as in C:/Users/me/scratch" in r["message"],
           "refused, saying how to write a Windows path: " + why)
 
+print("priorMemo (an earlier memo to follow up, 1.6.48)")
+check(passed(run(dict(GOOD, priorMemo="/Users/someone/AI Memos/Earlier Memo on Remedies.md"))), "an absolute path to a .md file, spaces included, is accepted")
+check(passed(run(dict(GOOD, priorMemo="/a/b/Memo.MARKDOWN"))), "so is .markdown, in any case")
+check(passed(run(dict(GOOD, priorMemo="C:/Users/me/memo.md"))), "and a Windows path with forward slashes")
+check(refused(run(dict(GOOD, priorMemo="C:\\Users\\me\\memo.md")), "forward slashes, as in C:/Users/me/memo.md"), "refused, saying how to write it: a Windows path with backslashes")
+for bad, why in (("AI Memos/memo.md", "a relative path"), ("/a/memo.txt", "a file that is not Markdown"), ("/a/memo", "no extension"),
+                 ("", "an empty string"), ("/", "the root alone"), ("/a/$HOME/memo.md", "a dollar sign"), ('/a/"b".md', "a double quote"),
+                 ("/a/`b`.md", "a backtick"), ("/a\\b.md", "a backslash"), ("/a/b\n.md", "a line break"), (7, "a number"), (["/a.md"], "a list")):
+    check(refused(run(dict(GOOD, priorMemo=bad)), "priorMemo must be the absolute path of one earlier memo, a Markdown file"), "refused: " + why)
+r = run({"question": "Q", "priorMemo": "memo.md", "mode": "x"})
+check(refused(r, "priorMemo must be") and "mode must be" in r["message"], "named together with the other problems")
+
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

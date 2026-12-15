@@ -479,8 +479,16 @@ For a **partial pass**, resolve the footnote range to unit ids:
 python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_units.py "<scratch>/extract.json" --footnotes 45-80
 ```
 
-It prints `unit_ids` and `footnotes`: pass them, exactly as printed, as `unitIds` and `footnotes`
-(step 4). Pass both even when `unit_ids` is `[]` (the chosen notes hold no quotation): with
+It prints `unit_ids`, `footnotes`, `missing` and `last_footnote`. `footnotes` holds only the
+chosen notes the draft has; `missing` lists the chosen numbers it does not have (as `"99"` or `"14-20"`; 1.6.48). Pass
+`unit_ids`, `footnotes` and `last_footnote`, exactly as printed, as `unitIds`, `footnotes` and
+`lastFootnote` (step 4), and never pass `missing`. If `missing` is not empty, tell the user before launching which notes the draft
+does not have and how many footnotes it has, and say the same in the deliver message: those notes
+were not checked and must never be listed as checked. (For the Sample option on a draft with
+fewer than ten notes, say simply that the sample is the notes it has, footnotes 1 to N.) If no chosen note exists, the script exits 1
+with a plain message (also printed as `error`): give the user that message, ask which notes they
+meant or offer the whole draft, and do not launch. The workflow refuses a `footnotes` number above
+both `footnoteCount` and `lastFootnote` before any agent starts, so a list not copied from the script cannot slip through. Pass all three even when `unit_ids` is `[]` (the chosen notes hold no quotation): with
 `footnotes` given, an empty `unitIds` checks no quotation. The workflow refuses `unitIds` without
 `footnotes` before any agent starts; if it does, pass the `footnotes` list printed beside
 `unit_ids` and launch again. For the whole draft, leave both out. Pass every other array (`caseCites`, `supraProblems`, `supraRefs`, `formChecks`,
@@ -549,6 +557,7 @@ Workflow({
     dataCounts:    <dataCounts from workflow_data.py>, // e.g. { "ledger": 280, "secondaryCites": 155 }
     unitIds:       <null | [unit_ids from --footnotes]>, // partial pass only, always with footnotes; [] is a valid answer
     footnotes:     <null | [footnotes from --footnotes]>, // partial pass only: every pass keeps to these notes
+    lastFootnote:  <null | last_footnote from --footnotes>, // partial pass only: the draft's highest footnote number
     deep:          false,
     history:       true,                               // false only if the user asks to skip subsequent history / treatment
     support:       false,                              // OPT-IN: true only when the user asks for proposition support

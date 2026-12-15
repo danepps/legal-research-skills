@@ -26,7 +26,10 @@ export const meta = {
 //   `unit_ids`; [] when those notes hold no quotation). Every pass then keeps to those notes
 //   (1.6.38); null or absent = the whole draft, with unitIds null or absent. A unitIds list
 //   WITHOUT footnotes is refused: it used to narrow the quotations alone, and [] meant the whole
-//   draft. (Replaces footnotesOnly:[lo,hi], which nothing read.)
+//   draft. (Replaces footnotesOnly:[lo,hi], which nothing read.) Since 1.6.48 the script lists
+//   only notes the draft has in footnotes and prints the rest under missing, which is never passed
+//   here; a footnotes number the draft cannot have is refused before any agent starts: one above
+//   footnoteCount, or above lastFootnote:n (optional; its `last_footnote`) where that is higher.
 //   history:boolean (default true) — the subsequent-history / treatment pass
 //   support:boolean (default FALSE — opt-in), supportUnits:[...] (prepare_support_units.py
 //   --compact), supportScope:'pincited'|'all' — the proposition-support pass (2026-10-24)
@@ -112,6 +115,19 @@ else {
   if (A.footnotes != null) {
     if (!Array.isArray(A.footnotes) || !A.footnotes.length || A.footnotes.some((n) => !isCount(n) || Number(n) < 1)) argProblems.push('footnotes must be null or a non-empty list of footnote numbers (prepare_units.py --footnotes prints them as footnotes)')
     else if (!Array.isArray(A.unitIds)) argProblems.push('unitIds must be the list prepare_units.py --footnotes printed as unit_ids when footnotes is given ([] if the selected notes hold no quotation)')
+    // A note the draft does not have (1.6.48, ticket SK1). The extractor numbers notes by the order
+    // of their markers, so the highest number is footnoteCount, or more when a Markdown draft has a
+    // marker with no note behind it (notes 1 and 3, count 2): then lastFootnote, printed by
+    // prepare_units.py, is the limit. A number above both is not in the draft: it used to be
+    // recorded as checked (footnotesChecked [99] on a 13-note draft). prepare_units.py --footnotes
+    // now leaves such numbers out of footnotes and lists them under missing; a list that still
+    // carries one was not copied from it. A number at or below the limit cannot be tested here.
+    if (A.lastFootnote != null && !isCount(A.lastFootnote)) argProblems.push('lastFootnote must be the whole number prepare_units.py --footnotes printed as last_footnote')
+    else if (Array.isArray(A.footnotes) && isCount(A.footnoteCount)) {
+      const last = Math.max(Number(A.footnoteCount), A.lastFootnote != null ? Number(A.lastFootnote) : 0)
+      const absent = [...new Set(A.footnotes.filter((n) => isCount(n) && Number(n) > last).map(Number))].sort((a, b) => a - b)
+      if (absent.length) argProblems.push(`footnotes names ${absent.length === 1 ? 'footnote' : 'footnotes'} ${absent.slice(0, 20).join(', ')}${absent.length > 20 ? ', ...' : ''}, which the draft does not have (it has ${A.footnoteCount} footnote${Number(A.footnoteCount) === 1 ? '' : 's'}). Tell the user which notes do not exist, never list them as checked, and launch again with the footnotes, unit_ids and last_footnote (as lastFootnote) prepare_units.py --footnotes printed (it lists such numbers under missing)`)
+    }
   } else if (Array.isArray(A.unitIds)) {
     argProblems.push('unitIds was given without footnotes. For a partial pass, pass BOTH lists that prepare_units.py --footnotes printed: its unit_ids as unitIds and its footnotes list as footnotes (the chosen footnote numbers), then launch again; without footnotes only the quotations would be narrowed. For the whole draft, leave unitIds out or pass null')
   }

@@ -18,7 +18,9 @@ export const meta = {
 //          runTag:string (optional), scratchDir:string (optional; the folder for agents' temporary files, default /tmp),
 //          mainModel:string (optional; the model for the stages that otherwise inherit the session model),
 //          readCited:'loadBearing'|'all' (optional; unset or false = off. After the draft, open and read
-//          the authorities it cites that no reader opened: the ones it rests on, or every one) }
+//          the authorities it cites that no reader opened: the ones it rests on, or every one),
+//          priorMemo:string (optional, 1.6.48; the absolute path of ONE earlier memo, a Markdown file,
+//          that this run follows up: Scope and Draft read it in full as earlier work, never as a source) }
 // The arguments are checked before any agent starts (1.6.11, 2026-11-23). Arguments that
 // arrived as a string that does not parse used to be replaced with none, and the whole pipeline
 // then ran on the placeholder question below. The proofread workflow failed live that way on
@@ -39,6 +41,11 @@ else {
   if (A.readCited != null && ![false, true, 'false', 'true', 'off', 'loadBearing', 'all'].includes(A.readCited)) argProblems.push('readCited must be "loadBearing", "all" or false')
 }
 if (A && typeof A === 'object' && !Array.isArray(A) && A.scratchDir != null && (typeof A.scratchDir !== 'string' || !/^(?:[A-Za-z]:)?\/+[^/]/.test(A.scratchDir.trim()) || /["`$\\\n\r]/.test(A.scratchDir))) argProblems.push('scratchDir must be the absolute path of a folder, with no double quote, backtick, dollar sign, backslash or line break (on Windows, written with forward slashes, as in C:/Users/me/scratch)')
+// An earlier memo to follow up (1.6.48, ticket SK1). The path goes into agents' shell commands and
+// Read calls inside double quotes, so it is held to the scratchDir rule, and it must name a
+// Markdown file. Whether the file is there and readable is checked by the first agent (this script
+// cannot open files), and a file that is not is an argument problem too, never a silent skip.
+if (A && typeof A === 'object' && !Array.isArray(A) && A.priorMemo != null && (typeof A.priorMemo !== 'string' || !/^(?:[A-Za-z]:)?\/+[^/]/.test(A.priorMemo.trim()) || /["`$\\\n\r]/.test(A.priorMemo) || !/\.(?:md|markdown)$/i.test(A.priorMemo.trim()))) argProblems.push('priorMemo must be the absolute path of one earlier memo, a Markdown file ending in .md or .markdown, with no double quote, backtick, dollar sign, backslash or line break (on Windows, written with forward slashes, as in C:/Users/me/memo.md)')
 if (argProblems.length) throw new Error(`legal-research workflow: unusable arguments (${argProblems.join('; ')}). No agent was started. Launch the workflow again with args as a JSON object, as in SKILL.md step 4.`)
 const QUESTION = A.question
 const MODE = (A.mode || 'both').toLowerCase()
@@ -54,6 +61,7 @@ const DEEP = A.deep === true || A.deep === 'true' // opt-in heavier mode: more v
 // authorities and had read 7, so most of its citations rested on a search result's description.
 const READ_CITED = A.readCited === 'all' ? 'all' : (A.readCited === true || A.readCited === 'true' || A.readCited === 'loadBearing') ? 'loadBearing' : 'off'
 const PROJECT_DIR = A.projectDir || '' // the user's working directory — enables the local-corpus sweep
+const PRIOR_MEMO = A.priorMemo != null ? A.priorMemo.trim() : '' // an earlier memo this run follows up (1.6.48)
 // Run tag for scratch filenames (CLAUDE-07): cite-check chunks and refutation voters run
 // concurrently and share /tmp, so every source dump needs a path unique to this run AND to the
 // authority/voter writing it. Date.now()/Math.random() are unavailable in workflow scripts (they
@@ -62,7 +70,7 @@ const RUN_TAG = (() => {
   const given = String(A.runTag || '').replace(/[^A-Za-z0-9_-]/g, '')
   if (given) return given.slice(0, 24)
   let h = 5381
-  const s = `${QUESTION}|${MODE}|${AS_OF}|${NOTES}`
+  const s = `${QUESTION}|${MODE}|${AS_OF}|${NOTES}${PRIOR_MEMO ? `|${PRIOR_MEMO}` : ''}`
   for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0
   return h.toString(36)
 })()
@@ -1342,7 +1350,101 @@ const hasNegativeTreatment = (treatment) => {
 }
 
 // ---- Phase 1: scope --------------------------------------------------------
+// ---- An earlier memo (args.priorMemo, 1.6.48, ticket SK1) -------------------------------------
+// The Dubitante app's follow-up memo (its ticket FU2) gave a run a read-only copy of an earlier memo
+// through projectDir and notes, and no agent was made to read it in full: the local-corpus sweep
+// skims headers, notes reach Scope (and, for historical questions, the refutation voters), and the
+// Draft was not told. Now one argument names it.
+// - Its first agent runs prior_memo.py (the file is there and readable; its SHA-256), reads it and
+//   lists the authorities it relies on. A file that cannot be read stops the run as an argument
+//   problem, before Scope; it is never skipped silently.
+// - Scope and Draft read it in full under PRIOR_RULE (Scope so the plan starts from what it
+//   settles, Draft so the memo builds on it and stands alone).
+// - The short form, the list of its authorities, goes two ways. The web scouts are told the list
+//   so they spend their searches on what it does not cover. The authorities join the candidate pool
+//   tagged [IN THE EARLIER MEMO], so triage can schedule full reads of the ones this question rests
+//   on, and the Draft sees each as a finding (read in full, or unread and hedged). Every one the
+//   memo cites is cite-checked like any other citation: re-verified, not re-discovered.
+// - The readers, the cite-checkers and the panel are not told about the earlier memo: they check
+//   sources, and the earlier memo is not one; telling them would invite it as corroboration.
+// - The earlier memo itself never enters the candidate pool, the must-read list, the cited
+//   authorities, the readers' kept texts (sourceTexts, which the quotation check reads) or the
+//   held addresses (the link check; a local path is never held). The run never writes to it.
+const PRIOR_AUTH_CAP = 20 // authorities of the earlier memo carried into the pool, the ones it rests on first
+const PRIOR_SCHEMA = {
+  type: 'object',
+  required: ['opened'],
+  properties: {
+    opened: { type: 'boolean', description: 'true only when prior_memo.py printed "ok": true and you then read the whole file' },
+    error: { type: 'string', description: 'when opened is false: the "error" prior_memo.py printed, or what went wrong' },
+    sha256: { type: 'string', description: 'the "sha256" prior_memo.py printed, copied exactly' },
+    bytes: { type: 'integer', description: 'the "bytes" prior_memo.py printed' },
+    title: { type: 'string', description: "the memo's first level-one heading, without the #" },
+    question: { type: 'string', description: 'the question the memo answers, in one sentence' },
+    authorities: { type: 'array', items: { type: 'string' }, description: 'the authorities the memo relies on, each as the memo writes its citation, the ones its conclusions rest on first' },
+  },
+}
+const PRIOR_RULE = `EARLIER MEMO: this research follows up an earlier memo, at
+  ${PRIOR_MEMO}
+It is earlier work on a related question, not authority. Read it first, in full, with the Read
+tool (in pages if it is long, to its last line), before anything else. Build on it and do not redo
+what it already settles, but verify anything you rely on from it (each authority, quotation and
+proposition) as you would any other source, and cite the sources themselves, never the earlier
+memo. The new memo must stand on its own: a reader who has not seen the earlier memo must be able
+to follow it, so the new memo says what it takes from the earlier one. The earlier memo is read
+only: never write, edit, move, copy or rename it.`
+// What names the earlier memo: its path (also as a file:// address), its file name without the
+// extension, or its title, so a candidate, a must-read entry, a cited authority or a kept text that
+// is the earlier memo can be kept out. False for everything when there is no earlier memo.
+const PRIOR_STEM = PRIOR_MEMO ? norm(PRIOR_MEMO.split('/').pop().replace(/\.(?:md|markdown)$/i, '')) : ''
+let priorTitleKey = ''
+const plainPath = (s) => { let t = String(s || '').trim().replace(/^file:\/\//i, ''); try { t = decodeURIComponent(t) } catch (e) { /* keep as written */ } return t.replace(/\\/g, '/') } // a Windows path may come back with backslashes
+const namesPriorMemo = (...xs) => !!PRIOR_MEMO && xs.some((x) => typeof x === 'string' && x.trim() && (plainPath(x).includes(PRIOR_MEMO) || norm(x) === PRIOR_STEM || (!!priorTitleKey && norm(x) === priorTitleKey)))
+let priorMemo = null // what the check agent reported, when args.priorMemo is given
+let priorCitedDropped = []
+
 phase('Scope')
+if (PRIOR_MEMO) {
+  const pm = await retryOnce('prior-memo', () => agent(
+    `You are checking ONE file before a legal research run reads it: an earlier research memo that
+the run follows up. Do not search the web and do not open any other file.
+
+FILE: ${PRIOR_MEMO}
+
+1. Run, exactly as written (the double quotes included):
+   python3 "${SKILLS}/legal-research/prior_memo.py" "${PRIOR_MEMO}"
+   It prints one JSON object. If its "ok" is false, return opened=false with its "error" in error,
+   and stop: do not look for another file and do not guess at one.
+2. Otherwise copy its "sha256" and "bytes" exactly into sha256 and bytes. Then read the whole file
+   with the Read tool (in pages if it is long, to its last line) and set opened=true.
+3. Return its title (its first "# " heading, without the #), the question it answers in one
+   sentence, and in authorities the authorities it relies on, each as the memo writes its citation
+   (a case, statute, regulation, rule, article or book), the ones its conclusions rest on first, at
+   most ${PRIOR_AUTH_CAP}. List only what the memo itself cites; never add one from memory, and never list
+   the memo itself.
+The file is read only: never write, edit, move, copy or rename it.
+${tempFiles('prior')}`,
+    { label: 'prior-memo', phase: 'Scope', schema: PRIOR_SCHEMA, model: READ_MODEL, effort: 'low' }
+  ))
+  const sha = String((pm && pm.sha256) || '').trim().toLowerCase()
+  if (!pm || pm.opened !== true || !/^[0-9a-f]{64}$/.test(sha)) {
+    const why = !pm ? 'the agent that checks it failed twice'
+      : pm.opened !== true ? (String(pm.error || '').replace(/\s+/g, ' ').trim().slice(0, 200) || 'it could not be read')
+        : 'its SHA-256 was not reported'
+    throw new Error(`legal-research workflow: unusable arguments (priorMemo: the earlier memo ${PRIOR_MEMO} could not be used: ${why}). Only the check of that file ran; no research agent was started. Pass the absolute path of a Markdown memo that exists and can be read, or leave priorMemo out, and launch the workflow again.`)
+  }
+  const flat = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n)
+  priorTitleKey = norm(flat(pm.title, 200))
+  const auths = []
+  for (const a of Array.isArray(pm.authorities) ? pm.authorities : []) {
+    const t = flat(a, 300)
+    if (!t || namesPriorMemo(t) || auths.some((x) => norm(x) === norm(t))) continue
+    auths.push(t)
+    if (auths.length >= PRIOR_AUTH_CAP) break
+  }
+  priorMemo = { path: PRIOR_MEMO, sha256: sha, bytes: Number.isInteger(pm.bytes) ? pm.bytes : null, title: flat(pm.title, 200), question: flat(pm.question, 400), authorities: auths }
+  log(`Earlier memo: ${PRIOR_MEMO} (SHA-256 ${sha.slice(0, 12)}), read as earlier work; ${auths.length} authorit${auths.length === 1 ? 'y' : 'ies'} it relies on added to the candidates for re-verification.`)
+}
 const plan = await must('Scope', () => agent(
   `You are a senior legal-research librarian. Build a tight research plan.
 
@@ -1350,7 +1452,14 @@ QUESTION: ${QUESTION}
 MODE: ${MODE}  (caselaw = judicial authority; scholarship = secondary/academic; both)
 JURISDICTION: ${JURISDICTION}
 RESEARCH AS OF: ${AS_OF}
-EXTRA CONTEXT: ${NOTES || '(none)'}
+EXTRA CONTEXT: ${NOTES || '(none)'}${priorMemo ? `
+
+${PRIOR_RULE}
+FOR THE PLAN: spend the search vectors on what the earlier memo leaves open and on what this
+question adds, not on finding again what it already found. Never list the earlier memo in mustRead
+or keyAuthorities, and do not list an authority in mustRead only because the earlier memo relies on
+it: the ${priorMemo.authorities.length} authorities it relies on are added to the candidates separately, and triage
+decides which of them to read in full.` : ''}
 
 Decompose into discrete legal issues; identify controlling jurisdiction(s), key doctrines, and
 the authorities most likely central. Produce up to ${VECTOR_CAP} NON-OVERLAPPING search vectors. ${
@@ -1444,7 +1553,11 @@ OVERALL QUESTION: ${QUESTION}
 JURISDICTION: ${plan.jurisdiction || JURISDICTION}
 YOUR VECTOR: ${v.label} — ${v.goal}
 SUGGESTED QUERIES: ${(v.queries || []).join(' | ')}
-KIND: ${v.kind || (DO_CASES && !DO_SCHOLARSHIP ? 'caselaw' : 'scholarship')}
+KIND: ${v.kind || (DO_CASES && !DO_SCHOLARSHIP ? 'caselaw' : 'scholarship')}${priorMemo && priorMemo.authorities.length ? `
+ALREADY KNOWN (an earlier memo on a related question relied on these, and they are already on the
+candidate list, to be checked again): ${priorMemo.authorities.join('; ')}
+Do not spend searches finding these again; look for what they do not cover. Report one only if a
+search turns up later treatment of it or a better copy of it.` : ''}
 
 HARD RULES — this is a SEARCH-ONLY sweep:
 - Use ONLY WebSearch. Do NOT WebFetch. Do NOT open or read full pages. Work from titles,
@@ -1500,7 +1613,8 @@ a legal research question. Metadata/skim sweep only — do not read files end-to
 
 QUESTION: ${QUESTION}
 ISSUES: ${(plan.issues || []).join(' | ')}
-PROJECT DIRECTORY: ${PROJECT_DIR}
+PROJECT DIRECTORY: ${PROJECT_DIR}${PRIOR_MEMO ? `
+EARLIER MEMO (another agent reads it; do not report it, and do not change it): ${PRIOR_MEMO}` : ''}
 
 INSTRUCTIONS:
 - Use Glob/Grep/Read (load via ToolSearch "select:Glob,Grep,Read" if needed). Stay INSIDE the
@@ -1557,8 +1671,10 @@ if (queriesFlagged) log(`${queriesFlagged} search quer${queriesFlagged === 1 ? '
 // Lever 1: dedup the candidate pool in PLAIN CODE before any page is fetched, so the same source
 // is never read twice across overlapping vectors.
 const poolMap = new Map()
+let priorDroppedFromPool = 0 // candidates that were the earlier memo itself (1.6.48): never a source
 for (const s of surveys.filter(Boolean)) {
   for (const c of s.candidates || []) {
+    if (PRIOR_MEMO && namesPriorMemo(c.url, c.citation)) { priorDroppedFromPool++; continue }
     const k = norm(c.citation) || norm(c.url)
     if (!k) continue
     if (!poolMap.has(k)) poolMap.set(k, c)
@@ -1575,6 +1691,7 @@ for (const s of surveys.filter(Boolean)) {
 }
 const pool = [...poolMap.values()]
 log(`Survey collected ${pool.length} distinct candidates (search-only, nothing fetched yet).`)
+if (priorDroppedFromPool) log(`The earlier memo itself was reported as a candidate ${priorDroppedFromPool} time${priorDroppedFromPool === 1 ? '' : 's'} and left out: it is earlier work, not a source.`)
 
 // Must-read sources (1.6.27). A question built around a known set of documents used
 // to have them ranked like any other candidate: a 2026-11 lean run on a question about a series
@@ -1586,7 +1703,26 @@ log(`Survey collected ${pool.length} distinct candidates (search-only, nothing f
 // <recount-links: helpers> (recount_links.mjs runs the regions so marked, in order, then the check region)
 const TRIPLE_KEYS = (x) => [...String(x || '').matchAll(/\b(\d{1,3})\s+([A-Z][A-Za-z.' ]{0,18}?)\s+(\d{1,5})\b/g)].map((m) => `${m[1]} ${m[2].toLowerCase().replace(/[^a-z0-9]/g, '')} ${m[3]}`)
 // </recount-links: helpers>
-const mustAll = (plan.mustRead || []).filter((m) => m && typeof m.source === 'string' && m.source.trim())
+// The earlier memo's authorities (1.6.48) join the pool as candidates to check again, so triage can
+// schedule full reads of them. One the survey also found (the same text, or a shared reporter cite)
+// is that candidate, tagged.
+let priorInPool = 0
+if (priorMemo) {
+  for (const a of priorMemo.authorities) {
+    const ks = TRIPLE_KEYS(a)
+    let i = pool.findIndex((c) => norm(c.citation) === norm(a))
+    if (i < 0 && ks.length) i = pool.findIndex((c) => TRIPLE_KEYS(c.citation).some((k) => ks.includes(k)))
+    if (i < 0) {
+      i = pool.length
+      pool.push({ kind: 'other', citation: a, why: 'relied on by the earlier memo this research follows up; not yet read this run', authority: 'high' })
+      poolMap.set(norm(a), pool[i])
+    }
+    if (!pool[i].priorMemo) priorInPool++
+    pool[i] = { ...pool[i], priorMemo: true }
+  }
+  log(`${priorInPool} authorit${priorInPool === 1 ? 'y' : 'ies'} the earlier memo relies on ${priorInPool === 1 ? 'is' : 'are'} on the candidate list, to be checked again rather than found again.`)
+}
+const mustAll = (plan.mustRead || []).filter((m) => m && typeof m.source === 'string' && m.source.trim() && !namesPriorMemo(m.source))
 const mustNamed = mustAll.slice(0, MUST_READ_CAP)
 let mustIdx = []
 for (const m of mustNamed) {
@@ -1633,13 +1769,16 @@ from the end, this ordering loses depth instead of silently zeroing out whole is
 AFTER those ${READ_CAP}, continue the same list with up to ${REFILL_CAP} BACKUPS, best first. A backup
 is read only when one of your picks cannot be opened (paywall, dead link), so among the backups
 prefer sources whose full text is likely fetchable, and a backup for an issue whose picks look hard
-to open. Never repeat an index.
+to open. Never repeat an index.${priorMemo ? `
+Entries marked IN THE EARLIER MEMO are authorities that an earlier memo on a related question relied
+on. That memo is not a source and was not read for this list: among these, give a full read to the
+ones this question will rest on, so that they are checked this run rather than taken on its word.` : ''}
 
 QUESTION: ${QUESTION}
 ISSUES: ${(plan.issues || []).join(' | ')}
 
 CANDIDATES:
-${pool.map((c, i) => `[${i}] ${c.mustRead ? '[MUST READ: named in the question] ' : ''}(${c.authority || '?'}) ${c.citation} — ${c.why || ''}`).join('\n')}`,
+${pool.map((c, i) => `[${i}] ${c.mustRead ? '[MUST READ: named in the question] ' : ''}${c.priorMemo ? '[IN THE EARLIER MEMO] ' : ''}(${c.authority || '?'}) ${c.citation} — ${c.why || ''}`).join('\n')}`,
     { schema: TRIAGE_SCHEMA, label: 'triage', phase: 'Read', model: READ_MODEL, effort: 'low' }
   ).catch(() => null)
   // agent() returns null when the agent dies (it rejects only when the budget is spent), so the
@@ -1869,6 +2008,8 @@ instruction above). Report readBasis and isNamedSource exactly as they are.`
 // and, being "selected", excluded from the unread leads too, so triage's top pick could be
 // missing from the draft's findings with the run still "complete" (2026-11-15 review). They are
 // carried as unread leads and counted as a coverage gap.
+// A read of an authority the earlier memo relied on keeps that tag for the Draft (1.6.48).
+if (priorMemo) toRead.forEach((c, i) => { if (c.priorMemo && readResults[i]) readResults[i].priorMemo = true })
 const deadReads = toRead.filter((_, i) => !readResults[i])
 // The named sources are the first mustIdx.length entries of toRead (never trimmed). Each one that
 // was not opened is a headline limit: the memo is about a source nobody read.
@@ -1917,9 +2058,12 @@ for (const f of readFindings.filter((r) => r.opened)) {
     })
   }
 }
-const poolLeads = pool
+const poolLeadsAll = pool
   .filter((_, i) => !selectedSet.has(i))
   .map((c) => ({ ...c, proposition: c.why || '', opened: false }))
+// The earlier memo's authorities that were not read lead the unread leads (1.6.48), so the lead cap
+// does not cut them before the Draft sees them.
+const poolLeads = priorMemo ? [...poolLeadsAll.filter((c) => c.priorMemo), ...poolLeadsAll.filter((c) => !c.priorMemo)] : poolLeadsAll
 const deadReadLeads = deadReads.map((c) => ({ ...c, proposition: c.why || '', opened: false, fetchNote: 'selected for a full read, but the reading agent failed twice — unread' }))
 // The harvest gets its own share of the lead slots. It used to be appended after the pool's
 // leftovers and then cut at LEADS_CAP, and the leftovers alone usually filled the cap (40
@@ -1969,7 +2113,7 @@ const bundleUrl = (f) => webAddress(f.url) || (doiOf(f.doi) ? `https://doi.org/$
 const bundle = findings
   .map(
     (f, i) =>
-      `[${i}] ${f.citation} ${f.opened ? BASIS_LABEL(f) : '(from search extract — UNREAD)'}${f.mustRead ? ` [NAMED IN THE QUESTION${f.opened ? '' : ': it could NOT be opened, so say so where the memo would have discussed it'}]` : ''}${f.readInPlaceOf ? ` [READ IN PLACE OF A SOURCE NAMED IN THE QUESTION, which could NOT be opened: ${f.readInPlaceOf}. Say in the memo that the named source itself was not read, and never cite this document as if it were that one]` : ''}\n  URL: ${bundleUrl(f)}\n  Kind: ${f.kind || '?'} ${f.court || ''} ${f.year || ''}\n  Proposition: ${f.proposition}\n  Holding: ${f.holding || '(n/a)'}\n  Quote: ${f.quote || '(none)'} ${f.pincite ? '@ ' + f.pincite : ''}${
+      `[${i}] ${f.citation} ${f.opened ? BASIS_LABEL(f) : '(from search extract — UNREAD)'}${f.mustRead ? ` [NAMED IN THE QUESTION${f.opened ? '' : ': it could NOT be opened, so say so where the memo would have discussed it'}]` : ''}${f.readInPlaceOf ? ` [READ IN PLACE OF A SOURCE NAMED IN THE QUESTION, which could NOT be opened: ${f.readInPlaceOf}. Say in the memo that the named source itself was not read, and never cite this document as if it were that one]` : ''}${f.priorMemo ? ' [IN THE EARLIER MEMO: an authority the earlier memo relied on]' : ''}\n  URL: ${bundleUrl(f)}\n  Kind: ${f.kind || '?'} ${f.court || ''} ${f.year || ''}\n  Proposition: ${f.proposition}\n  Holding: ${f.holding || '(n/a)'}\n  Quote: ${f.quote || '(none)'} ${f.pincite ? '@ ' + f.pincite : ''}${
         f.posture ? `\n  Posture: ${f.posture}` : ''
       }${f.bearing ? `\n  Bearing on the question: ${f.bearing}` : ''}${f.limitation ? `\n  Limitation/adverse: ${f.limitation}` : ''}${
         f.separateOpinions ? `\n  Separate opinions: ${f.separateOpinions}` : ''
@@ -2012,7 +2156,21 @@ RULES:
   per note (no 3a, 3b), and give a pinpoint page for a quotation, never a range of ten pages.
 - A finding marked [NAMED IN THE QUESTION] is a source the person asking pointed to. The memo
   must deal with each one by name. One that could not be opened is not skipped and not described
-  from memory: say in the text that this run could not read it.
+  from memory: say in the text that this run could not read it.${priorMemo ? `
+
+${PRIOR_RULE}
+HOW THIS MEMO USES THE EARLIER ONE (read the earlier memo now, before the findings):
+- Say what the new memo takes from the earlier one in a short paragraph near the start, after the
+  question or the introduction. Name the earlier memo there by its title${priorMemo.title ? ` ("${priorMemo.title}")` : ''} in plain text,
+  with no link, no footnote and no citation. That paragraph is part of the memo, not research
+  process.
+- A finding tagged [IN THE EARLIER MEMO] is an authority the earlier memo relied on. Use it like any
+  other finding: lean on it only if it was read in full this run, and hedge it otherwise.
+- Any other authority you take from the earlier memo may be cited only as an unread source
+  (hedged, with no quotation and no pin cite taken from the earlier memo), and it goes in
+  citedAuthorities like every citation, where it is checked. Never copy a quotation from the
+  earlier memo: quote only from the findings.
+- Never list the earlier memo in citedAuthorities or missingAuthorities.` : ''}
 
 SKELETON BEFORE PROSE (do this FIRST; return it via the skeleton field):
 Before writing any prose, build the analytical skeleton — for each issue: the conclusion, the
@@ -2053,7 +2211,12 @@ Return the memo draft (Markdown), the cited authorities, and any missing authori
   withMainModel({ schema: DRAFT_SCHEMA, phase: 'Draft', effort: 'high' })
 ))
 
-const cited = (draft.citedAuthorities || []).filter((c) => c && c.citation)
+const citedAll = (draft.citedAuthorities || []).filter((c) => c && c.citation)
+// The earlier memo is never an authority (1.6.48): an entry for it is dropped before the cite-check
+// and the link check, and counted in the result.
+if (PRIOR_MEMO) priorCitedDropped = citedAll.filter((c) => namesPriorMemo(c.citation, c.url))
+const cited = priorCitedDropped.length ? citedAll.filter((c) => !priorCitedDropped.includes(c)) : citedAll
+if (priorCitedDropped.length) log(`The Draft listed the earlier memo among its cited authorities; ${priorCitedDropped.length === 1 ? 'that entry was' : `those ${priorCitedDropped.length} entries were`} dropped, since it is earlier work and not a source.`)
 
 // ---- Phase 4.25 (deep only): adversarial thesis calibration ----------------------------------
 // Cite-checking catches false statements about sources; it cannot catch true findings assembled
@@ -2104,7 +2267,7 @@ ${draft.memoDraft || ''}`,
 }
 
 // ---- Phase 4.5: bounded gap-fill — only when the draft itself says the record is thin ---------
-let missing = (draft.missingAuthorities || []).filter(Boolean).slice(0, GAPFILL_CAP)
+let missing = (draft.missingAuthorities || []).filter((m) => m && !namesPriorMemo(m)).slice(0, GAPFILL_CAP)
 if (missing.length && tight(RESERVE_FINALIZE + missing.length * PER_READ)) {
   degradation.push(`gap-fill skipped for ${missing.length} flagged authorities (budget)`)
   log(`Budget tight — skipping gap-fill for ${missing.length} flagged authorities (draft already notes the gaps).`)
@@ -3022,7 +3185,8 @@ const hold = (url, tier, citation) => {
 }
 const holdDoi = (doi, citation) => { const d = doiOf(doi); if (d) hold(`https://doi.org/${d}`, 'doi', citation) }
 // </recount-links: helpers>
-const surveyed = surveys.filter(Boolean).flatMap((s) => s.candidates || [])
+// Every candidate a survey agent reported, less the earlier memo itself (1.6.48), which is no source.
+const surveyed = surveys.filter(Boolean).flatMap((s) => s.candidates || []).filter((c) => !namesPriorMemo(c.url, c.citation))
 for (const c of [...surveyed, ...pool]) { hold(c.url, 'search', c.citation); holdDoi(c.doi, c.citation) }
 for (const f of [...readFindings, ...gapFindings, ...citedReads.values()]) {
   if (!f) continue
@@ -3525,7 +3689,10 @@ ${handled.length ? `- ALREADY REVISED: an earlier pass has changed the memo's te
   in, a source read after drafting, or later history read this run). For these authorities this overrides the text instructions above: do NOT edit the memo's
   reliance on them again. Correct a citation's form if the results call for it, and report them
   in the Table of Authorities and the Limits section exactly as their verdicts require.
-${handled.map((h) => `  - ${h.t.citation} (${h.reasons.join('; ')})`).join('\n')}` : ''}
+${handled.map((h) => `  - ${h.t.citation} (${h.reasons.join('; ')})`).join('\n')}` : ''}${priorMemo ? `
+- EARLIER MEMO: this memo builds on an earlier memo${priorMemo.title ? ` ("${priorMemo.title}")` : ''}, which is earlier work and not an
+  authority. Keep the memo's paragraph saying what it takes from the earlier memo; never cite or
+  link the earlier memo, and never list it in the Table of Authorities.` : ''}
 - Append two sections. Return each one complete, heading included, in its own field
   (tableOfAuthorities, limits), NOT as edits: the script places them after the memo's last line.
   * **Table of Authorities** (only verified/corrected authorities, grouped by type), with a
@@ -5142,7 +5309,7 @@ memo = lastPass.text
 //   unverified or unrecovered authorities) — disclosed in the memo's Limits section.
 // - complete: planned coverage met and every cited authority checked.
 const failedOpens = readFindings.filter((f) => !f.opened).length
-const unrecoveredGaps = Math.max(0, (draft.missingAuthorities || []).length - gapFindings.length)
+const unrecoveredGaps = Math.max(0, (draft.missingAuthorities || []).filter((m) => !namesPriorMemo(m)).length - gapFindings.length)
 if (failedOpens) coverageGaps.push(`${failedOpens} source${failedOpens === 1 ? '' : 's'} selected for a full read could not be opened${refilled ? `; ${refilled} backup read${refilled === 1 ? ' was' : 's were'} tried and ${openedCount} of ${READ_TARGET} planned reads opened` : ''}`)
 if (deadReads.length) coverageGaps.push(`${deadReads.length} selected source${deadReads.length === 1 ? '' : 's'} never read — the reading agent failed twice (carried as unread leads)`)
 if (deadSurveys.length) coverageGaps.push(`${deadSurveys.length} survey lane${deadSurveys.length === 1 ? '' : 's'} did not run (agent failure after one retry): ${deadSurveys.map((j) => j.what).join('; ')}`)
@@ -5160,12 +5327,31 @@ return {
   outputStyle: OUTPUT,
   deep: DEEP,
   readCited: READ_CITED,
+  // The earlier memo this run followed up (args.priorMemo, 1.6.48), present only when one was given:
+  // its path and SHA-256 as prior_memo.py printed them (an agent copied them; the script checks only
+  // the hash's form), its title, how many of its authorities joined the candidates, how many of
+  // those were selected for a full read and opened, and how many Draft entries naming the memo
+  // itself were dropped. The run never wrote to it.
+  ...(priorMemo ? {
+    priorMemo: {
+      path: priorMemo.path,
+      sha256: priorMemo.sha256,
+      bytes: priorMemo.bytes,
+      title: priorMemo.title,
+      authoritiesListed: priorMemo.authorities.length,
+      authoritiesInCandidates: priorInPool,
+      authoritiesSelectedForReading: toRead.filter((c) => c.priorMemo).length,
+      authoritiesReadOpened: readFindings.filter((f) => f && f.priorMemo && f.opened).length,
+      candidatesDropped: priorDroppedFromPool,
+      citedEntriesDropped: priorCitedDropped.length,
+    },
+  } : {}),
   // The text files the readers kept, for check_memo_quotes.py --run-output: one entry per source
   // an agent opened and saved, so the memo's quotations can be checked against what was read.
   // An absolute path: /..., or a Windows drive-letter path with either separator (C:/... or
   // C:\..., 1.6.47); check_memo_quotes.py only opens it as a file name, never in a shell command.
   sourceTexts: [...readFindings, ...gapFindings, ...citedReads.values(), ...historyReads.map((h) => h.read)]
-    .filter((f) => f && f.opened && typeof f.textFile === 'string' && /^(?:\/|[A-Za-z]:[\\/])/.test(f.textFile.trim()))
+    .filter((f) => f && f.opened && typeof f.textFile === 'string' && /^(?:\/|[A-Za-z]:[\\/])/.test(f.textFile.trim()) && !namesPriorMemo(f.textFile, f.url))
     .map((f) => ({ citation: f.citation || '', url: f.url || '', file: f.textFile.trim() })),
   laterHistory: tagged.filter((t) => historyByGi.has(t.gi)).flatMap((t) => historyByGi.get(t.gi).map(({ read: r }) => ({ authority: t.citation, order: r.citation || '', date: r.date || '', effect: r.effect || '', note: r.effectNote || '' }))),
   mustRead: mustReport, // the sources the question names, and whether each was opened
