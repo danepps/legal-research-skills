@@ -64,10 +64,13 @@ const flagOff = (v) => v === false || v === 'false'
 // lists are accepted exactly as before; a Claude Code with no workflow() hook is told to launch
 // again with them inline. Every refusal here comes before any agent starts.
 const DATA_KEYS = ['ledger', 'secondaryCites', 'supportUnits']
-const isAbsPath = (p) => typeof p === 'string' && /^\/+[^/]/.test(p.trim()) && !/["`$\\\n\r]/.test(p) // the scratchDir rule
+// The scratchDir rule. A Windows path is accepted with a drive letter and forward slashes
+// (C:/Users/me/x, 1.6.47): these paths go into prompts and shell commands, where a backslash is
+// unsafe, and Windows and Python both accept forward slashes.
+const isAbsPath = (p) => typeof p === 'string' && /^(?:[A-Za-z]:)?\/+[^/]/.test(p.trim()) && !/["`$\\\n\r]/.test(p)
 if (isObj(A) && A.dataPath != null) {
   const refuse = (problem) => { throw new Error(`cite-check workflow: unusable arguments (${problem}). No agent was started. Launch the workflow again with args as a JSON object built from the step-3 output.`) }
-  if (!isAbsPath(A.dataPath)) refuse('dataPath must be the absolute path workflow_data.py printed, with no double quote, backtick, dollar sign, backslash or line break')
+  if (!isAbsPath(A.dataPath)) refuse('dataPath must be the absolute path workflow_data.py printed, with no double quote, backtick, dollar sign, backslash or line break (on Windows, written with forward slashes, as in C:/Users/me/x.workflow.js)')
   if (!isObj(A.dataCounts)) refuse('dataCounts must be the object workflow_data.py printed beside dataPath')
   const both = DATA_KEYS.filter((k) => A[k] != null)
   if (both.length) refuse(`${both.join(', ')} given inline as well as in dataPath; give the lists in dataPath or inline, not both`)
@@ -115,8 +118,8 @@ else {
   if (A.unitNotes != null && !Array.isArray(A.unitNotes) && !isObj(A.unitNotes)) argProblems.push('unitNotes must be a list of [id, footnote] pairs or an object')
   else if (Array.isArray(A.unitNotes) && A.unitNotes.some((p) => !Array.isArray(p) || p.length !== 2)) argProblems.push('unitNotes must be a list of [id, footnote] pairs')
   for (const k of ['formChecks', 'zoteroHits', 'sourceHits', 'sourceLookupSummary', 'costModel']) if (A[k] != null && !isObj(A[k])) argProblems.push(`${k} must be an object`)
-  if (A.scratchDir != null && (typeof A.scratchDir !== 'string' || !/^\/+[^/]/.test(A.scratchDir.trim()) || /["`$\\\n\r]/.test(A.scratchDir))) argProblems.push('scratchDir must be the absolute path of a folder, with no double quote, backtick, dollar sign, backslash or line break')
-  if (A.dataPath != null && !isAbsPath(A.dataPath)) argProblems.push('dataPath must be the absolute path workflow_data.py printed')
+  if (A.scratchDir != null && !isAbsPath(A.scratchDir)) argProblems.push('scratchDir must be the absolute path of a folder, with no double quote, backtick, dollar sign, backslash or line break (on Windows, written with forward slashes, as in C:/Users/me/scratch)')
+  if (A.dataPath != null && !isAbsPath(A.dataPath)) argProblems.push('dataPath must be the absolute path workflow_data.py printed (on Windows, written with forward slashes, as in C:/Users/me/x.workflow.js)')
   if (A.dataCounts != null && (!isObj(A.dataCounts) || A.dataPath == null)) argProblems.push('dataCounts must be the object workflow_data.py printed, given with dataPath')
 }
 if (argProblems.length) throw new Error(`cite-check workflow: unusable arguments (${argProblems.join('; ')}). No agent was started. Launch the workflow again with args as a JSON object built from the step-3 output.`)

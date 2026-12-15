@@ -45,7 +45,7 @@ else {
   if (A.breadth != null && !BREADTHS.includes(String(A.breadth).trim().toLowerCase())) argProblems.push(`breadth must be one of ${BREADTHS.join(', ')} (got ${JSON.stringify(A.breadth)})`)
   for (const k of ['constraints', 'jurisdiction', 'asOfDate', 'runTag']) if (A[k] != null && typeof A[k] !== 'string') argProblems.push(`${k} must be a string`)
   if (A.zoteroServer != null && (typeof A.zoteroServer !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(A.zoteroServer))) argProblems.push('zoteroServer must be an MCP server name (letters, digits, dot, dash, underscore)')
-  if (A.scratchDir != null && (typeof A.scratchDir !== 'string' || !/^\/+[^/]/.test(A.scratchDir.trim()) || /["`$\\\n\r]/.test(A.scratchDir))) argProblems.push('scratchDir must be the absolute path of a folder, with no double quote, backtick, dollar sign, backslash or line break')
+  if (A.scratchDir != null && (typeof A.scratchDir !== 'string' || !/^(?:[A-Za-z]:)?\/+[^/]/.test(A.scratchDir.trim()) || /["`$\\\n\r]/.test(A.scratchDir))) argProblems.push('scratchDir must be the absolute path of a folder, with no double quote, backtick, dollar sign, backslash or line break (on Windows, written with forward slashes, as in C:/Users/me/scratch)')
   const unknown = Object.keys(A).filter((k) => !KNOWN_ARGS.includes(k))
   if (unknown.length) argProblems.push(`unknown argument${unknown.length === 1 ? '' : 's'} ${unknown.join(', ')} (known: ${KNOWN_ARGS.join(', ')})`)
 }

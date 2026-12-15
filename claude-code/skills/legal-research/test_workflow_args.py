@@ -128,6 +128,15 @@ check(passed(run(dict(GOOD, scratchDir="/runs/r 1/work/.tmp"))), "an absolute pa
 for bad, why in (("runs/r1", "a relative path"), ("/", "the root alone"), ("/a/$HOME/b", "a dollar sign"), ('/a/"b', "a double quote"),
                  ("/a/`b`", "a backtick"), ("/a\\b", "a backslash"), ("/a\nb", "a line break"), (7, "a number")):
     check(refused(run(dict(GOOD, scratchDir=bad)), "scratchDir must be the absolute path of a folder"), "refused: " + why)
+# Windows (1.6.47): a drive letter with forward slashes is accepted; a backslash, a drive-relative
+# path and a drive alone are not. A UNC-style //server/share was accepted before and still is.
+check(passed(run(dict(GOOD, scratchDir="C:/Users/me/scratch"))), "a Windows path with forward slashes is accepted")
+check(passed(run(dict(GOOD, scratchDir="//server/share"))), "//server/share is accepted, as before 1.6.47")
+for bad, why in (("C:\\Users\\me\\scratch", "a Windows path with backslashes"), ("C:scratch", "a drive-relative path"),
+                 ("C:/", "a drive alone"), ("C:/a/$HOME/b", "a Windows path with a dollar sign")):
+    r = run(dict(GOOD, scratchDir=bad))
+    check(refused(r, "scratchDir must be the absolute path of a folder") and "forward slashes, as in C:/Users/me/scratch" in r["message"],
+          "refused, saying how to write a Windows path: " + why)
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

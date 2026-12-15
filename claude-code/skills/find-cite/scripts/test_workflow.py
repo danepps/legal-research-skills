@@ -2294,6 +2294,16 @@ check(len(re.findall(r"(?<![\"\w.])/Users/a b", p)) == 0, "no unquoted copy of t
 for bad, why in (("runs/r1", "a relative path"), ("/", "the root alone"), ("/a/$HOME/b", "a dollar sign"), ('/a/"b', "a double quote"),
                  ("/a/`b`", "a backtick"), ("/a\\b", "a backslash"), ("/a\nb", "a line break"), (7, "a number")):
     check(refused(run({"args": args(scratchDir=bad)}), "scratchDir must be the absolute path of a folder"), "refused: " + why)
+# Windows (1.6.47): a drive letter with forward slashes is accepted and used as given; a backslash,
+# a drive-relative path and a drive alone are not. //server/share was accepted before and still is.
+p = scratch_run(scratchDir="C:/Users/me/scratch")["verifyPrompt"]
+check("--out C:/Users/me/scratch/fc-t1-c1-src.txt" in p and "/tmp/fc-" not in p,
+      "a Windows path with forward slashes is accepted and replaces /tmp in every path")
+check(scratch_run(scratchDir="//server/share")["ok"], "//server/share is accepted, as before 1.6.47")
+for bad, why in (("C:\\Users\\me\\scratch", "a Windows path with backslashes"), ("C:scratch", "a drive-relative path"),
+                 ("C:/", "a drive alone"), ("C:/a/$HOME/b", "a Windows path with a dollar sign")):
+    check(refused(run({"args": args(scratchDir=bad)}), "scratchDir must be the absolute path of a folder", "forward slashes, as in C:/Users/me/scratch"),
+          "refused, saying how to write a Windows path: " + why)
 
 # ---------------------------------------------------------------------------------------
 print("breadth: across prefers cases from another line over followers of the canonical one (1.6.34)")

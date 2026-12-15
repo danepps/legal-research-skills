@@ -20,6 +20,10 @@ On the fixture draft of test_workflow_support.py (support on), asserts that:
      from the argument block at the top of the workflow, which runs before any agent() call; the
      harness prints nothing when the workflow throws, so 'before any agent' is read from the
      message and from where the block sits, not counted.)
+  4. Windows (1.6.47): printed_path() turns a Windows path's backslashes into forward slashes
+     and leaves a POSIX path as it is; a drive-letter dataPath written with forward slashes
+     passes the workflow's path check (and then fails to load, as the file does not exist),
+     and one written with backslashes is refused at the check.
 
 Needs node (the workflow is JavaScript). Skips, with exit 0, when node is absent.
 """
@@ -210,6 +214,24 @@ with tempfile.TemporaryDirectory() as td:
         msg = error_line(err)
         check(code != 0 and msg.startswith("Error: cite-check workflow:") and "No agent was started" in msg and all(w in msg for w in words),
               "%s: refused, naming %s (%s)" % (name, " / ".join(repr(w) for w in words), msg.strip()[:260] or "exit %d, no refusal" % code))
+
+    print("4. Windows paths (1.6.47)")
+    sys.path.insert(0, HERE)
+    from workflow_data import printed_path  # noqa: E402
+    check(printed_path("C:\\Users\\me\\scratch\\data.workflow.js", "\\") == "C:/Users/me/scratch/data.workflow.js",
+          "printed_path writes a Windows path with forward slashes")
+    check(printed_path("/home/me/scratch/data.workflow.js", "/") == "/home/me/scratch/data.workflow.js"
+          and printed_path("/home/me/odd\\name.workflow.js", "/") == "/home/me/odd\\name.workflow.js",
+          "printed_path leaves a POSIX path exactly as it was, a backslash in a name included")
+    check(printed_path(os.path.abspath(mod)) == os.path.abspath(mod), "on this platform (separator %r) the printed path is unchanged" % os.sep)
+    code, _, err = harness(dict(base, dataPath="C:/Users/me/missing.workflow.js", dataCounts=fixture["dataCounts"]))
+    msg = error_line(err)
+    check(code != 0 and "could not load dataPath" in msg and "dataPath must be" not in msg,
+          "a drive-letter dataPath with forward slashes passes the path check (%s)" % msg.strip()[:200])
+    code, _, err = harness(dict(base, dataPath="C:\\Users\\me\\missing.workflow.js", dataCounts=fixture["dataCounts"]))
+    msg = error_line(err)
+    check(code != 0 and "dataPath must be the absolute path workflow_data.py printed" in msg and "C:/Users/me/x.workflow.js" in msg and "No agent was started" in msg,
+          "a drive-letter dataPath with backslashes is refused at the check, with the form to use (%s)" % msg.strip()[:200])
 
 print("\n%s" % ("all tests passed" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

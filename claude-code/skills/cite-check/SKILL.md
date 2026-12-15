@@ -348,9 +348,10 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/workflow_data.py "<scrat
 
 It prints one line, `{"dataPath": "<absolute path>", "dataCounts": {"ledger": N, "secondaryCites": M,
 "supportUnits": K}}` (`supportUnits` only with `--support`): pass both, exactly as printed, as
-`dataPath` and `dataCounts` (step 4). The ledger, the secondary sources and the support units go
-to the workflow in that file; never retype them into the call. It refuses an existing file
-rather than overwrite it; on a second run in the same scratch folder, give a new name.
+`dataPath` and `dataCounts` (step 4). On Windows it prints the path with forward slashes
+(`C:/Users/me/...`); keep them, as a backslash is refused. The ledger, the secondary sources and
+the support units go to the workflow in that file; never retype them into the call. It refuses an
+existing file rather than overwrite it; on a second run in the same scratch folder, give a new name.
 
 **Local copies pre-lookup (before Zotero; also runs with `zotero:false`).**
 Use the resolved step-1b source plan, including an explicit web-only choice. It
@@ -565,7 +566,8 @@ Workflow({
 
 `scratchDir` (optional, not shown above) is the folder where the workflow's agents keep their
 temporary files; left out, it is `/tmp`. Leave it out unless the program that launched this
-session gives you a folder to pass, as one that confines a run to its own folder does.
+session gives you a folder to pass, as one that confines a run to its own folder does. On
+Windows, write it with forward slashes (`C:/Users/me/scratch`): a backslash is refused.
 
 Pass `args` as a JSON object, exactly as shown, never as a JSON-encoded string, and copy the
 step-3 values into it without rewording or trimming them. The workflow checks its arguments
