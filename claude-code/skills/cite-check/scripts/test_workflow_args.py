@@ -12,7 +12,9 @@ and asserts that:
     and a list or object argument of the wrong shape each stop the script with a message that
     begins "cite-check workflow:", names every problem, and says no agent was started;
   * an object, and a string that does parse, both run;
-  * a switch passed as the string 'false' stays off (deep, support) or turns off (history).
+  * a switch passed as the string 'false' stays off (deep, support) or turns off (history);
+  * scratchDir and dataPath accept a Windows path written with forward slashes (C:/...) and
+    refuse one with backslashes, a drive-relative path and a drive alone (1.6.47).
 Skipped without node.
 """
 from __future__ import annotations
@@ -170,6 +172,25 @@ check(run(dict(GOOD, scratchDir="/runs/r 1/work/.tmp"))["ok"], "an absolute path
 for bad, why in (("runs/r1", "a relative path"), ("/", "the root alone"), ("/a/$HOME/b", "a dollar sign"), ('/a/"b', "a double quote"),
                  ("/a/`b`", "a backtick"), ("/a\\b", "a backslash"), ("/a\nb", "a line break"), (7, "a number")):
     check(refused(run(dict(GOOD, scratchDir=bad)), "scratchDir must be the absolute path of a folder"), "refused: " + why)
+# Windows (1.6.47): a drive letter with forward slashes is accepted; a backslash, a drive-relative
+# path and a drive alone are not. A UNC-style //server/share was accepted before and still is.
+check(run(dict(GOOD, scratchDir="C:/Users/me/scratch"))["ok"], "a Windows path with forward slashes is accepted")
+check(run(dict(GOOD, scratchDir="//server/share"))["ok"], "//server/share is accepted, as before 1.6.47")
+for bad, why in (("C:\\Users\\me\\scratch", "a Windows path with backslashes"), ("C:scratch", "a drive-relative path"),
+                 ("C:/", "a drive alone"), ("C:/a/$HOME/b", "a Windows path with a dollar sign")):
+    r = run(dict(GOOD, scratchDir=bad))
+    check(refused(r, "scratchDir must be the absolute path of a folder") and "forward slashes, as in C:/Users/me/scratch" in r["message"],
+          "refused, saying how to write a Windows path: " + why)
+
+print("dataPath (the path workflow_data.py printed); this harness has no workflow() hook")
+r = run(dict(without("ledger", "secondaryCites"), dataPath="C:/Users/me/x.workflow.js", dataCounts={"ledger": 0}))
+check(refused(r, "no workflow() hook") and "dataPath must be" not in r["message"],
+      "a Windows path with forward slashes passes the path check (%s)" % r.get("message", "")[:120])
+for bad, why in (("C:\\Users\\me\\x.workflow.js", "backslashes"), ("C:x.workflow.js", "a drive-relative path"), ("C:/", "a drive alone"),
+                 ("C:/a/$HOME/x.workflow.js", "a dollar sign"), ("x.workflow.js", "a relative path")):
+    r = run(dict(without("ledger", "secondaryCites"), dataPath=bad, dataCounts={"ledger": 0}))
+    check(refused(r, "dataPath must be the absolute path workflow_data.py printed") and "C:/Users/me/x.workflow.js" in r["message"],
+          "refused, saying how to write a Windows path: " + why)
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

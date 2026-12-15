@@ -2,6 +2,49 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.47 (2026-12-15)
+
+What a user will notice, in brief:
+- On Windows, cite-check no longer refuses the data file its own script wrote. The workflows
+  accept a Windows path written with forward slashes (`C:/Users/me/scratch`) wherever they take
+  an absolute path, and `workflow_data.py` prints its path that way on Windows.
+- Nothing changes on macOS or Linux.
+
+This was not run on Windows. It was written from reading the code, and tested on Linux with
+Windows-style path strings. It removes one certain blocker: on Windows, `workflow_data.py`
+printed `dataPath` as `C:\Users\...`, and cite-check accepted only a path that began with `/` and held
+no backslash, so it refused its own data file and could not start. That does not
+make the plugin work on Windows: other Windows problems remain (among them the `/tmp` default
+for temporary files, which is unchanged here), and none of them is addressed here.
+
+The rule, one for all three workflows: an absolute path begins with one or more `/` and then a
+character that is not `/` (as before), or with a drive letter, a colon and one or more `/` and
+then a character that is not `/` (`C:/Users/me/x`). The characters it refuses are unchanged,
+the backslash included: these paths are put into prompts and shell commands, where a backslash
+is unsafe, and Windows and Python both accept forward slashes. A drive-relative path (`C:x`) and
+a drive alone (`C:/`) are refused. A UNC-style `//server/share` was accepted before and still is.
+
+legal-research (Claude Code):
+- `cite-check.workflow.js`: `dataPath` and `scratchDir` follow the rule (one test, `isAbsPath`,
+  now serves both), and the refusals say that a Windows path is written with forward slashes,
+  with an example.
+- `find-cite.workflow.js` and `legal-research.workflow.js`: `scratchDir` follows the rule, with the
+  same addition to the refusal.
+- `scripts/workflow_data.py`: prints `dataPath` with forward slashes when the platform's separator
+  is a backslash, and exactly as before everywhere else (a new function, `printed_path`). The file
+  is still written at the native path.
+- `legal-research.workflow.js`, `sourceTexts`: a reader's saved text file is kept for the
+  quotation check when its path begins with `/` or with a drive letter, a colon and either `/` or
+  `\`. The only reader of these paths is `check_memo_quotes.py`, which opens them as file names
+  and never puts them in a shell command, so either separator is accepted there.
+- `SKILL.md` for cite-check, find-cite and legal-research: one sentence each telling the session
+  to write a Windows `scratchDir` (and to keep the printed `dataPath`) with forward slashes.
+- Tests: new cases in cite-check's `test_workflow_args.py` and `test_workflow_data.py`,
+  find-cite's `test_workflow.py`, and legal-research's `test_workflow_args.py` and
+  `test_workflow_pipeline.py` (harness scenario `windows-text`).
+
+Not changed: Codex, whose skills have none of these workflow scripts or arguments.
+
 ## 1.6.46 (2026-12-13)
 
 What a user will notice, in brief:

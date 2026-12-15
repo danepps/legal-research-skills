@@ -69,6 +69,8 @@
 //   footnotes      the draft's notes are labelled 7 and 2a, out of order, with a cross-reference
 // Reliability (2026-11-30, second round):
 //   passages       every reader returns two passages with speakers, and keeps a text file
+//   windows-text   (with passages) the text files are Windows paths, in turn C:/..., C:\..., a relative
+//                  name and a drive-relative C:name (1.6.47)
 //   later-history  the cite-checker reports a later order vacating Alpha's judgment, unread
 //   history-dup    (with later-history) the checker reports the same order, in other words, for Gamma too
 //   history-vague (with later-history) the checker reports that order twice more, without a docket number and with only a year
@@ -112,6 +114,9 @@
 import fs from 'node:fs'
 const [,, wfPath, scenario = 'baseline', spent0 = '0', extra = '{}'] = process.argv
 const has = (name) => scenario.split('+').includes(name)
+// windows-text: the prefixes the readers' text files take in turn (1.6.47).
+const WINDOWS_TEXT = ['C:/Users/me/lr-x-', 'C:\\Users\\me\\lr-x-', 'lr-x-', 'C:lr-x-']
+let windowsTextN = 0
 const src = fs.readFileSync(wfPath, 'utf8').replace(/^export const meta/m, 'const meta')
 const fn = new Function('args', 'budget', 'agent', 'parallel', 'phase', 'log', 'pipeline', `return (async () => { ${src} })()`)
 const deep = ['refuted', 'treatment', 'correction', 'correction-majority', 'calibrate'].some(has)
@@ -292,7 +297,7 @@ async function agent(prompt, opts) {
     if (has('must-partial') && /Named Opinion A/.test(cit)) return { kind: 'other', citation: cit, proposition: 'p', quote: 'q', pincite: '4', opened: true, isNamedSource: true, readBasis: 'partial', readBasisNote: 'pp. 1, 4 and 5 of 9; the PDF is a scan' }
     if (has('analysis-read')) return { kind: 'case', citation: cit, proposition: 'p', quote: 'q', pincite: '1', opened: true, readBasis: 'analysis-tool', readBasisNote: 'Midpage analyzeCaseDocument' }
     if (has('must-other') && /Named Opinion A/.test(cit)) return { kind: 'other', citation: 'A Later Summary of Opinion A (1975)', proposition: 'p', quote: 'q', pincite: '4', opened: true, isNamedSource: false, fetchNote: 'summary only' }
-    if (has('passages')) return { kind: 'case', citation: readCit, proposition: 'p', quote: 'q', pincite: '1', opened: true, textFile: '/tmp/lr-x-' + cit.slice(5, 9) + '.txt', url: 'https://example.org/x',
+    if (has('passages')) return { kind: 'case', citation: readCit, proposition: 'p', quote: 'q', pincite: '1', opened: true, textFile: (has('windows-text') ? WINDOWS_TEXT[windowsTextN++ % 4] : '/tmp/lr-x-') + cit.slice(5, 9) + '.txt', url: 'https://example.org/x',
       passages: [{ quote: 'the rule applies', pincite: '12', speaker: 'opinion of the court (Griffith, J.)', point: 'the rule' }, { quote: 'I would not reach it', pincite: '31', speaker: 'dissent (Rogers, J.)' }] }
     return { kind: 'case', citation: readCit, proposition: 'p', quote: 'q', pincite: '1', opened: true,
       keyCited: [`Harvested by ${cit.slice(5, 9)} A, 1 U.S. 1`, `Harvested by ${cit.slice(5, 9)} B, 2 U.S. 2`], ...(LINKS_MODE ? readUrl(cit) : {}) }

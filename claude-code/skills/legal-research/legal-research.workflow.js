@@ -38,7 +38,7 @@ else {
   for (const k of ['jurisdiction', 'asOfDate', 'notes', 'projectDir', 'skillsDir', 'finalizeModel', 'mainModel']) if (A[k] != null && typeof A[k] !== 'string') argProblems.push(`${k} must be a string`)
   if (A.readCited != null && ![false, true, 'false', 'true', 'off', 'loadBearing', 'all'].includes(A.readCited)) argProblems.push('readCited must be "loadBearing", "all" or false')
 }
-if (A && typeof A === 'object' && !Array.isArray(A) && A.scratchDir != null && (typeof A.scratchDir !== 'string' || !/^\/+[^/]/.test(A.scratchDir.trim()) || /["`$\\\n\r]/.test(A.scratchDir))) argProblems.push('scratchDir must be the absolute path of a folder, with no double quote, backtick, dollar sign, backslash or line break')
+if (A && typeof A === 'object' && !Array.isArray(A) && A.scratchDir != null && (typeof A.scratchDir !== 'string' || !/^(?:[A-Za-z]:)?\/+[^/]/.test(A.scratchDir.trim()) || /["`$\\\n\r]/.test(A.scratchDir))) argProblems.push('scratchDir must be the absolute path of a folder, with no double quote, backtick, dollar sign, backslash or line break (on Windows, written with forward slashes, as in C:/Users/me/scratch)')
 if (argProblems.length) throw new Error(`legal-research workflow: unusable arguments (${argProblems.join('; ')}). No agent was started. Launch the workflow again with args as a JSON object, as in SKILL.md step 4.`)
 const QUESTION = A.question
 const MODE = (A.mode || 'both').toLowerCase()
@@ -5162,8 +5162,10 @@ return {
   readCited: READ_CITED,
   // The text files the readers kept, for check_memo_quotes.py --run-output: one entry per source
   // an agent opened and saved, so the memo's quotations can be checked against what was read.
+  // An absolute path: /..., or a Windows drive-letter path with either separator (C:/... or
+  // C:\..., 1.6.47); check_memo_quotes.py only opens it as a file name, never in a shell command.
   sourceTexts: [...readFindings, ...gapFindings, ...citedReads.values(), ...historyReads.map((h) => h.read)]
-    .filter((f) => f && f.opened && typeof f.textFile === 'string' && f.textFile.trim().startsWith('/'))
+    .filter((f) => f && f.opened && typeof f.textFile === 'string' && /^(?:\/|[A-Za-z]:[\\/])/.test(f.textFile.trim()))
     .map((f) => ({ citation: f.citation || '', url: f.url || '', file: f.textFile.trim() })),
   laterHistory: tagged.filter((t) => historyByGi.has(t.gi)).flatMap((t) => historyByGi.get(t.gi).map(({ read: r }) => ({ authority: t.citation, order: r.citation || '', date: r.date || '', effect: r.effect || '', note: r.effectNote || '' }))),
   mustRead: mustReport, // the sources the question names, and whether each was opened

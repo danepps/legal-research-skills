@@ -20,7 +20,9 @@ line `export const meta = {...}`, then `return ` and the JSON object, then a new
 with ASCII escapes so no character in a cite (U+2028 included) can end a line or the string.
 
 Prints one JSON line: {"dataPath": "<absolute OUT>", "dataCounts": {"ledger": N,
-"secondaryCites": M[, "supportUnits": K]}}. Stdlib only.
+"secondaryCites": M[, "supportUnits": K]}}. On Windows the printed dataPath is written with
+forward slashes (C:/Users/me/x.workflow.js; 1.6.47), the only form the workflow accepts: its path
+rule refuses a backslash. The file itself is written at the native absolute path. Stdlib only.
 """
 import json
 import os
@@ -48,6 +50,12 @@ def read_lists(path, keys):
             raise ValueError("%s has no list %r" % (path, k))
         out.append(v)
     return out
+
+
+def printed_path(path, sep=os.sep):
+    """The path as printed for dataPath: with forward slashes where the platform's separator is a
+    backslash (Windows), else unchanged. Pure, so it can be tested on any platform."""
+    return path.replace("\\", "/") if sep == "\\" else path
 
 
 def main(argv):
@@ -87,7 +95,7 @@ def main(argv):
         return fail("%s already exists; it was not changed. Give a new file name." % out_abs)
     except OSError as e:
         return fail(str(e))
-    print(json.dumps({"dataPath": out_abs, "dataCounts": {k: len(v) for k, v in data.items()}}, ensure_ascii=False))
+    print(json.dumps({"dataPath": printed_path(out_abs), "dataCounts": {k: len(v) for k, v in data.items()}}, ensure_ascii=False))
     return 0
 
 

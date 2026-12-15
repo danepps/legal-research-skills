@@ -596,6 +596,12 @@ check(r["draftPassageLines"] == [] and r["sourceTexts"] == [], "a reader that re
 r = run("passages")
 check(len(r["draftPassageLines"]) == 24 and '  Passage [dissent (Rogers, J.)] @ 31: "I would not reach it"' in r["draftPassageLines"], "each passage reaches the draft with its speaker and its own pinpoint (%d)" % len(r["draftPassageLines"]))
 check(len(r["sourceTexts"]) == 12 and r["sourceTexts"][0]["file"].startswith("/tmp/lr-x-") and r["sourceTexts"][0]["citation"].startswith("Case v1-0"), "the result lists the text file each reader kept (%d)" % len(r["sourceTexts"]))
+# Windows (1.6.47): a drive-letter path is kept with either separator (check_memo_quotes.py only
+# opens it as a file name); a relative name and a drive-relative C:name are still dropped.
+r = run("passages+windows-text")
+files = [s["file"] for s in r["sourceTexts"]]
+check(len(files) == 6 and sum(f.startswith("C:/Users/me/lr-x-") for f in files) == 3 and sum(f.startswith("C:\\Users\\me\\lr-x-") for f in files) == 3,
+      "a Windows text file is kept, written C:/... or C:\\... (%s)" % files)
 
 print("later history a checker reports and did not read")
 r = run("baseline")
