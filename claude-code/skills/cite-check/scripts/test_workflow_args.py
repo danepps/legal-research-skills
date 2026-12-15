@@ -156,7 +156,8 @@ check(refused(r, "caseCites") and "ledger" in r["message"] and "unitCount" in r[
       "every problem is named at once")
 
 print("footnotes (a partial pass, 1.6.38)")
-check(run(dict(GOOD, footnotes=[2, "3"], unitIds=[]))["ok"], "footnote numbers with an empty unitIds list run")
+# (1.6.48) The draft must have the notes: GOOD's footnoteCount is 0, so this check gives it six.
+check(run(dict(GOOD, footnoteCount=6, footnotes=[2, "3"], unitIds=[]))["ok"], "footnote numbers with an empty unitIds list run")
 check(refused(run(dict(GOOD, footnotes="2-5", unitIds=[])), "footnotes must be null or a non-empty list"), "footnotes as a range string")
 check(refused(run(dict(GOOD, footnotes=[], unitIds=[])), "footnotes must be null or a non-empty list"), "an empty footnotes list")
 check(refused(run(dict(GOOD, footnotes=[0], unitIds=[])), "footnotes must be null or a non-empty list"), "footnote 0")
@@ -166,6 +167,21 @@ for ids in ([1], []):
     check(refused(r, "unitIds was given without footnotes") and "prepare_units.py --footnotes printed" in r["message"]
           and "footnotes list as footnotes" in r["message"], "unitIds %s without footnotes is refused, naming the footnotes list to pass" % ids)
 check(run(dict(GOOD, unitIds=None, footnotes=None))["ok"], "unitIds and footnotes both null is the whole draft")
+
+print("footnotes the draft does not have (1.6.48, ticket SK1)")
+r = run(dict(GOOD, footnoteCount=13, footnotes=[99], unitIds=[]))
+check(refused(r, "footnotes names footnote 99, which the draft does not have (it has 13 footnotes)") and "never list them as checked" in r["message"]
+      and "missing" in r["message"], "note 99 of a 13-note draft is refused before any agent starts, naming it")
+r = run(dict(GOOD, footnoteCount="13", footnotes=[2, 99, 14], unitIds=[]))
+check(refused(r, "footnotes names footnotes 14, 99, which the draft does not have"), "a mixed list is refused, naming only the notes the draft lacks")
+check(run(dict(GOOD, footnoteCount=13, footnotes=[13], unitIds=[]))["ok"], "the last note is accepted")
+check(run(dict(GOOD, footnoteCount=2, lastFootnote=3, footnotes=[1, 3], unitIds=[]))["ok"],
+      "notes 1 and 3 of a Markdown draft whose note 2 was never defined (count 2, last 3) are accepted")
+check(refused(run(dict(GOOD, footnoteCount=2, lastFootnote=3, footnotes=[3, 4], unitIds=[])), "footnotes names footnote 4, which"), "a note above lastFootnote is refused")
+check(run(dict(GOOD, footnoteCount=13, lastFootnote=0, footnotes=[13], unitIds=[]))["ok"], "lastFootnote never lowers the limit below footnoteCount")
+check(refused(run(dict(GOOD, footnoteCount=13, lastFootnote="x", footnotes=[2], unitIds=[])), "lastFootnote must be the whole number"), "a lastFootnote that is not a number")
+r = run(dict(GOOD, footnoteCount=0, footnotes=[1], unitIds=[]))
+check(refused(r, "footnotes names footnote 1, which the draft does not have (it has 0 footnotes)"), "a draft with no numbered notes has none to select")
 
 print("scratchDir (the folder for the agents' temporary files)")
 check(run(dict(GOOD, scratchDir="/runs/r 1/work/.tmp"))["ok"], "an absolute path, spaces included, is accepted")

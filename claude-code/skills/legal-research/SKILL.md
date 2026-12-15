@@ -35,6 +35,13 @@ Extract from the user's prompt:
   sources, which are read whatever the search ranks and outside the read cap. If the user points
   to a set without listing it and the members are easy to establish, list them in `notes`
   yourself; do not leave the set for the search to rediscover.
+- **priorMemo** — a follow-up. When the user asks to follow up on, build on, extend or update an
+  earlier research memo ('follow up on this memo', 'build on my memo on removal', 'pick up where
+  the venue memo left off'), pass the absolute path of that ONE memo, a Markdown file. If the user
+  names it by title or topic, find the file in the working directory (an `AI Memos` folder, say);
+  if more than one matches, ask which. Write the new question itself in `question`; do not paste
+  the earlier memo into `notes`. Leave it out when the user mentions an earlier memo only as
+  background, and give the run no more than one.
 - **deep** and **readCited** — how far the run goes. Settled by the request's wording when it
   speaks to them, otherwise by the dialog in step 2b.
 
@@ -151,6 +158,7 @@ Workflow({
     readCited: "loadBearing" | "all",  // ONLY when the request or the step 2b dialog chose it; otherwise OMIT the line
     mainModel: "opus",  // ONLY when the user asks for the whole run on a named model (Scope, Draft, calibration and Finalize otherwise inherit this session's model); otherwise OMIT the line
     finalizeModel: "opus",  // ONLY when this session's model ranks above Opus (Fable, Mythos); otherwise OMIT the line
+    priorMemo: "<absolute path of the earlier memo, a .md file>",  // ONLY for a follow-up (step 1); otherwise OMIT the line
     projectDir: "<the current working directory — enables the local-corpus survey vector;
                   omit only if the cwd is clearly unrelated to the question>"
   }
@@ -165,7 +173,9 @@ Windows, write it with forward slashes (`C:/Users/me/scratch`): a backslash is r
 Pass `args` as a JSON object, exactly as shown, never as a JSON-encoded string. The workflow
 checks its arguments before it starts any agent: if they arrive as a string that does not parse,
 or `question` is missing, or `mode` or `outputStyle` is not one of the values above, it fails at
-once with a message naming the problem and nothing has been spent. When that happens, fix the
+once with a message naming the problem and nothing has been spent. A `priorMemo` that is not an
+absolute `.md` path is refused the same way; one that names a file that is missing or cannot be
+read stops the run after its one check agent, before Scope, with the reason. When that happens, fix the
 call and launch the workflow once more; do not stop the task and do not research without the
 workflow.
 
@@ -327,8 +337,28 @@ reader came back with a different reporter cite than the memo's. With no user bu
 cap grows by 12k per planned read; under a user budget the pass is trimmed to what fits and the
 cut is reported. Whether or not the pass runs, Finalize opens the Limits section with how many of
 the cited authorities were read in full, and the result carries the same numbers
-(`counts.citedReadInFull` of `counts.citedTotal`). The
-workflow runs in the background and notifies you on completion.
+(`counts.citedReadInFull` of `counts.citedTotal`).
+**Following up an earlier memo (`priorMemo`, 1.6.48).** With `priorMemo` set, the run's first
+agent runs `prior_memo.py` on the file (it must be a Markdown file that exists, is UTF-8 text and
+is at most 8 MiB; the script prints its SHA-256), reads it in full and lists the authorities it
+relies on. A file that cannot be read stops the run before Scope with an argument error naming the
+reason; nothing else has been spent, and nothing is skipped silently. Then Scope and Draft are each
+told to read the earlier memo in full, first, under one rule: it is earlier work on a related
+question, not authority; build on it and do not redo what it already settles; verify anything
+relied on from it (each authority, quotation and proposition) as any other source, and cite the
+sources themselves, never the earlier memo; the new memo stands on its own and says, in a short
+paragraph near the start, what it takes from the earlier one. Scope spends its search vectors on
+what the earlier memo leaves open. The search scouts get only the list of its authorities, so they
+do not spend searches finding them again, and those authorities join the candidate list tagged
+'in the earlier memo', so triage can schedule full reads of the ones the question rests on; any of
+them the memo cites is cite-checked like every other citation. The readers and cite-checkers are
+not told about the earlier memo. The earlier memo itself is never a candidate, a must-read source,
+a cited authority, a kept text for the quotation check or a held link address, and the run never
+writes to it. The result's `priorMemo` block gives its path, SHA-256 and size, how many of its
+authorities joined the candidates, were selected for reading and opened, and how many Draft
+entries naming the memo itself were dropped. With no `priorMemo` the run is exactly as before.
+
+The workflow runs in the background and notifies you on completion.
 
 ### 5. Deliver
 The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
@@ -649,6 +679,18 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   courts" count, give the queries behind it (or offer them) even when none is flagged, and say if
   no vector was an other-side lane. Otherwise one line is enough: the queries are in the result
   and can be listed on request.
+- **Say what the follow-up built on** (`priorMemo` in the result, present only when the run was
+  given an earlier memo): in the delivery message, name the earlier memo and say that the new memo
+  builds on it, how many of its authorities were read again in full this run
+  (`priorMemo.authoritiesReadOpened` of `priorMemo.authoritiesListed`), and that the rest it cites
+  were checked like any other citation. In `Production details`, one line: the earlier memo's path
+  and the first 12 characters of `priorMemo.sha256`, read as earlier work and not changed. Check
+  that the memo's paragraph saying what it takes from the earlier memo is there; add it by Edit if
+  it is missing. Never edit, move or save over the earlier memo, never cite it as an authority, and
+  never pass it to the quotation check as a source (`--sources` reads only PDF and text files, so a
+  Markdown memo in that folder is not read). If `priorMemo.citedEntriesDropped` is not zero, the
+  Draft listed the earlier memo as an authority and the entry was dropped: look for a citation of
+  the earlier memo in the saved memo and change it to the sources themselves.
 - **Say what happened to the sources the question named** (`mustRead` in the result), first in
   the delivery message when any was not opened: name each one that was not read and why. Do not
   deliver a memo about a document the run could not read without either reading it yourself (one

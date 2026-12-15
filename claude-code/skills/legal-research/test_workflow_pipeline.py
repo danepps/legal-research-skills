@@ -46,6 +46,12 @@ And the memo link check (1.6.44, with Codex's two reviews): each finding has its
 every links-spec run renders the finished memo with Pandoc's GFM reader (skipped where pandoc is
 not installed) and fails if a rendered link is not on links.kept. recount_links.mjs is run on
 saved memos.
+
+And an earlier memo to follow up (args.priorMemo, 1.6.48): it is checked first and a file that
+cannot be read stops the run; Scope and Draft get its path and the rule; the scouts get only its
+authorities, which join the candidates tagged; the memo itself is in no ledger (candidates,
+must-read, cited authorities, kept texts, links); the result records its path and hash; and a run
+without it carries no trace of it.
 Skipped without node.
 """
 from __future__ import annotations
@@ -2267,6 +2273,96 @@ check(r["searchQueries"][0]["vector"] == "v1" and not r["searchQueries"][0]["rep
       "a vector whose scout died is listed with its planned queries and nothing run")
 r = run("gapfill")
 check(r["gapHasQueryRule"], "the gap-fill agent gets the query-wording rule")
+
+# An earlier memo (args.priorMemo, 1.6.48, ticket SK1): one argument names it; a first agent checks
+# and reads it; Scope and Draft are told to read it in full under one rule; the scouts get the list
+# of its authorities; those authorities join the candidates; the memo itself never becomes a source.
+print("an earlier memo (priorMemo)")
+PRIOR = "/Users/someone/AI Memos/Earlier Memo on Remedies.md"
+
+
+def flat(s):
+    return " ".join(str(s).split())
+
+
+PRIOR_RULE_BITS = [
+    "EARLIER MEMO: this research follows up an earlier memo, at " + PRIOR,
+    "It is earlier work on a related question, not authority.",
+    "Read it first, in full, with the Read tool",
+    "Build on it and do not redo what it already settles",
+    "verify anything you rely on from it (each authority, quotation and proposition) as you would any other source",
+    "cite the sources themselves, never the earlier memo",
+    "The new memo must stand on its own: a reader who has not seen the earlier memo must be able to follow it",
+    "the new memo says what it takes from the earlier one",
+    "never write, edit, move, copy or rename it",
+]
+r = run("prior-memo")
+pm = r["priorMemo"] or {}
+check(r["exitState"] == "complete" and pm.get("path") == PRIOR and pm.get("sha256") == "3f" * 32 and pm.get("bytes") == 2048
+      and pm.get("title") == "Earlier Memo on Remedies",
+      "the result records the earlier memo: its path, its SHA-256 (lower case) and its size (%s)" % pm)
+check(r["labels"][:2] == ["prior-memo", "Scope"] and r["optsByLabel"]["prior-memo"]["model"] == "sonnet",
+      "a Sonnet agent checks the earlier memo first, before Scope (%s)" % r["labels"][:2])
+check(('prior_memo.py" "%s"' % PRIOR) in r["priorCheckPrompt"] and "read the whole file" in flat(r["priorCheckPrompt"])
+      and "never write, edit, move, copy or rename it" in r["priorCheckPrompt"],
+      "the check agent runs prior_memo.py on the quoted path, reads the whole file and is told not to change it")
+missing_scope = [b for b in PRIOR_RULE_BITS if b not in flat(r["scopePrompt"])]
+check(not missing_scope and "Never list the earlier memo in mustRead or keyAuthorities" in flat(r["scopePrompt"]),
+      "Scope is given the path and the whole rule, and told not to list the earlier memo (%s)" % missing_scope)
+missing_draft = [b for b in PRIOR_RULE_BITS if b not in flat(r["draftPromptFull"])]
+check(not missing_draft and 'Name the earlier memo there by its title ("Earlier Memo on Remedies") in plain text, with no link, no footnote and no citation' in flat(r["draftPromptFull"])
+      and "Never list the earlier memo in citedAuthorities or missingAuthorities" in flat(r["draftPromptFull"]),
+      "Draft is given the path and the whole rule, and told how the memo says what it takes from it (%s)" % missing_draft)
+check(pm.get("authoritiesListed") == 2 and pm.get("authoritiesInCandidates") == 2 and pm.get("candidatesDropped") == 1,
+      "two authorities are carried (the memo's own title and a repeat are left out); the earlier memo the local sweep reported is dropped (%s)" % pm)
+scouts = [s for s in r["surveyPrompts"] if s["label"].startswith("survey:v")]
+check(len(scouts) == 4 and all("ALREADY KNOWN" in s["prompt"] and "Prior Only v. Case, 600 U.S. 1 (2020)" in s["prompt"] and "Case v2-3, 102 U.S. 23 (1990)" in s["prompt"]
+                               and PRIOR not in s["prompt"] for s in scouts),
+      "each web scout gets the short form (the earlier memo's authorities), not the memo")
+local = [s for s in r["surveyPrompts"] if s["label"] == "survey:local-corpus"]
+check(local and ("EARLIER MEMO (another agent reads it; do not report it, and do not change it): " + PRIOR) in local[0]["prompt"],
+      "the local sweep is told to leave the earlier memo alone")
+tri = r["triagePromptFull"]
+check(len(re.findall(r"^\[\d+\] \[IN THE EARLIER MEMO\] ", tri, re.M)) == 2 and PRIOR not in tri
+      and "Local memo: Earlier Memo on Remedies" not in tri and "Local memo: Notes on remedies" in tri
+      and "give a full read to the ones this question will rest on" in flat(tri),
+      "triage sees the earlier memo's two authorities tagged, the other local file, and not the earlier memo")
+lead_tags = re.findall(r"^\[\d+\] (.*?) \(from search extract — UNREAD\) \[IN THE EARLIER MEMO: an authority the earlier memo relied on\]", r["draftFindings"], re.M)
+check(sorted(lead_tags) == ["Case v2-3, 102 U.S. 23 (1990)", "Prior Only v. Case, 600 U.S. 1 (2020)"],
+      "the Draft sees both, unread and tagged, at the head of the leads (%s)" % lead_tags)
+silent = [l for l in r["priorText"] if l.split(":")[0] in ("read", "verify", "refute", "cited-read", "history-read", "gapfill", "named-retry") or re.match(r"survey:v\d", l)]
+check(not silent and set(r["priorText"]) == {"prior-memo", "Scope", "survey:local-corpus", "triage", "Draft", "Finalize"},
+      "only the check, Scope, the local sweep, triage, Draft and Finalize hear of the earlier memo; no reader or checker does (%s)" % r["priorText"])
+check("never cite or link the earlier memo, and never list it in the Table of Authorities" in flat(r["finalPromptHead"]),
+      "Finalize is told to keep it out of the citations and the Table of Authorities")
+check(PRIOR not in json.dumps(r["links"]) and PRIOR not in json.dumps(r["sourceTexts"]) and PRIOR not in r["memo"]
+      and "Earlier Memo on Remedies" not in json.dumps(r["links"]) and r["counts"]["cited"] == 2,
+      "the earlier memo is in no ledger: not in the links or the held addresses, not among the kept texts, not cited")
+r = run("prior-memo+prior-memo-cited+prior-memo-must")
+pm = r["priorMemo"] or {}
+vtext = "\n".join(r["verifyPrompts"])
+check(pm.get("citedEntriesDropped") == 2 and r["counts"]["cited"] == 3 and "Earlier Memo on Remedies" not in vtext and PRIOR not in vtext
+      and "Prior Only v. Case, 600 U.S. 1 (2020)" in vtext,
+      "the Draft's entries for the earlier memo (by title and by path) are dropped; the authority it took from the earlier memo is cite-checked (%s)" % pm)
+check(r["mustRead"] == [] and not any(l.startswith("gapfill") for l in r["labels"]) and r["exitState"] == "complete",
+      "Scope's must-read entry for the earlier memo and the Draft's missing-authority entry for it are dropped, and leave no gap (%s)" % r["exitState"])
+r = run("prior-memo+prior-memo-read+passages+prior-memo-textfile")
+pm = r["priorMemo"] or {}
+read_tags = re.findall(r"^\[\d+\] (.*?) \(read in full\) \[IN THE EARLIER MEMO: an authority the earlier memo relied on\]", r["draftFindings"], re.M)
+check(pm.get("authoritiesSelectedForReading") == 2 and pm.get("authoritiesReadOpened") == 2 and "Prior Only v. Case, 600 U.S. 1 (2020)" in r["readCitations"]
+      and len(read_tags) == 2,
+      "when triage picks them, both are read in full and reach the Draft tagged (%s; %s)" % (pm, read_tags))
+check(r["sourceTexts"] and all(s["file"] != PRIOR for s in r["sourceTexts"]) and PRIOR not in json.dumps(r["sourceTexts"]),
+      "a reader that says its kept text is the earlier memo does not put it among the kept texts the quotation check reads (%d kept)" % len(r["sourceTexts"]))
+for scen, why, crashed in (("prior-memo-missing", "no file at this path", 1), ("prior-memo-dead", "the agent that checks it failed twice", 2), ("prior-memo-nohash", "its SHA-256 was not reported", 1)):
+    r = run(scen)
+    msg = r.get("threw", "")
+    check(msg.startswith("Error: legal-research workflow: unusable arguments (priorMemo: the earlier memo " + PRIOR + " could not be used: " + why)
+          and "no research agent was started" in msg and r.get("agentsBeforeCrash") == crashed,
+          "%s stops the run as an argument problem after %d check agent call(s), before Scope (%s)" % (scen, crashed, msg[:120]))
+r = run("baseline")
+check(not r["hasPriorKey"] and r["priorText"] == [] and "prior-memo" not in r["labels"] and "[IN THE EARLIER MEMO" not in r["draftFindings"],
+      "without priorMemo nothing of it appears: no check agent, no rule, no tag, no result key")
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)
