@@ -4,11 +4,11 @@ Keep this module identical in the two public plugins. Identity is a proposal:
 the consuming agent must inspect the first content page before relying on it.
 """
 from __future__ import annotations
+from concurrent.futures import ThreadPoolExecutor, wait
 import hashlib
 import json
 import os
 import re
-import selectors
 import shutil
 import subprocess
 import sys
@@ -65,21 +65,25 @@ def pdf_text(path, full):
                              str(MAX_PAGES + 1 if full else PREVIEW_PAGES), str(path), '-'],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     data = bytearray()
+
+    def read_output():
+        while True:
+            chunk = os.read(proc.stdout.fileno(), min(65536, limit + 1 - len(data)))
+            if not chunk:
+                return
+            data.extend(chunk)
+            if len(data) > limit:
+                raise ValueError('extracted size limit exceeded')
+
+    reader = None
     try:
         deadline = time.monotonic() + 120
-        with selectors.DefaultSelector() as selector:
-            selector.register(proc.stdout, selectors.EVENT_READ)
-            while True:
-                if time.monotonic() >= deadline:
-                    raise ValueError('PDF extraction timed out')
-                if not selector.select(min(1, max(0, deadline-time.monotonic()))):
-                    continue
-                chunk = os.read(proc.stdout.fileno(), min(65536, limit + 1 - len(data)))
-                if not chunk:
-                    break
-                data.extend(chunk)
-                if len(data) > limit:
-                    raise ValueError('extracted size limit exceeded')
+        # Windows selectors cannot wait on pipes. Keep the blocking read off this thread.
+        reader = ThreadPoolExecutor(max_workers=1)
+        output = reader.submit(read_output)
+        if not wait([output], timeout=max(0, deadline-time.monotonic())).done:
+            raise ValueError('PDF extraction timed out')
+        output.result()
         if proc.wait(timeout=max(.1, deadline-time.monotonic())):
             raise ValueError('pdftotext could not read this PDF')
         return data.decode('utf-8')
@@ -87,6 +91,9 @@ def pdf_text(path, full):
         if proc.poll() is None:
             proc.kill()
         proc.wait()
+        # Killing the writer releases a blocked read before we join the worker.
+        if reader is not None:
+            reader.shutdown()
         proc.stdout.close()
 
 

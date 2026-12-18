@@ -20,9 +20,9 @@ jobs:
       - name: Run offline checks
         run: python run_tests.py
 
-  # The Claude Code side on Windows. Python 3.11 to 3.14 read and write pipes and files in
+  # Both packages on Windows. Python 3.11 to 3.14 read and write pipes and files in
   # the ANSI code page unless told otherwise; PEP 686 makes UTF-8 mode the default from 3.15.
-  # The Codex packages' tests are left out (--skip-codex); the Linux job runs them.
+  # The job is still named for the Claude Code side, which was all it ran at first.
   windows-claude-code:
     runs-on: windows-latest
     strategy:
@@ -55,7 +55,7 @@ jobs:
           pdftotext -v
           (Get-Command pdftotext).Source
           (Get-Command pdfinfo).Source
-      - name: Run offline checks (Claude Code side)
+      - name: Run offline checks
         env:
           RUN_TESTS_TAIL_LINES: "300"
-        run: python run_tests.py --skip-codex
+        run: python run_tests.py
