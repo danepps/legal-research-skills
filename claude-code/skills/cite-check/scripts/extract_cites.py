@@ -741,6 +741,14 @@ def footnote_anchors(paras, id2num, block_paras=()):
 # they were built from matches the text the validated parser already produced —
 # a footnote that fails that check simply gets no typeface analysis rather than
 # risking misaligned offsets against a pipeline that took three runs to calibrate.
+# Rules of the table-driven checks in citeform (court parentheticals, case names,
+# months, statutes and constitutions, pages/notes/sections, history phrases,
+# judges); the workflow reports them as one "citation form" group.
+CITATION_FORM_RULES = ("cite-court-paren", "cite-case-abbrev", "cite-case-name",
+                       "cite-month-abbrev", "cite-statute", "cite-constitution",
+                       "cite-subdivision", "cite-history", "cite-judge")
+
+
 def form_layer(src, notes_by_id, notes_by_num, paras, id2num, out_path):
     empty = {"available": False, "findings": [], "conventions": [],
              "case_name_candidates": [], "case_name_counts": {},
@@ -759,6 +767,14 @@ def form_layer(src, notes_by_id, notes_by_num, paras, id2num, out_path):
     except TypeError:                                  # older citeform
         findings = list(citeform.short_form_lint(notes_by_num))
     empty["short_form_truncated"] = bool(stats.get("truncated"))
+    # Table-driven citation form (2026-12-18): court-and-date parentheticals, case
+    # names in citation clauses, months in citation dates, from the Bluebook tables
+    # in legal-research/bluebook_tables.json. Plain text, so every input gets it.
+    table_conventions = []
+    if hasattr(citeform, "citation_form_lint_doc"):          # older citeform
+        table_findings, table_conventions = citeform.citation_form_lint_doc(notes_by_num)
+        findings += table_findings
+    empty["conventions"] = list(table_conventions)
     if src.lower().endswith((".md", ".markdown", ".txt")):
         empty["findings"] = findings
         return empty
@@ -834,6 +850,7 @@ def form_layer(src, notes_by_id, notes_by_num, paras, id2num, out_path):
     pseudo = [{"id": i, "text": paras[i], "heading": None} for i in sorted(para_spans)]
     cands, conventions, counts = citeform.case_name_typeface(
         pseudo, {n: notes_by_num[n] for n in nspans}, para_spans, nspans)
+    conventions += table_conventions
 
     # Space after § and ¶ (2026-11-26): a non-breaking space ties the symbol to its
     # number. Read from the runs, because every text view here turns U+00A0 into an
@@ -1049,6 +1066,8 @@ def main(argv):
         1 for f in form["findings"] if f["rule"] == "cite-short-form")
     summary["form_typeface"] = sum(
         1 for f in form["findings"] if f["rule"].startswith("fmt-"))
+    summary["form_citation"] = sum(
+        1 for f in form["findings"] if f["rule"] in CITATION_FORM_RULES)
     summary["formatting_available"] = form["available"]
     summary["case_name_candidates"] = len(form["case_name_candidates"])
     if form["available"] and form["unaligned"]:

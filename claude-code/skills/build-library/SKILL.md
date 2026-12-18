@@ -125,7 +125,10 @@ shows the correct data, so take the fields from there.
    **normal mixed case** — `Colum. L. Rev.`, `Harv. L. Rev.`, `Nw. U. L. Rev.`, `J. Sup. Ct.
    Hist.`, `Sup. Ct. Rev.` — NOT all caps. The citation style applies the small caps itself, so
    store `Colum. L. Rev.`, never `COLUM. L. REV.` Full name stays in `publicationTitle`; the
-   abbreviation goes in `journalAbbreviation`. Hein's citation display renders it in caps/small
+   abbreviation goes in `journalAbbreviation`. Start from
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/citeform.py" journal-abbr "<full journal name>"`,
+   which applies the 22nd edition's T13, T10 and T6 and R. 6.1(a) spacing to the name; it
+   knows the tables, not a journal's own preference, so check its answer against Hein's. Hein's citation display renders it in caps/small
    caps ("62 COLUM. L. REV. 633") — use it for the wording but convert to mixed case; for an
    unfamiliar journal, verify the T13 form rather than guessing. For an online companion/
    supplement, append the supplement name abbreviated per Bluebook — **`Forum` → `F.`** (e.g.

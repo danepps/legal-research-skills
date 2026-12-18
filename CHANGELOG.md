@@ -2,6 +2,12 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.49 (2026-12-18)
+
+- Better coverage of Bluebook rules. /cite-check and /proofread now check the form of statute,
+  constitution, footnote and section citations, subsequent history, and judges in parentheticals,
+  using the Bluebook's tables. Research memos take a state code's citation form from T1.
+
 ## 1.6.48 (2026-12-15)
 
 What a user will notice, in brief:
