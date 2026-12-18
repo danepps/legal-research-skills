@@ -84,10 +84,10 @@ class EndnotesTests(unittest.TestCase):
         out.mkdir()
         if tree == 'claude':
             self.call(CLAUDE / 'extract_proof.py', source, out)
-            data = json.loads((out / 'proof.json').read_text())
+            data = json.loads((out / 'proof.json').read_text(encoding="utf-8"))
         else:
             self.call(CODEX / 'extract_draft.py', source, '--output', out / 'document.json')
-            data = json.loads((out / 'document.json').read_text())
+            data = json.loads((out / 'document.json').read_text(encoding="utf-8"))
         return source, out, data
 
     def ends(self, tree, data):
@@ -97,10 +97,10 @@ class EndnotesTests(unittest.TestCase):
         if tree == 'claude':
             return data['lint_findings'], {}
         self.call(CODEX / 'lint_draft.py', out / 'document.json', '--findings', out / 'static-findings.jsonl', '--symbols', out / 'symbols.json')
-        return self.rows(out / 'static-findings.jsonl'), json.loads((out / 'symbols.json').read_text())
+        return self.rows(out / 'static-findings.jsonl'), json.loads((out / 'symbols.json').read_text(encoding="utf-8"))
 
     def rows(self, path):
-        return [json.loads(s) for s in path.read_text().splitlines() if s.strip()]
+        return [json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s.strip()]
 
     def test_reference_order_default_roman_and_filtered_entries(self):
         ends = ''.join(note(i, p(run(t)), typ=typ) for i, t, typ in [(4, 'Second.', None), (0, 'Separator.', 'separator'), (-1, 'Continuation.', 'continuationSeparator'), (8, 'Orphan.', None), (9, 'First.', None)])
@@ -111,12 +111,12 @@ class EndnotesTests(unittest.TestCase):
                 records = self.ends(tree, data)
                 self.assertEqual([r['text'] for r in records], ['First.', 'Second.'])
                 self.assertEqual([r['number' if tree == 'claude' else 'display_number'] for r in records], ['i', 'ii'])
-                blocks = data.get('blocks') or json.loads(Path(data['chunk_files'][0]).read_text())['paragraphs']
+                blocks = data.get('blocks') or json.loads(Path(data['chunk_files'][0]).read_text(encoding="utf-8"))['paragraphs']
                 self.assertIn('[EN#i]', blocks[0]['text'])
                 self.assertIn('[EN#ii][EN#i]', blocks[1]['text'])
                 if tree == 'claude':
-                    self.assertIn('[en.i] First.', (out / 'fulltext.txt').read_text())
-                    self.assertIn('===== ENDNOTES =====', (out / 'fulltext_fmt.txt').read_text())
+                    self.assertIn('[en.i] First.', (out / 'fulltext.txt').read_text(encoding="utf-8"))
+                    self.assertIn('===== ENDNOTES =====', (out / 'fulltext_fmt.txt').read_text(encoding="utf-8"))
 
     def test_formats_start_restart_custom_and_unknown(self):
         for tree in ('claude', 'codex'):
@@ -143,7 +143,7 @@ class EndnotesTests(unittest.TestCase):
                 _, out, data = self.extract(tree, body=body, ends=note(9, p(text)) + note(4, p(run('Deleted.'))) + note(5, p(run('Moved.'))))
                 self.assertEqual([r['text'] for r in self.ends(tree, data)], ['Good new shown tail.'])
                 if tree == 'claude':
-                    marked = (out / 'fulltext_fmt.txt').read_text()
+                    marked = (out / 'fulltext_fmt.txt').read_text(encoding="utf-8")
                     self.assertIn('[EN#i] <i>Italic after.</i>', marked)
                     self.assertIn('shown <i>tail.</i>', marked)
                     self.assertTrue(data['tracked_insertions'])
@@ -203,7 +203,7 @@ class EndnotesTests(unittest.TestCase):
                     self.assertTrue(xrefs)
                     self.assertEqual({r['location']['where'] for r in xrefs}, {'footnote'})
                     self.assertTrue(any(r['rule'] == 'endnote-before-punctuation' for r in rows))
-                    chunk = json.loads(Path(data['chunk_files'][0]).read_text())
+                    chunk = json.loads(Path(data['chunk_files'][0]).read_text(encoding="utf-8"))
                     self.assertEqual(len(chunk['footnotes']), 1)
                     self.assertEqual([r['number'] for r in chunk['endnotes']], ['1', '2'])
                 else:
@@ -215,9 +215,9 @@ class EndnotesTests(unittest.TestCase):
                     chunks = self.rows(out / 'chunks.jsonl')
                     self.assertEqual(chunks[0]['owned_note_ids'], ['FN9', 'EN9'])
                     self.assertEqual(chunks[1]['owned_note_ids'], ['EN4'])
-                    packet = Path(chunks[0]['packet_path']).read_text()
+                    packet = Path(chunks[0]['packet_path']).read_text(encoding="utf-8")
                     self.assertIn('Owned endnotes', packet)
-                    semantic = ''.join(f.read_text() for f in (out / 'lane-packets').glob('xref_semantic*'))
+                    semantic = ''.join(f.read_text(encoding="utf-8") for f in (out / 'lane-packets').glob('xref_semantic*'))
                     self.assertIn('EN4', semantic)
                     self.assertNotIn('FN9', semantic)
 
@@ -286,21 +286,21 @@ class EndnotesTests(unittest.TestCase):
         block = records[0]
         location = dict(block['location'], story='endnote', block_id=block['block_id'], char_start=0, char_end=len(block['text']), heading_path=[])
         finding = dict(finding_id='FEN', location=location, excerpt=block['text'], replacement='Endnote law professor prose.', category='typo', severity='error', impact='low', message='Missing space.', suggestion='Separate words.')
-        (out / 'run-manifest.json').write_text(json.dumps(dict(draft_sha256=data['input_sha256'], replacements=True, counts={}, limitations=data['limitations'])))
+        (out / 'run-manifest.json').write_text(json.dumps(dict(draft_sha256=data['input_sha256'], replacements=True, counts={}, limitations=data['limitations'])), encoding="utf-8")
         (out / 'agent-results').mkdir()
         result = out / 'agent-results/C1.json'
-        result.write_text(json.dumps(dict(source_sha256=data['input_sha256'], chunk_id='C1', findings=[finding])))
+        result.write_text(json.dumps(dict(source_sha256=data['input_sha256'], chunk_id='C1', findings=[finding])), encoding="utf-8")
         self.lint('codex', out, data)
         self.call(CODEX / 'merge_findings.py', out)
         merged = self.rows(out / 'findings.jsonl')
         self.assertEqual(merged[0]['location'], location)
         self.assertEqual(merged[0]['replacement'], finding['replacement'])
-        (out / 'dispositions.jsonl').write_text(json.dumps(dict(finding_id='FEN', status='confirmed')) + '\n')
+        (out / 'dispositions.jsonl').write_text(json.dumps(dict(finding_id='FEN', status='confirmed')) + '\n', encoding="utf-8")
         self.call(CODEX / 'build_report.py', out)
-        self.assertIn('Endnote i', (out / 'report.md').read_text())
+        self.assertIn('Endnote i', (out / 'report.md').read_text(encoding="utf-8"))
         self.assertEqual(self.rows(out / 'dispositions.jsonl')[0]['replacement'], finding['replacement'])
         finding['location']['story'] = 'footnote'
-        result.write_text(json.dumps(dict(source_sha256=data['input_sha256'], chunk_id='C1', findings=[finding])))
+        result.write_text(json.dumps(dict(source_sha256=data['input_sha256'], chunk_id='C1', findings=[finding])), encoding="utf-8")
         bad = subprocess.run([sys.executable, str(CODEX / 'merge_findings.py'), str(out)], capture_output=True, text=True, encoding="utf-8")
         self.assertNotEqual(bad.returncode, 0)
 
@@ -375,30 +375,30 @@ new AF('args','budget','agent','parallel','phase','log',src)(
         source=draft(self.root/'lifecycle.docx',ends=note(9,p(run('A clean endnote sentence.'))))
         out=self.root/'lifecycle'
         self.call(CODEX/'init_run.py',source,'--run-dir',out)
-        manifest=json.loads((out/'run-manifest.json').read_text())
+        manifest=json.loads((out/'run-manifest.json').read_text(encoding="utf-8"))
         chunks=self.rows(out/'chunks.jsonl')
         self.assertEqual([n for c in chunks for n in c['owned_note_ids']],['EN9'])
         for chunk in chunks:
             result=dict(chunk_id=chunk['chunk_id'],source_sha256=manifest['draft_sha256'],status='complete',reviewed_block_ids=chunk['core_block_ids'],reviewed_note_ids=chunk['owned_note_ids'],findings=[])
             for suffix in ('','-audit'):
-                (out/'agent-results'/f"{chunk['chunk_id']}{suffix}.json").write_text(json.dumps(result))
+                (out/'agent-results'/f"{chunk['chunk_id']}{suffix}.json").write_text(json.dumps(result), encoding="utf-8")
         for lane in manifest['required_lanes']:
-            (out/'lane-results'/f'{lane}.json').write_text(json.dumps(dict(lane=lane,source_sha256=manifest['draft_sha256'],status='complete',findings=[])))
+            (out/'lane-results'/f'{lane}.json').write_text(json.dumps(dict(lane=lane,source_sha256=manifest['draft_sha256'],status='complete',findings=[])), encoding="utf-8")
         self.call(CODEX/'merge_findings.py',out)
         self.call(CODEX/'make_recall_packets.py',out)
         packets=self.rows(out/'recall-packets.jsonl')
         self.assertEqual([n for c in packets for n in c['reviewed_note_ids']],['EN9'])
         for packet in packets:
-            (out/'recall-results'/f"{packet['packet_id']}.json").write_text(json.dumps(dict(packet_id=packet['packet_id'],source_sha256=manifest['draft_sha256'],status='complete',reviewed_block_ids=packet['reviewed_block_ids'],reviewed_note_ids=packet['reviewed_note_ids'],findings=[])))
+            (out/'recall-results'/f"{packet['packet_id']}.json").write_text(json.dumps(dict(packet_id=packet['packet_id'],source_sha256=manifest['draft_sha256'],status='complete',reviewed_block_ids=packet['reviewed_block_ids'],reviewed_note_ids=packet['reviewed_note_ids'],findings=[])), encoding="utf-8")
         self.call(CODEX/'merge_findings.py',out)
         self.call(CODEX/'build_report.py',out)
         self.call(CODEX/'validate_run.py',out,'--require-ready')
         report=self.root/'challenger.md'
-        report.write_text('- **en.i** — `clean endnote sentence` — Review wording.\n')
+        report.write_text('- **en.i** — `clean endnote sentence` — Review wording.\n', encoding="utf-8")
         self.call(CODEX/'ingest_challenger.py',out,report)
         self.assertEqual(self.rows(out/'challenger-findings.jsonl')[0]['location']['block_id'],'EN9')
         bad=dict(packet_id=packets[-1]['packet_id'],source_sha256=manifest['draft_sha256'],status='complete',reviewed_block_ids=[],reviewed_note_ids=[],findings=[])
-        (out/'recall-results'/f"{packets[-1]['packet_id']}.json").write_text(json.dumps(bad))
+        (out/'recall-results'/f"{packets[-1]['packet_id']}.json").write_text(json.dumps(bad), encoding="utf-8")
         proc=subprocess.run([sys.executable,str(CODEX/'validate_run.py'),str(out),'--require-ready'],capture_output=True,text=True, encoding="utf-8")
         self.assertNotEqual(proc.returncode,0)
         self.assertIn('recall result note coverage mismatch',proc.stderr)
@@ -454,7 +454,7 @@ new AF('args','budget','agent','parallel','phase','log',src)(
         result = {}
         for f in sorted(out.rglob('*')):
             if f.is_file():
-                text = f.read_text()
+                text = f.read_text(encoding="utf-8")
                 for old, new in substitutions.items():
                     text = text.replace(old, new)
                 result[str(f.relative_to(out))] = text
@@ -464,7 +464,7 @@ new AF('args','budget','agent','parallel','phase','log',src)(
         # Baseline regenerated at 1.6.15 / Codex 1.7.8. Against the 19c9937 bytes the only
         # differences are additive: formatting.symbol_spacing (Claude), and formatting plus
         # one appended limitation (Codex). Every other byte is as it was.
-        golden = json.loads((CODEX / 'fixtures/endnotes-no-endnotes.json').read_text())
+        golden = json.loads((CODEX / 'fixtures/endnotes-no-endnotes.json').read_text(encoding="utf-8"))
         for tree in ('claude', 'codex'):
             with self.subTest(tree=tree):
                 result = self.extract(tree, body=p(run('Body text.') + ref(9, 'footnote')),

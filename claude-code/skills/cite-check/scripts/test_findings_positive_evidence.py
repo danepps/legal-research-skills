@@ -66,7 +66,7 @@ def flow(td, tag, text, footnotes=None, custom=None):
         sel = json.loads(run_script("prepare_units.py", ex, "--footnotes", *[str(n) for n in footnotes]))
         base.update(footnotes=sel["footnotes"], unitIds=sel["unit_ids"])
     path = os.path.join(td, "args-%s.json" % tag)
-    json.dump(base, open(path, "w"))
+    json.dump(base, open(path, "w", encoding="utf-8"))
     env = dict(os.environ, REPORT_PROMPT_OUT=os.path.join(td, "rp-%s.txt" % tag),
                HARNESS_CUSTOM=json.dumps(custom or {"resolutions": {}, "verdicts": {}}))
     p = subprocess.run([node, HARNESS, WORKFLOW, path, "custom"], capture_output=True, text=True, encoding="utf-8", env=env)
@@ -76,7 +76,7 @@ def flow(td, tag, text, footnotes=None, custom=None):
     r = json.loads(p.stdout.strip().splitlines()[-1])
     out = os.path.join(td, tag + "-findings.json")
     sha = hashlib.sha256(open(md, "rb").read()).hexdigest()
-    json.dump({"items": r["allItems"], "coverage": r["coverage"], "date": tag, "snapshotSha256": sha}, open(out, "w"))
+    json.dump({"items": r["allItems"], "coverage": r["coverage"], "date": tag, "snapshotSha256": sha}, open(out, "w", encoding="utf-8"))
     return r, out, md, data
 
 

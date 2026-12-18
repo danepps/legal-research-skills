@@ -25,7 +25,7 @@ LIBRARIES = [{"id": "personal", "name": "Personal Library", "status": "available
 class SourceOptionsTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(dir=SCRATCH))
-        self.draft = self.root / "draft.md"; self.draft.write_text("Synthetic draft.\n")
+        self.draft = self.root / "draft.md"; self.draft.write_text("Synthetic draft.\n", encoding="utf-8")
         home = patch.dict(os.environ, {"HOME": str(self.root / "home"), "USERPROFILE": str(self.root / "home")})  # USERPROFILE: Windows
         home.start(); self.addCleanup(home.stop)
         self.config = Path.home() / ".config/legal-research/source-folder"
@@ -39,23 +39,23 @@ class SourceOptionsTests(unittest.TestCase):
 
     def test_precedence_and_none_suppresses_every_fallback(self):
         default = self.folder("default")
-        self.config.parent.mkdir(parents=True); self.config.write_text(str(default) + "\n")
+        self.config.parent.mkdir(parents=True); self.config.write_text(str(default) + "\n", encoding="utf-8")
         self.assertEqual(discover_folders(self.draft), ([default], "default"))
         beside = self.folder("sOuRcEs")
         self.assertEqual(discover_folders(self.draft), ([beside], "beside_draft"))
         project = self.folder("project-pdfs")
-        self.project_file.write_text("Source folder: project-pdfs\n")
+        self.project_file.write_text("Source folder: project-pdfs\n", encoding="utf-8")
         self.assertEqual(discover_folders(self.draft), ([project], "project"))
-        self.project_file.write_text("Source folder: none\n")
+        self.project_file.write_text("Source folder: none\n", encoding="utf-8")
         self.assertEqual(discover_folders(self.draft), ([], "project_none"))
         explicit = self.folder("requested")
         self.assertEqual(discover_folders(self.draft, folders=[str(explicit)]), ([explicit], "request"))
 
     def test_native_project_file_precedes_other_runtime_file(self):
         other = self.root / ("CLAUDE.md" if PROJECT_FILE == "AGENTS.md" else "AGENTS.md")
-        other.write_text("Source folder: shared\n")
+        other.write_text("Source folder: shared\n", encoding="utf-8")
         self.assertEqual(discover_folders(self.draft)[0], [self.root / "shared"])
-        self.project_file.write_text("Source folder: native\n")
+        self.project_file.write_text("Source folder: native\n", encoding="utf-8")
         self.assertEqual(discover_folders(self.draft)[0], [self.root / "native"])
 
     def test_no_library_still_discovers_folder_option_and_neither(self):
@@ -100,7 +100,7 @@ class SourceOptionsTests(unittest.TestCase):
 
     def test_unavailable_saved_library_does_not_block_settled_folder(self):
         self.folder("Sources")
-        self.project_file.write_text("Zotero library: missing-library\n")
+        self.project_file.write_text("Zotero library: missing-library\n", encoding="utf-8")
         plan = self.plan(libraries=LIBRARIES)
         self.assertEqual(plan["status"], "needs_choice")
         self.assertEqual(plan["folder_origin"], "beside_draft")
@@ -112,13 +112,13 @@ class SourceOptionsTests(unittest.TestCase):
             self.plan(libraries=LIBRARIES, library="missing-library")
 
     def test_folder_answer_creates_only_on_apply_and_can_remember_both(self):
-        self.project_file.write_text("# Project\nKeep this instruction verbatim.\n")
+        self.project_file.write_text("# Project\nKeep this instruction verbatim.\n", encoding="utf-8")
         plan = self.plan(libraries=LIBRARIES, choices=["folder", "library:group:2"])
         validate_plan(plan)
         self.assertFalse((self.root / "Sources").exists())
         materialize(plan, remember=True)
         self.assertTrue((self.root / "Sources").is_dir())
-        saved = self.project_file.read_text()
+        saved = self.project_file.read_text(encoding="utf-8")
         self.assertTrue(saved.startswith("# Project\nKeep this instruction verbatim.\n"))
         self.assertIn("Source folder: " + str(self.root / "Sources"), saved)
         again = self.plan(libraries=LIBRARIES)
@@ -128,7 +128,7 @@ class SourceOptionsTests(unittest.TestCase):
     def test_neither_is_remembered_even_with_available_zotero(self):
         plan = self.plan(libraries=LIBRARIES, choices=["web"])
         materialize(plan, remember=True)
-        self.assertEqual(self.project_file.read_text(), "Source folder: none\nZotero library: none\n")
+        self.assertEqual(self.project_file.read_text(encoding="utf-8"), "Source folder: none\nZotero library: none\n")
         self.folder("Sources")
         again = self.plan(libraries=LIBRARIES)
         self.assertEqual(again["folder_paths"], [])
@@ -138,19 +138,19 @@ class SourceOptionsTests(unittest.TestCase):
     def test_zotero_only_and_folder_only_persist_distinct_answers(self):
         only = self.plan(libraries=LIBRARIES, choices=["library:group:2"])
         materialize(only, remember=True)
-        self.assertIn("Source folder: none", self.project_file.read_text())
+        self.assertIn("Source folder: none", self.project_file.read_text(encoding="utf-8"))
         folder = self.plan(libraries=LIBRARIES, choices=["folder"])
         materialize(folder, remember=True)
         # Amendment 2: the later folder-only answer must preserve the saved library.
-        self.assertIn("Zotero library: Copper Lantern Project", self.project_file.read_text())
+        self.assertIn("Zotero library: Copper Lantern Project", self.project_file.read_text(encoding="utf-8"))
         self.assertEqual(folder["library_id"], "group:2")
-        self.assertEqual(self.project_file.read_text().count("Source folder:"), 1)
+        self.assertEqual(self.project_file.read_text(encoding="utf-8").count("Source folder:"), 1)
 
     def test_run_only_does_not_save_and_headless_does_not_create(self):
         plan = self.plan(libraries=[], choices=["folder"])
         materialize(plan)
         self.assertFalse(self.project_file.exists())
-        elsewhere = self.folder("another-project") / "draft.md"; elsewhere.write_text("Synthetic")
+        elsewhere = self.folder("another-project") / "draft.md"; elsewhere.write_text("Synthetic", encoding="utf-8")
         headless = plan_sources(elsewhere, libraries=LIBRARIES, headless=True)
         materialize(headless)
         self.assertEqual(headless["folder_origin"], "headless_skip")
@@ -179,11 +179,11 @@ class SourceOptionsTests(unittest.TestCase):
     def test_missing_default_is_settled_and_malformed_default_is_not_used(self):
         self.config.parent.mkdir(parents=True)
         missing = self.root / "moved-folder"
-        self.config.write_text(str(missing) + "\n")
+        self.config.write_text(str(missing) + "\n", encoding="utf-8")
         plan = self.plan(libraries=[])
         self.assertIsNone(plan["question"])
         self.assertEqual(plan["folder_paths"], [str(missing)])
-        self.config.write_text("relative-path\n")
+        self.config.write_text("relative-path\n", encoding="utf-8")
         with self.assertRaises(ValueError):
             self.plan(libraries=[])
 
@@ -196,27 +196,27 @@ class SourceOptionsTests(unittest.TestCase):
             self.plan(libraries=[], headless="false")
 
     def test_folder_choice_never_overwrites_a_file_called_sources(self):
-        path = self.root / "Sources"; path.write_text("Preserve this synthetic file.")
+        path = self.root / "Sources"; path.write_text("Preserve this synthetic file.", encoding="utf-8")
         plan = self.plan(libraries=[], choices=["folder"])
         with self.assertRaises(OSError):
             materialize(plan, remember=True)
-        self.assertEqual(path.read_text(), "Preserve this synthetic file.")
+        self.assertEqual(path.read_text(encoding="utf-8"), "Preserve this synthetic file.")
         self.assertFalse(self.project_file.exists())
 
     def test_shared_setup_saves_only_a_path_and_status_reports_it(self):
         folder = self.folder("central-pdfs")
-        sentinel = folder / "unindexed.txt"; sentinel.write_text("Synthetic content, not a setting.")
+        sentinel = folder / "unindexed.txt"; sentinel.write_text("Synthetic content, not a setting.", encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if k not in {"COURTLISTENER_API_TOKEN", "COURTLISTENER_TOKEN"}}
         setup = ROOT / "claude-code/skills/setup/setup.py"
         saved = subprocess.run([sys.executable, str(setup), "source-folder", str(folder)], env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(saved.returncode, 0, saved.stderr)
-        self.assertEqual(self.config.read_text(), str(folder) + "\n")
+        self.assertEqual(self.config.read_text(encoding="utf-8"), str(folder) + "\n")
         self.assertFalse((Path.home() / ".claude").exists())
         status = subprocess.run([sys.executable, str(setup), "status"], env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertEqual(json.loads(status.stdout)["source_folder"]["path"], str(folder))
         self.assertEqual(self.plan(libraries=[])["folder_origin"], "default")
-        self.assertEqual(sentinel.read_text(), "Synthetic content, not a setting.")
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), "Synthetic content, not a setting.")
 
     def test_public_server_inventory_and_typed_description_route(self):
         raw = [{"server": "zotero-copper", "type": "group", "id": "19", "name": "Copper Lantern",
@@ -230,16 +230,16 @@ class SourceOptionsTests(unittest.TestCase):
         choices = subprocess.run([sys.executable, str(HERE / "source_options.py"), str(self.draft),
                                   "--choose", "folder", "--apply", "--remember"], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(choices.returncode, 0, choices.stderr)
-        plan = self.root / "source-plan.json"; plan.write_text(choices.stdout)
-        (self.root / "Sources" / "copy.txt").write_text("Copper Lanterns and Silent Rivers\nMina Vale\nWorking paper (2024)\nInvented text.")
+        plan = self.root / "source-plan.json"; plan.write_text(choices.stdout, encoding="utf-8")
+        (self.root / "Sources" / "copy.txt").write_text("Copper Lanterns and Silent Rivers\nMina Vale\nWorking paper (2024)\nInvented text.", encoding="utf-8")
         cites = self.root / "cites.json"
-        cites.write_text(json.dumps([{"key": "copper", "kind": "book", "cite": "Mina Vale, Copper Lanterns and Silent Rivers (2024)."}]))
-        self.project_file.write_text("Source folder: none\nZotero library: none\n")
+        cites.write_text(json.dumps([{"key": "copper", "kind": "book", "cite": "Mina Vale, Copper Lanterns and Silent Rivers (2024)."}]), encoding="utf-8")
+        self.project_file.write_text("Source folder: none\nZotero library: none\n", encoding="utf-8")
         report = self.root / "lookup.json"
         result = subprocess.run([sys.executable, str(HERE / "local_lookup.py"), str(report), "--source-options", str(plan),
                                  "--cites", str(cites), "--cache-dir", str(self.root / "cache")], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(report.read_text())["stats"]["matched"], 1)
+        self.assertEqual(json.loads(report.read_text(encoding="utf-8"))["stats"]["matched"], 1)
 
 
 if __name__ == "__main__":

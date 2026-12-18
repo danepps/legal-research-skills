@@ -43,13 +43,13 @@ check("support-confirm (overstated) is a different kind from support", fd.key_of
 tmp = tempfile.mkdtemp()
 prev = os.path.join(tmp, "prev.json")
 cur = os.path.join(tmp, "cur.json")
-json.dump({"snapshotSha256": "a" * 64, "date": "2026-10-01", "items": [q1, q2, f1, e1]}, open(prev, "w"))
+json.dump({"snapshotSha256": "a" * 64, "date": "2026-10-01", "items": [q1, q2, f1, e1]}, open(prev, "w", encoding="utf-8"))
 # 1.6.38: an absent finding resolves only with the current run's coverage; a whole-draft run
 # that completed every pass exports all:true for each kind.
 WHOLE = {k: {"all": True} for k in ("quote", "form", "existence", "case-metadata", "secondary", "supra", "metadata")}
 # (seventh review: `all` alone resolves nothing; the existence pass lists the cite it checked)
 json.dump({"snapshotSha256": "b" * 64, "date": "2026-10-19", "items": [q1_renum, f1, h1],
-           "coverage": dict(WHOLE, existence={"all": True, "checked": ["03 U.S. 95"]}, partial=False, footnotes=None)}, open(cur, "w"))
+           "coverage": dict(WHOLE, existence={"all": True, "checked": ["03 U.S. 95"]}, partial=False, footnotes=None)}, open(cur, "w", encoding="utf-8"))
 pm, p = fd.load(prev)
 cm, c = fd.load(cur)
 d = fd.diff(p, c, pm, cm)
@@ -217,11 +217,11 @@ check("the key is the same for metadata-confirm on the same source", fd.key_of(d
 
 def run_files(prev_items, cur_items, coverage=None):
     pp, cp = os.path.join(tmp, "prev_m.json"), os.path.join(tmp, "cur_m.json")
-    json.dump({"date": "2026-12-10", "items": prev_items}, open(pp, "w"))
+    json.dump({"date": "2026-12-10", "items": prev_items}, open(pp, "w", encoding="utf-8"))
     cur_obj = {"date": "2026-12-11", "items": cur_items}
     if coverage is not None:
         cur_obj["coverage"] = coverage
-    json.dump(cur_obj, open(cp, "w"))
+    json.dump(cur_obj, open(cp, "w", encoding="utf-8"))
     pm_, p_ = fd.load(pp)
     conf = {}
     cm_, c_ = fd.load(cp, conf)
@@ -809,13 +809,13 @@ def drop_files(prev_items, cur_items, draft, coverage=PARTIAL_D, name="draft.md"
     pobj = {"date": "2026-12-01", "items": prev_items}
     if prev_sha:
         pobj["snapshotSha256"] = prev_sha
-    json.dump(pobj, open(pp, "w"))
+    json.dump(pobj, open(pp, "w", encoding="utf-8"))
     cobj = {"date": "2026-12-11", "items": cur_items, "coverage": coverage}
     if support is not None:
         cobj["support"] = support
     if cur_sha != "":
         cobj["snapshotSha256"] = sha(data) if cur_sha is None else cur_sha
-    json.dump(cobj, open(cp, "w"))
+    json.dump(cobj, open(cp, "w", encoding="utf-8"))
     return pp, cp, dp
 
 
@@ -1050,14 +1050,14 @@ def run_cov(prev_items, cur_items, cur_cov, prev_cov=None, draft=None):
     pobj = {"date": "2026-12-11", "items": prev_items, "snapshotSha256": "0" * 64}
     if prev_cov is not None:
         pobj["coverage"] = prev_cov
-    json.dump(pobj, open(pp, "w"))
+    json.dump(pobj, open(pp, "w", encoding="utf-8"))
     cobj = {"date": "2026-12-12", "items": cur_items, "coverage": cur_cov}
     dr = None
     if draft is not None:
         dp = os.path.join(tmp, "draft_4.md")
         open(dp, "wb").write(draft.encode("utf-8"))
         cobj["snapshotSha256"] = sha(draft.encode("utf-8"))
-    json.dump(cobj, open(cp, "w"))
+    json.dump(cobj, open(cp, "w", encoding="utf-8"))
     pm_, p_ = fd.load(pp)
     conf = {}
     cm_, c_ = fd.load(cp, conf)
@@ -1242,7 +1242,7 @@ check("4th/8: paired by the rule: still open, not dropped (%s)" % cnt(d8p), len(
 import time  # noqa: E402
 many = [dict(PINM, pin=str(1000 + i), label="Pin %d past the end." % i) for i in range(4000)]
 mp = os.path.join(tmp, "many.json")
-json.dump({"items": many + many[:10]}, open(mp, "w"))
+json.dump({"items": many + many[:10]}, open(mp, "w", encoding="utf-8"))
 t0 = time.time()
 _, mg = fd.load(mp)
 el = time.time() - t0
@@ -1797,7 +1797,7 @@ check("three not rechecked, two not comparable: the count says 2 and only their 
 # unchanged. The app carries gen 2's --json not_rechecked list (key removed, carriedFrom added) into
 # the previous file for the gen 3 comparison (CiteCheckFindings.withCarried).
 FDP = os.path.join(HERE, "findings_diff.py")
-G = lambda name, obj: (json.dump(obj, open(os.path.join(tmp, name), "w")), os.path.join(tmp, name))[1]
+G = lambda name, obj: (json.dump(obj, open(os.path.join(tmp, name), "w", encoding="utf-8")), os.path.join(tmp, name))[1]
 
 
 def cli_runs(a, b, *extra):

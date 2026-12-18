@@ -37,7 +37,7 @@ class SymbolSpaceTests(unittest.TestCase):
         before = draft.read_bytes()
         answer = redline.generate(draft, list(edits), output, result, 'Dubitante test', DATE, **options)
         self.assertEqual(before, draft.read_bytes())
-        self.assertEqual(answer, json.loads(result.read_text()))
+        self.assertEqual(answer, json.loads(result.read_text(encoding="utf-8")))
         return output, answer
 
     def document(self, path):
@@ -274,13 +274,13 @@ class SymbolSpaceTests(unittest.TestCase):
 
     def test_cli_empty_findings_and_option_validation(self):
         draft = self.draft(paragraph(run('§ 1983')))
-        findings = self.root / 'findings.json'; findings.write_text('[]')
+        findings = self.root / 'findings.json'; findings.write_text('[]', encoding="utf-8")
         output, result = self.root / 'cli.docx', self.root / 'cli.json'
         args = [sys.executable, '-I', '-B', str(fixtures.TOOL), '--draft', str(draft), '--findings', str(findings),
                 '--output', str(output), '--result', str(result), '--author', 'Test', '--date', DATE, '--symbol-spaces']
         completed = subprocess.run(args + ['fix'], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(json.loads(result.read_text())['symbol_spaces']['applied'], 1)
+        self.assertEqual(json.loads(result.read_text(encoding="utf-8"))['symbol_spaces']['applied'], 1)
         self.assertEqual(subprocess.run(args + ['invalid'], capture_output=True).returncode, 2)
         with self.assertRaisesRegex(ValueError, 'symbol_spaces'):
             self.generate(draft, symbol_spaces='invalid')
@@ -290,7 +290,7 @@ class SymbolSpaceTests(unittest.TestCase):
             '--author', 'Test', '--date', DATE, '--symbol-spaces', 'fix']
         completed = subprocess.run(standalone, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(json.loads((self.root / 'standalone.json').read_text())['symbol_spaces']['applied'], 1)
+        self.assertEqual(json.loads((self.root / 'standalone.json').read_text(encoding="utf-8"))['symbol_spaces']['applied'], 1)
 
     def test_strict_verifier_rejects_space_narrow_space_and_extra_change(self):
         for wrong in (' ', '\u202f', '\u2007', '\u00a0\u00a0'):
@@ -303,7 +303,7 @@ class SymbolSpaceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'strict symbol-space'):
                     self.generate(draft, symbol_spaces='fix', fault_hook=corrupt)
                 self.assertFalse((self.root / ('output-%d.docx' % index)).exists())
-                self.assertEqual(json.loads((self.root / ('result-%d.json' % index)).read_text())['status'], 'failed')
+                self.assertEqual(json.loads((self.root / ('result-%d.json' % index)).read_text(encoding="utf-8"))['status'], 'failed')
 
     def test_strict_ledger_does_not_trust_the_replacement_map(self):
         original = redline.Writer.edited_parts

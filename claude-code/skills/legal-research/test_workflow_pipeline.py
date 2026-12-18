@@ -66,6 +66,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 WORKFLOW = HERE / "legal-research.workflow.js"
 HARNESS = HERE / "workflow_harness.mjs"
+# Some check messages carry characters outside the Windows ANSI code page (cp1252), which
+# Python 3.11 to 3.14 uses for a pipe there: print this test's own lines as UTF-8.
+if (sys.stdout.encoding or "").lower().replace("-", "") != "utf8":
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 fails = 0
 

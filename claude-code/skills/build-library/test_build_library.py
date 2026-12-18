@@ -94,7 +94,7 @@ check(lib["type"] == "user" and ap.base_url(lib["type"], lib["id"]).endswith("/u
 
 with tempfile.TemporaryDirectory() as td:
     cj = os.path.join(td, "claude.json")
-    with open(cj, "w") as f:  # the shape setup.py zotero writes
+    with open(cj, "w", encoding="utf-8") as f:  # the shape setup.py zotero writes
         json.dump({"mcpServers": {
             "zotero": {"command": "uvx", "args": ["zotero-mcp"],
                        "env": {"ZOTERO_API_KEY": "cfgkey", "ZOTERO_LIBRARY_ID": "12",

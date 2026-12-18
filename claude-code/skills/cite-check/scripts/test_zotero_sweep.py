@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as td:
     lk = os.path.join(td, "lookup.json")
     json.dump({"sources": {"86 va l rev 885": {"matched": True, "textPath": txt, "itemKey": "M1", "library": "zotero-group",
                                                "title": "The Landscape of Constitutional Property"},
-                           "1 yale l j 1": {"matched": True, "textPath": "", "itemKey": "G1"}}}, open(lk, "w"))
+                           "1 yale l j 1": {"matched": True, "textPath": "", "itemKey": "G1"}}}, open(lk, "w", encoding="utf-8"))
     sys.path.insert(0, HERE)
     import prepare_units as pu
     units = pu.build_units(json.load(open(ex, encoding="utf-8")))

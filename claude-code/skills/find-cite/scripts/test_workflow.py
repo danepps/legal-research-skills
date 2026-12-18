@@ -50,6 +50,10 @@ HERE = Path(__file__).resolve().parent
 WORKFLOW = HERE.parent / "find-cite.workflow.js"
 HARNESS = HERE / "workflow_harness.mjs"
 sys.dont_write_bytecode = True  # leave no __pycache__ beside these scripts or the hooks
+# Some check messages carry characters outside the Windows ANSI code page (cp1252), which
+# Python 3.11 to 3.14 uses for a pipe there: print this test's own lines as UTF-8.
+if (sys.stdout.encoding or "").lower().replace("-", "") != "utf8":
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 sys.path.insert(0, str(HERE))
 from quote_receipt import quote_hash  # noqa: E402
 

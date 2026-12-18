@@ -84,7 +84,7 @@ class RedlineTests(unittest.TestCase):
         before = draft.read_bytes()
         answer = redline.generate(draft, edits, output, result, 'Dubitante test', DATE, fault, **options)
         self.assertEqual(draft.read_bytes(), before)
-        self.assertEqual(json.loads(result.read_text()), answer)
+        self.assertEqual(json.loads(result.read_text(encoding="utf-8")), answer)
         if output.exists():
             with zipfile.ZipFile(draft) as original, zipfile.ZipFile(output) as changed:
                 for name in original.namelist():
@@ -280,7 +280,7 @@ class RedlineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Verification failed'):
             redline.generate(draft, [self.edit('bad', 'good')], output, result, 'Test', DATE, corrupt)
         self.assertFalse(output.exists())
-        self.assertEqual(json.loads(result.read_text())['status'], 'failed')
+        self.assertEqual(json.loads(result.read_text(encoding="utf-8"))['status'], 'failed')
 
     def test_existing_output_is_never_replaced(self):
         draft = self.draft(paragraph(run('bad')))
@@ -311,13 +311,13 @@ class RedlineTests(unittest.TestCase):
     def test_findings_cli_and_exclusive_modes_with_staging_directory(self):
         draft = self.draft(paragraph(run('eror')))
         findings = self.root / 'findings.json'
-        findings.write_text(json.dumps([dict(location='¶0', find='eror', problem='Typo', fix='Use error.', severity='error', category='spelling', replacement='error')]))
+        findings.write_text(json.dumps([dict(location='¶0', find='eror', problem='Typo', fix='Use error.', severity='error', category='spelling', replacement='error')]), encoding="utf-8")
         stage = self.root / 'hidden'; stage.mkdir()
         output = self.root / 'redline.docx'; result = self.root / 'tool-result.json'
         args = [sys.executable, '-I', '-B', str(TOOL), '--draft', str(draft), '--output', str(output), '--result', str(result), '--author', 'Test', '--date', DATE]
         completed = subprocess.run(args + ['--findings', str(findings), '--staging-dir', str(stage)], capture_output=True, text=True, encoding="utf-8", timeout=10)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(json.loads(result.read_text())['totals']['applied'], 1)
+        self.assertEqual(json.loads(result.read_text(encoding="utf-8"))['totals']['applied'], 1)
         self.assertEqual(len(list(stage.glob('*.staging'))), 1)
         self.assertFalse(list(self.root.glob('*.staging')))
         self.assertEqual(subprocess.run(args, capture_output=True, timeout=10).returncode, 2)
@@ -330,7 +330,7 @@ class RedlineTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'same volume'):
                 redline.generate(draft, [self.edit('bad', 'good')], output, result, 'Test', DATE, staging_dir=self.root)
         self.assertFalse(output.exists())
-        self.assertIn('same volume', json.loads(result.read_text())['reason'])
+        self.assertIn('same volume', json.loads(result.read_text(encoding="utf-8"))['reason'])
 
     def test_verification_parses_xml_parts_with_non_xml_extensions(self):
         types = ('<Types xmlns="%s"><Override PartName="/custom/data.custom" ContentType="application/xml"/></Types>' % redline.CT).encode()
@@ -554,7 +554,7 @@ class RedlineTests(unittest.TestCase):
                 '--output', str(cli_output), '--result', str(result), '--author', 'Test', '--date', DATE, '--zotero-fields', 'comment']
         completed = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", timeout=10)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(json.loads(result.read_text())['edits'], answer['edits'])
+        self.assertEqual(json.loads(result.read_text(encoding="utf-8"))['edits'], answer['edits'])
         self.assertEqual(self.field_code(cli_output), self.field_code(draft))
 
     def test_zotero_unedited_field_bytes_unchanged(self):
@@ -606,7 +606,7 @@ class RedlineTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Verification failed:.*Zotero'):
                 redline.generate(draft, [self.edit('teh', 'the')], output, result, 'Test', DATE, corrupt)
             self.assertFalse(output.exists())
-            self.assertEqual(json.loads(result.read_text())['status'], 'failed')
+            self.assertEqual(json.loads(result.read_text(encoding="utf-8"))['status'], 'failed')
         draft = self.draft(paragraph(run('bad ') + zotero(value)))
         def corrupt_untouched(parts):
             parts['word/document.xml'] = parts['word/document.xml'].replace(b'"noteIndex":7', b'"noteIndex": 7')
@@ -750,7 +750,7 @@ class RedlineTests(unittest.TestCase):
     def test_period_parenthesis_follows_the_actual_lint(self):
         # Execute the actual standalone lint function, without importing the
         # extractor's installed-skill search paths or duplicating its rule.
-        tree = ast.parse(TOOL.with_name('extract_proof.py').read_text())
+        tree = ast.parse(TOOL.with_name('extract_proof.py').read_text(encoding="utf-8"))
         function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'terminal_punct_finding')
         namespace = {}
         exec(compile(ast.Module(body=[function], type_ignores=[]), 'extract_proof.py', 'exec'), namespace)
@@ -881,13 +881,13 @@ class RedlineTests(unittest.TestCase):
     def test_period_direct_edits_cli(self):
         draft = self.period_draft(zotero(citation('Synthetic citation')))
         edits = self.root / 'append-edits.json'
-        edits.write_text(json.dumps([self.period_edit()]))
+        edits.write_text(json.dumps([self.period_edit()]), encoding="utf-8")
         output, result = self.root / 'append-cli.docx', self.root / 'append-cli.json'
         args = [sys.executable, '-I', '-B', str(TOOL), '--draft', str(draft), '--edits', str(edits),
                 '--output', str(output), '--result', str(result), '--author', 'Dubitante test', '--date', DATE]
         completed = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", timeout=10)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(json.loads(result.read_text())['edits'][0]['kind'], 'append-period')
+        self.assertEqual(json.loads(result.read_text(encoding="utf-8"))['edits'][0]['kind'], 'append-period')
         self.assert_period_views(draft, output, 'Synthetic citation.')
 
     def test_period_verifier_rejects_changed_field_formatting(self):

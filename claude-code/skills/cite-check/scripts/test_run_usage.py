@@ -27,17 +27,17 @@ def turn(out, inp, cw, cr, tools=()):
 
 
 with tempfile.TemporaryDirectory() as td:
-    with open(os.path.join(td, "journal.jsonl"), "w") as j:
+    with open(os.path.join(td, "journal.jsonl"), "w", encoding="utf-8") as j:
         j.write(json.dumps({"type": "launched"}) + "\n")
         j.write(json.dumps({"type": "started", "agentId": "a1", "label": "verify:Doe", "phase": "Verify"}) + "\n")
         j.write(json.dumps({"type": "started", "agentId": "a2", "label": "exist-secondary:5", "phase": "Existence"}) + "\n")
         j.write(json.dumps({"type": "started", "agentId": "a3", "label": "You are assembling", "phase": "Report"}) + "\n")
-    with open(os.path.join(td, "agent-a1.jsonl"), "w") as f:
+    with open(os.path.join(td, "agent-a1.jsonl"), "w", encoding="utf-8") as f:
         f.write(turn(1000, 100, 50_000, 0, ("Bash",)) + "\n" + json.dumps({"message": {"role": "user", "content": []}}) + "\n"
                 + turn(2000, 0, 5_000, 50_000, ("Bash", "mcp__zotero__zotero_search_items")) + "\n")
-    with open(os.path.join(td, "agent-a2.jsonl"), "w") as f:
+    with open(os.path.join(td, "agent-a2.jsonl"), "w", encoding="utf-8") as f:
         f.write(turn(500, 0, 40_000, 0) + "\n")
-    with open(os.path.join(td, "agent-a3.jsonl"), "w") as f:
+    with open(os.path.join(td, "agent-a3.jsonl"), "w", encoding="utf-8") as f:
         f.write(turn(10_000, 0, 100_000, 0) + "\n")
 
     run = ru.read_run(td)

@@ -83,13 +83,13 @@ with tempfile.TemporaryDirectory() as td:
         "unitIds": None, "deep": False, "history": False, "zotero": False, "support": False,
     }
     ap = os.path.join(td, "args.json")
-    json.dump(args, open(ap, "w"))
+    json.dump(args, open(ap, "w", encoding="utf-8"))
 
     def run(scenario, extra=None):
         path = ap
         if extra:
             path = os.path.join(td, "args-%s.json" % scenario)
-            json.dump(dict(args, **extra), open(path, "w"))
+            json.dump(dict(args, **extra), open(path, "w", encoding="utf-8"))
         p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True, encoding="utf-8")
         if p.returncode != 0:
             print(p.stderr[-2000:])

@@ -129,7 +129,7 @@ def inst(i, text, cite, kind="case", key=None):
 with tempfile.TemporaryDirectory() as td:
     def run(args, stub):
         path = os.path.join(td, "args-%d.json" % len(os.listdir(td)))
-        json.dump(dict(args, _stub=stub), open(path, "w"))
+        json.dump(dict(args, _stub=stub), open(path, "w", encoding="utf-8"))
         p = subprocess.run([node, HARNESS, WORKFLOW, path], capture_output=True, text=True, encoding="utf-8")
         if p.returncode != 0:
             print(p.stderr[-2000:])
@@ -207,18 +207,18 @@ with tempfile.TemporaryDirectory() as td:
     ki = [findings_diff.key_of(i) for i in cm]
     check(len(set(ki)) == 2, "the name item and the year item have different keys")
     pa, pb = os.path.join(td, "prev.json"), os.path.join(td, "cur.json")
-    json.dump(prev, open(pa, "w"))
-    json.dump(fixed, open(pb, "w"))
+    json.dump(prev, open(pa, "w", encoding="utf-8"))
+    json.dump(fixed, open(pb, "w", encoding="utf-8"))
     out = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), pa, pb, "--json"], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
     check(out["counts"]["resolved"] == 1 and out["resolved"][0]["field"] == "name" and out["counts"]["new"] == 0,
           "fixing the Sherman cite resolves the name item only (%s)" % out["counts"])
     moved = [dict(i, footnote=(i.get("footnote") or 0) + 1) for i in r["items"]]
     # (fifth review) an item at another footnote number is the same complaint only when the current
     # run's pass of its kind covered the whole draft; the current file says so in its coverage
-    json.dump({"items": moved, "coverage": r["findings"]["coverage"]}, open(pb, "w"))
+    json.dump({"items": moved, "coverage": r["findings"]["coverage"]}, open(pb, "w", encoding="utf-8"))
     out = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), pa, pb, "--json"], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
     check(out["counts"]["new"] == 0 and out["counts"]["resolved"] == 0, "a renumbered draft, the whole draft checked, keeps the items still open (%s)" % out["counts"])
-    json.dump({"items": moved}, open(pb, "w"))
+    json.dump({"items": moved}, open(pb, "w", encoding="utf-8"))
     out = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), pa, pb, "--json"], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
     check(out["counts"]["resolved"] == 0 and out["counts"]["still_open"] == 0 and out["counts"]["not_rechecked"] == out["counts"]["new"] > 0,
           "without coverage the same renumbered draft pairs nothing across notes: the earlier items not rechecked, none resolved (%s)" % out["counts"])

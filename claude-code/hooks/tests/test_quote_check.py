@@ -33,7 +33,7 @@ SKILL_ON = [{"type": "assistant", "message": {"content": [
 
 def write_jsonl(path, entries):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         for e in entries:
             f.write(json.dumps(e) + "\n")
 

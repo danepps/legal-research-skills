@@ -28,22 +28,22 @@ def response(mid, model, out, inp, cw, cr, blocks=1):
 
 
 with tempfile.TemporaryDirectory() as td:
-    with open(os.path.join(td, "journal.jsonl"), "w") as j:
+    with open(os.path.join(td, "journal.jsonl"), "w", encoding="utf-8") as j:
         for aid, label, phase in (("a1", "read:Alpha v. Beta", "Read"), ("a2", "", "Draft"), ("a3", "survey:v1", "Survey"),
                                   ("a4", "finalize:revise", "Finalize"), ("a5", "", "Finalize")):
             j.write(json.dumps({"type": "started", "agentId": aid, "label": label, "phase": phase}) + "\n")
-    with open(os.path.join(td, "agent-a1.jsonl"), "w") as f:
+    with open(os.path.join(td, "agent-a1.jsonl"), "w", encoding="utf-8") as f:
         # two responses; the first is logged on three lines (thinking, text, tool use)
         f.write(response("m1", "claude-sonnet", 1000, 100, 50_000, 0, blocks=3)
                 + json.dumps({"message": {"role": "user", "content": []}}) + "\n"
                 + response("m2", "claude-sonnet", 2000, 0, 5_000, 50_000))
-    with open(os.path.join(td, "agent-a2.jsonl"), "w") as f:
+    with open(os.path.join(td, "agent-a2.jsonl"), "w", encoding="utf-8") as f:
         f.write(response("m3", "claude-fable", 30_000, 0, 120_000, 0, blocks=2))
-    with open(os.path.join(td, "agent-a3.jsonl"), "w") as f:
+    with open(os.path.join(td, "agent-a3.jsonl"), "w", encoding="utf-8") as f:
         f.write(response("m4", "claude-haiku", 500, 0, 40_000, 0))
-    with open(os.path.join(td, "agent-a4.jsonl"), "w") as f:
+    with open(os.path.join(td, "agent-a4.jsonl"), "w", encoding="utf-8") as f:
         f.write(response("m5", "claude-fable", 8_000, 0, 60_000, 0))
-    with open(os.path.join(td, "agent-a5.jsonl"), "w") as f:
+    with open(os.path.join(td, "agent-a5.jsonl"), "w", encoding="utf-8") as f:
         f.write(response("m6", "claude-opus", 7_000, 0, 70_000, 0))
 
     run = ru.read_run(td)
