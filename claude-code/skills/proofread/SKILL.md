@@ -69,6 +69,19 @@ cited in full twice when R. 4.2 calls for `Author, supra note N`. All decidable 
 draft alone — see `${CLAUDE_PLUGIN_ROOT}/skills/legal-research/bluebook-typeface-and-short-forms.md`
 for the rules as applied.
 
+**BLUEBOOK TABLES** (added 2026-12-18; every input type): the same checks `/cite-check`
+runs, from the 22nd edition's tables in `legal-research/bluebook_tables.json` (read
+by the script alone) — court-and-date parentheticals (R. 10.4, T7, T10), case names in
+citation clauses with T6/T10 words left in full (R. 10.2.2; never a textual sentence),
+`et al.` / `State of` / `United States of America` in a case name (R. 10.2.1), months in
+citation dates (T12), statutes, rules and restatements against R. 12 and each state's code
+forms in T1.3 (`legal-research/bluebook_t1_codes.json`), constitutions (R. 11), pages, notes and
+sections (R. 3.2, R. 3.3, T16), history phrases (T8) and judges in parentheticals (R. 9, T11).
+Categories `cite-court-paren`, `cite-case-abbrev`, `cite-case-name`, `cite-month-abbrev`,
+`cite-statute`, `cite-constitution`, `cite-subdivision`, `cite-history`, `cite-judge`; they go through the verify pass like the other citation mechanics, and
+past eight of one kind the rest become one conventions row. Rules as applied: section 4 of
+`${CLAUDE_PLUGIN_ROOT}/skills/legal-research/bluebook-typeface-and-short-forms.md`.
+
 **SPACE AFTER § AND ¶** (added 2026-11-26; `.docx` only): every section and
 paragraph symbol should be followed by a non-breaking space, so a line never ends on the
 symbol. The extractor reads this from the Word file's own characters (the text every agent
@@ -98,8 +111,8 @@ for capitalization findings.
 
 **What it is NOT:** citation/quotation verification against real sources (that's
 `/cite-check` — the two compose: proofread the prose, cite-check the authorities), a full
-Bluebook linter (signal order, citation order, and full-cite composition stay out of
-scope), or a substantive editor. Suspicious text INSIDE quotations is never asserted as a
+Bluebook linter (signal order, citation order, and the rest of full-cite composition stay
+out of scope), or a substantive editor. Suspicious text INSIDE quotations is never asserted as a
 draft error — it ships as an **author query** ("verify this quote against its source").
 Indentation and block-quote layout remain invisible; on the markdown fallback path the
 whole typeface layer is switched off rather than guessed at.

@@ -81,6 +81,24 @@ draft alone, no source consulted:
   caps broken mid-word, and case-name italicization under R. 2.1(a) (roman in a full cite standing
   in a citation clause, italic in a textual sentence or short form — the one call that needs an
   agent, since a pattern cannot tell those apart).
+- **Citations, by the Bluebook's tables** (added 2026-12-18; every input type) — from the 22nd
+  edition's tables (`legal-research/bluebook_tables.json`), read by the script
+  alone: the court-and-date parenthetical (a court of appeals or district cite with no court,
+  a Supreme Court cite that names one, a state's highest court written out, `2nd Cir.`,
+  `Calif.`, `S.D. N.Y.`; R. 10.4, T7, T10); case names in citation clauses with T6/T10 words
+  left in full (`Bd. of Educ.`; R. 10.2.2), never in a textual sentence; `et al.`, `State of`
+  and `United States of America` in a case name (R. 10.2.1); and months in citation dates
+  (T12, `Sep.`). Also from the 22nd edition (T1's code forms are in `bluebook_t1_codes.json`):
+  - statutes, rules and restatements (R. 12): a state code named otherwise than its T1.3
+    form (`Cal. Pen. Code`, `N.Y. Penal Code`, `Tex. Penal Code` without `Ann.`), or with the
+    publisher missing from or wrongly added to the year parenthetical; `42 USC`; `Pub. L.`
+    without `No.`; `FRCP`; `(Am. L. Inst. 1981)` for `(A.L.I. 1981)`;
+  - constitutions (R. 11): `U.S. Const. Art. I` and `amend. 14`;
+  - pages, notes and sections (R. 3.2, R. 3.3, T16): `n. 80`, `at p.`, `Id. at §`, `et seq.`,
+    and `§` or `§§` used for the wrong number of sections;
+  - history phrases (T8): `affirmed`, and `cert. denied` with no comma after it;
+  - judges in parentheticals (R. 9, T11): `(Justice Scalia, dissenting)`. Past eight of one kind, the first twelve are findings and the rest one
+  conventions row. The report lists them as "Citations" in the Citation form section.
 - **Space after § and ¶** (`.docx` only; added 2026-11-26) — every section and
   paragraph symbol should be followed by a non-breaking space, so a line never ends on the symbol.
   The extractor reads this from the Word file's own characters (every text view the checkers read
@@ -97,8 +115,8 @@ so the two skills cannot give contradictory advice. The rules as applied are wri
 `${CLAUDE_PLUGIN_ROOT}/skills/legal-research/bluebook-typeface-and-short-forms.md`. Form findings get their own
 report section near the end and never enter "Needs your attention" — they are tidy-up, not substance.
 
-**What it is still NOT:** a full Bluebook linter (signal order, citation order, and whether a cite is
-correctly *composed* remain out of scope), a substantive editor, or a substitute for the journal's
+**What it is still NOT:** a full Bluebook linter (signal order, citation order, parenthetical order,
+reporter choice and the rest of how a cite is *composed* remain out of scope), a substantive editor, or a substitute for the journal's
 cite-check. The division with `/proofread` is unchanged for everything else: **proofread reads the
 prose, cite-check verifies the authorities** — they now happen to share the citation-form layer.
 

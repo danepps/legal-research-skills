@@ -629,6 +629,17 @@ ${FMT_OK ? `- TYPEFACE findings (category "typeface", or a category starting "fm
   citation strings — do not reject them as "citation mechanics out of scope"; adjudicate
   them on the text (e.g., is the "U. S." spacing inside a quotation from an old reporter?
   is the pincite arithmetic actually impossible? does the terminal period really belong?).
+- Categories "cite-court-paren", "cite-case-abbrev", "cite-case-name",
+  "cite-month-abbrev", "cite-statute", "cite-constitution", "cite-subdivision",
+  "cite-history" and "cite-judge" apply the Bluebook's 22nd-edition tables and rules (T6
+  words, T7 courts, T10 places, T12 months, T1 code forms, T8 history phrases, T11 judges,
+  T16 subdivisions; R. 3.2, R. 3.3, R. 9, R. 10.2, R. 10.4, R. 11, R. 12). A "cite-statute"
+  finding about a state code's name or publisher comes from that state's T1.3 entry; do not
+  reject it because the draft's form is common in practice. Adjudicate them on the text, not on house style:
+  reject a "cite-case-abbrev" finding when the case name actually sits in a TEXTUAL sentence
+  (there the words stay in full, R. 10.2.1(c)), and a "cite-month-abbrev" finding when the
+  date is not part of a citation. Do not reject one because the abbreviation looks unusual
+  (the 22nd edition writes "Sep." and abbreviates city names such as "Nash." and "Bos.").
 - Findings with severity "query" (or sitting inside quotation marks) are AUTHOR QUERIES:
   confirm them only as "verify this quotation against its source" items — genuine
   transcription-smell (garbled grammar mid-quote, stray characters, duplicated clauses).
@@ -866,7 +877,8 @@ ${JSON.stringify(confirmed.filter(TYPEFACE).map(({ locationPath, location, find,
       ({ location: locationPath || location, find, problem, fix, category })), null, 1)}` : ''}
 
 CONFIRMED CITATION-MECHANICS FINDINGS (deterministic typography inside citations —
-doubled periods, § spacing, placeholders, impossible pincites, supra-target breaks;
+doubled periods, § spacing, placeholders, impossible pincites, supra-target breaks, court
+parentheticals, case-name and month abbreviations;
 group these under their own "## Citation mechanics" section, one line each):
 ${JSON.stringify(confirmed.filter(CITE_MECH).map(({ locationPath, location, find, problem, fix, severity, category }) =>
     ({ location: locationPath || location, find, problem, fix, category })), null, 1)}
@@ -905,11 +917,20 @@ prose severity "likely", same format, one line each where possible.
 ## Citation mechanics
 the citation-mechanics findings, one line each, grouped by kind (placeholders first, then
 impossible pincites / inconsistent cites / supra breaks, then SHORT FORMS — category
-"cite-short-form" — then typography). For the short-form items, state the governing rule
-once at the top of that group so the authors can check it: a case may be short-cited if it
-was cited in full in the same footnote or one of the preceding FIVE footnotes (R. 10.9),
-and a secondary source takes "Author, supra note N" from its second appearance onward with
-no distance limit (R. 4.2). Note once that these are mechanical checks, not a Bluebook review.
+"cite-short-form" — then the BLUEBOOK-TABLE items — categories "cite-court-paren",
+"cite-case-abbrev", "cite-case-name", "cite-month-abbrev", "cite-statute",
+"cite-constitution", "cite-subdivision", "cite-history", "cite-judge" — then typography). For the
+short-form items, state the governing rule once at the top of that group so the authors can
+check it: a case may be short-cited if it was cited in full in the same footnote or one of
+the preceding FIVE footnotes (R. 10.9), and a secondary source takes "Author, supra note N"
+from its second appearance onward with no distance limit (R. 4.2). For the Bluebook-table
+items, say once that they apply the 22nd edition's tables: case names in citation clauses
+abbreviate the words listed in T6 and T10 (R. 10.2.2) while textual sentences keep them in
+full; the court-and-date parenthetical names the court as R. 10.4 and T7 give it; months in
+citation dates follow T12 (September is "Sep."); statutes follow R. 12 and the code forms T1
+gives each jurisdiction; constitutions, pages, notes and sections follow R. 11, R. 3.2,
+R. 3.3 and T16; history phrases follow T8; judges in parentheticals follow R. 9 and T11.
+Note once that these are mechanical checks, not a full Bluebook review.
 ${FMT_OK ? `## Typeface
 the typeface findings — italics and small caps — one line each, grouped by kind (signals
 and "supra"/"Id." first, then case names, then small caps). Say once that this is the only
@@ -931,7 +952,8 @@ and the other agents read shows every space the same, so it cannot be re-checked
 ${unvetted.length ? '## Unvetted\nthe unvetted list, clearly labeled as not re-verified.\n' : ''}## Coverage notes
 - what this pass does NOT check: citation accuracy/quotes against real sources (the
   cite-check skill), and substantive Bluebook form beyond what is listed above (signal
-  order, citation order, and full-cite composition were not reviewed).
+  order, citation order, and the rest of full-cite composition were not reviewed; court
+  parentheticals, case-name abbreviations and month abbreviations were).
 - ${FMT_OK
     ? 'italics and small caps WERE checked, against the document\'s own run formatting; indentation and block-quote layout were not.'
     : 'formatting was NOT checked — this draft came in as plain text, so italics, small caps and layout were invisible to every stage.'}

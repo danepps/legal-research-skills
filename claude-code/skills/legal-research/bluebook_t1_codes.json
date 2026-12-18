@@ -1,0 +1,1995 @@
+{
+ "_about": "The code forms of Table T1 of The Bluebook (22nd ed.): for each jurisdiction, the statutory-compilation forms it gives, the code names and publishers those forms take, and the subject abbreviations that fill a '<Subject>' slot. Built by citeform.build_t1_codes() from the T1 pages; read by the statute check and by 'citeform.py t1'. Read by scripts only, never by a model.",
+ "edition": "22nd",
+ "retrieved": "2026-12-18",
+ "jurisdictions": {
+  "t1-1-federal-judicial-and-legislative-materials": {
+   "title": "T1.1 Federal Judicial and Legislative Materials",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-1-federal-judicial-and-legislative-materials",
+   "forms": []
+  },
+  "t1-2-federal-administrative-and-executive-materials": {
+   "title": "T1.2 Federal Administrative and Executive Materials",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-2-federal-administrative-and-executive-materials",
+   "forms": []
+  },
+  "t1-5-tribal-nations": {
+   "title": "T1.5 Tribal Nations",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-5-tribal-nations",
+   "forms": []
+  },
+  "t1-3-states-and-the-district-of-columbia/alabama-ala": {
+   "title": "Alabama (Ala.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/alabama-ala",
+   "forms": [
+    "Ala. Code § x-x-x (<year>)",
+    "Ala. Code § x-x-x (LexisNexis <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/alaska-alaska": {
+   "title": "Alaska (Alaska)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/alaska-alaska",
+   "forms": [
+    "Alaska Stat. § x.x.x (<year>)",
+    "Alaska Stat. Ann. § x.x.x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/arizona-ariz": {
+   "title": "Arizona (Ariz.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/arizona-ariz",
+   "forms": [
+    "Ariz. Rev. Stat. Ann. § x-x (<year>)",
+    "Ariz. Rev. Stat. § x-x (LexisNexis <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/arkansas-ark": {
+   "title": "Arkansas (Ark.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/arkansas-ark",
+   "forms": [
+    "Ark. Code Ann. § x-x-x (<year>)",
+    "Ark. Code Ann. § x-x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/california-cal": {
+   "title": "California (Cal.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/california-cal",
+   "forms": [
+    "Cal. <Subject> Code § x (West <year>)",
+    "Cal. <Subject> Code § x (Deering <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/colorado-colo": {
+   "title": "Colorado (Colo.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/colorado-colo",
+   "forms": [
+    "Colo. Rev. Stat. § x-x-x (<year>)",
+    "Colo. Rev. Stat. Ann. § x-x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/connecticut-conn": {
+   "title": "Connecticut (Conn.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/connecticut-conn",
+   "forms": [
+    "Conn. Gen. Stat. § x-x (<year>)",
+    "Conn. Gen. Stat. Ann. § x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/delaware-del": {
+   "title": "Delaware (Del.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/delaware-del",
+   "forms": [
+    "Del. Code Ann. tit. x, § x (<year>)",
+    "Del. Code Ann. tit. x, § x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/district-of-columbia-d-c": {
+   "title": "District of Columbia (D.C.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/district-of-columbia-d-c",
+   "forms": [
+    "D.C. Code § x-x (<year>)",
+    "D.C. Code Ann. § x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/florida-fla": {
+   "title": "Florida (Fla.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/florida-fla",
+   "forms": [
+    "Fla. Stat. § x.x (<year>)",
+    "Fla. Stat. Ann. § x.x (West <year>)",
+    "Fla. Stat. Ann. § x.x (LexisNexis <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/georgia-ga": {
+   "title": "Georgia (Ga.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/georgia-ga",
+   "forms": [
+    "Ga. Code Ann. § x-x-x (<year>)",
+    "Ga. Code Ann. § x-x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/hawaii-haw": {
+   "title": "Hawaii (Haw.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/hawaii-haw",
+   "forms": [
+    "Haw. Rev. Stat. § x-x (<year>)",
+    "Haw. Rev. Stat. Ann. § x-x (LexisNexis <year>)",
+    "Haw. Rev. Stat. Ann. § x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/idaho-idaho": {
+   "title": "Idaho (Idaho)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/idaho-idaho",
+   "forms": [
+    "Idaho Code § x-x (<year>)",
+    "Idaho Code Ann. § x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/illinois-ill": {
+   "title": "Illinois (Ill.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/illinois-ill",
+   "forms": [
+    "<ch. no.> Ill. Comp. Stat. <act no.> / <sec. no.> (<year>)",
+    "<ch. no.> Ill. Comp. Stat. Ann. <act no.> / <sec. no.> (West <year>)",
+    "<ch. no.> Ill. Comp. Stat. Ann. <act no.> / <sec. no.> (LexisNexis <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/indiana-ind": {
+   "title": "Indiana (Ind.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/indiana-ind",
+   "forms": [
+    "Ind. Code § x-x-x-x (<year>)",
+    "Ind. Code Ann. § x-x-x-x (West <year>)",
+    "Ind. Code Ann. § x-x-x-x (LexisNexis <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/iowa-iowa": {
+   "title": "Iowa (Iowa)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/iowa-iowa",
+   "forms": [
+    "Iowa Code § x.x (<year>)",
+    "Iowa Code Ann. § x.x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/kansas-kan": {
+   "title": "Kansas (Kan.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/kansas-kan",
+   "forms": [
+    "Kan. Stat. Ann. § x-x (<year>)",
+    "Kan. Stat. Ann. § x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/kentucky-ky": {
+   "title": "Kentucky (Ky.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/kentucky-ky",
+   "forms": [
+    "Ky. Rev. Stat. Ann. § x.x (West <year>)",
+    "Ky. Rev. Stat. Ann. § x.x (LexisNexis <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/louisiana-la": {
+   "title": "Louisiana (La.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/louisiana-la",
+   "forms": [
+    "La. Rev. Stat. Ann. § x:x (<year>)",
+    "La. Child. Code Ann. art. x (<year>)",
+    "La. Civ. Code Ann. art. x (<year>)",
+    "La. Code Civ. Proc. Ann. art. x (<year>)",
+    "La. Code Crim. Proc. Ann. art. x (<year>)",
+    "La. Code Evid. Ann. art. x (<year>)",
+    "La. Const. Ann. art. x (<year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/maine-me": {
+   "title": "Maine (Me.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/maine-me",
+   "forms": [
+    "Me. Stat. tit. x, § x (<year>)",
+    "Me. Rev. Stat. Ann. tit. x, § x (<year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/maryland-md": {
+   "title": "Maryland (Md.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/maryland-md",
+   "forms": [
+    "Md. Code Ann., <subject> § x-x (LexisNexis <year>)",
+    "Md. Code Ann., <subject> § x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/massachusetts-mass": {
+   "title": "Massachusetts (Mass.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/massachusetts-mass",
+   "forms": [
+    "Mass. Gen. Laws ch. x, § x (<year>)",
+    "Mass. Gen. Laws Ann. ch. x, § x (West <year>)",
+    "Mass. Ann. Laws ch. x, § x (LexisNexis <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/michigan-mich": {
+   "title": "Michigan (Mich.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/michigan-mich",
+   "forms": [
+    "Mich. Comp. Laws § x.x (<year>)",
+    "Mich. Comp. Laws Ann. § x.x (West <year>)",
+    "Mich. Comp. Laws Serv. § x.x (LexisNexis <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/minnesota-minn": {
+   "title": "Minnesota (Minn.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/minnesota-minn",
+   "forms": [
+    "Minn. Stat. § x.x (<year>)",
+    "Minn. Stat. Ann. § x.x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/mississippi-miss": {
+   "title": "Mississippi (Miss.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/mississippi-miss",
+   "forms": [
+    "Miss. Code Ann. § x-x-x (<year>)",
+    "Miss. Code Ann. § x-x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/missouri-mo": {
+   "title": "Missouri (Mo.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/missouri-mo",
+   "forms": [
+    "Mo. Rev. Stat. § x.x (<year>)",
+    "Mo. Ann. Stat. § x.x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/montana-mont": {
+   "title": "Montana (Mont.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/montana-mont",
+   "forms": [
+    "Mont. Code Ann. § x-x-x (<year>)",
+    "Mont. Code Ann. § x-x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/nebraska-neb": {
+   "title": "Nebraska (Neb.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/nebraska-neb",
+   "forms": [
+    "Neb. Rev. Stat. § x-x (<year>)",
+    "Neb. Rev. Stat. Ann. § x-x (LexisNexis <year>)",
+    "Neb. Rev. Stat. Ann. § x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/nevada-nev": {
+   "title": "Nevada (Nev.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/nevada-nev",
+   "forms": [
+    "Nev. Rev. Stat. § x.x (<year>)",
+    "Nev. Rev. Stat. Ann. § x.x (LexisNexis <year>)",
+    "Nev. Rev. Stat. Ann. § x.x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/new-hampshire-n-h": {
+   "title": "New Hampshire (N.H.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/new-hampshire-n-h",
+   "forms": [
+    "N.H. Rev. Stat. Ann. § x:x (<year>)",
+    "N.H. Rev. Stat. Ann. § x:x (LexisNexis <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/new-jersey-n-j": {
+   "title": "New Jersey (N.J.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/new-jersey-n-j",
+   "forms": [
+    "N.J. Stat. Ann. § x:x (West <year>)",
+    "N.J. Rev. Stat. § x:x (<year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/new-mexico-n-m": {
+   "title": "New Mexico (N.M.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/new-mexico-n-m",
+   "forms": [
+    "N.M. Stat. Ann. § x-x-x (<year>)",
+    "N.M. Stat. Ann. § x-x-x (West <year>)",
+    "N.M. Stat. Ann. § x-x-x (LexisNexis <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/new-york-n-y": {
+   "title": "New York (N.Y.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/new-york-n-y",
+   "forms": [
+    "N.Y. <subject> Law § x (McKinney <year>)",
+    "N.Y. <subject> Law § x (Consol. <year>)",
+    "N.Y. <subject> Law § x (LexisNexis <year>)",
+    "N.Y. C.P.L.R. <rule no.> (McKinney <year>)",
+    "N.Y. C.P.L.R. <rule no.> (Consol. <year>)",
+    "N.Y. <law> § x (McKinney <year>)",
+    "N.Y. <law> § x (Consol. <year>)",
+    "N.Y. <law> § x (LexisNexis <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/north-carolina-n-c": {
+   "title": "North Carolina (N.C.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/north-carolina-n-c",
+   "forms": [
+    "N.C. Gen. Stat. § x-x (<year>)",
+    "N.C. Gen. Stat. Ann. § x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/north-dakota-n-d": {
+   "title": "North Dakota (N.D.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/north-dakota-n-d",
+   "forms": [
+    "N.D. Cent. Code § x-x-x (<year>)",
+    "N.D. Cent. Code Ann. § x-x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/ohio-ohio": {
+   "title": "Ohio (Ohio)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/ohio-ohio",
+   "forms": [
+    "Ohio Rev. Code Ann. § x.x (LexisNexis <year>)",
+    "Ohio Rev. Code Ann. § x.x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/oklahoma-okla": {
+   "title": "Oklahoma (Okla.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/oklahoma-okla",
+   "forms": [
+    "Okla. Stat. tit. x, § x (<year>)",
+    "Okla. Stat. Ann. tit. x, § x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/oregon-or": {
+   "title": "Oregon (Or.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/oregon-or",
+   "forms": [
+    "Or. Rev. Stat. § x.x (<year>)",
+    "Or. Rev. Stat. Ann. § x.x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/pennsylvania-pa": {
+   "title": "Pennsylvania (Pa.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/pennsylvania-pa",
+   "forms": [
+    "<tit. no.> Pa. Cons. Stat. § x (<year>)",
+    "<tit. no.> Pa. Stat. and Cons. Stat. Ann. § x (West <year>)",
+    "<tit. no.> PA. Stat. and Cons. Stat. § x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/rhode-island-r-i": {
+   "title": "Rhode Island (R.I.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/rhode-island-r-i",
+   "forms": [
+    "<tit. no.> R.I. Gen. Laws § x-x-x (<year>)",
+    "<tit. no.> R.I. Gen. Laws Ann. § x-x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/south-carolina-s-c": {
+   "title": "South Carolina (S.C.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/south-carolina-s-c",
+   "forms": [
+    "S.C. Code Ann. § x-x-x (<year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/south-dakota-s-d": {
+   "title": "South Dakota (S.D.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/south-dakota-s-d",
+   "forms": [
+    "S.D. Codified Laws § x-x-x (<year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/tennessee-tenn": {
+   "title": "Tennessee (Tenn.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/tennessee-tenn",
+   "forms": [
+    "Tenn. Code Ann. § x-x-x (<year>)",
+    "Tenn. Code Ann. § x-x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/texas-tex": {
+   "title": "Texas (Tex.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/texas-tex",
+   "forms": [
+    "Tex. <Subject> Code Ann. § x (West <year>)",
+    "Tex. Rev. Civ. Stat. Ann. art. x, § x (West <year>)",
+    "Tex. Bus. Corp. Act Ann. art. x (West <year>)",
+    "Tex. Code Crim. Proc. Ann. art. x (West <year>)",
+    "Tex. Ins. Code Ann. art. x (West <year>)",
+    "Tex. Prob. Code Ann. § x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/utah-utah": {
+   "title": "Utah (Utah)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/utah-utah",
+   "forms": [
+    "Utah Code Ann. § x-x-x (LexisNexis <year>)",
+    "Utah Code Ann. § x-x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/vermont-vt": {
+   "title": "Vermont (Vt.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/vermont-vt",
+   "forms": [
+    "Vt. Stat. Ann. tit. x, § x (<year>)",
+    "Vt. Stat. Ann. tit. x, § x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/virginia-va": {
+   "title": "Virginia (Va.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/virginia-va",
+   "forms": [
+    "Va. Code Ann. § x-x (<year>)",
+    "Va. Code Ann. § x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/washington-wash": {
+   "title": "Washington (Wash.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/washington-wash",
+   "forms": [
+    "Wash. Rev. Code § x.x.x (<year>)",
+    "Wash. Rev. Code Ann. § x.x.x (West <year>)",
+    "Wash. Rev. Code Ann. § x.x.x (LexisNexis <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/west-virginia-w-va": {
+   "title": "West Virginia (W. Va.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/west-virginia-w-va",
+   "forms": [
+    "W. Va. Code § x-x-x (<year>)",
+    "W. Va. Code Ann. § x-x-x (LexisNexis <year>)",
+    "W. Va. Code Ann. § x-x-x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/wisconsin-wis": {
+   "title": "Wisconsin (Wis.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/wisconsin-wis",
+   "forms": [
+    "Wis. Stat. § x.x (<year>)",
+    "Wis. Stat. Ann. § x.x (West <year>)"
+   ]
+  },
+  "t1-3-states-and-the-district-of-columbia/wyoming-wyo": {
+   "title": "Wyoming (Wyo.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-3-states-and-the-district-of-columbia/wyoming-wyo",
+   "forms": [
+    "Wyo. Stat. Ann. § x-x-x (<year>)",
+    "Wyo. Stat. Ann. § x-x-x (West <year>)"
+   ]
+  },
+  "t1-4-other-united-states-jurisdictions/american-samoa": {
+   "title": "American Samoa",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-4-other-united-states-jurisdictions/american-samoa",
+   "forms": [
+    "Am. Sam. Code Ann. § x (<year>)"
+   ]
+  },
+  "t1-4-other-united-states-jurisdictions/canal-zone-c-z": {
+   "title": "Canal Zone (C.Z.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-4-other-united-states-jurisdictions/canal-zone-c-z",
+   "forms": [
+    "C.Z. Code tit. x, § x (<year>)"
+   ]
+  },
+  "t1-4-other-united-states-jurisdictions/guam-guam": {
+   "title": "Guam (Guam)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-4-other-united-states-jurisdictions/guam-guam",
+   "forms": [
+    "<tit. no.> Guam Code Ann. § x (<year>)"
+   ]
+  },
+  "t1-4-other-united-states-jurisdictions/northern-mariana-islands-n-mar-i": {
+   "title": "Northern Mariana Islands (N. Mar. I.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-4-other-united-states-jurisdictions/northern-mariana-islands-n-mar-i",
+   "forms": [
+    "<tit. no.> N. Mar. I. Code § x (<year>)"
+   ]
+  },
+  "t1-4-other-united-states-jurisdictions/puerto-rico-p-r": {
+   "title": "Puerto Rico (P.R.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-4-other-united-states-jurisdictions/puerto-rico-p-r",
+   "forms": [
+    "P.R. Laws Ann. tit. x, § x (<year>)",
+    "P.R. Leyes An.tit. x, § x (<year>)"
+   ]
+  },
+  "t1-4-other-united-states-jurisdictions/virgin-islands-v-i": {
+   "title": "Virgin Islands (V.I.)",
+   "url": "https://www.legalbluebook.com/bluebook/v22/tables/t1-united-states-jurisdictions/t1-4-other-united-states-jurisdictions/virgin-islands-v-i",
+   "forms": []
+  }
+ },
+ "codes": {
+  "Ala.": {
+   "Ala. Code": [
+    "",
+    "LexisNexis"
+   ]
+  },
+  "Alaska": {
+   "Alaska Stat.": [
+    ""
+   ],
+   "Alaska Stat. Ann.": [
+    "West"
+   ]
+  },
+  "Ariz.": {
+   "Ariz. Rev. Stat.": [
+    "LexisNexis"
+   ],
+   "Ariz. Rev. Stat. Ann.": [
+    ""
+   ]
+  },
+  "Ark.": {
+   "Ark. Code Ann.": [
+    "",
+    "West"
+   ]
+  },
+  "C.Z.": {
+   "C.Z. Code": [
+    ""
+   ]
+  },
+  "Cal.": {
+   "Cal. Agric. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Bus. & Prof. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Civ. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Civ. Proc. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Com. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Corp. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Educ. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Elec. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Evid. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Fam. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Fin. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Fish & Game Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Food & Agric. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Gov’t Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Harb. & Nav. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Health & Safety Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Ins. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Lab. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Mil. & Vet. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Penal Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Prob. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Pub. Cont. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Pub. Res. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Pub. Util. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Rev. & Tax. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Sts. & High. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Unemp. Ins. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Veh. Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Water Code": [
+    "Deering",
+    "West"
+   ],
+   "Cal. Welf. & Inst. Code": [
+    "Deering",
+    "West"
+   ]
+  },
+  "Colo.": {
+   "Colo. Rev. Stat.": [
+    ""
+   ],
+   "Colo. Rev. Stat. Ann.": [
+    "West"
+   ]
+  },
+  "Conn.": {
+   "Conn. Gen. Stat.": [
+    ""
+   ],
+   "Conn. Gen. Stat. Ann.": [
+    "West"
+   ]
+  },
+  "D.C.": {
+   "D.C. Code": [
+    ""
+   ],
+   "D.C. Code Ann.": [
+    "West"
+   ]
+  },
+  "Del.": {
+   "Del. Code Ann.": [
+    "",
+    "West"
+   ]
+  },
+  "Fla.": {
+   "Fla. Stat.": [
+    ""
+   ],
+   "Fla. Stat. Ann.": [
+    "LexisNexis",
+    "West"
+   ]
+  },
+  "Ga.": {
+   "Ga. Code Ann.": [
+    "",
+    "West"
+   ]
+  },
+  "Guam": {
+   "Guam Code Ann.": [
+    ""
+   ]
+  },
+  "Haw.": {
+   "Haw. Rev. Stat.": [
+    ""
+   ],
+   "Haw. Rev. Stat. Ann.": [
+    "LexisNexis",
+    "West"
+   ]
+  },
+  "Idaho": {
+   "Idaho Code": [
+    ""
+   ],
+   "Idaho Code Ann.": [
+    "West"
+   ]
+  },
+  "Ill.": {
+   "Ill. Comp. Stat.": [
+    ""
+   ],
+   "Ill. Comp. Stat. Ann.": [
+    "LexisNexis",
+    "West"
+   ]
+  },
+  "Ind.": {
+   "Ind. Code": [
+    ""
+   ],
+   "Ind. Code Ann.": [
+    "LexisNexis",
+    "West"
+   ]
+  },
+  "Iowa": {
+   "Iowa Code": [
+    ""
+   ],
+   "Iowa Code Ann.": [
+    "West"
+   ]
+  },
+  "Kan.": {
+   "Kan. Stat. Ann.": [
+    "",
+    "West"
+   ]
+  },
+  "Ky.": {
+   "Ky. Rev. Stat. Ann.": [
+    "LexisNexis",
+    "West"
+   ]
+  },
+  "La.": {
+   "La. Child. Code Ann.": [
+    ""
+   ],
+   "La. Civ. Code Ann.": [
+    ""
+   ],
+   "La. Code Civ. Proc. Ann.": [
+    ""
+   ],
+   "La. Code Crim. Proc. Ann.": [
+    ""
+   ],
+   "La. Code Evid. Ann.": [
+    ""
+   ],
+   "La. Const. Ann.": [
+    ""
+   ],
+   "La. Rev. Stat. Ann.": [
+    ""
+   ]
+  },
+  "Mass.": {
+   "Mass. Ann. Laws": [
+    "LexisNexis"
+   ],
+   "Mass. Gen. Laws": [
+    ""
+   ],
+   "Mass. Gen. Laws Ann.": [
+    "West"
+   ]
+  },
+  "Md.": {
+   "Md. Code Ann., Agric.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Alc. Bevs. & Cannabis": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Bus. Occ. & Prof.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Bus. Reg.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Com. Law": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Const.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Corps. & Ass’ns": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Corr. Servs.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Crim. Law": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Crim. Proc.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Cts. & Jud. Proc.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Econ. Dev.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Educ.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Elec. Law": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Env’t": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Est. & Trusts": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Fam. Law": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Fin. Inst.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Gen. Provisions": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Health Occ.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Health–Gen.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Hous. & Cmty. Dev.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Hum. Servs.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Ins.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Lab. & Empl.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Land Use": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Local Gov't": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Nat. Res.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Pub. Safety": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Pub. Util.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Real Prop.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., State Fin. & Proc.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., State Gov’t": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., State Pers. & Pens.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Tax–Gen.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Tax–Prop.": [
+    "LexisNexis",
+    "West"
+   ],
+   "Md. Code Ann., Transp.": [
+    "LexisNexis",
+    "West"
+   ]
+  },
+  "Me.": {
+   "Me. Rev. Stat. Ann.": [
+    ""
+   ],
+   "Me. Stat.": [
+    ""
+   ]
+  },
+  "Mich.": {
+   "Mich. Comp. Laws": [
+    ""
+   ],
+   "Mich. Comp. Laws Ann.": [
+    "West"
+   ],
+   "Mich. Comp. Laws Serv.": [
+    "LexisNexis"
+   ]
+  },
+  "Minn.": {
+   "Minn. Stat.": [
+    ""
+   ],
+   "Minn. Stat. Ann.": [
+    "West"
+   ]
+  },
+  "Miss.": {
+   "Miss. Code Ann.": [
+    "",
+    "West"
+   ]
+  },
+  "Mo.": {
+   "Mo. Ann. Stat.": [
+    "West"
+   ],
+   "Mo. Rev. Stat.": [
+    ""
+   ]
+  },
+  "Mont.": {
+   "Mont. Code Ann.": [
+    "",
+    "West"
+   ]
+  },
+  "N. Mar. I.": {
+   "N. Mar. I. Code": [
+    ""
+   ]
+  },
+  "N.C.": {
+   "N.C. Gen. Stat.": [
+    ""
+   ],
+   "N.C. Gen. Stat. Ann.": [
+    "West"
+   ]
+  },
+  "N.D.": {
+   "N.D. Cent. Code": [
+    ""
+   ],
+   "N.D. Cent. Code Ann.": [
+    "West"
+   ]
+  },
+  "N.H.": {
+   "N.H. Rev. Stat. Ann.": [
+    "",
+    "LexisNexis"
+   ]
+  },
+  "N.J.": {
+   "N.J. Rev. Stat.": [
+    ""
+   ],
+   "N.J. Stat. Ann.": [
+    "West"
+   ]
+  },
+  "N.M.": {
+   "N.M. Stat. Ann.": [
+    "",
+    "LexisNexis",
+    "West"
+   ]
+  },
+  "N.Y.": {
+   "N.Y. A.P.A. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Aband. Prop. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Agric. & Mkts. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Agric. Conserv. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Alco. Bev. Cont. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Alt. County Gov’t Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Arts & Cult. Aff. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Banking Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Ben. Ord. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Bus. Corp. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. C.P.L.R.": [
+    "Consol.",
+    "McKinney"
+   ],
+   "N.Y. Canal Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. City Civ. Ct. Act": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. City Crim. Ct. Act": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Civ. Rights Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Civ. Serv. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Code Crim. Proc.": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Com. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Coop. Corp. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Correct. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. County Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Crim. Proc. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Ct. Cl. Act": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Debt. & Cred. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Dom. Rel. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Econ. Dev. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Educ. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Elder Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Elec. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Em. Dom. Proc. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Empl’rs Liab. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Energy Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Env’t Conserv. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Est. Powers & Trusts Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Exec. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Fam. Ct. Act": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Fin. Serv. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Gen. Ass’ns Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Gen. Bus. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Gen. City Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Gen. Constr. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Gen. Mun. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Gen. Oblig. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. High. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Indian Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Ins. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Jud. Ct. Acts Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Jud. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Lab. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Legis. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Lien Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Local Fin. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Ltd. Liab. Co. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Mental Hyg. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Mil. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Mult. Dwell. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Mult. Resid. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Mun. Home Rule Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Nav. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Not-for-Profit Corp. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Opt. Cnty. Gov’t Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Parks Rec. & Hist. Preserv. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Penal Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Pers. Prop. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Priv. Hous. Fin. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Pub. Auth. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Pub. Bldgs. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Pub. Health Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Pub. Hous. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Pub. Lands Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Pub. Off. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Pub. Serv. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. P’ship Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. R.R. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Rac. Pari-Mut. Wag. & Breed. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Rapid Trans. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Real Prop. Acts. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Real Prop. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Real Prop. Tax Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Relig. Corp. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Retire. & Soc. Sec. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Rural Elec. Coop. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Second Class Cities Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Soc. Serv. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Soil & Water Conserv. Dist. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Stat. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. State Fin. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. State Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. State Print. & Pub. Docs. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. State Tech. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Surr. Ct. Proc. Act Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Tax Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Town Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Transp. Corp. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Transp. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. U.C.C. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Unconsol. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Uniform City Ct. Act": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Uniform Dist. Ct. Act": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Uniform Just. Ct. Act": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Veh. & Traf. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Village Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Vol. Ambul. Workers’ Ben. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Vol. Fire. Ben. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ],
+   "N.Y. Workers’ Comp. Law": [
+    "Consol.",
+    "LexisNexis",
+    "McKinney"
+   ]
+  },
+  "Neb.": {
+   "Neb. Rev. Stat.": [
+    ""
+   ],
+   "Neb. Rev. Stat. Ann.": [
+    "LexisNexis",
+    "West"
+   ]
+  },
+  "Nev.": {
+   "Nev. Rev. Stat.": [
+    ""
+   ],
+   "Nev. Rev. Stat. Ann.": [
+    "LexisNexis",
+    "West"
+   ]
+  },
+  "Ohio": {
+   "Ohio Rev. Code Ann.": [
+    "LexisNexis",
+    "West"
+   ]
+  },
+  "Okla.": {
+   "Okla. Stat.": [
+    ""
+   ],
+   "Okla. Stat. Ann.": [
+    "West"
+   ]
+  },
+  "Or.": {
+   "Or. Rev. Stat.": [
+    ""
+   ],
+   "Or. Rev. Stat. Ann.": [
+    "West"
+   ]
+  },
+  "P.R.": {
+   "P.R. Laws Ann.": [
+    ""
+   ],
+   "P.R. Leyes An.tit. x,": [
+    ""
+   ]
+  },
+  "Pa.": {
+   "Pa. Cons. Stat.": [
+    ""
+   ],
+   "Pa. Stat. and Cons. Stat.": [
+    "West"
+   ],
+   "Pa. Stat. and Cons. Stat. Ann.": [
+    "West"
+   ]
+  },
+  "R.I.": {
+   "R.I. Gen. Laws": [
+    ""
+   ],
+   "R.I. Gen. Laws Ann.": [
+    "West"
+   ]
+  },
+  "S.C.": {
+   "S.C. Code Ann.": [
+    ""
+   ]
+  },
+  "S.D.": {
+   "S.D. Codified Laws": [
+    ""
+   ]
+  },
+  "Tenn.": {
+   "Tenn. Code Ann.": [
+    "",
+    "West"
+   ]
+  },
+  "Tex.": {
+   "Tex. Agric. Code Ann.": [
+    "West"
+   ],
+   "Tex. Alco. Bev. Code Ann.": [
+    "West"
+   ],
+   "Tex. Bus. & Com. Code Ann.": [
+    "West"
+   ],
+   "Tex. Bus. Corp. Act Ann.": [
+    "West"
+   ],
+   "Tex. Bus. Orgs. Code Ann.": [
+    "West"
+   ],
+   "Tex. Civ. Prac. & Rem. Code Ann.": [
+    "West"
+   ],
+   "Tex. Code Crim. Proc. Ann.": [
+    "West"
+   ],
+   "Tex. Educ. Code Ann.": [
+    "West"
+   ],
+   "Tex. Elec. Code Ann.": [
+    "West"
+   ],
+   "Tex. Est. Code Ann.": [
+    "West"
+   ],
+   "Tex. Fam. Code Ann.": [
+    "West"
+   ],
+   "Tex. Fin. Code Ann.": [
+    "West"
+   ],
+   "Tex. Gov’t Code Ann.": [
+    "West"
+   ],
+   "Tex. Health & Safety Code Ann.": [
+    "West"
+   ],
+   "Tex. Hum. Res. Code Ann.": [
+    "West"
+   ],
+   "Tex. Ins. Code Ann.": [
+    "West"
+   ],
+   "Tex. Lab. Code Ann.": [
+    "West"
+   ],
+   "Tex. Loc. Gov’t Code Ann.": [
+    "West"
+   ],
+   "Tex. Nat. Res. Code Ann.": [
+    "West"
+   ],
+   "Tex. Occ. Code Ann.": [
+    "West"
+   ],
+   "Tex. Parks & Wild. Code Ann.": [
+    "West"
+   ],
+   "Tex. Penal Code Ann.": [
+    "West"
+   ],
+   "Tex. Prob. Code Ann.": [
+    "West"
+   ],
+   "Tex. Prop. Code Ann.": [
+    "West"
+   ],
+   "Tex. Rev. Civ. Stat. Ann.": [
+    "West"
+   ],
+   "Tex. Spec. Dists. Code Ann.": [
+    "West"
+   ],
+   "Tex. Tax Code Ann.": [
+    "West"
+   ],
+   "Tex. Transp. Code Ann.": [
+    "West"
+   ],
+   "Tex. Util. Code Ann.": [
+    "West"
+   ],
+   "Tex. Water Code Ann.": [
+    "West"
+   ]
+  },
+  "Utah": {
+   "Utah Code Ann.": [
+    "LexisNexis",
+    "West"
+   ]
+  },
+  "Va.": {
+   "Va. Code Ann.": [
+    "",
+    "West"
+   ]
+  },
+  "Vt.": {
+   "Vt. Stat. Ann.": [
+    "",
+    "West"
+   ]
+  },
+  "W. Va.": {
+   "W. Va. Code": [
+    ""
+   ],
+   "W. Va. Code Ann.": [
+    "LexisNexis",
+    "West"
+   ]
+  },
+  "Wash.": {
+   "Wash. Rev. Code": [
+    ""
+   ],
+   "Wash. Rev. Code Ann.": [
+    "LexisNexis",
+    "West"
+   ]
+  },
+  "Wis.": {
+   "Wis. Stat.": [
+    ""
+   ],
+   "Wis. Stat. Ann.": [
+    "West"
+   ]
+  },
+  "Wyo.": {
+   "Wyo. Stat. Ann.": [
+    "",
+    "West"
+   ]
+  }
+ },
+ "subjects": {
+  "Cal.": {
+   "agricultural": "Agric.",
+   "business and professions": "Bus. & Prof.",
+   "civil": "Civ.",
+   "civil procedure": "Civ. Proc.",
+   "commercial": "Com.",
+   "corporations": "Corp.",
+   "education": "Educ.",
+   "elections": "Elec.",
+   "evidence": "Evid.",
+   "family": "Fam.",
+   "financial": "Fin.",
+   "fish and game": "Fish & Game",
+   "food and agricultural": "Food & Agric.",
+   "government": "Gov’t",
+   "harbors and navigation": "Harb. & Nav.",
+   "health and safety": "Health & Safety",
+   "insurance": "Ins.",
+   "labor": "Lab.",
+   "military and veterans": "Mil. & Vet.",
+   "penal": "Penal",
+   "probate": "Prob.",
+   "public contract": "Pub. Cont.",
+   "public resources": "Pub. Res.",
+   "public utilities": "Pub. Util.",
+   "revenue and taxation": "Rev. & Tax.",
+   "streets and highways": "Sts. & High.",
+   "unemployment insurance": "Unemp. Ins.",
+   "vehicle": "Veh.",
+   "water": "Water",
+   "welfare and institutions": "Welf. & Inst."
+  },
+  "Ind.": {
+   "burns indiana statutes annotated": "Ind. Code Ann. § x-x-x-x"
+  },
+  "Md.": {
+   "agriculture": "Agric.",
+   "alcoholic beverages and cannabis": "Alc. Bevs. & Cannabis",
+   "business occupations and professions": "Bus. Occ. & Prof.",
+   "business regulation": "Bus. Reg.",
+   "commercial law": "Com. Law",
+   "constitutions": "Const.",
+   "corporations and associations": "Corps. & Ass’ns",
+   "correctional services": "Corr. Servs.",
+   "courts and judicial proceedings": "Cts. & Jud. Proc.",
+   "criminal law": "Crim. Law",
+   "criminal procedure": "Crim. Proc.",
+   "economic development": "Econ. Dev.",
+   "education": "Educ.",
+   "election law": "Elec. Law",
+   "environment": "Env’t",
+   "estates and trusts": "Est. & Trusts",
+   "family law": "Fam. Law",
+   "financial institutions": "Fin. Inst.",
+   "general provisions": "Gen. Provisions",
+   "health occupations": "Health Occ.",
+   "health–general": "Health–Gen.",
+   "housing and community development": "Hous. & Cmty. Dev.",
+   "human services": "Hum. Servs.",
+   "insurance": "Ins.",
+   "labor and employment": "Lab. & Empl.",
+   "land use": "Land Use",
+   "local government": "Local Gov't",
+   "natural resources": "Nat. Res.",
+   "public safety": "Pub. Safety",
+   "public utility": "Pub. Util.",
+   "real property": "Real Prop.",
+   "state finance and procurement": "State Fin. & Proc.",
+   "state government": "State Gov’t",
+   "state personnel and pensions": "State Pers. & Pens.",
+   "tax–general": "Tax–Gen.",
+   "tax–property": "Tax–Prop.",
+   "transportation": "Transp."
+  },
+  "N.M.": {
+   "michie's annotated statutes of new mexico": "N.M. Stat. Ann. § x-x-x"
+  },
+  "N.Y.": {
+   "abandoned property": "Aband. Prop.",
+   "agricultural conservation": "Agric. Conserv.",
+   "agriculture and markets": "Agric. & Mkts.",
+   "alcoholic beverage control": "Alco. Bev. Cont.",
+   "alternative county government": "Alt. County Gov’t",
+   "arts and cultural affairs": "Arts & Cult. Aff.",
+   "banking": "Banking",
+   "benevolent orders": "Ben. Ord.",
+   "business corporation": "Bus. Corp.",
+   "canal": "Canal",
+   "civil rights": "Civ. Rights",
+   "civil service": "Civ. Serv.",
+   "code of criminal procedure": "Code Crim. Proc.",
+   "commerce": "Com.",
+   "cooperative corporations": "Coop. Corp.",
+   "correction": "Correct.",
+   "county": "County",
+   "court of claims act": "Ct. Cl. Act",
+   "criminal procedure": "Crim. Proc.",
+   "debtor and creditor": "Debt. & Cred.",
+   "domestic relations": "Dom. Rel.",
+   "economic development": "Econ. Dev.",
+   "education": "Educ.",
+   "elder": "Elder",
+   "election": "Elec.",
+   "eminent domain procedure": "Em. Dom. Proc.",
+   "employers’ liability": "Empl’rs Liab.",
+   "energy": "Energy",
+   "environmental conservation": "Env’t Conserv.",
+   "estates, powers and trusts": "Est. Powers & Trusts",
+   "executive": "Exec.",
+   "family court act": "Fam. Ct. Act",
+   "financial services": "Fin. Serv.",
+   "general associations": "Gen. Ass’ns",
+   "general business": "Gen. Bus.",
+   "general city": "Gen. City",
+   "general construction": "Gen. Constr.",
+   "general municipal": "Gen. Mun.",
+   "general obligations": "Gen. Oblig.",
+   "highway": "High.",
+   "indian": "Indian",
+   "insurance": "Ins.",
+   "judiciary": "Jud.",
+   "judiciary court acts": "Jud. Ct. Acts",
+   "labor": "Lab.",
+   "legislative": "Legis.",
+   "lien": "Lien",
+   "limited liability company": "Ltd. Liab. Co.",
+   "local finance": "Local Fin.",
+   "mental hygiene": "Mental Hyg.",
+   "military": "Mil.",
+   "multiple dwelling": "Mult. Dwell.",
+   "multiple residence": "Mult. Resid.",
+   "municipal home rule and statute of local governments": "Mun. Home Rule",
+   "navigation": "Nav.",
+   "new york city civil court act": "City Civ. Ct. Act",
+   "new york city criminal court act": "City Crim. Ct. Act",
+   "not-for-profit corporation": "Not-for-Profit Corp.",
+   "optional county government": "Opt. Cnty. Gov’t",
+   "parks, recreation and historic preservation": "Parks Rec. & Hist. Preserv.",
+   "partnership": "P’ship",
+   "penal": "Penal",
+   "personal property": "Pers. Prop.",
+   "private housing finance": "Priv. Hous. Fin.",
+   "public authorities": "Pub. Auth.",
+   "public buildings": "Pub. Bldgs.",
+   "public health": "Pub. Health",
+   "public housing": "Pub. Hous.",
+   "public lands": "Pub. Lands",
+   "public officers": "Pub. Off.",
+   "public service": "Pub. Serv.",
+   "racing, pari-mutuel wagering and breeding": "Rac. Pari-Mut. Wag. & Breed.",
+   "railroad": "R.R.",
+   "rapid transit": "Rapid Trans.",
+   "real property": "Real Prop.",
+   "real property actions and proceedings": "Real Prop. Acts.",
+   "real property tax": "Real Prop. Tax",
+   "religious corporations": "Relig. Corp.",
+   "retirement and social security": "Retire. & Soc. Sec.",
+   "rural electric cooperative": "Rural Elec. Coop.",
+   "second class cities": "Second Class Cities",
+   "social services": "Soc. Serv.",
+   "soil and water conservation districts": "Soil & Water Conserv. Dist.",
+   "state": "State",
+   "state administrative procedure act": "A.P.A.",
+   "state finance": "State Fin.",
+   "state printing and public documents": "State Print. & Pub. Docs.",
+   "state technology": "State Tech.",
+   "statutes": "Stat.",
+   "surrogate’s court procedure act": "Surr. Ct. Proc. Act",
+   "tax": "Tax",
+   "town": "Town",
+   "transportation": "Transp.",
+   "transportation corporations": "Transp. Corp.",
+   "unconsolidated": "Unconsol.",
+   "uniform city court act": "Uniform City Ct. Act",
+   "uniform commercial code": "U.C.C.",
+   "uniform district court act": "Uniform Dist. Ct. Act",
+   "uniform justice court act": "Uniform Just. Ct. Act",
+   "vehicle and traffic": "Veh. & Traf.",
+   "village": "Village",
+   "volunteer ambulance workers’ benefit": "Vol. Ambul. Workers’ Ben.",
+   "volunteer firefighters’ benefit": "Vol. Fire. Ben.",
+   "workers’ compensation": "Workers’ Comp."
+  },
+  "Tex.": {
+   "agriculture": "Agric.",
+   "alcoholic beverage": "Alco. Bev.",
+   "business and commerce": "Bus. & Com.",
+   "business organizations": "Bus. Orgs.",
+   "civil practice and remedies": "Civ. Prac. & Rem.",
+   "education": "Educ.",
+   "election": "Elec.",
+   "estates": "Est.",
+   "family": "Fam.",
+   "finance": "Fin.",
+   "government": "Gov’t",
+   "health and safety": "Health & Safety",
+   "human resources": "Hum. Res.",
+   "insurance": "Ins.",
+   "labor": "Lab.",
+   "local government": "Loc. Gov’t",
+   "natural resources": "Nat. Res.",
+   "occupations": "Occ.",
+   "parks and wildlife": "Parks & Wild.",
+   "penal": "Penal",
+   "property": "Prop.",
+   "special district local laws": "Spec. Dists.",
+   "tax": "Tax",
+   "transportation": "Transp.",
+   "utilities": "Util.",
+   "water": "Water"
+  }
+ }
+}
