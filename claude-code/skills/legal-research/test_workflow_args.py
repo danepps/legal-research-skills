@@ -64,7 +64,7 @@ if not node:
 
 def run(value=None, kind="value"):
     env = dict(os.environ, LR_WORKFLOW=str(WORKFLOW), LR_ARGS=json.dumps({"kind": kind, "value": value}))
-    p = subprocess.run([node, "-e", NODE_SCRIPT], capture_output=True, text=True, env=env)
+    p = subprocess.run([node, "-e", NODE_SCRIPT], capture_output=True, text=True, encoding="utf-8", env=env)
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("node failed")
@@ -109,7 +109,7 @@ HARNESS = HERE / "workflow_harness.mjs"
 
 
 def harness_exit(deep):
-    p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "baseline", "0", json.dumps({"deep": deep})], capture_output=True, text=True)
+    p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "baseline", "0", json.dumps({"deep": deep})], capture_output=True, text=True, encoding="utf-8")
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("harness failed")

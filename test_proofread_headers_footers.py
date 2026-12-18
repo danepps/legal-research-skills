@@ -88,7 +88,7 @@ class CoverageTests(unittest.TestCase):
         self.counter = 0
 
     def call(self, script, *args):
-        result = subprocess.run([sys.executable, str(script), *map(str, args)], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, str(script), *map(str, args)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 
@@ -380,7 +380,7 @@ new AF('args','budget','agent','parallel','phase','log',src)(
   {total:null, spent:()=>0}, agent, async fs=>Promise.all(fs.map(f=>f())), ()=>{}, ()=>{}
 ).then(result=>console.log(JSON.stringify({result,prompts})));
 '''
-        result = subprocess.run([node, '-e', script, str(CLAUDE.parent / 'proofread.workflow.js'), str(out)], capture_output=True, text=True)
+        result = subprocess.run([node, '-e', script, str(CLAUDE.parent / 'proofread.workflow.js'), str(out)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(result.stdout)
         findings = payload['result']['findings']
@@ -490,7 +490,7 @@ selected, error = candidate_blocks('First-page footer, section 99, paragraph 1, 
 assert not selected and error
 print('Header/footer challenger locations resolved without body fallback.')
 '''
-        result = subprocess.run([sys.executable, '-c', script, str(CODEX), json.dumps(data)], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, '-c', script, str(CODEX), json.dumps(data)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_codex_secondary_packets_keep_story_context_and_reject_forged_location(self):
@@ -522,7 +522,7 @@ except ValueError:
 else:
     raise AssertionError('forged header/footer location accepted')
 '''
-        result = subprocess.run([sys.executable, '-c', script, str(CODEX), json.dumps(data)], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, '-c', script, str(CODEX), json.dumps(data)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_other_page_fields_nested_and_cross_paragraph_fields(self):
@@ -580,14 +580,14 @@ else:
         result = json.loads(path.read_text())
         result['reviewed_block_ids'] = []
         path.write_text(json.dumps(result))
-        failure = subprocess.run([sys.executable, str(CODEX / 'validate_run.py'), str(out), '--require-ready'], capture_output=True, text=True)
+        failure = subprocess.run([sys.executable, str(CODEX / 'validate_run.py'), str(out), '--require-ready'], capture_output=True, text=True, encoding="utf-8")
         self.assertNotEqual(failure.returncode, 0)
         self.assertIn('recall result block coverage mismatch', failure.stderr)
 
     def test_claude_extractor_isolated_cli_uses_only_bundled_helpers(self):
         source = docx(self.root / 'isolated.docx', [('footer', 'f', 'word/footer1.xml', p(run('Author prose.')))])
         out = self.root / 'isolated-output'
-        result = subprocess.run([sys.executable, '-I', '-B', str(CLAUDE / 'extract_proof.py'), str(source), str(out)], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, '-I', '-B', str(CLAUDE / 'extract_proof.py'), str(source), str(out)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads((out / 'proof.json').read_text())['headers_footers'][0]['text'], 'Author prose.')
 

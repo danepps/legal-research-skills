@@ -193,7 +193,7 @@ with tempfile.TemporaryDirectory() as td:
     docx = os.path.join(td, "draft.docx")
     out = os.path.join(td, "extract.json")
     build_docx(docx)
-    proc = subprocess.run([sys.executable, SCRIPT, docx, out], capture_output=True, text=True)
+    proc = subprocess.run([sys.executable, SCRIPT, docx, out], capture_output=True, text=True, encoding="utf-8")
     check("extract_cites.py exits 0", proc.returncode == 0)
     if proc.returncode != 0:
         print(proc.stderr)

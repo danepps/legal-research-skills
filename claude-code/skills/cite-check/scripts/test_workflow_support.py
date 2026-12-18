@@ -59,7 +59,7 @@ if not node:
 
 def run_script(name, *argv):
     return subprocess.run([sys.executable, os.path.join(HERE, name), *argv], check=True,
-                          capture_output=True, text=True).stdout
+                          capture_output=True, text=True, encoding="utf-8").stdout
 
 
 with tempfile.TemporaryDirectory() as td:
@@ -89,7 +89,7 @@ with tempfile.TemporaryDirectory() as td:
             a2 = dict(args, **extra)
             path = os.path.join(td, "args-%s.json" % scenario)
             json.dump(a2, open(path, "w"))
-        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True)
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True, encoding="utf-8")
         if p.returncode != 0:
             print(p.stderr[-2000:])
             raise SystemExit("harness failed for scenario %s" % scenario)

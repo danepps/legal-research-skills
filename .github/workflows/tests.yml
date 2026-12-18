@@ -19,3 +19,41 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Run offline checks
         run: python run_tests.py
+
+  # The Claude Code side on Windows. Python 3.11 to 3.14 read and write pipes and files in
+  # the ANSI code page unless told otherwise; PEP 686 makes UTF-8 mode the default from 3.15.
+  # The Codex packages' tests are left out (--skip-codex); the Linux job runs them.
+  windows-claude-code:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.13", "3.15"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      # Poppler for Windows (pdftotext, pdfinfo), from the release builds published at
+      # github.com/oschwartz10612/poppler-windows. Its bin folder goes on PATH so the PDF
+      # tests run rather than skip.
+      - name: Install poppler
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POPPLER_TAG: v26.09.0-0
+          POPPLER_ZIP: Release-26.09.0-0.zip
+        run: |
+          gh release download $env:POPPLER_TAG -R oschwartz10612/poppler-windows -p $env:POPPLER_ZIP -D $env:RUNNER_TEMP
+          Expand-Archive (Join-Path $env:RUNNER_TEMP $env:POPPLER_ZIP) -DestinationPath (Join-Path $env:RUNNER_TEMP poppler)
+          $bin = (Get-ChildItem (Join-Path $env:RUNNER_TEMP poppler) -Recurse -Filter pdftotext.exe | Select-Object -First 1).DirectoryName
+          if (-not $bin) { throw "pdftotext.exe not found in $env:POPPLER_ZIP" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+      - name: Check that pdftotext and pdfinfo are on PATH
+        shell: pwsh
+        run: |
+          pdftotext -v
+          (Get-Command pdftotext).Source
+          (Get-Command pdfinfo).Source
+      - name: Run offline checks (Claude Code side)
+        run: python run_tests.py --skip-codex

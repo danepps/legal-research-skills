@@ -80,7 +80,7 @@ if not node:
 
 def run(value=None, kind="value"):
     env = dict(os.environ, CC_WORKFLOW=str(WORKFLOW), CC_ARGS=json.dumps({"kind": kind, "value": value}))
-    p = subprocess.run([node, "-e", NODE_SCRIPT], capture_output=True, text=True, env=env)
+    p = subprocess.run([node, "-e", NODE_SCRIPT], capture_output=True, text=True, encoding="utf-8", env=env)
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("node failed")

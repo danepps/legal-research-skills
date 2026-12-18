@@ -73,7 +73,7 @@ class EndnotesTests(unittest.TestCase):
         self.counter = 0
 
     def call(self, script, *args):
-        result = subprocess.run([sys.executable, '-B', str(script), *map(str, args)], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, '-B', str(script), *map(str, args)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 
@@ -301,7 +301,7 @@ class EndnotesTests(unittest.TestCase):
         self.assertEqual(self.rows(out / 'dispositions.jsonl')[0]['replacement'], finding['replacement'])
         finding['location']['story'] = 'footnote'
         result.write_text(json.dumps(dict(source_sha256=data['input_sha256'], chunk_id='C1', findings=[finding])))
-        bad = subprocess.run([sys.executable, str(CODEX / 'merge_findings.py'), str(out)], capture_output=True, text=True)
+        bad = subprocess.run([sys.executable, str(CODEX / 'merge_findings.py'), str(out)], capture_output=True, text=True, encoding="utf-8")
         self.assertNotEqual(bad.returncode, 0)
 
 
@@ -363,7 +363,7 @@ new AF('args','budget','agent','parallel','phase','log',src)(
  {total:null,spent:()=>0},agent,async fs=>Promise.all(fs.map(f=>f())),()=>{},()=>{}
 ).then(result=>console.log(JSON.stringify({result,prompts})));
 """
-        proc=subprocess.run([node,'-e',script,str(CLAUDE.parent/'proofread.workflow.js'),str(out)],capture_output=True,text=True)
+        proc=subprocess.run([node,'-e',script,str(CLAUDE.parent/'proofread.workflow.js'),str(out)],capture_output=True,text=True, encoding="utf-8")
         self.assertEqual(proc.returncode,0,proc.stderr)
         value=json.loads(proc.stdout)
         self.assertEqual([f['location'] for f in value['result']['findings']],['n.1','en.i'])
@@ -399,7 +399,7 @@ new AF('args','budget','agent','parallel','phase','log',src)(
         self.assertEqual(self.rows(out/'challenger-findings.jsonl')[0]['location']['block_id'],'EN9')
         bad=dict(packet_id=packets[-1]['packet_id'],source_sha256=manifest['draft_sha256'],status='complete',reviewed_block_ids=[],reviewed_note_ids=[],findings=[])
         (out/'recall-results'/f"{packets[-1]['packet_id']}.json").write_text(json.dumps(bad))
-        proc=subprocess.run([sys.executable,str(CODEX/'validate_run.py'),str(out),'--require-ready'],capture_output=True,text=True)
+        proc=subprocess.run([sys.executable,str(CODEX/'validate_run.py'),str(out),'--require-ready'],capture_output=True,text=True, encoding="utf-8")
         self.assertNotEqual(proc.returncode,0)
         self.assertIn('recall result note coverage mismatch',proc.stderr)
 

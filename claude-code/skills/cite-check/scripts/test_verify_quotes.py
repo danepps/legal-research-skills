@@ -41,7 +41,7 @@ def run(source_text, args):
         path = f.name
     try:
         proc = subprocess.run([sys.executable, SCRIPT, path] + args,
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, encoding="utf-8", timeout=60)
         report = json.loads(proc.stdout) if proc.stdout.strip() else None
         return proc.returncode, report
     finally:
@@ -499,7 +499,7 @@ def _page(text, args):
         path = os.path.join(td, "src.txt")
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
-        p = subprocess.run([sys.executable, SCRIPT, path] + args, capture_output=True, text=True)
+        p = subprocess.run([sys.executable, SCRIPT, path] + args, capture_output=True, text=True, encoding="utf-8")
         return p.returncode, p.stdout, p.stderr
 rc, out, err = _page("intro *431 four thirty-one *432 four thirty-two *433 four thirty-three", ["--page", "432"])
 check("star pagination: --page prints that page only", rc == 0 and "four thirty-two" in out and "four thirty-one" not in out and "marker: star" in out)

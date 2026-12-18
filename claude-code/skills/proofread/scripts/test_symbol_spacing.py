@@ -144,7 +144,7 @@ class ExtractorTests(unittest.TestCase):
             z.writestr('word/footnotes.xml', '<w:footnotes ' + NS + '>' + notes + '</w:footnotes>')
             z.writestr('word/styles.xml', '<w:styles ' + NS + '/>')
         done = subprocess.run([sys.executable, str(HERE / 'extract_proof.py'), str(draft), str(out)],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.fulltext = (out / 'fulltext.txt').read_text(encoding='utf-8')
         return json.loads(done.stdout), json.loads((out / 'proof.json').read_text(encoding='utf-8'))

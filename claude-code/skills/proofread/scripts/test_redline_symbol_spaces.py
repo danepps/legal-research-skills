@@ -278,7 +278,7 @@ class SymbolSpaceTests(unittest.TestCase):
         output, result = self.root / 'cli.docx', self.root / 'cli.json'
         args = [sys.executable, '-I', '-B', str(fixtures.TOOL), '--draft', str(draft), '--findings', str(findings),
                 '--output', str(output), '--result', str(result), '--author', 'Test', '--date', DATE, '--symbol-spaces']
-        completed = subprocess.run(args + ['fix'], capture_output=True, text=True)
+        completed = subprocess.run(args + ['fix'], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(json.loads(result.read_text())['symbol_spaces']['applied'], 1)
         self.assertEqual(subprocess.run(args + ['invalid'], capture_output=True).returncode, 2)
@@ -288,7 +288,7 @@ class SymbolSpaceTests(unittest.TestCase):
         standalone = [sys.executable, '-I', '-B', str(fixtures.TOOL), '--draft', str(draft),
             '--output', str(self.root / 'standalone.docx'), '--result', str(self.root / 'standalone.json'),
             '--author', 'Test', '--date', DATE, '--symbol-spaces', 'fix']
-        completed = subprocess.run(standalone, capture_output=True, text=True)
+        completed = subprocess.run(standalone, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(json.loads((self.root / 'standalone.json').read_text())['symbol_spaces']['applied'], 1)
 

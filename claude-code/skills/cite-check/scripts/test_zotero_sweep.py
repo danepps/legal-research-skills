@@ -43,14 +43,14 @@ with tempfile.TemporaryDirectory() as td:
     units = pu.build_units(json.load(open(ex, encoding="utf-8")))
     by_note = {u["footnote"]: u["id"] for u in units}
     out = subprocess.run([sys.executable, os.path.join(HERE, "zotero_sweep.py"), ex, lk, "--ids", str(by_note[3]), str(by_note[4]), str(by_note[5])],
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, encoding="utf-8")
     res = {r["footnote"]: r for r in json.loads(out.stdout)["results"]}
     check(res[3]["found"] and res[3]["status"] == "verbatim" and res[3]["item"] == "M1",
           "quote on a stale supra found in the Zotero text (%s)" % {k: res[3].get(k) for k in ("found", "status", "item")})
     check(res[3]["page_in_file"] == 2 and "creature of positive law" in res[3]["matched"], "page in file and excerpt reported")
     check(not res[4]["found"] and res[4]["tried"] == [txt], "Id. quote tried against the same text, not found")
     check(not res[5]["found"] and res[5]["tried"] == [], "source with no text on disk: nothing tried")
-    bad = subprocess.run([sys.executable, os.path.join(HERE, "zotero_sweep.py"), ex], capture_output=True, text=True)
+    bad = subprocess.run([sys.executable, os.path.join(HERE, "zotero_sweep.py"), ex], capture_output=True, text=True, encoding="utf-8")
     check(bad.returncode == 2, "usage error exits 2")
 
 print("\n%s" % ("all tests passed" if not fails else "%d FAILED" % fails))

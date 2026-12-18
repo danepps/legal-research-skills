@@ -44,7 +44,7 @@ if not node:
 
 
 def run_script(name, *argv):
-    return subprocess.run([sys.executable, os.path.join(HERE, name), *argv], check=True, capture_output=True, text=True).stdout
+    return subprocess.run([sys.executable, os.path.join(HERE, name), *argv], check=True, capture_output=True, text=True, encoding="utf-8").stdout
 
 
 def flow(td, tag, text, footnotes=None, custom=None):
@@ -69,7 +69,7 @@ def flow(td, tag, text, footnotes=None, custom=None):
     json.dump(base, open(path, "w"))
     env = dict(os.environ, REPORT_PROMPT_OUT=os.path.join(td, "rp-%s.txt" % tag),
                HARNESS_CUSTOM=json.dumps(custom or {"resolutions": {}, "verdicts": {}}))
-    p = subprocess.run([node, HARNESS, WORKFLOW, path, "custom"], capture_output=True, text=True, env=env)
+    p = subprocess.run([node, HARNESS, WORKFLOW, path, "custom"], capture_output=True, text=True, encoding="utf-8", env=env)
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("harness failed for %s" % tag)
@@ -82,7 +82,7 @@ def flow(td, tag, text, footnotes=None, custom=None):
 
 def diff(prev, cur, draft=None):
     argv = [sys.executable, os.path.join(HERE, "findings_diff.py"), prev, cur, "--json"] + (["--draft", draft] if draft else [])
-    return json.loads(subprocess.run(argv, check=True, capture_output=True, text=True).stdout)
+    return json.loads(subprocess.run(argv, check=True, capture_output=True, text=True, encoding="utf-8").stdout)
 
 
 sup = lambda xs: [(i.get("footnote"), i.get("claims")) for i in xs if i.get("kind") == "supra"]

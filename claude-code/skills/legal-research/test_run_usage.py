@@ -62,9 +62,9 @@ with tempfile.TemporaryDirectory() as td:
     line = ru.footer_line(run)
     check(line.startswith("measured ") and "5 agents, 6 turns" in line and "claude-fable 38,000 out" in line,
           "a footer line names the measured total and each model's output (%s)" % line)
-    p = subprocess.run([sys.executable, os.path.join(HERE, "run_usage.py"), td, "--json"], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, os.path.join(HERE, "run_usage.py"), td, "--json"], capture_output=True, text=True, encoding="utf-8")
     check(p.returncode == 0 and json.loads(p.stdout)["footer"] == line, "--json carries the footer line")
-    p = subprocess.run([sys.executable, os.path.join(HERE, "run_usage.py"), td], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, os.path.join(HERE, "run_usage.py"), td], capture_output=True, text=True, encoding="utf-8")
     check(p.returncode == 0 and "footer: measured" in p.stdout and "model" in p.stdout, "the table prints")
 
 print("\n%s" % ("all tests passed" if not fails else "%d FAILED" % fails))

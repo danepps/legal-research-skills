@@ -68,7 +68,7 @@ if not node:
 
 def run_script(name, *argv):
     return subprocess.run([sys.executable, os.path.join(HERE, name), *argv], check=True,
-                          capture_output=True, text=True).stdout
+                          capture_output=True, text=True, encoding="utf-8").stdout
 
 
 def listed(prompt, heading):
@@ -108,7 +108,7 @@ with tempfile.TemporaryDirectory() as td:
         json.dump(dict(args, **extra), open(path, "w"))
         prompt_out = os.path.join(td, "report-prompt-%s.txt" % tag)
         env = dict(os.environ, REPORT_PROMPT_OUT=prompt_out)
-        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True, env=env)
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True, encoding="utf-8", env=env)
         if p.returncode != 0:
             print(p.stderr[-2000:])
             raise SystemExit("harness failed for %s" % tag)
@@ -350,7 +350,7 @@ with tempfile.TemporaryDirectory() as td:
         path = os.path.join(td, "args-%s.json" % tag)
         json.dump(base, open(path, "w"))
         env = dict(os.environ, REPORT_PROMPT_OUT=os.path.join(td, "rp-%s.txt" % tag), HARNESS_CUSTOM=json.dumps(custom))
-        p = subprocess.run([node, HARNESS, WORKFLOW, path, "custom"], capture_output=True, text=True, env=env)
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, "custom"], capture_output=True, text=True, encoding="utf-8", env=env)
         if p.returncode != 0:
             print(p.stderr[-2000:])
             raise SystemExit("harness failed for %s" % tag)
@@ -538,7 +538,7 @@ with tempfile.TemporaryDirectory() as td:
                      testResolutions=[dict(id=0, footnote=1, quote=LQ, source=LCITE, ledgerKey="s", kind="article", pincite="42")])
         lp = os.path.join(td, "local-%s.json" % eligible)
         json.dump(largs, open(lp, "w"))
-        lr = subprocess.run([node, os.path.join(HERE, "workflow_quote_harness.mjs"), WORKFLOW, lp, "local-pin-confirmed"], capture_output=True, text=True)
+        lr = subprocess.run([node, os.path.join(HERE, "workflow_quote_harness.mjs"), WORKFLOW, lp, "local-pin-confirmed"], capture_output=True, text=True, encoding="utf-8")
         if lr.returncode != 0:
             print(lr.stderr[-2000:])
             raise SystemExit("quote harness failed")
@@ -636,7 +636,7 @@ with tempfile.TemporaryDirectory() as td:
         path = os.path.join(td, "args-%s.json" % tag)
         json.dump(base, open(path, "w"))
         env = dict(os.environ, REPORT_PROMPT_OUT=os.path.join(td, "rp-%s.txt" % tag), HARNESS_CUSTOM=json.dumps({"resolutions": {}, "verdicts": {}}))
-        p = subprocess.run([node, HARNESS, WORKFLOW, path, "custom"], capture_output=True, text=True, env=env)
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, "custom"], capture_output=True, text=True, encoding="utf-8", env=env)
         if p.returncode != 0:
             print(p.stderr[-2000:])
             raise SystemExit("harness failed for %s" % tag)
@@ -660,14 +660,14 @@ with tempfile.TemporaryDirectory() as td:
     fa_ = [i for i in ra["allItems"] if i["kind"] == "form"]
     check([(i.get("location"), i.get("footnote")) for i in fa_] == [("n.3", 3)],
           "6th: a form item carries its note in footnote as well as location (%s)" % [(i.get("location"), i.get("footnote")) for i in fa_])
-    j = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), fa, fb, "--json"], check=True, capture_output=True, text=True).stdout)
+    j = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), fa, fb, "--json"], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
     sup = lambda xs: [(i.get("kind"), i.get("footnote")) for i in xs if i.get("kind") == "supra"]
     check(sup(j["still_open"]) == [("supra", 4)] and not sup(j["resolved"]) and not sup(j["new"]),
           "6th: whole runs: the renumbered supra complaint is still open, not resolved and new (%s)" % j["counts"])
     check(any(a.get("kind") == "form" and a.get("footnote") == 3 and b.get("footnote") == 4 for a, b in j["renumbered"]),
           "6th: whole runs: the form complaint moved n.3 to n.4 is listed as moved")
     rp, fp_, _ = supra_run("supra-b-part", SUPRA_B, 4, footnotes=[1])
-    j = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), fa, fp_, "--json", "--draft", mdb], check=True, capture_output=True, text=True).stdout)
+    j = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), fa, fp_, "--json", "--draft", mdb], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
     check(j["drop_check"]["ran"] and not j["dropped_gone"] and sup(j["not_rechecked"]) == [("supra", 3)],
           "6th: a partial run of the inserted note 1 with --draft: the supra complaint is not rechecked, not dropped (%s, %s)" % (j["counts"], j["drop_check"]))
     form_nr = [i for i in j["not_rechecked"] if i.get("kind") == "form"]

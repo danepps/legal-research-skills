@@ -76,8 +76,9 @@ ap = load("attach_pdf")
 env = {k: v for k, v in os.environ.items() if not k.startswith("ZOTERO_")}
 with tempfile.TemporaryDirectory() as td:
     env["HOME"] = td  # no ~/.claude.json either
+    env["USERPROFILE"] = td  # the home folder on Windows
     p = subprocess.run([sys.executable, os.path.join(HERE, "attach_pdf.py"), "--help"],
-                       env=env, capture_output=True, text=True)
+                       env=env, capture_output=True, text=True, encoding="utf-8")
 check(p.returncode == 0 and "--library" in p.stdout,
       "--help works with no Zotero configuration at all (exit %d)" % p.returncode)
 

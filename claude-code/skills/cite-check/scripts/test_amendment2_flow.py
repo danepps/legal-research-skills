@@ -51,7 +51,7 @@ class FlowTests(unittest.TestCase):
         args=dict(skillsDir=str(HERE.parents[1]),extractPath='synthetic-extract.json',draftName='synthetic',footnoteCount=1,unitCount=1,unitNotes=[[0,1]],caseCites=[],supraProblems=[],formChecks={},ledger=[],secondaryCites=[dict(key='s',kind='article',cite=CITE)],deep=False,history=False,zotero=False,support=True,supportUnits=[dict(id=2,i=0,n=1,k='article',src=CITE,key='s',pin='42',scope='pincited',claim='Invented proposition.')],sourceHits={'s':h},sourceLookupPath='lookup.json',testQuote=QUOTE,testResolutions=[dict(id=0,footnote=1,quote=QUOTE,source=CITE,ledgerKey='s',kind='article',pincite='42')])
         def harness(scenario,changes=None):
             path=self.root/(scenario+'.json');path.write_text(json.dumps({**args,**(changes or {})}))
-            p=subprocess.run([shutil.which('node'),str(HERE/'workflow_quote_harness.mjs'),str(HERE.parent/'cite-check.workflow.js'),str(path),scenario],capture_output=True,text=True)
+            p=subprocess.run([shutil.which('node'),str(HERE/'workflow_quote_harness.mjs'),str(HERE.parent/'cite-check.workflow.js'),str(path),scenario],capture_output=True,text=True, encoding="utf-8")
             self.assertEqual(p.returncode,0,p.stderr)
             return json.loads(p.stdout.splitlines()[-1])
         out=harness('local-pin')

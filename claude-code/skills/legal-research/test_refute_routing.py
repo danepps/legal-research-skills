@@ -138,7 +138,7 @@ def main() -> int:
         print("skip: node not available")
         return 0
     env = dict(os.environ, LR_WORKFLOW=str(WORKFLOW))
-    proc = subprocess.run([node, "-e", NODE_SCRIPT], capture_output=True, text=True, env=env)
+    proc = subprocess.run([node, "-e", NODE_SCRIPT], capture_output=True, text=True, encoding="utf-8", env=env)
     if proc.returncode != 0:
         print(proc.stdout)
         print(proc.stderr, file=sys.stderr)

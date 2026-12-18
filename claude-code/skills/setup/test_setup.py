@@ -34,6 +34,20 @@ def mode(path):
     return stat.S_IMODE(os.stat(path).st_mode)
 
 
+# Windows has no POSIX permission bits: os.chmod there only sets or clears the read-only
+# flag, and st_mode reads back 0o666 or 0o444. On Windows a mode check only confirms
+# that the file exists; on macOS and Linux it is checked in full.
+POSIX_MODES = os.name != "nt"
+
+
+def check_mode(name, path, want):
+    if POSIX_MODES:
+        check(name, bool(path) and mode(path) == want)
+    else:
+        check(name + " [Windows: file exists; mode not checked, no POSIX permission bits]",
+              bool(path) and os.path.exists(path))
+
+
 def run_cmd(fn, args):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -78,9 +92,9 @@ try:
         json.dump({"a": 1}, f)
     os.chmod(p, 0o600)
     backup = setup.write_json(p, {"a": 2, "secret": "dummy"})
-    check("existing 0600 file stays 0600 after write_json", mode(p) == 0o600)
+    check_mode("existing 0600 file stays 0600 after write_json", p, 0o600)
     check("content replaced", json.load(open(p)) == {"a": 2, "secret": "dummy"})
-    check("backup of a 0600 file is 0600", backup and mode(backup) == 0o600)
+    check_mode("backup of a 0600 file is 0600", backup, 0o600)
     check("no temp file left behind", not [n for n in os.listdir(tmp) if ".tmp-" in n])
 
     p = os.path.join(tmp, "existing644.json")
@@ -88,42 +102,43 @@ try:
         json.dump({"mcpServers": {}}, f)
     os.chmod(p, 0o644)
     setup.write_json(p, {"mcpServers": {}})
-    check("existing 0644 non-credential file keeps 0644", mode(p) == 0o644)
+    check_mode("existing 0644 non-credential file keeps 0644", p, 0o644)
     backup = setup.write_json(p, {"mcpServers": {"z": {"env": {"ZOTERO_API_KEY": "dummy"}}}}, private=True)
-    check("existing 0644 file is tightened to 0600 when written as private", mode(p) == 0o600)
-    check("backup of a file written as private is 0600", backup and mode(backup) == 0o600)
+    check_mode("existing 0644 file is tightened to 0600 when written as private", p, 0o600)
+    check_mode("backup of a file written as private is 0600", backup, 0o600)
 
     p = os.path.join(tmp, "new_private.json")
     setup.write_json(p, {"key": "dummy"}, private=True)
-    check("newly created credential file is 0600", mode(p) == 0o600)
+    check_mode("newly created credential file is 0600", p, 0o600)
 
     p = os.path.join(tmp, "new_plain.json")
     setup.write_json(p, {"x": 1})
-    check("newly created non-credential file gets the umask default (0644)", mode(p) == 0o644)
+    check_mode("newly created non-credential file gets the umask default (0644)", p, 0o644)
 
     # the zotero command writes the MCP config as a credential file
     with env(**NO_ENV):
         rc, out = run_cmd(setup.cmd_zotero, ["--key", "dummy-zotero-key", "--library-id", "123"])
     check("zotero: ok", rc == 0 and out.get("ok") is True)
-    check("zotero: new ~/.claude.json carrying the key is 0600", mode(setup.CLAUDE_JSON) == 0o600)
+    check_mode("zotero: new ~/.claude.json carrying the key is 0600", setup.CLAUDE_JSON, 0o600)
     check("zotero: key stored", json.load(open(setup.CLAUDE_JSON))["mcpServers"]["zotero"]["env"]["ZOTERO_API_KEY"] == "dummy-zotero-key")
     os.chmod(setup.CLAUDE_JSON, 0o644)
     with env(**NO_ENV):
         rc, out = run_cmd(setup.cmd_zotero, ["--key", "dummy-zotero-key-2", "--library-id", "123", "--replace"])
-    check("zotero: existing 0644 ~/.claude.json is tightened to 0600 on rewrite", rc == 0 and mode(setup.CLAUDE_JSON) == 0o600)
+    check("zotero: rewrite with --replace exits 0", rc == 0)
+    check_mode("zotero: existing 0644 ~/.claude.json is tightened to 0600 on rewrite", setup.CLAUDE_JSON, 0o600)
 
     # the courtlistener command saves the token file 0600
     with env(**NO_ENV):
         rc, out = run_cmd(setup.cmd_courtlistener, ["dummy-new-token"])
     check("courtlistener: saved, works, exit 0", rc == 0 and out.get("saved") and out.get("works"))
-    check("courtlistener: token file is 0600", mode(setup.TOKEN_FILE) == 0o600)
+    check_mode("courtlistener: token file is 0600", setup.TOKEN_FILE, 0o600)
     check("courtlistener: token file holds the token", open(setup.TOKEN_FILE).read() == "dummy-new-token\n")
     check("courtlistener: no env var, so the file is effective and there is no warning",
           out.get("effective") is True and out.get("effective_source") == setup.TOKEN_FILE and "warning" not in out)
     os.chmod(setup.TOKEN_FILE, 0o644)
     with env(**NO_ENV):
         run_cmd(setup.cmd_courtlistener, ["dummy-new-token"])
-    check("courtlistener: a loosened token file is tightened back to 0600", mode(setup.TOKEN_FILE) == 0o600)
+    check_mode("courtlistener: a loosened token file is tightened back to 0600", setup.TOKEN_FILE, 0o600)
 
     # ---- CLAUDE-12: an environment token overrides the file just saved ------------------
     with env(COURTLISTENER_API_TOKEN="dummy-old-env-token", COURTLISTENER_TOKEN=None):

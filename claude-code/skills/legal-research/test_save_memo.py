@@ -38,7 +38,7 @@ RESULT = {
 def run(output_text, dest, *extra):
     with tempfile.NamedTemporaryFile("w", suffix=".output", delete=False, encoding="utf-8") as fh:
         fh.write(output_text)
-    p = subprocess.run([sys.executable, str(SCRIPT), fh.name, str(dest), *extra], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, str(SCRIPT), fh.name, str(dest), *extra], capture_output=True, text=True, encoding="utf-8")
     try:
         return p.returncode, json.loads(p.stdout)
     except ValueError:

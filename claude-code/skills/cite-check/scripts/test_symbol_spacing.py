@@ -43,7 +43,7 @@ def extract(body, notes):
         z.writestr("word/document.xml", "<w:document %s><w:body>%s</w:body></w:document>" % (WNS, body))
         z.writestr("word/footnotes.xml", "<w:footnotes %s>%s</w:footnotes>" % (WNS, notes))
         z.writestr("word/styles.xml", "<w:styles %s/>" % WNS)
-    proc = subprocess.run([sys.executable, SCRIPT, docx, out], capture_output=True, text=True)
+    proc = subprocess.run([sys.executable, SCRIPT, docx, out], capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
     with open(out, encoding="utf-8") as f:
         return json.loads(proc.stdout), json.load(f)

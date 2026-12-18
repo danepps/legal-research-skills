@@ -99,7 +99,7 @@ class Amendment2Tests(unittest.TestCase):
         rows,errors=ls.index_folders([self.folder],run/'cache',exclude=[run])
         self.assertEqual([r['fileName'] for r in rows],['right.txt'])
     def test_17_tilde_paths(self):
-        with patch('pathlib.Path.home',return_value=self.root),patch.dict(os.environ,{'HOME':str(self.root)}):
+        with patch('pathlib.Path.home',return_value=self.root),patch.dict(os.environ,{'HOME':str(self.root),'USERPROFILE':str(self.root)}):
             self.assertEqual(so.discover_folders('~/draft.md',project='~')[0],[self.folder])
             self.assertEqual(so.plan_sources('~/draft.md',project='~',libraries=[])['folder_paths'],[str(self.folder)])
     def test_18_settled_folder_still_asks_library(self):

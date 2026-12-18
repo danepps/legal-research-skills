@@ -248,7 +248,7 @@ still_block = md5.split("### Still open", 1)[1].split("###", 1)[0]
 check("5: the rendered block lists it under Still open", "[metadata-confirm]" in still_block and "0 new, 1 still open, 0 resolved" in md5)
 import subprocess  # noqa: E402
 cli = subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), os.path.join(tmp, "prev_m.json"), os.path.join(tmp, "cur_m.json"), "--json"],
-                     capture_output=True, text=True)
+                     capture_output=True, text=True, encoding="utf-8")
 check("5: main passes the current file's items to confirm to diff (%s)" % cli.stdout[:120],
       cli.returncode == 0 and json.loads(cli.stdout)["counts"] == {"new": 0, "still_open": 1, "resolved": 0, "not_rechecked": 0, "renumbered": 0})
 _, _, d6 = run_files([], [dict(M2, kind="metadata-confirm")], PART_M)
@@ -369,11 +369,11 @@ _, _, dd4 = run_files([EX, EX2], [EX2], PART_EX)
 check("dup: one fixed, one reported again, the source compared again: the reported one still open, the fixed one resolved",
       [i["label"] for i in dd4["still_open"]] == [EX2["label"]] and [i["label"] for i in dd4["resolved"]] == [EX["label"]] and not dd4["not_rechecked"])
 cli2 = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), os.path.join(tmp, "prev_m.json"), os.path.join(tmp, "cur_m.json"), "--json"],
-                                 capture_output=True, text=True).stdout)
+                                 capture_output=True, text=True, encoding="utf-8").stdout)
 check("dup: --json lists and counts every item (%s)" % cli2["counts"], cli2["counts"]["still_open"] == 1 and len(cli2["still_open"]) == 1)
 run_files([EX, EX2], [], PART_M)
 cli3 = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), os.path.join(tmp, "prev_m.json"), os.path.join(tmp, "cur_m.json"), "--json"],
-                                 capture_output=True, text=True).stdout)
+                                 capture_output=True, text=True, encoding="utf-8").stdout)
 check("dup: --json counts both not-rechecked findings (%s)" % cli3["counts"], cli3["counts"]["not_rechecked"] == 2 and len(cli3["not_rechecked"]) == 2)
 # what the app does: strip `key` from the not-rechecked items and carry them forward into the
 # next file, here twice over; on re-load each is counted once
@@ -1009,7 +1009,7 @@ check("conservation: an earlier item listed twice still raises with the drop che
 pp, cp, dp = drop_files(ALL7, [], DEL_CITE)
 OLD_KEYS = ["counts", "new", "still_open", "resolved", "not_rechecked", "renumbered"]
 OLD_COUNTS = ["new", "still_open", "resolved", "not_rechecked", "renumbered"]
-run_cli = lambda *a: subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), *a], capture_output=True, text=True)
+run_cli = lambda *a: subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), *a], capture_output=True, text=True, encoding="utf-8")
 j0 = run_cli(pp, cp, "--json")
 check("cli: without --draft the JSON keys are exactly as before", j0.returncode == 0 and list(json.loads(j0.stdout)) == OLD_KEYS
       and list(json.loads(j0.stdout)["counts"]) == OLD_COUNTS and len(json.loads(j0.stdout)["not_rechecked"]) == 7)
@@ -1801,8 +1801,8 @@ G = lambda name, obj: (json.dump(obj, open(os.path.join(tmp, name), "w")), os.pa
 
 
 def cli_runs(a, b, *extra):
-    j = json.loads(subprocess.run([sys.executable, "-I", "-B", FDP, a, b, "--json", *extra], check=True, capture_output=True, text=True).stdout)
-    m = subprocess.run([sys.executable, "-I", "-B", FDP, a, b, *extra], check=True, capture_output=True, text=True).stdout
+    j = json.loads(subprocess.run([sys.executable, "-I", "-B", FDP, a, b, "--json", *extra], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
+    m = subprocess.run([sys.executable, "-I", "-B", FDP, a, b, *extra], check=True, capture_output=True, text=True, encoding="utf-8").stdout
     return j, m
 
 

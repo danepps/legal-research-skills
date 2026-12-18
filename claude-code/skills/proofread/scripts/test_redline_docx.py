@@ -315,7 +315,7 @@ class RedlineTests(unittest.TestCase):
         stage = self.root / 'hidden'; stage.mkdir()
         output = self.root / 'redline.docx'; result = self.root / 'tool-result.json'
         args = [sys.executable, '-I', '-B', str(TOOL), '--draft', str(draft), '--output', str(output), '--result', str(result), '--author', 'Test', '--date', DATE]
-        completed = subprocess.run(args + ['--findings', str(findings), '--staging-dir', str(stage)], capture_output=True, text=True, timeout=10)
+        completed = subprocess.run(args + ['--findings', str(findings), '--staging-dir', str(stage)], capture_output=True, text=True, encoding="utf-8", timeout=10)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(json.loads(result.read_text())['totals']['applied'], 1)
         self.assertEqual(len(list(stage.glob('*.staging'))), 1)
@@ -552,7 +552,7 @@ class RedlineTests(unittest.TestCase):
         result, cli_output = self.root / 'cli-result.json', self.root / 'cli-output.docx'
         args = [sys.executable, '-I', '-B', str(TOOL), '--draft', str(draft), '--edits', str(edits),
                 '--output', str(cli_output), '--result', str(result), '--author', 'Test', '--date', DATE, '--zotero-fields', 'comment']
-        completed = subprocess.run(args, capture_output=True, text=True, timeout=10)
+        completed = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", timeout=10)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(json.loads(result.read_text())['edits'], answer['edits'])
         self.assertEqual(self.field_code(cli_output), self.field_code(draft))
@@ -885,7 +885,7 @@ class RedlineTests(unittest.TestCase):
         output, result = self.root / 'append-cli.docx', self.root / 'append-cli.json'
         args = [sys.executable, '-I', '-B', str(TOOL), '--draft', str(draft), '--edits', str(edits),
                 '--output', str(output), '--result', str(result), '--author', 'Dubitante test', '--date', DATE]
-        completed = subprocess.run(args, capture_output=True, text=True, timeout=10)
+        completed = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", timeout=10)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(json.loads(result.read_text())['edits'][0]['kind'], 'append-period')
         self.assert_period_views(draft, output, 'Synthetic citation.')

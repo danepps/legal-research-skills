@@ -26,7 +26,7 @@ class SourceOptionsTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(dir=SCRATCH))
         self.draft = self.root / "draft.md"; self.draft.write_text("Synthetic draft.\n")
-        home = patch.dict(os.environ, {"HOME": str(self.root / "home")})
+        home = patch.dict(os.environ, {"HOME": str(self.root / "home"), "USERPROFILE": str(self.root / "home")})  # USERPROFILE: Windows
         home.start(); self.addCleanup(home.stop)
         self.config = Path.home() / ".config/legal-research/source-folder"
         self.project_file = self.root / PROJECT_FILE
@@ -208,11 +208,11 @@ class SourceOptionsTests(unittest.TestCase):
         sentinel = folder / "unindexed.txt"; sentinel.write_text("Synthetic content, not a setting.")
         env = {k: v for k, v in os.environ.items() if k not in {"COURTLISTENER_API_TOKEN", "COURTLISTENER_TOKEN"}}
         setup = ROOT / "claude-code/skills/setup/setup.py"
-        saved = subprocess.run([sys.executable, str(setup), "source-folder", str(folder)], env=env, capture_output=True, text=True)
+        saved = subprocess.run([sys.executable, str(setup), "source-folder", str(folder)], env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(saved.returncode, 0, saved.stderr)
         self.assertEqual(self.config.read_text(), str(folder) + "\n")
         self.assertFalse((Path.home() / ".claude").exists())
-        status = subprocess.run([sys.executable, str(setup), "status"], env=env, capture_output=True, text=True)
+        status = subprocess.run([sys.executable, str(setup), "status"], env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertEqual(json.loads(status.stdout)["source_folder"]["path"], str(folder))
         self.assertEqual(self.plan(libraries=[])["folder_origin"], "default")
@@ -228,7 +228,7 @@ class SourceOptionsTests(unittest.TestCase):
 
     def test_cli_folder_choice_and_resolved_local_lookup(self):
         choices = subprocess.run([sys.executable, str(HERE / "source_options.py"), str(self.draft),
-                                  "--choose", "folder", "--apply", "--remember"], capture_output=True, text=True)
+                                  "--choose", "folder", "--apply", "--remember"], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(choices.returncode, 0, choices.stderr)
         plan = self.root / "source-plan.json"; plan.write_text(choices.stdout)
         (self.root / "Sources" / "copy.txt").write_text("Copper Lanterns and Silent Rivers\nMina Vale\nWorking paper (2024)\nInvented text.")
@@ -237,7 +237,7 @@ class SourceOptionsTests(unittest.TestCase):
         self.project_file.write_text("Source folder: none\nZotero library: none\n")
         report = self.root / "lookup.json"
         result = subprocess.run([sys.executable, str(HERE / "local_lookup.py"), str(report), "--source-options", str(plan),
-                                 "--cites", str(cites), "--cache-dir", str(self.root / "cache")], capture_output=True, text=True)
+                                 "--cites", str(cites), "--cache-dir", str(self.root / "cache")], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(report.read_text())["stats"]["matched"], 1)
 

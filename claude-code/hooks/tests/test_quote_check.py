@@ -60,7 +60,7 @@ def run(entries, last, retry=False, session="t", skill=True, subagents=None, env
     full_env = dict(CLEAN_ENV)
     full_env.update(env or {})
     p = subprocess.run([sys.executable, "-I", script], input=json.dumps(inp),
-                       capture_output=True, text=True, env=full_env)
+                       capture_output=True, text=True, encoding="utf-8", env=full_env)
     shutil.rmtree(tmp, ignore_errors=True)
     try:
         return json.loads(p.stdout) if p.stdout.strip() else {}, p.stderr

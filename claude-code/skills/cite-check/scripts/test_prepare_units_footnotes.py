@@ -46,7 +46,7 @@ def builder():
 
 
 def prepare(extract, *sel, timeout=30):
-    p = subprocess.run([sys.executable, PREPARE, extract, "--footnotes", *sel], capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run([sys.executable, PREPARE, extract, "--footnotes", *sel], capture_output=True, text=True, encoding="utf-8", timeout=timeout)
     try:
         out = json.loads(p.stdout)
     except ValueError:
@@ -58,13 +58,13 @@ with tempfile.TemporaryDirectory() as td:
     docx = os.path.join(td, "draft.docx")
     extract = os.path.join(td, "extract.json")
     builder()(docx)
-    p = subprocess.run([sys.executable, EXTRACT, docx, extract], capture_output=True, text=True, timeout=120)
+    p = subprocess.run([sys.executable, EXTRACT, docx, extract], capture_output=True, text=True, encoding="utf-8", timeout=120)
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("extract_cites.py failed")
     data = json.load(open(extract, encoding="utf-8"))
     units_path = os.path.join(td, "units.json")
-    subprocess.run([sys.executable, PREPARE, extract, units_path], capture_output=True, text=True, timeout=60, check=True)
+    subprocess.run([sys.executable, PREPARE, extract, units_path], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
     units = json.load(open(units_path, encoding="utf-8"))["units"]
     ids_in = lambda notes: [u["id"] for u in units if u.get("footnote") in set(notes)]
     check(data["footnote_count"] == 13 and sorted(int(k) for k in data["footnotes"]) == list(range(1, 14)), "the draft has 13 numbered footnotes")
@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory() as td:
     gap = os.path.join(td, "gap.md")
     open(gap, "w", encoding="utf-8").write("One.[^1] Two.[^2] Three.[^3]\n\n[^1]: Doe v. Roe, 1 U.S. 1 (1790).\n[^3]: Roe v. Doe, 2 U.S. 2 (1791).\n")
     exg = os.path.join(td, "gap.json")
-    subprocess.run([sys.executable, EXTRACT, gap, exg], capture_output=True, text=True, timeout=60, check=True)
+    subprocess.run([sys.executable, EXTRACT, gap, exg], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
     code, out, err = prepare(exg, "1-5")
     check(code == 0 and out and out["footnotes"] == [1, 3] and out["missing"] == ["2", "4-5"] and out["last_footnote"] == 3,
           "has notes 1 and 3, and last_footnote is 3 though it has two notes (%s)" % out)
@@ -123,7 +123,7 @@ with tempfile.TemporaryDirectory() as td:
     md = os.path.join(td, "plain.md")
     open(md, "w", encoding="utf-8").write("A draft with no notes at all.\n")
     ex2 = os.path.join(td, "plain.json")
-    subprocess.run([sys.executable, EXTRACT, md, ex2], capture_output=True, text=True, timeout=60, check=True)
+    subprocess.run([sys.executable, EXTRACT, md, ex2], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
     code, out, err = prepare(ex2, "1-10")
     check(code == 1 and out and out["footnotes"] == [] and out["missing"] == ["1-10"] and "This draft has no numbered footnotes" in out.get("error", ""),
           "has none to select: exit 1 with a plain message (%s)" % out)

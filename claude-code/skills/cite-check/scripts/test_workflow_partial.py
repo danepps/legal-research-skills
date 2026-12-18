@@ -79,7 +79,7 @@ if not node:
 
 def run_script(name, *argv):
     return subprocess.run([sys.executable, os.path.join(HERE, name), *argv], check=True,
-                          capture_output=True, text=True).stdout
+                          capture_output=True, text=True, encoding="utf-8").stdout
 
 
 def prep(td, tag, notes):
@@ -118,7 +118,7 @@ with tempfile.TemporaryDirectory() as td:
     def run(args, scenario="baseline", **extra):
         path = os.path.join(td, "args-%d.json" % len(os.listdir(td)))
         json.dump(dict(args, **extra), open(path, "w"))
-        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True)
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True, encoding="utf-8")
         if p.returncode != 0:
             print(p.stderr[-2000:])
             raise SystemExit("harness failed for scenario %s" % scenario)
@@ -129,9 +129,9 @@ with tempfile.TemporaryDirectory() as td:
         json.dump(dict(prev, date="1", snapshotSha256="a" * 64), open(pp, "w"))
         json.dump(dict(cur, date="2", snapshotSha256="b" * 64), open(cp, "w"))
         out = subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), pp, cp, "--json"],
-                             check=True, capture_output=True, text=True).stdout
+                             check=True, capture_output=True, text=True, encoding="utf-8").stdout
         md = subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), pp, cp],
-                            check=True, capture_output=True, text=True).stdout
+                            check=True, capture_output=True, text=True, encoding="utf-8").stdout
         return json.loads(out), md
 
     def kinds(items):
@@ -176,7 +176,7 @@ with tempfile.TemporaryDirectory() as td:
     for ids in ([], [0]):
         path = os.path.join(td, "args-%d.json" % len(os.listdir(td)))
         json.dump(dict(args, unitIds=ids), open(path, "w"))
-        p = subprocess.run([node, HARNESS, WORKFLOW, path, "baseline"], capture_output=True, text=True)
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, "baseline"], capture_output=True, text=True, encoding="utf-8")
         check(p.returncode != 0 and "unitIds was given without footnotes" in p.stderr and "No agent was started" in p.stderr
               and "footnotes list as footnotes" in p.stderr,
               "unitIds:%s with no footnotes is refused before any agent starts, naming the footnotes list to pass" % ids)

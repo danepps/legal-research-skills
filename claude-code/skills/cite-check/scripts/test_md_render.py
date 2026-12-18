@@ -54,7 +54,7 @@ FIXTURES = [
 
 def pandoc_words(src):
     out = subprocess.run(["pandoc", "-f", "markdown-smart", "-t", "html", "--wrap=none"], input=src,
-                         capture_output=True, text=True, check=True).stdout
+                         capture_output=True, text=True, encoding="utf-8", check=True).stdout
     out = re.sub(r"<[^>]+>", "", out)
     return re.sub(r"\s+", " ", html.unescape(out)).strip()
 

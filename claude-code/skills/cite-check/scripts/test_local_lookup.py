@@ -169,7 +169,7 @@ class LocalTests(unittest.TestCase):
         extract = self.root / "extract.json"
         def script(name, *args):
             return subprocess.run([sys.executable, str(HERE / name), *map(str, args)],
-                                  check=True, capture_output=True, text=True).stdout
+                                  check=True, capture_output=True, text=True, encoding="utf-8").stdout
         script("extract_cites.py", draft, extract)
         units = json.loads(script("prepare_units.py", extract, self.root / "units.json"))
         ledger = json.loads(script("citation_ledger.py", extract, "--compact"))
@@ -192,7 +192,7 @@ class LocalTests(unittest.TestCase):
         args_path = self.root / "args.json"; args_path.write_text(json.dumps(args))
         proc = subprocess.run([shutil.which("node"), str(HERE / "workflow_quote_harness.mjs"),
                                str(HERE.parent / "cite-check.workflow.js"), str(args_path), "local-only"],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         result = json.loads(proc.stdout.splitlines()[-1])
         self.assertTrue(any(a.startswith("zotero-sweep") for a in result["agents"]))

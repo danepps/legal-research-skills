@@ -82,7 +82,7 @@ def run(plan):
     json.dump(plan, f)
     f.close()
     try:
-        p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "@" + f.name], capture_output=True, text=True)
+        p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "@" + f.name], capture_output=True, text=True, encoding="utf-8")
     finally:
         os.unlink(f.name)
     if p.returncode != 0:
@@ -1029,12 +1029,12 @@ PANDOC = shutil.which("pandoc")
 
 
 def pandoc_ast(md):
-    p = subprocess.run([PANDOC, "-f", "gfm", "-t", "json"], input=md, capture_output=True, text=True)
+    p = subprocess.run([PANDOC, "-f", "gfm", "-t", "json"], input=md, capture_output=True, text=True, encoding="utf-8")
     return json.loads(p.stdout)
 
 
 def pandoc_text(md):
-    return subprocess.run([PANDOC, "-f", "gfm", "-t", "plain", "--wrap=none"], input=md, capture_output=True, text=True).stdout.strip()
+    return subprocess.run([PANDOC, "-f", "gfm", "-t", "plain", "--wrap=none"], input=md, capture_output=True, text=True, encoding="utf-8").stdout.strip()
 
 
 # 2: an address is replaced by the placeholder, and only the address; the words after it stay
