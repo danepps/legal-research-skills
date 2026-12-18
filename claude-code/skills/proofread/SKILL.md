@@ -14,6 +14,12 @@ agents read every sentence chunk-by-chunk, two whole-document agents adjudicate 
 structure), and a **mandatory skeptical re-verification of every candidate finding** keeps
 false positives out of the report (the cite-check lesson: no finding ships unvetted).
 
+**Python command.** The commands below start with `python3`. Where `python3` does not start
+Python (usual on Windows, where it is often only a shortcut to the Microsoft Store), use the
+command `/legal-research:setup` reports as `python_command` (`python` or `py -3`) in its place,
+in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
+and keep the first that starts.
+
 DOCX headers and footers are now read, including first-page author notes; generated
 page furniture is excluded. Repeated prose is reviewed once with every section/type
 listed, in additional chunks that leave the body chunks unchanged.
@@ -207,7 +213,7 @@ new marked-up `.docx` copy beside it. Never the `.docx` draft itself.
 
 ### 3. Extract + lint (deterministic — run yourself, near-zero tokens)
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/extract_proof.py "<scratch>/snapshot.docx" "<scratch>/proof"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/extract_proof.py" "<scratch>/snapshot.docx" "<scratch>/proof"
 ```
 Default chunking is 1800 words — sized so each proofer reads carefully rather than skims.
 For **deep**, run the extractor a SECOND time into a separate outdir with
@@ -308,7 +314,7 @@ is what it was before the option existed.
   the workflow's own findings; you never edit the document yourself. Run it on the snapshot,
   pointing `--findings` at the output file named in the workflow's completion notification:
   ```
-  python3 ${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/redline_docx.py \
+  python3 "${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/redline_docx.py" \
     --draft "<scratch>/snapshot.docx" --findings "<workflow output file>" \
     --output "<scratch>/redline.docx" --result "<scratch>/redline-result.json" \
     --staging-dir "<scratch>" --author "Claude" --date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -371,7 +377,7 @@ is what it was before the option existed.
 - Surface `exitState` and any `degradation` (e.g. likely-severity findings shipped
   unvetted under budget pressure) and offer a targeted re-run.
 - Offer a **.docx** copy via
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py "<report>.md" "<report>.docx" "<Title>"`.
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py" "<report>.md" "<report>.docx" "<Title>"`.
 - Note once what was and wasn't covered: on a `.docx`, italics/small caps WERE checked
   against the document's real run formatting (block-quote layout and indentation were not);
   on a markdown draft, no formatting was visible at all. Citation *substance* is never

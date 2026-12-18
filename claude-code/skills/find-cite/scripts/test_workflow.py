@@ -2306,6 +2306,24 @@ for bad, why in (("C:\\Users\\me\\scratch", "a Windows path with backslashes"), 
           "refused, saying how to write a Windows path: " + why)
 
 # ---------------------------------------------------------------------------------------
+print("pythonCommand: python3 by default; python or py -3 where setup reports it (WIN3)")
+PY_LINE = re.compile(r'(py -3|python3|python) "[^"\n]*\.py"')
+WF_SRC = (HERE.parent / "find-cite.workflow.js").read_text(encoding="utf-8")
+check('python3 "' not in WF_SRC and WF_SRC.count('${PY} "${') == 11, "every script line in the prompts starts with the one constant")
+base = scratch_run()["verifyPrompt"]
+n = len(PY_LINE.findall(base))
+check(n >= 5 and set(PY_LINE.findall(base)) == {"python3"}, "with no pythonCommand every script line starts python3, as before (%d lines)" % n)
+check(scratch_run(pythonCommand="python3")["verifyPrompt"] == base, "pythonCommand python3 gives the same prompt, byte for byte")
+for cmd in ("python", "py -3"):
+    p = scratch_run(pythonCommand=cmd)["verifyPrompt"]
+    check(PY_LINE.findall(p) == [cmd] * n and p.replace('%s "' % cmd, 'python3 "') == base,
+          "pythonCommand %s replaces python3 on every script line and changes nothing else" % cmd)
+for bad, why in (("python3.12", "a versioned name"), ("py", "py without -3"), ("PYTHON", "another case"), (" python", "a leading space"),
+                 ("python; rm x", "a second command"), ("/usr/bin/python3", "a path"), ("", "an empty string"), (3, "a number")):
+    check(refused(run({"args": args(pythonCommand=bad)}), "pythonCommand must be one of python3, python, py -3"),
+          "refused before any agent starts: " + why)
+
+# ---------------------------------------------------------------------------------------
 print("breadth: across prefers cases from another line over followers of the canonical one (1.6.34)")
 F = ("Lambda v. Mu", "540 U.S. 13", "2003")
 six = [cand(cc(A), role="canonical"), cand(cc(B), role="reaffirmation"), cand(cc(C), role="reaffirmation"),

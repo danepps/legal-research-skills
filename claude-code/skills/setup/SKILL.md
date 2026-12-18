@@ -14,18 +14,33 @@ backs up any file it rewrites and never removes a setting it did not add.
 Run the steps in order. Skip anything the status report shows is already done, and say so in
 a few words, such as CourtListener, already working. Keep the whole exchange short.
 
+The commands below start with `python3`. Where `python3` does not start Python (usual on
+Windows), use the command step 1 found, which the report gives as `python_command.command`
+(`python` or `py -3`), in its place in every command.
+
 ## 1. Take stock
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/setup/setup.py" status
 ```
 
-- If `python3` is missing or the command fails to start: on a Mac the first use of `python3`
-  opens a dialog offering to install the command line developer tools. Tell the user to click
-  Install, wait for it to finish (a few minutes), then type `/legal-research:setup` again. On
-  Windows, tell them to install Python from python.org (tick the option that adds python to PATH), restart the
-  app, and run setup again.
-- If `python.ok` is false (older than 3.11): same advice, with the current python.org installer.
+- If `python3` is missing or the command fails to start, run the same command with `python`
+  in place of `python3`, and if that fails too, with `py -3`. On Windows Python is usually
+  called `python` or `py`, and a `python3` there is often only a shortcut to the Microsoft
+  Store that does not start Python. If one of them works, go on with it.
+- If none starts: on a Mac the first use of `python3` opens a dialog offering to install the
+  command line developer tools. Tell the user to click Install, wait for it to finish (a few
+  minutes), then type `/legal-research:setup` again. On Windows, tell them to install Python
+  from python.org (tick the option that adds python.exe to PATH), then quit the Claude app
+  fully and open it again (closing the window is not enough), and run setup again. After that
+  install the command is `python` or `py -3`, not `python3`: setup finds it on its own, so do
+  not send the user back to install Python a second time because `python3` still fails.
+- `python_command.command` in the report is the command that starts Python 3.11 or later on
+  this computer (`python3`, `python` or `py -3`). Every skill in this plugin uses it in place
+  of `python3` when they differ. If it is not `python3`, add one line to the checklist, such as
+  Python: 3.13, run as `python`. If `python_command.ok` is false (only a Python older than
+  3.11 starts) or `python_command.command` is null: same advice as when none starts, with the
+  current python.org installer.
 - Do not paste the raw JSON at the user. Summarize it as a short checklist with a tick or cross
   per line: Python, CourtListener, web access, automatic updates, own source copies (Zotero and/or a PDF folder, both optional), git.
 

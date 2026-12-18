@@ -12,6 +12,13 @@ scripts do extraction and cross-reference resolution for near-zero tokens; model
 quote/pincite verification in a unique-source fan-out, with a **mandatory second check on every
 high-severity finding** so a checker artifact never reaches the report.
 
+**Python command.** The commands below start with `python3`. Where `python3` does not start
+Python (usual on Windows, where it is often only a shortcut to the Microsoft Store), use the
+command `/legal-research:setup` reports as `python_command` (`python` or `py -3`) in its place,
+in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
+and keep the first that starts. Pass the same command to the workflow as `pythonCommand`
+(see step 4); its agents then use it too.
+
 It reuses the **legal-research** skill's machinery (`check_cite.py`, `fetch_page.py`, the
 CourtListener token, the budget-degradation ladder) and its house rules (open-web only, never verify
 from memory, an unfetchable source is reported unverified — never assumed).
@@ -137,7 +144,7 @@ a run on chosen footnotes can be asked for in words.
 `AGENTS.md`), and list the registered Zotero servers by their real names:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py --text --project "<project folder>"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py" --text --project "<project folder>"
 ```
 
 (one request per group server for its name and description, five-second timeout, the server's
@@ -193,8 +200,8 @@ Use the deterministic planner to resolve folders and build this question. Save
 the public JSON inventory from `zotero_servers.py` (no credentials):
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py --project "<project folder>" > "<scratch>/libraries.json"
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/source_options.py "<original draft>" \
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py" --project "<project folder>" > "<scratch>/libraries.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/source_options.py" "<original draft>" \
     --project "<project folder>" --libraries "<scratch>/libraries.json" \
     [--folder "<folder named in request>" ...] > "<scratch>/source_options.json"
 ```
@@ -225,7 +232,7 @@ questions still go in one interaction. Never offer unavailable libraries.
 **Typed library descriptions still work.** Use the existing matcher:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py --match "<description>" --project "<project folder>"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py" --match "<description>" --project "<project folder>"
 ```
 
 Pass a clear match as `--choose library:<server>` (and `--choose folder` for
@@ -277,7 +284,7 @@ stage. Ask first.
 1. Read `~/.claude/settings.json`; ensure `permissions.allow` contains `"WebFetch"` and
    `"WebSearch"` (merge in what's missing — never replace the array). Routine setup; don't prompt.
 2. Confirm the CourtListener token works. **Test it, don't go looking for a file** — run
-   `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/check_cite.py "347 U.S. 483"`; exit 0 with
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/check_cite.py" "347 U.S. 483"`; exit 0 with
    `"found": true` means it is working and there is nothing to report. `check_cite.py` resolves
    the token from `COURTLISTENER_API_TOKEN`, then `COURTLISTENER_TOKEN`, then the file
    `~/.config/courtlistener/token` — **in that order**, and the env-var route (commonly set in
@@ -325,24 +332,24 @@ fine). Use the installed script paths so this works from any folder (`draftName`
 original filename, not "snapshot"):
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/extract_cites.py "<scratch>/snapshot.docx" "<scratch>/extract.json"
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_units.py "<scratch>/extract.json" "<scratch>/units.json"
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py "<scratch>/extract.json" "<scratch>/ledger.json"
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py "<scratch>/extract.json" --compact > "<scratch>/ledger_args.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/extract_cites.py" "<scratch>/snapshot.docx" "<scratch>/extract.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_units.py" "<scratch>/extract.json" "<scratch>/units.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py" "<scratch>/extract.json" "<scratch>/ledger.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py" "<scratch>/extract.json" --compact > "<scratch>/ledger_args.json"
 ```
 
 With `support:true`, also build the support units (zero model tokens):
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_support_units.py "<scratch>/extract.json" "<scratch>/support_units.json"
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_support_units.py "<scratch>/extract.json" --compact > "<scratch>/support_args.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_support_units.py" "<scratch>/extract.json" "<scratch>/support_units.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_support_units.py" "<scratch>/extract.json" --compact > "<scratch>/support_args.json"
 ```
 
 Then write the lists into the data module the workflow loads (1.6.41; `--support` only with
 `support:true`):
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/workflow_data.py "<scratch>/cite-check-data.workflow.js" \
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/workflow_data.py" "<scratch>/cite-check-data.workflow.js" \
     --ledger "<scratch>/ledger_args.json" --support "<scratch>/support_args.json"
 ```
 
@@ -361,7 +368,7 @@ Never scan loose PDFs beside the draft. Missing configured folders are disclosed
 Run the local helper before the Zotero helper, using the same source keys:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py "<scratch>/source_lookup.json" \
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py" "<scratch>/source_lookup.json" \
     --draft "<original draft path>" --source-options "<scratch>/source_options.json" \
     --secondary "<scratch>/ledger_args.json" --support "<scratch>/support_args.json" \
     --cache-dir "<scratch>/local-cache"
@@ -417,20 +424,20 @@ source, including when all sources are local. If Zotero is unavailable or skippe
 set `zotero:false`, omit the following two commands, and keep the local report:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/zotero_lookup.py "<scratch>/zotero_lookup.json" \
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/zotero_lookup.py" "<scratch>/zotero_lookup.json" \
     --server <zoteroServer> [--server zotero ...] \
     --secondary "<scratch>/ledger_args.json" --support "<scratch>/support_args.json" \
     --local-lookup "<scratch>/source_lookup.json" \
     --cache-dir "<scratch>/zotero-cache" --project "<project folder>"
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py "<scratch>/source_lookup.json" \
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py" "<scratch>/source_lookup.json" \
     --merge-zotero "<scratch>/zotero_lookup.json"
 ```
 
 Omit `--support` unless enabled. Then, with or without Zotero:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py "<scratch>/source_lookup.json" --compact > "<scratch>/source_hits.json"
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py "<scratch>/source_lookup.json" --summary > "<scratch>/source_summary.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py" "<scratch>/source_lookup.json" --compact > "<scratch>/source_hits.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py" "<scratch>/source_lookup.json" --summary > "<scratch>/source_summary.json"
 ```
 
 Pass the merged map as `sourceHits`, its report path as `sourceLookupPath`, and
@@ -476,7 +483,7 @@ layer declined rather than risk misaligned offsets) — mention it only if the c
 For a **partial pass**, resolve the footnote range to unit ids:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_units.py "<scratch>/extract.json" --footnotes 45-80
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_units.py" "<scratch>/extract.json" --footnotes 45-80
 ```
 
 It prints `unit_ids`, `footnotes`, `missing` and `last_footnote`. `footnotes` holds only the
@@ -577,6 +584,12 @@ Workflow({
 temporary files; left out, it is `/tmp`. Leave it out unless the program that launched this
 session gives you a folder to pass, as one that confines a run to its own folder does. On
 Windows, write it with forward slashes (`C:/Users/me/scratch`): a backslash is refused.
+
+`pythonCommand` (optional, not shown above) is the command the workflow's agents start the
+bundled scripts with; left out, it is `python3`. Pass it only when `python3` does not start
+Python here and another command does (see 'Python command' at the top): exactly `python` or
+`py -3`, the value setup reports as `python_command`. Anything else is refused before any agent
+starts.
 
 Pass `args` as a JSON object, exactly as shown, never as a JSON-encoded string, and copy the
 step-3 values into it without rewording or trimming them. The workflow checks its arguments
@@ -711,7 +724,7 @@ support, findings, spend, … }`.
 - **Re-run diff first (when step 2a found a previous findings file).** Save the result's
   `findings` object to `<scratch>/findings_new.json` with two fields added at the top level:
   `"snapshotSha256"` (from step 2b) and `"date"` (local date). Then
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/findings_diff.py "<previous findings.json>" "<scratch>/findings_new.json" --draft "<scratch>/snapshot.docx"`
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/findings_diff.py" "<previous findings.json>" "<scratch>/findings_new.json" --draft "<scratch>/snapshot.docx"`
   prints a "Since the last report" block (new / still open / resolved, keyed by content so a
   renumbered draft does not reset the count). A finding from the previous run that this run does
   not report is "resolved" only if this run checked that thing again: the `findings` object's
@@ -825,7 +838,7 @@ support, findings, spend, … }`.
   already been taken).
 - Write the **companion ledger** next to it: save the result's `ledger` array to
   `<scratch>/ledger_final.json`, then
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py --render "<scratch>/ledger_final.json" --extract "<scratch>/extract.json" > "<draft's directory>/<draftName> — Citation Ledger (Claude).md"`
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py" --render "<scratch>/ledger_final.json" --extract "<scratch>/extract.json" > "<draft's directory>/<draftName> — Citation Ledger (Claude).md"`
   — one row per citation instance (note, kind, signal, disposition, cite text, and — from
   `--extract` — the body sentence the note hangs on, so an `existence-only` row can be checked by
   eye). This is the audit trail behind section J; `counts.ledger` has the totals for the TL;DR.
@@ -838,7 +851,7 @@ support, findings, spend, … }`.
   progress entries — don't assume the model map), the wall-clock duration, and the token
   count — from the workflow completion notification's `<usage>` block (`duration_ms`,
   `subagent_tokens`, `agent_count`) — and **the measured cost**: run
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/run_usage.py "<transcript dir>" --projected <spend.projected>`
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/run_usage.py" "<transcript dir>" --projected <spend.projected>`
   on the transcript directory the Workflow launch result named (it reads the agents'
   own usage records: turns, input, cache writes and reads, output) and put its
   `measured` line, the measured ÷ projected ratio, and the per-phase table's top lines in
@@ -902,7 +915,7 @@ support, findings, spend, … }`.
   of their footnotes; if `counts.highSeveritySingleChecker` is non-zero, say those findings rest on
   one checker.
 - Offer a **.docx** copy via the bundled converter:
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py "<report>.md" "<report>.docx" "<Title>"`.
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py" "<report>.md" "<report>.docx" "<Title>"`.
 - Note once, in the deliver message: free/open-web sources only, so a Westlaw/Lexis pass and a
   manual Bluebook check remain the user's responsibility before publication. Citation *form* now
   gets its own section (short cites + typeface), but signal order, citation order, and cite

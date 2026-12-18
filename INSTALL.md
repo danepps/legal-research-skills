@@ -9,10 +9,10 @@ Run the steps in order. Skip anything already done and say so in a few words. Ke
 With shell commands, check:
 
 - Which assistant you are (Claude Code or Codex) and the operating system. On Windows under Claude Code, plugins do not work in a WSL environment; if that is where you are, ask the person to choose a non-WSL **Local** environment and start again.
-- Whether `git` and `python3` are on the PATH, and the Python version (3.11 or newer is needed).
+- Whether `git` is on the PATH, and which command starts Python, with its version (3.11 or newer is needed). Try `python3`, then `python`, then `py -3`, and keep the first that starts and reports 3.11 or newer: on Windows Python is usually `python` or `py`, and a `python3` there is often only a shortcut to the Microsoft Store that does not start Python. Use that command wherever this page says `python3`.
 - Whether the `claude` or `codex` command is on the PATH. The desktop apps do not always put it there.
 
-If `git` or `python3` is missing on a Mac, run `xcode-select --install` and tell the person to click **Install** in the dialog that appears and to tell you when it finishes (a few minutes). On Windows, ask them to install [Git for Windows](https://git-scm.com/download/win) and Python from python.org (ticking the option that adds Python to PATH), then restart the app. If Python is older than 3.11, point them to the current installer at python.org. Do not use `sudo` or administrator privileges.
+If `git` or `python3` is missing on a Mac, run `xcode-select --install` and tell the person to click **Install** in the dialog that appears and to tell you when it finishes (a few minutes). On Windows, ask them to install [Git for Windows](https://git-scm.com/download/win) and Python from python.org (ticking the option that adds python.exe to PATH), then quit the app fully and open it again (closing the window is not enough). After that install the command is `python` or `py -3`, not `python3`; do not ask them to install Python again because `python3` still fails. If Python is older than 3.11, point them to the current installer at python.org. Do not use `sudo` or administrator privileges.
 
 ## 2. Claude Code
 

@@ -8,6 +8,12 @@ description: Gather the full document set for a SCOTUS case being prepped for a 
 Given a case name (and optionally a docket number), collect the canonical
 reading set and upload it to the tablet under `<Project>/<Case>/`.
 
+**Python command.** The commands below start with `python3`. Where `python3` does not start
+Python (usual on Windows, where it is often only a shortcut to the Microsoft Store), use the
+command `/legal-research:setup` reports as `python_command` (`python` or `py -3`) in its place,
+in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
+and keep the first that starts.
+
 ## Hard rules
 
 - **Every uploaded document is a real PDF you actually downloaded.** Verify
@@ -65,7 +71,7 @@ Then resolve and download the PDF deterministically with the legal-research
 skill's helper (prefers CourtListener's stored copy, falls back to the
 court's own file, verifies `%PDF` magic before saving):
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/cl_case_tools.py pdf cluster:<cluster_id> --out "01 Lower-court opinion.pdf"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/cl_case_tools.py" pdf cluster:<cluster_id> --out "01 Lower-court opinion.pdf"
 ```
 (`cluster_id` comes from the search result; a reporter cite works too once
 one exists). If no PDF is on CourtListener or the court's site, the cert
