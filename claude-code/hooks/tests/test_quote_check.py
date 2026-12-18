@@ -190,6 +190,36 @@ out, _ = run(prompt("write it") + write_call(NF + "/memo.md", memo_i) + note, "M
 check("a <task-notification> does not start a new turn (memo before it still checked)",
       out.get("decision") == "block" and "[memo.md]" in out.get("reason", ""))
 
+# ---- the hook input is read as UTF-8 bytes, whatever the console code page (WIN2) ------
+# Claude Code sends the hook JSON as UTF-8. Python 3.11 to 3.14 on Windows decodes a pipe
+# as cp1252, where byte 0x9D (in a right double quotation mark) is undefined: the old
+# reader returned {} and the check never ran. The cp1252 case imitates that on any OS.
+CP1252_STDIN = ("import io, runpy, sys; "
+                "sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding='cp1252'); "
+                "runpy.run_path(sys.argv[1], run_name='__main__')")
+
+
+def run_raw_utf8(entries, last, cp1252_stdin):
+    tmp = tempfile.mkdtemp()
+    main = os.path.join(tmp, "sess.jsonl")
+    write_jsonl(main, SKILL_ON + entries)
+    data = json.dumps({"transcript_path": main, "session_id": "t", "stop_hook_active": False,
+                       "last_assistant_message": last}, ensure_ascii=False).encode("utf-8")
+    argv = [sys.executable, "-I", "-c", CP1252_STDIN, STOP] if cp1252_stdin else [sys.executable, "-I", STOP]
+    p = subprocess.run(argv, input=data, capture_output=True, env=CLEAN_ENV)
+    shutil.rmtree(tmp, ignore_errors=True)
+    text = p.stdout.decode("utf-8", errors="replace")
+    return json.loads(text) if text.strip() else {}
+
+
+CURLY_BAD = "He said \u201cthis quotation is not in the corpus anywhere at all.\u201d"
+CURLY_OK = "The statute says \u201cpursuant to a delegation of authority from the Commissioner.\u201d"
+for cp, label in ((False, "raw UTF-8 input"), (True, "raw UTF-8 input on a cp1252 stdin")):
+    check(f"{label}: a curly-quoted invented quotation is still blocked",
+          run_raw_utf8(tool_pair("Bash", STATUTE), CURLY_BAD, cp).get("decision") == "block")
+    check(f"{label}: a curly-quoted verbatim quotation passes",
+          run_raw_utf8(tool_pair("Bash", STATUTE), CURLY_OK, cp) == {})
+
 # ---- the skill gate -------------------------------------------------------------------
 out, _ = run(tool_pair("Bash", "x"), BAD, skill=False)
 check("no plugin skill this session: not checked", out == {})

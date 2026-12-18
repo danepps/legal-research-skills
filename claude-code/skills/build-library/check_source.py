@@ -519,7 +519,7 @@ def zotero_creds(server=None, claude_json=None):
         return key, typ, lib
     server = server or os.environ.get("ZOTERO_MCP_SERVER") or "zotero"
     try:
-        cfg = json.load(open(claude_json or os.path.expanduser("~/.claude.json")))
+        cfg = json.load(open(claude_json or os.path.expanduser("~/.claude.json"), encoding="utf-8"))
         env = cfg["mcpServers"][server]["env"]
         return (env["ZOTERO_API_KEY"], env.get("ZOTERO_LIBRARY_TYPE", "user"),
                 env["ZOTERO_LIBRARY_ID"])
@@ -714,4 +714,6 @@ def main():
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    use_utf8()
     sys.exit(main())

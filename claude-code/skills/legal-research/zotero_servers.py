@@ -39,7 +39,7 @@ STOP = set("a an the of and or in on at to for by with from my our its it this t
 
 def load_config() -> dict | None:
     try:
-        return json.load(open(os.path.expanduser("~/.claude.json")))
+        return json.load(open(os.path.expanduser("~/.claude.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
@@ -52,7 +52,7 @@ def server_entries(config: dict | None, project: str | None = None) -> dict:
     if project:
         project = os.path.abspath(project)
         try:
-            out.update(json.load(open(os.path.join(project, ".mcp.json"))).get("mcpServers") or {})
+            out.update(json.load(open(os.path.join(project, ".mcp.json"), encoding="utf-8")).get("mcpServers") or {})
         except (OSError, ValueError, AttributeError):
             pass
         out.update((((config or {}).get("projects") or {}).get(project) or {}).get("mcpServers") or {})
@@ -196,4 +196,6 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    use_utf8()
     sys.exit(main(sys.argv))

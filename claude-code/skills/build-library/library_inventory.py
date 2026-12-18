@@ -28,7 +28,7 @@ USER_ID = os.environ.get("ZOTERO_USER_ID") or os.environ.get("ZOTERO_LIBRARY_ID"
 def api_key():
     if os.environ.get("ZOTERO_API_KEY"):
         return os.environ["ZOTERO_API_KEY"]
-    cfg = json.load(open(os.path.expanduser("~/.claude.json")))
+    cfg = json.load(open(os.path.expanduser("~/.claude.json"), encoding="utf-8"))
 
     def find(o):
         if isinstance(o, dict):
@@ -148,4 +148,6 @@ def main():
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    use_utf8()
     main()

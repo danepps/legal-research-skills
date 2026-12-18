@@ -85,7 +85,7 @@ def main(argv) -> int:
             return 2
     else:
         src, text_from = os.path.join(work, "source.txt"), "url"
-        p = subprocess.run([sys.executable, FETCH_PAGE, a.url, "--out", src], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, FETCH_PAGE, a.url, "--out", src], capture_output=True, text=True, encoding="utf-8")
         if p.returncode != 0 or not os.path.isfile(src):
             print("FETCH FAILED for %s: %s" % (a.url, (p.stdout + p.stderr).strip()[-400:]))
             return 1
@@ -99,7 +99,7 @@ def main(argv) -> int:
     cmd = [sys.executable, VERIFY_QUOTES, src, "--json", qjson]
     if a.first_page:
         cmd += ["--first-page", str(a.first_page)]
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     try:
         report = json.loads(p.stdout)
         r = report["results"][0]
@@ -135,4 +135,6 @@ def main(argv) -> int:
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    use_utf8()
     sys.exit(main(sys.argv[1:]))

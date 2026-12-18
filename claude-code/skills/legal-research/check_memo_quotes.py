@@ -2192,7 +2192,7 @@ class Sources:
     def _pdf_text(self, pdf, out):
         if not shutil.which("pdftotext"):
             return "pdftotext is not installed"
-        p = subprocess.run(["pdftotext", "-layout", str(pdf), str(out)], capture_output=True, text=True)
+        p = subprocess.run(["pdftotext", "-layout", str(pdf), str(out)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         return None if p.returncode == 0 and out.exists() and out.stat().st_size > 200 else "pdftotext produced no text (%s)" % p.stderr.strip()[:80]
 
     def _cap(self, url, out):
@@ -2214,7 +2214,7 @@ class Sources:
     def _fetch_url(self, url, out):
         if "static.case.law" in url:
             return self._cap(url, out)
-        p = subprocess.run([sys.executable, str(FETCH_PAGE), url, "--out", str(out)], capture_output=True, text=True, timeout=180)
+        p = subprocess.run([sys.executable, str(FETCH_PAGE), url, "--out", str(out)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
         return out.exists() and out.stat().st_size > 2000
 
     def _courtlistener(self, key, out):
@@ -2358,7 +2358,7 @@ def split_match(text, quote):
 def verify_once(src, quote, workdir):
     qfile = Path(workdir) / "q.json"
     qfile.write_text(json.dumps([{"id": "q", "quote": quote}]), encoding="utf-8")
-    p = subprocess.run([sys.executable, str(VERIFIER), src["path"], "--json", str(qfile), "--first-page", str(src["firstPage"])], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, str(VERIFIER), src["path"], "--json", str(qfile), "--first-page", str(src["firstPage"])], capture_output=True, text=True, encoding="utf-8")
     try:
         doc = json.loads(p.stdout)
         r = doc["results"][0]
@@ -2613,4 +2613,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    use_utf8()
     sys.exit(main())
