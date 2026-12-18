@@ -31,7 +31,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/setup/setup.py" status
 - If none starts: on a Mac the first use of `python3` opens a dialog offering to install the
   command line developer tools. Tell the user to click Install, wait for it to finish (a few
   minutes), then type `/legal-research:setup` again. On Windows, tell them to install Python
-  from python.org (tick the option that adds python.exe to PATH), then quit the Claude app
+  3.15 or later from python.org (tick the option that adds python.exe to PATH; from 3.15 Python
+  reads and writes text as UTF-8 by default on Windows too, which keeps characters such as §,
+  curly quotation marks and dashes intact in the scripts' output), then quit the Claude app
   fully and open it again (closing the window is not enough), and run setup again. After that
   install the command is `python` or `py -3`, not `python3`: setup finds it on its own, so do
   not send the user back to install Python a second time because `python3` still fails.
@@ -41,8 +43,16 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/setup/setup.py" status
   Python: 3.13, run as `python`. If `python_command.ok` is false (only a Python older than
   3.11 starts) or `python_command.command` is null: same advice as when none starts, with the
   current python.org installer.
+- `pdftotext_installed` says whether `pdftotext` (from the poppler tools) is on the PATH. It is
+  optional: with it the skills read the text of PDF sources (many court opinions and law-review
+  articles are PDFs); without it a PDF is skipped and an HTML copy is looked for instead. Report
+  it on every computer as its own checklist line, such as PDF text (pdftotext): not installed,
+  optional. Offer to install it only if the user wants PDFs read. On Windows the route is
+  `winget install --id oschwartz10612.Poppler -e` (the Poppler for Windows build, published in
+  the winget catalog; not yet tried with this plugin), then quit the Claude app fully and open
+  it again so the new PATH is seen. Do not install it unasked.
 - Do not paste the raw JSON at the user. Summarize it as a short checklist with a tick or cross
-  per line: Python, CourtListener, web access, automatic updates, own source copies (Zotero and/or a PDF folder, both optional), git.
+  per line: Python, CourtListener, web access, automatic updates, own source copies (Zotero and/or a PDF folder, both optional), PDF text (optional), git.
 
 ## 2. CourtListener token (required for case checking)
 
@@ -64,7 +74,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/setup/setup.py" courtlistener "<token>"
 ```
 
 The script tests the token with a live lookup of *Brown v. Board of Education* before saving
-it to `~/.config/courtlistener/token`, readable only by the user. Exit 0 means it works, and
+it to `~/.config/courtlistener/token` in the user's home folder (on a Mac or Linux the file is
+readable only by the user; on Windows it is protected by the home folder's own permissions,
+which by default keep out other accounts on the computer except administrators). Exit 0 means it works, and
 it works immediately, with no restart. On HTTP 401 the token was mistyped or truncated: ask
 them to copy it again. On a network error, say CourtListener could not be reached and offer
 to retry.
@@ -149,7 +161,11 @@ new location. Neither and per-project folders need no default file.
    For a shared group library, add `--type group --name zotero-<short-name>` with the group's
    number (the digits in its zotero.org/groups/NNNN URL) as the library id.
 4. Tell the user the Zotero connection takes effect the next time they start Claude Code (in
-   the desktop app: close the session and open a new one).
+   the desktop app: close the session and open a new one). If `uv` was installed in this
+   setup, the app must be quit fully and opened again instead (closing the window is not
+   enough: on a Mac, Claude > Quit; on Windows, Quit from its icon by the clock, if it shows
+   one): the installer adds `uv` to the PATH, and an app that was already running does not see
+   the change.
 
 ## 6. Automatic updates (optional)
 
