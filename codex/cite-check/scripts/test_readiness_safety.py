@@ -24,12 +24,12 @@ def write_rows(path: Path, rows: list[dict]) -> None:
 
 
 def read_rows(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def synchronize(run: Path, *, target: str = "complete") -> None:
     path = run / "run-manifest.json"
-    manifest = json.loads(path.read_text())
+    manifest = json.loads(path.read_text(encoding="utf-8"))
     if manifest["schema_version"] == 6:
         manifest["schema_version"] = 5  # This suite exercises the legacy contract.
     manifest.update(status="ready_for_validation", completion_target=target)
@@ -45,12 +45,12 @@ def synchronize(run: Path, *, target: str = "complete") -> None:
 def validate(run: Path, expected: str | None = None) -> None:
     process = subprocess.run(
         [sys.executable, str(HERE / "validate_run.py"), str(run), "--require-ready", "--mark-complete"],
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", check=False,
     )
     if expected:
         assert process.returncode == 1, process.stdout + process.stderr
         assert expected in process.stderr, process.stderr
-        assert json.loads((run / "run-manifest.json").read_text())["status"] == "ready_for_validation"
+        assert json.loads((run / "run-manifest.json").read_text(encoding="utf-8"))["status"] == "ready_for_validation"
     else:
         assert process.returncode == 0, process.stdout + process.stderr
 
@@ -67,7 +67,7 @@ def main() -> int:
         baseline = root / "baseline"
         subprocess.run(
             [sys.executable, str(HERE / "init_run.py"), str(draft), "--run-dir", str(baseline)],
-            capture_output=True, text=True, check=True,
+            capture_output=True, text=True, encoding="utf-8", check=True,
         )
         assert all(row["status"] == "pending" for row in read_rows(baseline / "footnote-coverage.jsonl"))
         units, sources, verdicts, coverage = [], [], [], []
@@ -209,26 +209,26 @@ def main() -> int:
         with (unavailable / "report.md").open("a") as output:
             output.write("\nU2; S2: Retrieval failed. Supply the full opinion.\n")
         validate(unavailable)
-        assert json.loads((unavailable / "run-manifest.json").read_text())["status"] == "complete_with_limits"
+        assert json.loads((unavailable / "run-manifest.json").read_text(encoding="utf-8"))["status"] == "complete_with_limits"
 
         legacy = variant("legacy-v3")
-        manifest = json.loads((legacy / "run-manifest.json").read_text())
+        manifest = json.loads((legacy / "run-manifest.json").read_text(encoding="utf-8"))
         manifest["schema_version"] = 3
         write_json(legacy / "run-manifest.json", manifest)
         (legacy / "footnote-coverage.jsonl").unlink()
         validate(legacy)
 
         pair = variant("optional-docx")
-        manifest = json.loads((pair / "run-manifest.json").read_text())
+        manifest = json.loads((pair / "run-manifest.json").read_text(encoding="utf-8"))
         manifest["publication_policy"] = "matched_pair"
         write_json(pair / "run-manifest.json", manifest)
         validate(pair)
         derivative = subprocess.run(
             [sys.executable, str(HERE / "validate_run.py"), str(pair), "--require-ready", "--require-docx"],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, encoding="utf-8", check=False,
         )
         assert derivative.returncode == 1 and "missing nonempty report.docx" in derivative.stderr
-        assert json.loads((pair / "run-manifest.json").read_text())["status"] == "complete"
+        assert json.loads((pair / "run-manifest.json").read_text(encoding="utf-8"))["status"] == "complete"
 
     print("cite-check readiness safety tests passed")
     return 0

@@ -148,5 +148,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8
+    use_utf8()
     raise SystemExit(main())
 

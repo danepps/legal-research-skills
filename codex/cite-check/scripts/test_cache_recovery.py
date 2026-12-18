@@ -18,14 +18,14 @@ HERE = Path(__file__).resolve().parent
 
 
 def write(run, name, data):
-    (run / name).write_text(''.join(json.dumps(r) + '\n' for r in data))
+    (run / name).write_text(''.join(json.dumps(r) + '\n' for r in data), encoding="utf-8")
 
 
 class RecoveryTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.run = Path(temp.name)
-        (self.run / 'run-manifest.json').write_text(json.dumps({'cache_recovery_version': 1}))
+        (self.run / 'run-manifest.json').write_text(json.dumps({'cache_recovery_version': 1}), encoding="utf-8")
         self.units = [
             {'unit_id': 'U1', 'source_id': 'S1', 'footnote_number': 1, 'draft_citation_text': 'A, First Work', 'resolved_source_label': 'A, First Work', 'prepared_unit_ids': ['P1']},
             {'unit_id': 'U2', 'source_id': 'S2', 'footnote_number': 1, 'draft_citation_text': 'B, Second Work', 'resolved_source_label': 'B, Second Work'},
@@ -33,7 +33,7 @@ class RecoveryTests(unittest.TestCase):
         ]
         self.sources = []
         for sid, text in [('S1', 'Different words in the assigned source.'), ('S2', 'The exact passage appears in this second source.'), ('S3', 'The exact passage appears here too.')]:
-            path = self.run / (sid + '.txt'); path.write_text(text)
+            path = self.run / (sid + '.txt'); path.write_text(text, encoding="utf-8")
             self.sources.append({'source_id': sid, 'canonical_citation': sid + ' full work', 'source_path': path.name,
                                  'source_sha256': file_sha256(path), 'library_id': 'group:1', 'zotero_item_key': sid})
         self.prepared = [{'prepared_unit_id': 'P1', 'quote': 'The exact passage', 'footnote_number': 1}]
@@ -48,7 +48,7 @@ class RecoveryTests(unittest.TestCase):
 
     def artifact(self):
         result = build_recovery(self.run)
-        (self.run / 'cache-recovery.json').write_text(json.dumps(result))
+        (self.run / 'cache-recovery.json').write_text(json.dumps(result), encoding="utf-8")
         return result, '\n'.join(coverage_lines(result) + recovery_lines(self.units))
 
     def test_sibling_match_does_not_change_verdict_or_verify_pin(self):
@@ -66,7 +66,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(validate_recovery(self.run, report), [])
 
     def test_all_hits_retained_and_file_normalized_once(self):
-        (self.run / 'S1.txt').write_text('The exact passage also appears in this source.')
+        (self.run / 'S1.txt').write_text('The exact passage also appears in this source.', encoding="utf-8")
         self.sources[0]['source_sha256'] = file_sha256(self.run / 'S1.txt')
         self.prepared.append(dict(self.prepared[0], prepared_unit_id='P2'))
         self.units[0]['prepared_unit_ids'].append('P2'); self.save()
@@ -105,7 +105,7 @@ class RecoveryTests(unittest.TestCase):
 
     def test_stale_ledger_and_source_hash_block(self):
         result, report = self.artifact()
-        (self.run / 'S2.txt').write_text('Changed file')
+        (self.run / 'S2.txt').write_text('Changed file', encoding="utf-8")
         errors = validate_recovery(self.run, report)
         self.assertTrue(any('stale' in e for e in errors))
         self.assertTrue(any('changed cache hash' in e for e in errors))
@@ -115,7 +115,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertTrue(any('omits recovery coverage' in e for e in validate_recovery(self.run, '')))
 
     def test_skip_never_reads_zotero_cache(self):
-        (self.run / 'run-manifest.json').write_text(json.dumps({'library_access': {'selection': {'status': 'skipped'}}}))
+        (self.run / 'run-manifest.json').write_text(json.dumps({'library_access': {'selection': {'status': 'skipped'}}}), encoding="utf-8")
         result = build_recovery(self.run)
         self.assertTrue(all(a['status'] == 'skipped' and 'match' not in a for a in result['results'][0]['attempts']))
 
@@ -179,7 +179,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(resolution_errors(self.units, self.sources), [])
 
     def test_legacy_bundle_preserves_old_resolution_contract(self):
-        (self.run / 'run-manifest.json').write_text('{}')
+        (self.run / 'run-manifest.json').write_text('{}', encoding="utf-8")
         self.units[2].update(draft_citation_text='Id.', resolved_source_label='C, Third Work')
         self.save()
         self.assertEqual(build_bundle(self.run, 'S1')['source_id'], 'S1')
@@ -195,7 +195,7 @@ class RecoveryTests(unittest.TestCase):
     def test_cli_is_idempotent_and_does_not_touch_verdicts(self):
         before = (self.run / 'verdicts.jsonl').read_bytes()
         command = [sys.executable, str(HERE / 'cache_recovery.py'), str(self.run)]
-        first = subprocess.run(command, capture_output=True, text=True)
+        first = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(first.returncode, 0, first.stderr)
         artifact = (self.run / 'cache-recovery.json').read_bytes()
         self.assertEqual(subprocess.run(command, capture_output=True).returncode, 0)
@@ -207,11 +207,11 @@ class CompletionTests(unittest.TestCase):
     def test_initializer_enables_recovery_and_real_gate_requires_fresh_artifact(self):
         base = fixtures.ReviewTests(); base.setUp(); self.addCleanup(base.doCleanups)
         # The existing fixture explicitly tests legacy compatibility; restore the new policy.
-        initial = json.loads((base.run / 'run-manifest.json').read_text())
+        initial = json.loads((base.run / 'run-manifest.json').read_text(encoding="utf-8"))
         self.assertEqual(initial['cache_recovery_version'], 1)
         base.manifest['cache_recovery_version'] = 1
         self.assertIn('cache recovery:', base.validate().stderr)
-        (base.run / 'cache-recovery.json').write_text(json.dumps(build_recovery(base.run)))
+        (base.run / 'cache-recovery.json').write_text(json.dumps(build_recovery(base.run)), encoding="utf-8")
         result = base.validate(mark=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         base.verdict['evidence'] = 'Changed evidence'

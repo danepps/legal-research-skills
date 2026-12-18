@@ -284,10 +284,12 @@ def screen_extraction(data):
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8
+    use_utf8()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("extraction", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in screen_extraction(json.loads(args.extraction.read_text())))
+    text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in screen_extraction(json.loads(args.extraction.read_text(encoding="utf-8"))))
     if args.output: args.output.write_text(text, encoding="utf-8")
     else: print(text, end="")

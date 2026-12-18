@@ -18,10 +18,10 @@ import zotero_api
 SCRIPTS = Path(__file__).resolve().parent
 
 def write_json(path, value):
-    path.write_text(json.dumps(value) + '\n')
+    path.write_text(json.dumps(value) + '\n', encoding="utf-8")
 
 def write_rows(path, values):
-    path.write_text(''.join(json.dumps(row) + '\n' for row in values))
+    path.write_text(''.join(json.dumps(row) + '\n' for row in values), encoding="utf-8")
 
 class GateTests(unittest.TestCase):
     def setUp(self):
@@ -44,7 +44,7 @@ class GateTests(unittest.TestCase):
         write_rows(self.run / 'reuse-results.jsonl', [])
 
     def gate(self):
-        return subprocess.run([sys.executable, str(SCRIPTS / 'validate_run.py'), str(self.run), '--require-ready'], capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(SCRIPTS / 'validate_run.py'), str(self.run), '--require-ready'], capture_output=True, text=True, encoding="utf-8")
 
     def test_valid_readback_passes(self):
         result = self.gate()
@@ -52,7 +52,7 @@ class GateTests(unittest.TestCase):
 
     def test_wrong_write_library_fails(self):
         path = self.run / 'write-result.json'
-        result = json.loads(path.read_text()); result['library'] = 'user:999'; write_json(path, result)
+        result = json.loads(path.read_text(encoding="utf-8")); result['library'] = 'user:999'; write_json(path, result)
         self.assertIn('write-result library', self.gate().stdout)
         self.assertNotEqual(self.gate().returncode, 0)
 

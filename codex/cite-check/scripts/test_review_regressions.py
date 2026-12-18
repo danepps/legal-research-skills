@@ -22,15 +22,15 @@ QUOTE = "the limitations period does not begin until the plaintiff discovers the
 
 def run(script, *args):
     return subprocess.run([sys.executable, str(HERE / script), *map(str, args)],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, encoding="utf-8", timeout=30)
 
 
 def rows(path, values):
-    path.write_text("".join(json.dumps(row) + "\n" for row in values))
+    path.write_text("".join(json.dumps(row) + "\n" for row in values), encoding="utf-8")
 
 
 def read_rows(path):
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def create_docx(path, body, notes="", extra=None):
@@ -136,7 +136,7 @@ class ExtractionTests(unittest.TestCase):
         self.assertTrue(data["body_quotes"][0]["block_quote"])
         data = self.extract('<w:p><w:pPr><w:ind w:left="720"/></w:pPr><w:r><w:t>' + QUOTE + '</w:t></w:r></w:p>')
         self.assertEqual(data["block_quote_candidates"], [1])
-        path = self.root / 'draft.md'; path.write_text('> ' + QUOTE)
+        path = self.root / 'draft.md'; path.write_text('> ' + QUOTE, encoding="utf-8")
         self.assertTrue(extract.extract_document(path)["body_quotes"][0]["block_quote"])
 
     def test_cross_reference_candidates_and_long_context(self):
@@ -214,11 +214,11 @@ class CompletionTests(unittest.TestCase):
             create_docx(draft, '<w:p><w:r><w:t>Part II. Internal discussion.</w:t></w:r>' + ref(1, True) + '<w:r><w:t>*</w:t></w:r>' + ref(2) + '</w:p>',
                         note(1, "See infra Part II." if internal else "Author Authority.") + note(2, "Main Authority."))
         else:
-            draft.write_text(('“' + QUOTE + '.” (Authority One, at 2).' if body_only else '“' + QUOTE + '.”[^1]\n\n[^1]: Authority One, 1 U.S. 1, 2 (2000).'))
+            draft.write_text(('“' + QUOTE + '.” (Authority One, at 2).' if body_only else '“' + QUOTE + '.”[^1]\n\n[^1]: Authority One, 1 U.S. 1, 2 (2000).'), encoding="utf-8")
         directory = self.root / 'run'
         result = run("init_run.py", draft, "--run-dir", directory)
         self.assertEqual(result.returncode, 0, result.stderr)
-        data = json.loads((directory / 'extraction.json').read_text())
+        data = json.loads((directory / 'extraction.json').read_text(encoding="utf-8"))
         units, sources, verdicts, coverage = [], [], [], []
         locations = data['footnotes'] if not body_only else [{'number': None, 'text': data['paragraphs'][0]}]
         for index, location in enumerate(locations, 1):
@@ -241,21 +241,21 @@ class CompletionTests(unittest.TestCase):
              'unit_ids': ['U1'] if body_only else [], 'reason': 'Only footnote citations.'}])
         if not custom:
             prepared = read_rows(directory / 'prepared-units.jsonl')[0]
-            source = directory / 'source.txt'; source.write_text('<<pg. 2>> ' + QUOTE + '.')
-            items = directory / 'items.json'; items.write_text(json.dumps([{'prepared_unit_id': prepared['prepared_unit_id'], 'unit_id': 'U1', 'source_id': 'S1', 'quote': prepared['quote']}]))
+            source = directory / 'source.txt'; source.write_text('<<pg. 2>> ' + QUOTE + '.', encoding="utf-8")
+            items = directory / 'items.json'; items.write_text(json.dumps([{'prepared_unit_id': prepared['prepared_unit_id'], 'unit_id': 'U1', 'source_id': 'S1', 'quote': prepared['quote']}]), encoding="utf-8")
             result = run('verify_quotes.py', source, '--json', items, '--output', directory / 'quote-checks.jsonl')
             self.assertEqual(result.returncode, 0, result.stderr)
-        (directory / 'report.md').write_text('# Cite Check\nCreated by: Codex\nModel: test-model\nGenerated: fixture\nElapsed: fixture\nTokens: unavailable\n\n## Needs your attention\nNone.\n\n## Couldn\'t check\nNone.\n')
+        (directory / 'report.md').write_text('# Cite Check\nCreated by: Codex\nModel: test-model\nGenerated: fixture\nElapsed: fixture\nTokens: unavailable\n\n## Needs your attention\nNone.\n\n## Couldn\'t check\nNone.\n', encoding="utf-8")
         self.assert_valid(directory)
         return directory
 
     def validate(self, directory, *args):
-        path = directory / 'run-manifest.json'; manifest = json.loads(path.read_text())
+        path = directory / 'run-manifest.json'; manifest = json.loads(path.read_text(encoding="utf-8"))
         manifest.update(schema_version=5, status='ready_for_validation', completion_target='complete')  # Legacy fixtures.
         verdicts = read_rows(directory / 'verdicts.jsonl')
         manifest['counts'].update({status: sum(row['status'] == status for row in verdicts) for status in ('verified', 'partial', 'mismatch', 'unverified')})
         manifest['counts']['quote_checks'] = len(read_rows(directory / 'quote-checks.jsonl'))
-        path.write_text(json.dumps(manifest))
+        path.write_text(json.dumps(manifest), encoding="utf-8")
         return run('validate_run.py', directory, '--require-ready', *args)
 
     def assert_valid(self, directory, *args):
@@ -272,12 +272,12 @@ class CompletionTests(unittest.TestCase):
 
     def test_blockers_and_indented_candidates_cannot_be_ignored(self):
         directory = self.ready()
-        path = directory / 'extraction.json'; data = json.loads(path.read_text())
+        path = directory / 'extraction.json'; data = json.loads(path.read_text(encoding="utf-8"))
         data['blocking_issues'] = ['Referenced endnotes require a normalized copy.']
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         self.assertIn('extraction is blocked', self.validate(directory).stderr)
         data['blocking_issues'] = []; data['block_quote_candidates'] = [1]
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         self.assertIn('indented block needs', self.validate(directory).stderr)
         coverage = read_rows(directory / 'body-coverage.jsonl')
         coverage[0].update(block_quote_review='quotation', block_quote_reason='Confirmed against the draft.')
@@ -300,7 +300,7 @@ class CompletionTests(unittest.TestCase):
 
     def test_internal_reference_can_be_not_applicable_without_retrieval(self):
         directory = self.ready(custom=True, internal=True)
-        paragraph = json.loads((directory / 'extraction.json').read_text())['paragraphs'][0]
+        paragraph = json.loads((directory / 'extraction.json').read_text(encoding="utf-8"))['paragraphs'][0]
         units = read_rows(directory / 'citation-units.jsonl'); units[0].update(unit_kind='internal_reference', internal_target={'paragraph_number': 1, 'text': paragraph})
         verdicts = read_rows(directory / 'verdicts.jsonl'); verdicts[0].update(status='not_applicable', reason='An internal pointer, not an external authority.')
         sources = read_rows(directory / 'source-ledger.jsonl'); sources[0].update(status='not_applicable', verification_basis='metadata_only')
@@ -334,7 +334,7 @@ class CompletionTests(unittest.TestCase):
     def test_ooxml_verifier_and_optional_gate_agree(self):
         directory = self.ready()
         report = directory / 'report.md'; docx = directory / 'report.docx'
-        create_docx(docx, '<w:p><w:r><w:t>' + escape(report.read_text()) + '</w:t></w:r></w:p>')
+        create_docx(docx, '<w:p><w:r><w:t>' + escape(report.read_text(encoding="utf-8")) + '</w:t></w:r></w:p>')
         result = run('verify_docx_ooxml.py', docx, '--markdown', report, '--output', directory / 'docx-verification.json')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_valid(directory, '--require-docx')

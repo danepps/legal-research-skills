@@ -72,7 +72,7 @@ class CodexPluginTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             copied = Path(temporary) / "installed-plugin"
             shutil.copytree(PACKAGE, copied, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-            manifest = json.loads((copied / ".codex-plugin/plugin.json").read_text())
+            manifest = json.loads((copied / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))
             for relative in manifest["skills"]:
                 folder = copied / relative
                 self.assertTrue((folder / "SKILL.md").is_file())

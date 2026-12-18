@@ -79,19 +79,19 @@ class JournalScreeningTests(unittest.TestCase):
             draft.write_text('Background.[^1] More background.[^2]\n\n'
                              '[^1]: See generally Author, 121 Yale L.J. 1286 (2012).\n'
                              '[^2]: See also generally Author, 66 B.C. L. Rev. 1679 (2025) '
-                             '(describing the rule).\n')
+                             '(describing the rule).\n', encoding="utf-8")
             result = subprocess.run([sys.executable, str(HERE/'init_run.py'), str(draft),
-                                     '--run-dir', str(run), '--support'], capture_output=True, text=True)
+                                     '--run-dir', str(run), '--support'], capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(result.returncode, 0, result.stderr)
-            screened = [json.loads(l) for l in (run/'citation-screening.jsonl').read_text().splitlines()]
+            screened = [json.loads(l) for l in (run/'citation-screening.jsonl').read_text(encoding="utf-8").splitlines()]
             units = [dict(row, unit_id=f'U{i}', source_id=f'S{i}', source_type=row['kind_hint'],
                           resolved_source_label=row['draft_citation_text'])
                      for i, row in enumerate(screened, 1)]
-            (run/'citation-units.jsonl').write_text(''.join(json.dumps(u)+'\n' for u in units))
+            (run/'citation-units.jsonl').write_text(''.join(json.dumps(u)+'\n' for u in units), encoding="utf-8")
             result = subprocess.run([sys.executable, str(HERE/'prepare_support_units.py'), str(run)],
-                                    capture_output=True, text=True)
+                                    capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(result.returncode, 0, result.stderr)
-            rows = [json.loads(l) for l in (run/'support-units.jsonl').read_text().splitlines()]
+            rows = [json.loads(l) for l in (run/'support-units.jsonl').read_text(encoding="utf-8").splitlines()]
             self.assertEqual([u['source_type'] for u in units], ['article', 'article'])
             self.assertEqual([r['pincite'] for r in rows], ['', ''])
             self.assertEqual([r['signal'] for r in rows], ['see generally', 'see generally'])

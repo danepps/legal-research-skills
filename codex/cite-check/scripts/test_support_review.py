@@ -150,16 +150,16 @@ class GatesAndContextReviewTests(unittest.TestCase):
                 z.writestr('word/document.xml', f'<w:document xmlns:w="{ns}"><w:body><w:p><w:r><w:t>Rule.</w:t><w:footnoteReference w:id="1"/></w:r></w:p></w:body></w:document>')
                 z.writestr('word/footnotes.xml', f'<w:footnotes xmlns:w="{ns}"><w:footnote w:id="1"><w:p><w:r><w:t>Live.</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:t>Orphan, supra note 99.</w:t></w:r></w:p></w:footnote></w:footnotes>')
             run = Path(td)/'run'
-            p = subprocess.run([sys.executable,str(HERE/'init_run.py'),str(path),'--run-dir',str(run)],capture_output=True,text=True)
+            p = subprocess.run([sys.executable,str(HERE/'init_run.py'),str(path),'--run-dir',str(run)],capture_output=True,text=True, encoding="utf-8")
             self.assertEqual(p.returncode,0,p.stderr)
-            data = json.loads((run/'extraction.json').read_text())
+            data = json.loads((run/'extraction.json').read_text(encoding="utf-8"))
             self.assertEqual(data['footnote_count'], 1)
             self.assertEqual(len(fixtures.rows(run/'footnote-coverage.jsonl')),1)
             self.assertEqual(data['supra_problem_candidates'], [])
             self.assertTrue(data['unreferenced_footnotes'][0]['unreferenced'])
             self.assertIsNone(data['unreferenced_footnotes'][0]['anchor'])
             self.assertTrue(data['warnings'])
-            self.assertEqual(json.loads((run/'run-manifest.json').read_text())['schema_version'],6)
+            self.assertEqual(json.loads((run/'run-manifest.json').read_text(encoding="utf-8"))['schema_version'],6)
 
     def test_13_attention_heading_forms_and_boundaries(self):
         for heading in ['## Needs your attention','**Needs your attention**','Needs your attention']:

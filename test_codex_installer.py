@@ -11,6 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parent
 
 
+@unittest.skipIf(os.name == "nt", "install.sh requires /bin/sh and POSIX executable scripts")
 class CodexInstallerTests(unittest.TestCase):
     def exercise(self, native=True, refresh_status=0):
         with tempfile.TemporaryDirectory() as temporary:
@@ -26,21 +27,22 @@ class CodexInstallerTests(unittest.TestCase):
                 f'  "plugin --help") exit {0 if native else 1} ;;\n'
                 '  "plugin marketplace list") echo danepps-legal-research-codex ;;\n'
                 f'  "plugin marketplace upgrade danepps-legal-research-codex") exit {refresh_status} ;;\n'
-                'esac\n'
+                'esac\n',
+                encoding="utf-8",
             )
             codex.chmod(0o755)
             checkout = directory / "checkout"
             (checkout / ".git").mkdir(parents=True)
             git = binaries / "git"
-            git.write_text("#!/bin/sh\nexit 1\n")
+            git.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
             git.chmod(0o755)
             result = subprocess.run(
                 ["/bin/sh", str(ROOT / "install.sh"), "--codex"],
-                text=True, capture_output=True,
+                text=True, encoding="utf-8", capture_output=True,
                 env={**os.environ, "PATH": str(binaries) + os.pathsep + os.defpath,
                      "CODEX_INSTALLER_TEST_LOG": str(log), "LRS_HOME": str(checkout)},
             )
-            return result, log.read_text()
+            return result, log.read_text(encoding="utf-8")
 
     def test_failed_marketplace_refresh_does_not_install_stale_cache(self):
         result, calls = self.exercise(refresh_status=1)

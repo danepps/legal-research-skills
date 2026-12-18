@@ -177,7 +177,7 @@ class ExtractorTests(unittest.TestCase):
 
     def call(self, script, *args):
         result = subprocess.run([sys.executable, str(HERE / script), *map(str, args)],
-                                cwd=self.root, capture_output=True, text=True)
+                                cwd=self.root, capture_output=True, text=True, encoding="utf-8")
         return result
 
     def docx(self, body, notes='', extra=None):
@@ -194,7 +194,7 @@ class ExtractorTests(unittest.TestCase):
         output = self.root / 'extracted.json'
         result = self.call(EXTRACTOR, draft, '--output', output)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return json.loads(output.read_text())
+        return json.loads(output.read_text(encoding="utf-8"))
 
     def test_counts_field_state_labels_and_unchanged_text(self):
         body = (para(run('See 42 U.S.C. § 1983 and ¶' + NBSP + '12.') +
@@ -237,7 +237,7 @@ class ExtractorTests(unittest.TestCase):
     def test_non_docx_is_skipped_with_a_limitation(self):
         for extension in ('.md', '.txt'):
             draft = self.root / ('draft' + extension)
-            draft.write_text('Under § 1 and ¶' + NBSP + '2.')
+            draft.write_text('Under § 1 and ¶' + NBSP + '2.', encoding="utf-8")
             data = self.extract(draft)
             form = data[SLOT]
             self.assertEqual(form['symbol_spacing']['status'], 'not_applicable')
@@ -274,11 +274,11 @@ class ExtractorTests(unittest.TestCase):
         result = self.call('init_run.py', draft, '--run-dir', directory)
         self.assertEqual(result.returncode, 0, result.stderr)
         def read(name):
-            return json.loads((directory / name).read_text())
+            return json.loads((directory / name).read_text(encoding="utf-8"))
         def rows(name):
-            return [json.loads(line) for line in (directory / name).read_text().splitlines() if line.strip()]
+            return [json.loads(line) for line in (directory / name).read_text(encoding="utf-8").splitlines() if line.strip()]
         def write(name, data):
-            (directory / name).write_text(json.dumps(data))
+            (directory / name).write_text(json.dumps(data), encoding="utf-8")
         def call(script):
             result = self.call(script, directory)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -301,14 +301,14 @@ class ExtractorTests(unittest.TestCase):
         for name in ('static-findings.jsonl', 'findings.jsonl', 'dispositions.jsonl', 'verifier-audit.jsonl', 'rejection-audit.jsonl'):
             self.assertEqual(rows(name), [], name)
         for path in list((directory / 'packets').glob('*.md')) + list((directory / 'lane-packets').glob('*.md')):
-            self.assertNotIn('report_markdown', path.read_text())
+            self.assertNotIn('report_markdown', path.read_text(encoding="utf-8"))
         note = read('document.json')['formatting']['conventions'][0]['report_markdown']
-        report = (directory / 'report.md').read_text()
+        report = (directory / 'report.md').read_text(encoding="utf-8")
         self.assertEqual(report.count(note), 1)
         result = self.call('validate_run.py', directory, '--require-ready')
         self.assertEqual(result.returncode, 0, result.stderr)
         for changed in (report.replace(note, ''), report + note):
-            (directory / 'report.md').write_text(changed)
+            (directory / 'report.md').write_text(changed, encoding="utf-8")
             result = self.call('validate_run.py', directory, '--require-ready')
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('symbol_spacing', result.stderr)

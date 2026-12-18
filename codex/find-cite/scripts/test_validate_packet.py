@@ -68,22 +68,22 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp).resolve()
         authority = packet["authorities"][0]
-        (work/"packet.json").write_text(json.dumps(packet))
+        (work/"packet.json").write_text(json.dumps(packet), encoding="utf-8")
         evidence = {"A1": {"verified": {"kind": "other", "citationText": authority["citation"],
                                         "textUrl": "https://archive.example/text", "recordUrl": "https://archive.example/record"}}}
         command = [sys.executable, str(Path(__file__).with_name("validate_packet.py")), str(work/"packet.json"),
                    "--require-ready", "--output", str(work/"final.json")]
         legacy = command[:-1] + [str(work/"legacy.json")]
         assert subprocess.run(legacy, capture_output=True).returncode == 0
-        old = json.loads((work/"legacy.json").read_text())["authorities"][0]
+        old = json.loads((work/"legacy.json").read_text(encoding="utf-8"))["authorities"][0]
         assert old["url"] == old["record_url"] == "" and old["link"]["reason"] == "none_returned"
-        (work/"link-evidence.json").write_text(json.dumps(evidence))
+        (work/"link-evidence.json").write_text(json.dumps(evidence), encoding="utf-8")
         assert subprocess.run(command, capture_output=True, env={**os.environ, "PATH": str(work/"no-node")}).returncode == 0
-        delivered = json.loads((work/"final.json").read_text())["authorities"][0]
+        delivered = json.loads((work/"final.json").read_text(encoding="utf-8"))["authorities"][0]
         assert (delivered["url"], delivered["record_url"]) == ("https://archive.example/text", "https://archive.example/record")
         evidence["A1"]["verified"]["citationText"] = "Another Tide (2005)"
-        (work/"link-evidence.json").write_text(json.dumps(evidence))
-        refused = subprocess.run(command, capture_output=True, text=True,
+        (work/"link-evidence.json").write_text(json.dumps(evidence), encoding="utf-8")
+        refused = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
                                  env={**os.environ, "PATH": str(work / "no-node")})
         assert refused.returncode != 0 and "differs" in refused.stderr
     print("find-cite evidence-packet tests passed")

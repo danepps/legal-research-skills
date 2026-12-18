@@ -110,18 +110,18 @@ def main() -> int:
                 "memo.md",
             ],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8",
             check=False,
         )
         assert process.returncode == 0, process.stderr
         initial = subprocess.run(
             [sys.executable, str(VALIDATOR), str(run)],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, encoding="utf-8", check=False,
         )
         assert initial.returncode == 0, initial.stdout + initial.stderr
         premature = subprocess.run(
             [sys.executable, str(VALIDATOR), str(run), "--require-ready"],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, encoding="utf-8", check=False,
         )
         assert premature.returncode == 1
         events = run / "events.jsonl"
@@ -129,7 +129,7 @@ def main() -> int:
         events.unlink()
         missing_events = subprocess.run(
             [sys.executable, str(VALIDATOR), str(run)],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, encoding="utf-8", check=False,
         )
         assert missing_events.returncode == 1
         assert "events.jsonl" in missing_events.stdout
@@ -144,7 +144,7 @@ def main() -> int:
         manifest["run_id"] = "6bc9a3bd-cdf4-4afb-9f18-81121fb4e8c3"
         write_json(manifest_path, manifest)
         # Also verify that a receipt from the earlier Node writer remains valid.
-        issued = json.loads((HERE / "fixtures" / "schema-v6-link-receipt.json").read_text())
+        issued = json.loads((HERE / "fixtures" / "schema-v6-link-receipt.json").read_text(encoding="utf-8"))
         memo.write_text(issued["memo"], encoding="utf-8")
         ref = issued["memo"].split("Link check reference: ")[-1].strip().rstrip(".")
         (run / "link-checks").mkdir(exist_ok=True)
@@ -153,7 +153,7 @@ def main() -> int:
             [sys.executable, str(VALIDATOR), str(run), "--require-ready"],
             env={**os.environ, "PATH": str(root / "empty-path")},
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8",
             check=False,
         )
         assert valid.returncode == 0, valid.stdout + valid.stderr
@@ -161,7 +161,7 @@ def main() -> int:
         checked_memo = memo.read_bytes()
         memo.write_bytes(checked_memo + b"\nA later edit.\n")
         stale = subprocess.run([sys.executable, str(VALIDATOR), str(run), "--require-ready"],
-                               env={**os.environ, "PATH": str(root / "empty-path")}, capture_output=True, text=True)
+                               env={**os.environ, "PATH": str(root / "empty-path")}, capture_output=True, text=True, encoding="utf-8")
         assert stale.returncode != 0 and "memo link check:" in stale.stdout, stale.stdout + stale.stderr
         memo.write_bytes(checked_memo)
 
@@ -171,7 +171,7 @@ def main() -> int:
             write_json(manifest_path, manifest)
             blocked = subprocess.run(
                 [sys.executable, str(VALIDATOR), str(run), '--require-ready'],
-                capture_output=True, text=True,
+                capture_output=True, text=True, encoding="utf-8",
             )
             assert blocked.returncode == 1, blocked.stdout + blocked.stderr
             assert field in blocked.stdout
@@ -182,7 +182,7 @@ def main() -> int:
             completed = subprocess.run(
                 [sys.executable, str(checkpoint), str(run), '--phase', 'deliver',
                  '--event', 'Attempted delivery', '--status', 'complete'],
-                capture_output=True, text=True,
+                capture_output=True, text=True, encoding="utf-8",
             )
             assert completed.returncode != 0
             assert before == (manifest_path.read_bytes(), events.read_bytes())
@@ -190,13 +190,13 @@ def main() -> int:
             recovered = subprocess.run(
                 [sys.executable, str(checkpoint), str(run), '--phase', 'audit',
                  '--event', 'Worker coverage recovered', resolution, manifest[field][0]],
-                capture_output=True, text=True,
+                capture_output=True, text=True, encoding="utf-8",
             )
             assert recovered.returncode == 0, recovered.stderr
-            manifest = json.loads(manifest_path.read_text())
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             assert manifest[field] == []
             recovered_check = subprocess.run(
-                [sys.executable, str(VALIDATOR), str(run), '--require-ready'], capture_output=True, text=True,
+                [sys.executable, str(VALIDATOR), str(run), '--require-ready'], capture_output=True, text=True, encoding="utf-8",
             )
             assert recovered_check.returncode == 0, recovered_check.stdout + recovered_check.stderr
 
@@ -204,7 +204,7 @@ def main() -> int:
                         blockers=['Adverse-authority worker failed.'],
                         unresolved=['Adverse-authority worker failed.'])
         write_json(manifest_path, manifest)
-        limited = subprocess.run([sys.executable, str(VALIDATOR), str(run)], capture_output=True, text=True)
+        limited = subprocess.run([sys.executable, str(VALIDATOR), str(run)], capture_output=True, text=True, encoding="utf-8")
         assert limited.returncode == 0, limited.stdout + limited.stderr
         assert 'ready=no' in limited.stdout
         manifest.update(status='active', phase='audit', blockers=[], unresolved=[])
@@ -215,7 +215,7 @@ def main() -> int:
         (run / "claim-ledger.jsonl").write_text(json.dumps(claim) + "\n", encoding="utf-8")
         unsupported = subprocess.run(
             [sys.executable, str(VALIDATOR), str(run), "--require-ready"],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, encoding="utf-8", check=False,
         )
         assert unsupported.returncode == 1
         assert "lacks directly verified support" in unsupported.stdout
@@ -223,7 +223,7 @@ def main() -> int:
         (run / "claim-ledger.jsonl").write_text(json.dumps(claim) + "\n", encoding="utf-8")
         grounded_dispute = subprocess.run(
             [sys.executable, str(VALIDATOR), str(run), "--require-ready"],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, encoding="utf-8", check=False,
         )
         assert grounded_dispute.returncode == 0, grounded_dispute.stdout
         claim.update(status="supported", supporting_source_ids=["S1"], adverse_source_ids=[])
@@ -233,7 +233,7 @@ def main() -> int:
         invalid = subprocess.run(
             [sys.executable, str(VALIDATOR), str(run), "--require-ready"],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8",
             check=False,
         )
         assert invalid.returncode == 1
