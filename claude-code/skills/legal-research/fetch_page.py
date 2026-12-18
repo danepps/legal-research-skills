@@ -35,6 +35,7 @@ Stdlib only (pdftotext optional). Part of the legal-research skill.
 """
 import hashlib
 import html.parser
+import os
 import re
 import shutil
 import subprocess
@@ -90,7 +91,8 @@ def pdf_page_count(path, cap, pages_extracted):
     does not (count unknown). Returns an int, or None when undeterminable."""
     if shutil.which("pdfinfo"):
         try:
-            info = subprocess.run(["pdfinfo", path], capture_output=True, text=True, timeout=30)
+            info = subprocess.run(["pdfinfo", "-enc", "UTF-8", path], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=30)
             m = re.search(r"^Pages:\s*(\d+)\s*$", info.stdout, re.M)
             if info.returncode == 0 and m:
                 return int(m.group(1))
@@ -98,8 +100,8 @@ def pdf_page_count(path, cap, pages_extracted):
             pass
     try:
         probe = subprocess.run(
-            ["pdftotext", "-f", str(cap + 1), "-l", str(cap + 1), path, "-"],
-            capture_output=True, text=True, timeout=30)
+            ["pdftotext", "-enc", "UTF-8", "-f", str(cap + 1), "-l", str(cap + 1), path, "-"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     except (subprocess.TimeoutExpired, OSError):
         return None
     if probe.returncode != 0 and "page range" in (probe.stderr or "").lower():
@@ -174,14 +176,18 @@ def main(argv):
                 file=sys.stderr,
             )
             return 1
-        with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
-            f.write(body)
-            f.flush()
+        # A closed file that pdftotext and pdfinfo can open: on Windows a file still held
+        # open by NamedTemporaryFile cannot be opened by another process.
+        fd, pdf_path = tempfile.mkstemp(suffix=".pdf")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(body)
             try:
                 proc = subprocess.run(
-                    ["pdftotext", "-l", str(pdf_pages), f.name, "-"],
+                    ["pdftotext", "-enc", "UTF-8", "-l", str(pdf_pages), pdf_path, "-"],
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
                     timeout=60,
                 )
             except subprocess.TimeoutExpired:
@@ -189,7 +195,12 @@ def main(argv):
                 return 1
             if proc.returncode == 0:
                 pages_extracted = pdf_pages_in(proc.stdout)
-                total_pages = pdf_page_count(f.name, pdf_pages, pages_extracted)
+                total_pages = pdf_page_count(pdf_path, pdf_pages, pages_extracted)
+        finally:
+            try:
+                os.remove(pdf_path)
+            except OSError:
+                pass
         if proc.returncode != 0:
             print(f"PDF extraction failed: {proc.stderr[:300]}", file=sys.stderr)
             return 1
