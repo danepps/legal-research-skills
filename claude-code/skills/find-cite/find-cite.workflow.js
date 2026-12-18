@@ -562,12 +562,15 @@ const rankCandidates = (cands) => cands
 const QUOTAS = LANES.length === 2 ? { cases: 3, scholarship: 2 } : { [LANES[0]]: 4 }
 
 // ---- 3. verification -------------------------------------------------------------------
+// The quotation file is written with the Write tool (WIN5). It used to be a shell heredoc, which
+// PowerShell does not have and which a quotation containing the end marker would cut short.
 const quoteSteps = (slot) => `QUOTATION (optional; checked by script, never by you). If one continuous sentence or phrase of
 at most 40 words, with no double quotation marks inside and no omissions, states the proposition well,
-you may propose it. Copy it from the text you saved, never from memory or a WebFetch summary:
-  cat > ${scratch(slot, '-q.txt')} <<'FC_QUOTE_END'
-  <the quotation exactly as it appears in the text>
-  FC_QUOTE_END
+you may propose it. Copy it from the text you saved, never from memory or a WebFetch summary, and
+save it with the Write tool (ToolSearch "select:Write" if it is not loaded), the quotation exactly as it
+appears in the text and nothing else, as the file${SCRATCH_Q ? ' (the path without its double quotes)' : ''}
+  ${scratch(slot, '-q.txt')}
+then run:
   ${PY} "${RECEIPT}" --id ${slot} --quote-file ${scratch(slot, '-q.txt')} --source ${scratch(slot, '-src.txt')} --url "<the URL the text came from>" [--pincite <page>] [--first-page <printed number of a PDF's first page>]
 It prints the matched source passage and a final line RECEIPT {json}. Copy that JSON into quoteReceipt
 field for field, and set quote to exactly the text in the quote file. If the status is not_found, fix

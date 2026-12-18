@@ -2278,8 +2278,12 @@ def scratch_run(**kw):
 
 
 p = scratch_run()["verifyPrompt"]
-check("--out /tmp/fc-t1-c1-src.txt" in p and "cat > /tmp/fc-t1-c1-q.txt <<" in p and "--source /tmp/fc-t1-c1-src.txt" in p,
+check("--out /tmp/fc-t1-c1-src.txt" in p and "as the file\n  /tmp/fc-t1-c1-q.txt\n" in p and "--source /tmp/fc-t1-c1-src.txt" in p,
       "with no scratchDir the paths are the /tmp ones, unquoted, as before")
+# WIN5: the quotation file is written with the Write tool; no shell heredoc is left in the prompt.
+check("save it with the Write tool" in p and "<<" not in p and "FC_QUOTE_END" not in p and "cat >" not in p
+      and "path without its double quotes" not in p,
+      "the quotation file is written with the Write tool, not a heredoc")
 check("TEMPORARY FILES:" in p and "\n  /tmp/fc-t1-c1-\n" in p and "Do not cd to another folder." in p and "double quotes around it" not in p,
       "the verifier is told where any other file it saves must go")
 p = scratch_run(scratchDir="/runs/r1/work/.tmp/")["verifyPrompt"]
@@ -2287,7 +2291,7 @@ check("--out /runs/r1/work/.tmp/fc-t1-c1-src.txt" in p and "/tmp/fc-" not in p.r
       "a plain scratchDir replaces /tmp in every path, unquoted (a trailing slash is dropped)")
 p = scratch_run(scratchDir="/Users/a b/Dan's Project/.dubitante/runs/r1/work/.tmp")["verifyPrompt"]
 Q = '"/Users/a b/Dan\'s Project/.dubitante/runs/r1/work/.tmp/fc-t1-c1'
-check('--out %s-src.txt"' % Q in p and 'cat > %s-q.txt" <<' % Q in p and '--quote-file %s-q.txt" --source %s-src.txt" --url' % (Q, Q) in p
+check('--out %s-src.txt"' % Q in p and 'as the file (the path without its double quotes)\n  %s-q.txt"\n' % Q in p and '--quote-file %s-q.txt" --source %s-src.txt" --url' % (Q, Q) in p
       and '--page <N>' in p and '%s-src.txt" --page <N>' % Q in p, "a scratchDir with a space is double-quoted whole, suffix included")
 check('\n  %s-"\n' % Q in p and "keep the double quotes around it" in p, "and the rule says to keep the quotes")
 check(len(re.findall(r"(?<![\"\w.])/Users/a b", p)) == 0, "no unquoted copy of that path is left in the prompt")

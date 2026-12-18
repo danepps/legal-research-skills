@@ -200,7 +200,7 @@ Use the deterministic planner to resolve folders and build this question. Save
 the public JSON inventory from `zotero_servers.py` (no credentials):
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py" --project "<project folder>" > "<scratch>/libraries.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py" --project "<project folder>" --out "<scratch>/libraries.json"
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/source_options.py" "<original draft>" \
     --project "<project folder>" --libraries "<scratch>/libraries.json" \
     [--folder "<folder named in request>" ...] > "<scratch>/source_options.json"
@@ -322,9 +322,12 @@ copy, hash it, and run everything downstream off the snapshot. The original path
 and nowhere else — never in Workflow args or an agent prompt.
 
 ```
-cp "<draftPath>" "<scratch>/snapshot.docx" && chmod a-w "<scratch>/snapshot.docx"
-shasum -a 256 "<scratch>/snapshot.docx"     # record this; it goes in the report footer
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" snapshot "<draftPath>" "<scratch>/snapshot.docx"
 ```
+
+It copies the draft, write-protects the copy and prints one line of JSON: record its `sha256`,
+which goes in the report footer. It refuses to replace an existing snapshot; use a fresh scratch
+folder for each run.
 
 ### 3. Extract & prepare (deterministic scripts — run these yourself, near-zero tokens)
 Put the intermediate JSON somewhere the workflow's agents can read it (the session scratchpad is
@@ -335,14 +338,14 @@ original filename, not "snapshot"):
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/extract_cites.py" "<scratch>/snapshot.docx" "<scratch>/extract.json"
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_units.py" "<scratch>/extract.json" "<scratch>/units.json"
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py" "<scratch>/extract.json" "<scratch>/ledger.json"
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py" "<scratch>/extract.json" --compact > "<scratch>/ledger_args.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py" "<scratch>/extract.json" --compact --out "<scratch>/ledger_args.json"
 ```
 
 With `support:true`, also build the support units (zero model tokens):
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_support_units.py" "<scratch>/extract.json" "<scratch>/support_units.json"
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_support_units.py" "<scratch>/extract.json" --compact > "<scratch>/support_args.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/prepare_support_units.py" "<scratch>/extract.json" --compact --out "<scratch>/support_args.json"
 ```
 
 Then write the lists into the data module the workflow loads (1.6.41; `--support` only with
@@ -436,8 +439,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py" "<scra
 Omit `--support` unless enabled. Then, with or without Zotero:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py" "<scratch>/source_lookup.json" --compact > "<scratch>/source_hits.json"
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py" "<scratch>/source_lookup.json" --summary > "<scratch>/source_summary.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py" "<scratch>/source_lookup.json" --compact --out "<scratch>/source_hits.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py" "<scratch>/source_lookup.json" --summary --out "<scratch>/source_summary.json"
 ```
 
 Pass the merged map as `sourceHits`, its report path as `sourceLookupPath`, and
@@ -838,7 +841,7 @@ support, findings, spend, … }`.
   already been taken).
 - Write the **companion ledger** next to it: save the result's `ledger` array to
   `<scratch>/ledger_final.json`, then
-  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py" --render "<scratch>/ledger_final.json" --extract "<scratch>/extract.json" > "<draft's directory>/<draftName> — Citation Ledger (Claude).md"`
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py" --render "<scratch>/ledger_final.json" --extract "<scratch>/extract.json" --out "<draft's directory>/<draftName> — Citation Ledger (Claude).md"`
   — one row per citation instance (note, kind, signal, disposition, cite text, and — from
   `--extract` — the body sentence the note hangs on, so an `existence-only` row can be checked by
   eye). This is the audit trail behind section J; `counts.ledger` has the totals for the TL;DR.

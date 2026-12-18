@@ -196,13 +196,14 @@ scratchpad first and run everything off the snapshot; record the snapshot time f
 report's provenance line.
 
 ```
-cp "<draftPath>" "<scratch>/snapshot.docx" && chmod a-w "<scratch>/snapshot.docx"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" snapshot "<draftPath>" "<scratch>/snapshot.docx"
 ```
-Record the snapshot time; the extractor computes the snapshot's SHA-256 (in `proof.json`)
+It copies the draft, write-protects the copy and prints one line of JSON. Record its `utc`
+as the snapshot time; the extractor computes the snapshot's SHA-256 (in `proof.json`)
 — both go into the workflow args, and the workflow writes them as the report's last line.
 
 **The draft is read-only to this skill — structurally, not just by convention.** The
-original draft's path goes into the `cp` above and NOWHERE else: never into Workflow args,
+original draft's path goes into the snapshot command above and NOWHERE else: never into Workflow args,
 never into an agent prompt. Everything downstream reads only the write-protected snapshot's
 extraction artifacts, and every workflow agent runs as the `Explore` type (no Edit/Write
 tools). `Explore` agents do keep a shell, which the workflow uses to grep the snapshot, so
@@ -233,7 +234,9 @@ described above…). It writes `<scratch>/proof/proof.json`,
   markdown/plain-text draft — say so at deliver time, since the typeface section will be
   absent.
 - Pull the workflow args from `proof.json` (compact, no indent):
-  `python3 -c "import json;d=json.load(open('<scratch>/proof/proof.json'));print(json.dumps({'chunkFiles':d['chunk_files'],'lintFindings':d['lint_findings'],'headings':d['headings'],'noteParas':d['note_para'],'endnotes':d.get('endnotes',[]),'limitations':d.get('limitations',[]),'sha256':d['sha256'],'formatting':d['formatting'],'counts':{'paragraphs':d['paragraph_count'],'footnotes':d['footnote_count'],'endnotes':d.get('endnote_count',0),'words':d['word_count']}}))"`
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/extract_proof.py" --workflow-args "<scratch>/proof"`
+  prints them as one line: `chunkFiles`, `lintFindings`, `headings`, `noteParas`, `endnotes`,
+  `limitations`, `sha256`, `formatting` and `counts`.
 
 ### 4. Launch the workflow
 ```
@@ -314,14 +317,18 @@ is what it was before the option existed.
   the workflow's own findings; you never edit the document yourself. Run it on the snapshot,
   pointing `--findings` at the output file named in the workflow's completion notification:
   ```
+  python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" now
+  ```
+  prints the current UTC time; pass it as `--date`:
+  ```
   python3 "${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/redline_docx.py" \
     --draft "<scratch>/snapshot.docx" --findings "<workflow output file>" \
     --output "<scratch>/redline.docx" --result "<scratch>/redline-result.json" \
-    --staging-dir "<scratch>" --author "Claude" --date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --staging-dir "<scratch>" --author "Claude" --date "<the time it printed>" \
     --symbol-spaces fix
-  cp -n "<scratch>/redline.docx" "<draft's directory>/<draftName> — Proofread redline.docx"
+  python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" copy-new "<scratch>/redline.docx" "<draft's directory>/<draftName> — Proofread redline.docx"
   ```
-  `cp -n` never replaces an existing file; if one is there, add ` 2`, ` 3` to the name. The
+  `copy-new` never replaces an existing file; if it prints `exists`, add ` 2`, ` 3` to the name. The
   script normally applies a tracked change for a confirmed finding of severity `error` or `likely`
   (a judgment call) that carries a `replacement` (judgment calls since 2026-12-05; before that,
   errors only); other findings become comments, and so does a change that
@@ -385,7 +392,7 @@ is what it was before the option existed.
 
 ## Guardrails (never relax)
 - **The draft is never edited.** Read-only by construction: the original path is used once
-  (the snapshot `cp`) and never reaches the workflow; the snapshot is `chmod a-w`; all
+  (the snapshot command) and never reaches the workflow; the snapshot is write-protected; all
   agents run as the `Explore` type, which has no file-editing tools (it does have a shell,
   so the first two protections are the ones that matter). This skill reports findings — it
   never applies them. If the user wants fixes applied, that is a separate, explicit request

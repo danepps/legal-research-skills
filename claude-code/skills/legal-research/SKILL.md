@@ -408,7 +408,9 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/save_memo.py" "<output-file>" "<working dir>/<Title>.md" --header "<Topic/Date/By block>" --footer "<Production details block>"`.
   The script writes the memo byte for byte, puts the header under the title and the footer at the
   very end after a `---` rule (see the header/footer rule below), refuses to overwrite an existing
-  file, and prints a summary without the memo's text. If the draft wrote its own `By:` (or
+  file, and prints a summary without the memo's text. Its `path` is the file it wrote: on Windows
+  a character a file name may not hold, such as `:` or `?` from the title, is replaced, so use that
+  `path` wherever a later step names the saved memo. If the draft wrote its own `By:` (or
   `Topic:` / `Date:`) line under the title, the header's line replaces it and the summary lists it
   under `replacedHeaderLines`; nothing else in the memo is touched. Do NOT paste the memo into chat and do NOT
   write it out with the Write tool: on a metered session model, retyping a finished memo is the
