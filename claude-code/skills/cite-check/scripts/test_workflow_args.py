@@ -36,10 +36,12 @@ const AF = Object.getPrototypeOf(async function () {}).constructor;
 const run = new AF('args', 'budget', 'agent', 'parallel', 'phase', 'log', src);
 let agents = 0;
 const labels = [];
+const prompts = [];
 async function agent(prompt, opts) {
   agents++;
   const L = opts.label || opts.phase || '';
   labels.push(L);
+  prompts.push(prompt);
   if (L.startsWith('exist')) return { results: [] };
   if (L.startsWith('history')) return { cases: [] };
   if (opts.phase === 'Form') return { findings: [], conventions: [] };
@@ -51,7 +53,7 @@ const parallel = async (fns) => Promise.all(fns.map((f) => f().catch(() => null)
 const spec = JSON.parse(process.env.CC_ARGS);
 const args = spec.kind === 'undefined' ? undefined : spec.value;
 run(args, budget, agent, parallel, () => {}, () => {}).then(
-  (out) => console.log(JSON.stringify({ ok: true, agents, labels, exitState: out.exitState, support: out.counts.support.on, historyRan: out.counts.history.ran, softCap: out.spend.softCap })),
+  (out) => console.log(JSON.stringify({ ok: true, agents, labels, exitState: out.exitState, support: out.counts.support.on, historyRan: out.counts.history.ran, softCap: out.spend.softCap, prompts })),
   (err) => console.log(JSON.stringify({ ok: false, agents, message: String(err && err.message) })));
 """
 
@@ -207,6 +209,26 @@ for bad, why in (("C:\\Users\\me\\x.workflow.js", "backslashes"), ("C:x.workflow
     r = run(dict(without("ledger", "secondaryCites"), dataPath=bad, dataCounts={"ledger": 0}))
     check(refused(r, "dataPath must be the absolute path workflow_data.py printed") and "C:/Users/me/x.workflow.js" in r["message"],
           "refused, saying how to write a Windows path: " + why)
+
+print("pythonCommand: python3 by default; python or py -3 where setup reports it (WIN3)")
+import re  # noqa: E402
+PY_LINE = re.compile(r'(py -3|python3|python) "[^"\n]*\.py"')
+WF_SRC = WORKFLOW.read_text(encoding="utf-8")
+check('python3 "' not in WF_SRC and WF_SRC.count('${PY} "${') == 23, "every script line in the prompts starts with the one constant")
+WITH_CASES = dict(GOOD, caseCites=["287 U.S. 435"])
+base = run(WITH_CASES)["prompts"]
+found = [m for pr in base for m in PY_LINE.findall(pr)]
+check(len(found) >= 3 and set(found) == {"python3"}, "with no pythonCommand every script line starts python3, as before (%d lines)" % len(found))
+check(run(dict(WITH_CASES, pythonCommand="python3"))["prompts"] == base, "pythonCommand python3 gives the same prompts, byte for byte")
+for cmd in ("python", "py -3"):
+    got = run(dict(WITH_CASES, pythonCommand=cmd))["prompts"]
+    check([m for pr in got for m in PY_LINE.findall(pr)] == [cmd] * len(found)
+          and [pr.replace('%s "' % cmd, 'python3 "') for pr in got] == base,
+          "pythonCommand %s replaces python3 on every script line and changes nothing else" % cmd)
+for bad, why in (("python3.12", "a versioned name"), ("py", "py without -3"), ("PYTHON", "another case"), (" python", "a leading space"),
+                 ("python; rm x", "a second command"), ("/usr/bin/python3", "a path"), ("", "an empty string"), (3, "a number")):
+    check(refused(run(dict(GOOD, pythonCommand=bad)), "pythonCommand must be one of python3, python, py -3"),
+          "refused before any agent starts: " + why)
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

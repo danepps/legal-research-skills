@@ -19,7 +19,7 @@ export const meta = {
 // ---- args ------------------------------------------------------------------------------
 // { skillsDir (required), proposition (required), authorityType: cases|scholarship|both|auto
 //   (default auto), breadth: leading|across (default leading), constraints, jurisdiction, asOfDate,
-//   zoteroServer, runTag, scratchDir }
+//   zoteroServer, runTag, scratchDir, pythonCommand: python3|python|py -3 (default python3) }
 // breadth (1.6.34) is for the cases lane. leading: the canonical cite, then cases that reinforce it.
 // across: the canonical cite, then cases that reach the proposition by a different route (another
 // statute, another area of law, another court's line), ahead of cases that only follow the canonical one.
@@ -31,9 +31,10 @@ if (typeof A === 'string') {
   }
 }
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
-const KNOWN_ARGS = ['skillsDir', 'proposition', 'authorityType', 'breadth', 'constraints', 'jurisdiction', 'asOfDate', 'zoteroServer', 'runTag', 'scratchDir']
+const KNOWN_ARGS = ['skillsDir', 'proposition', 'authorityType', 'breadth', 'constraints', 'jurisdiction', 'asOfDate', 'zoteroServer', 'runTag', 'scratchDir', 'pythonCommand']
 const TYPES = ['cases', 'scholarship', 'both', 'auto']
 const BREADTHS = ['leading', 'across']
+const PYTHON_COMMANDS = ['python3', 'python', 'py -3']
 const argProblems = []
 if (!isObj(A)) argProblems.push('args is missing or is not an object')
 else {
@@ -46,10 +47,18 @@ else {
   for (const k of ['constraints', 'jurisdiction', 'asOfDate', 'runTag']) if (A[k] != null && typeof A[k] !== 'string') argProblems.push(`${k} must be a string`)
   if (A.zoteroServer != null && (typeof A.zoteroServer !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(A.zoteroServer))) argProblems.push('zoteroServer must be an MCP server name (letters, digits, dot, dash, underscore)')
   if (A.scratchDir != null && (typeof A.scratchDir !== 'string' || !/^(?:[A-Za-z]:)?\/+[^/]/.test(A.scratchDir.trim()) || /["`$\\\n\r]/.test(A.scratchDir))) argProblems.push('scratchDir must be the absolute path of a folder, with no double quote, backtick, dollar sign, backslash or line break (on Windows, written with forward slashes, as in C:/Users/me/scratch)')
+  if (A.pythonCommand != null && !PYTHON_COMMANDS.includes(A.pythonCommand)) argProblems.push(`pythonCommand must be one of ${PYTHON_COMMANDS.join(', ')}, written exactly so (got ${JSON.stringify(A.pythonCommand)}); leave it out for python3`)
   const unknown = Object.keys(A).filter((k) => !KNOWN_ARGS.includes(k))
   if (unknown.length) argProblems.push(`unknown argument${unknown.length === 1 ? '' : 's'} ${unknown.join(', ')} (known: ${KNOWN_ARGS.join(', ')})`)
 }
 if (argProblems.length) throw new Error(`find-cite workflow: unusable arguments (${argProblems.join('; ')}). No agent was started. Launch the workflow again with args as a JSON object.`)
+
+// The Python command (WIN3). Every script line in the prompts below starts with PY, which is
+// python3 unless args.pythonCommand names another. On Windows a python.org install gives python
+// and py -3, and python3 there is usually the Microsoft Store alias, which does not start Python:
+// the lead passes the command setup.py status reports as python_command. The value goes into
+// shell commands as written, so only these three are accepted.
+const PY = A.pythonCommand != null ? A.pythonCommand : 'python3'
 
 const SKILLS = A.skillsDir.trim().replace(/\/+$/, '')
 const PROPOSITION = A.proposition.trim()
@@ -553,13 +562,16 @@ const rankCandidates = (cands) => cands
 const QUOTAS = LANES.length === 2 ? { cases: 3, scholarship: 2 } : { [LANES[0]]: 4 }
 
 // ---- 3. verification -------------------------------------------------------------------
+// The quotation file is written with the Write tool (WIN5). It used to be a shell heredoc, which
+// PowerShell does not have and which a quotation containing the end marker would cut short.
 const quoteSteps = (slot) => `QUOTATION (optional; checked by script, never by you). If one continuous sentence or phrase of
 at most 40 words, with no double quotation marks inside and no omissions, states the proposition well,
-you may propose it. Copy it from the text you saved, never from memory or a WebFetch summary:
-  cat > ${scratch(slot, '-q.txt')} <<'FC_QUOTE_END'
-  <the quotation exactly as it appears in the text>
-  FC_QUOTE_END
-  python3 "${RECEIPT}" --id ${slot} --quote-file ${scratch(slot, '-q.txt')} --source ${scratch(slot, '-src.txt')} --url "<the URL the text came from>" [--pincite <page>] [--first-page <printed number of a PDF's first page>]
+you may propose it. Copy it from the text you saved, never from memory or a WebFetch summary, and
+save it with the Write tool (ToolSearch "select:Write" if it is not loaded), the quotation exactly as it
+appears in the text and nothing else, as the file${SCRATCH_Q ? ' (the path without its double quotes)' : ''}
+  ${scratch(slot, '-q.txt')}
+then run:
+  ${PY} "${RECEIPT}" --id ${slot} --quote-file ${scratch(slot, '-q.txt')} --source ${scratch(slot, '-src.txt')} --url "<the URL the text came from>" [--pincite <page>] [--first-page <printed number of a PDF's first page>]
 It prints the matched source passage and a final line RECEIPT {json}. Copy that JSON into quoteReceipt
 field for field, and set quote to exactly the text in the quote file. If the status is not_found, fix
 the copy from the text at most twice; if it still fails, leave quote empty and drop quoteReceipt: the
@@ -583,27 +595,27 @@ URL FROM THE SEARCH: ${c.url || '(none)'}
 SEARCH SNIPPET (not a quotation; never copy it as one): ${c.supportingLanguage || c.why || ''}
 
 Use the Bash tool for the scripts below (ToolSearch "select:Bash" if it is not loaded).
-1. EXISTENCE, deterministically: python3 "${CHECK_CITE}" "<volume> <reporter> <first page>"
+1. EXISTENCE, deterministically: ${PY} "${CHECK_CITE}" "<volume> <reporter> <first page>"
    A found result whose case name matches settles existence and the reporter cite. A cite that does not
-   resolve is a search problem, not a bad cite: run python3 "${CL_TOOLS}" find "<case name>" --cite "<cite>"
+   resolve is a search problem, not a bad cite: run ${PY} "${CL_TOOLS}" find "<case name>" --cite "<cite>"
    before concluding anything. exists=false only if both fail and a web search for the name finds nothing.
    If the record shows a different case at that cite, or a different year, correct the fields from the
    record and say so in notes; never keep a citation the record contradicts.
-2. OPEN THE OPINION and save its text: python3 "${FETCH_PAGE}" "<url>" --out ${scratch(slot, '-src.txt')}
+2. OPEN THE OPINION and save its text: ${PY} "${FETCH_PAGE}" "<url>" --out ${scratch(slot, '-src.txt')}
    Prefer the Caselaw Access Project page (official U.S. Reports star pagination), then CourtListener, LII,
-   FindLaw. With more than one candidate URL, test them all in one call first: python3 "${PROBE}" "<url1>" "<url2>".
+   FindLaw. With more than one candidate URL, test them all in one call first: ${PY} "${PROBE}" "<url1>" "<url2>".
    Never print the whole file: grep -n -i the saved file for the passage, read small excerpts, or print one
-   printed page with python3 "${VERIFY_QUOTES}" ${scratch(slot, '-src.txt')} --page <N>.
+   printed page with ${PY} "${VERIFY_QUOTES}" ${scratch(slot, '-src.txt')} --page <N>.
    Confirm (a) whether the passage supports the proposition: squarely, partially, or not at all; (b) whether it
    is in the MAJORITY opinion (otherwise give opinionPart and opinionAuthor); (c) the printed page it sits on,
    in official U.S. Reports pagination where the text carries it. pinciteSeen=true only if you saw that page
    number for that passage in the text; a page you did not see is not given. If the opinion cannot be opened
    in 3 attempts, set opened=false: the cite can then only be partially verified, without a pincite.
 3. ${quoteSteps(slot)}
-4. TREATMENT: python3 "${CL_TOOLS}" citing "<reporter cite>" --limit 10. Read the rows with mentions_target=true.
+4. TREATMENT: ${PY} "${CL_TOOLS}" citing "<reporter cite>" --limit 10. Read the rows with mentions_target=true.
    Negative treatment of THIS case (overruled, abrogated, limited) goes in treatment, naming the treating case
    by name and year only. No hits is not proof of good law; say what the probe covered. For a lower-court case
-   also run python3 "${CL_TOOLS}" history "<reporter cite>" and put any aff'd / rev'd / cert. denied line in
+   also run ${PY} "${CL_TOOLS}" history "<reporter cite>" and put any aff'd / rev'd / cert. denied line in
    subsequentHistory. If a tool errors (rate limit), set treatmentChecked=false and say so.
 5. Fill the fields. paraphrase: a Bluebook explanatory parenthetical starting with a participle (holding that ...,
    explaining that ...), no quotation marks. fit: one line (canonical cite / recent reaffirmation / ...). Do not
@@ -628,10 +640,10 @@ ${ZOTERO ? '' : 'Do not call any Zotero tool: no library was named for this run.
    first page, year. Correct the candidate's data from the record and say so in notes. Never fill a field from memory.
    Set studentNote=true for a student Note or Comment, and venueTier (1 flagship general law review or top
    peer-edited journal, 2 strong secondary or specialty, 3 other).
-2. OPEN THE TEXT if you can and save it: python3 "${FETCH_PAGE}" "<url>" --out ${scratch(slot, '-src.txt')}
+2. OPEN THE TEXT if you can and save it: ${PY} "${FETCH_PAGE}" "<url>" --out ${scratch(slot, '-src.txt')}
    (repository and faculty-page PDFs work; SSRN downloads and HeinOnline usually do not). With more than one
-   candidate URL, test them all first: python3 "${PROBE}" "<url1>" "<url2>". Never print the whole file: grep
-   it, read excerpts, or print one page with python3 "${VERIFY_QUOTES}" ${scratch(slot, '-src.txt')} --page <N> --first-page <first printed page>.
+   candidate URL, test them all first: ${PY} "${PROBE}" "<url1>" "<url2>". Never print the whole file: grep
+   it, read excerpts, or print one page with ${PY} "${VERIFY_QUOTES}" ${scratch(slot, '-src.txt')} --page <N> --first-page <first printed page>.
    Confirm whether the piece supports the proposition (squarely, partially, not at all) and the printed page of
    the supporting passage. pinciteSeen=true only if you saw that page in the text. If only the piece's
    existence and general thesis can be confirmed, set opened=false and give no pincite.

@@ -894,10 +894,29 @@ def range_lint(notes):
     return lint
 
 
+# ---- the workflow's arguments (WIN5) -----------------------------------------------
+def workflow_args(outdir):
+    """The proof.json fields the proofread workflow takes, as one compact JSON line (SKILL.md
+    step 3). This replaces a `python3 -c` one-liner, whose quoting is shell-specific and whose
+    bare open() read the UTF-8 proof.json in the Windows code page; the printed line is the same.
+    """
+    with open(os.path.join(outdir, "proof.json"), encoding="utf-8") as f:
+        d = json.load(f)
+    return json.dumps({'chunkFiles': d['chunk_files'], 'lintFindings': d['lint_findings'], 'headings': d['headings'],
+                       'noteParas': d['note_para'], 'endnotes': d.get('endnotes', []),
+                       'limitations': d.get('limitations', []), 'sha256': d['sha256'], 'formatting': d['formatting'],
+                       'counts': {'paragraphs': d['paragraph_count'], 'footnotes': d['footnote_count'],
+                                  'endnotes': d.get('endnote_count', 0), 'words': d['word_count']}})
+
+
 # ---- main -----------------------------------------------------------------------
 def main(argv):
+    if len(argv) == 2 and argv[0] == "--workflow-args":
+        print(workflow_args(argv[1]))
+        return 0
     if len(argv) < 2:
-        print("usage: extract_proof.py <draft.docx|dir|draft.md> <outdir> [--chunk-words N]",
+        print("usage: extract_proof.py <draft.docx|dir|draft.md> <outdir> [--chunk-words N]\n"
+              "       extract_proof.py --workflow-args <outdir>   (the workflow's arguments from proof.json)",
               file=sys.stderr)
         return 2
     src, outdir = argv[0], argv[1]

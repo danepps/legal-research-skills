@@ -14,6 +14,12 @@ agents read every sentence chunk-by-chunk, two whole-document agents adjudicate 
 structure), and a **mandatory skeptical re-verification of every candidate finding** keeps
 false positives out of the report (the cite-check lesson: no finding ships unvetted).
 
+**Python command.** The commands below start with `python3`. Where `python3` does not start
+Python (usual on Windows, where it is often only a shortcut to the Microsoft Store), use the
+command `/legal-research:setup` reports as `python_command` (`python` or `py -3`) in its place,
+in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
+and keep the first that starts.
+
 DOCX headers and footers are now read, including first-page author notes; generated
 page furniture is excluded. Repeated prose is reviewed once with every section/type
 listed, in additional chunks that leave the body chunks unchanged.
@@ -190,13 +196,14 @@ scratchpad first and run everything off the snapshot; record the snapshot time f
 report's provenance line.
 
 ```
-cp "<draftPath>" "<scratch>/snapshot.docx" && chmod a-w "<scratch>/snapshot.docx"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" snapshot "<draftPath>" "<scratch>/snapshot.docx"
 ```
-Record the snapshot time; the extractor computes the snapshot's SHA-256 (in `proof.json`)
+It copies the draft, write-protects the copy and prints one line of JSON. Record its `utc`
+as the snapshot time; the extractor computes the snapshot's SHA-256 (in `proof.json`)
 — both go into the workflow args, and the workflow writes them as the report's last line.
 
 **The draft is read-only to this skill — structurally, not just by convention.** The
-original draft's path goes into the `cp` above and NOWHERE else: never into Workflow args,
+original draft's path goes into the snapshot command above and NOWHERE else: never into Workflow args,
 never into an agent prompt. Everything downstream reads only the write-protected snapshot's
 extraction artifacts, and every workflow agent runs as the `Explore` type (no Edit/Write
 tools). `Explore` agents do keep a shell, which the workflow uses to grep the snapshot, so
@@ -207,7 +214,7 @@ new marked-up `.docx` copy beside it. Never the `.docx` draft itself.
 
 ### 3. Extract + lint (deterministic — run yourself, near-zero tokens)
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/extract_proof.py "<scratch>/snapshot.docx" "<scratch>/proof"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/extract_proof.py" "<scratch>/snapshot.docx" "<scratch>/proof"
 ```
 Default chunking is 1800 words — sized so each proofer reads carefully rather than skims.
 For **deep**, run the extractor a SECOND time into a separate outdir with
@@ -227,7 +234,9 @@ described above…). It writes `<scratch>/proof/proof.json`,
   markdown/plain-text draft — say so at deliver time, since the typeface section will be
   absent.
 - Pull the workflow args from `proof.json` (compact, no indent):
-  `python3 -c "import json;d=json.load(open('<scratch>/proof/proof.json'));print(json.dumps({'chunkFiles':d['chunk_files'],'lintFindings':d['lint_findings'],'headings':d['headings'],'noteParas':d['note_para'],'endnotes':d.get('endnotes',[]),'limitations':d.get('limitations',[]),'sha256':d['sha256'],'formatting':d['formatting'],'counts':{'paragraphs':d['paragraph_count'],'footnotes':d['footnote_count'],'endnotes':d.get('endnote_count',0),'words':d['word_count']}}))"`
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/extract_proof.py" --workflow-args "<scratch>/proof"`
+  prints them as one line: `chunkFiles`, `lintFindings`, `headings`, `noteParas`, `endnotes`,
+  `limitations`, `sha256`, `formatting` and `counts`.
 
 ### 4. Launch the workflow
 ```
@@ -308,14 +317,18 @@ is what it was before the option existed.
   the workflow's own findings; you never edit the document yourself. Run it on the snapshot,
   pointing `--findings` at the output file named in the workflow's completion notification:
   ```
-  python3 ${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/redline_docx.py \
+  python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" now
+  ```
+  prints the current UTC time; pass it as `--date`:
+  ```
+  python3 "${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/redline_docx.py" \
     --draft "<scratch>/snapshot.docx" --findings "<workflow output file>" \
     --output "<scratch>/redline.docx" --result "<scratch>/redline-result.json" \
-    --staging-dir "<scratch>" --author "Claude" --date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --staging-dir "<scratch>" --author "Claude" --date "<the time it printed>" \
     --symbol-spaces fix
-  cp -n "<scratch>/redline.docx" "<draft's directory>/<draftName> — Proofread redline.docx"
+  python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" copy-new "<scratch>/redline.docx" "<draft's directory>/<draftName> — Proofread redline.docx"
   ```
-  `cp -n` never replaces an existing file; if one is there, add ` 2`, ` 3` to the name. The
+  `copy-new` never replaces an existing file; if it prints `exists`, add ` 2`, ` 3` to the name. The
   script normally applies a tracked change for a confirmed finding of severity `error` or `likely`
   (a judgment call) that carries a `replacement` (judgment calls since 2026-12-05; before that,
   errors only); other findings become comments, and so does a change that
@@ -371,7 +384,7 @@ is what it was before the option existed.
 - Surface `exitState` and any `degradation` (e.g. likely-severity findings shipped
   unvetted under budget pressure) and offer a targeted re-run.
 - Offer a **.docx** copy via
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py "<report>.md" "<report>.docx" "<Title>"`.
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py" "<report>.md" "<report>.docx" "<Title>"`.
 - Note once what was and wasn't covered: on a `.docx`, italics/small caps WERE checked
   against the document's real run formatting (block-quote layout and indentation were not);
   on a markdown draft, no formatting was visible at all. Citation *substance* is never
@@ -379,7 +392,7 @@ is what it was before the option existed.
 
 ## Guardrails (never relax)
 - **The draft is never edited.** Read-only by construction: the original path is used once
-  (the snapshot `cp`) and never reaches the workflow; the snapshot is `chmod a-w`; all
+  (the snapshot command) and never reaches the workflow; the snapshot is write-protected; all
   agents run as the `Explore` type, which has no file-editing tools (it does have a shell,
   so the first two protections are the ones that matter). This skill reports findings — it
   never applies them. If the user wants fixes applied, that is a separate, explicit request

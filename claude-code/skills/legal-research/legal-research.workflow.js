@@ -20,7 +20,8 @@ export const meta = {
 //          readCited:'loadBearing'|'all' (optional; unset or false = off. After the draft, open and read
 //          the authorities it cites that no reader opened: the ones it rests on, or every one),
 //          priorMemo:string (optional, 1.6.48; the absolute path of ONE earlier memo, a Markdown file,
-//          that this run follows up: Scope and Draft read it in full as earlier work, never as a source) }
+//          that this run follows up: Scope and Draft read it in full as earlier work, never as a source),
+//          pythonCommand:'python3'|'python'|'py -3' (optional, WIN3; the command that starts Python, default python3) }
 // The arguments are checked before any agent starts (1.6.11, 2026-11-23). Arguments that
 // arrived as a string that does not parse used to be replaced with none, and the whole pipeline
 // then ran on the placeholder question below. The proofread workflow failed live that way on
@@ -31,6 +32,7 @@ if (typeof A === 'string') {
     throw new Error(`legal-research workflow: the arguments arrived as a string that is not valid JSON (${e.message}). No agent was started. Launch the workflow again with args as a JSON object, not a string.`)
   }
 }
+const PYTHON_COMMANDS = ['python3', 'python', 'py -3']
 const argProblems = []
 if (!A || typeof A !== 'object' || Array.isArray(A)) argProblems.push('args is missing or is not an object')
 else {
@@ -39,6 +41,7 @@ else {
   if (A.outputStyle != null && !['academic', 'practitioner'].includes(String(A.outputStyle).toLowerCase())) argProblems.push('outputStyle must be academic or practitioner')
   for (const k of ['jurisdiction', 'asOfDate', 'notes', 'projectDir', 'skillsDir', 'finalizeModel', 'mainModel']) if (A[k] != null && typeof A[k] !== 'string') argProblems.push(`${k} must be a string`)
   if (A.readCited != null && ![false, true, 'false', 'true', 'off', 'loadBearing', 'all'].includes(A.readCited)) argProblems.push('readCited must be "loadBearing", "all" or false')
+  if (A.pythonCommand != null && !PYTHON_COMMANDS.includes(A.pythonCommand)) argProblems.push(`pythonCommand must be one of ${PYTHON_COMMANDS.join(', ')}, written exactly so (got ${JSON.stringify(A.pythonCommand)}); leave it out for python3`)
 }
 if (A && typeof A === 'object' && !Array.isArray(A) && A.scratchDir != null && (typeof A.scratchDir !== 'string' || !/^(?:[A-Za-z]:)?\/+[^/]/.test(A.scratchDir.trim()) || /["`$\\\n\r]/.test(A.scratchDir))) argProblems.push('scratchDir must be the absolute path of a folder, with no double quote, backtick, dollar sign, backslash or line break (on Windows, written with forward slashes, as in C:/Users/me/scratch)')
 // An earlier memo to follow up (1.6.48, ticket SK1). The path goes into agents' shell commands and
@@ -47,6 +50,12 @@ if (A && typeof A === 'object' && !Array.isArray(A) && A.scratchDir != null && (
 // cannot open files), and a file that is not is an argument problem too, never a silent skip.
 if (A && typeof A === 'object' && !Array.isArray(A) && A.priorMemo != null && (typeof A.priorMemo !== 'string' || !/^(?:[A-Za-z]:)?\/+[^/]/.test(A.priorMemo.trim()) || /["`$\\\n\r]/.test(A.priorMemo) || !/\.(?:md|markdown)$/i.test(A.priorMemo.trim()))) argProblems.push('priorMemo must be the absolute path of one earlier memo, a Markdown file ending in .md or .markdown, with no double quote, backtick, dollar sign, backslash or line break (on Windows, written with forward slashes, as in C:/Users/me/memo.md)')
 if (argProblems.length) throw new Error(`legal-research workflow: unusable arguments (${argProblems.join('; ')}). No agent was started. Launch the workflow again with args as a JSON object, as in SKILL.md step 4.`)
+// The Python command (WIN3). Every script line in the prompts below starts with PY, which is
+// python3 unless args.pythonCommand names another. On Windows a python.org install gives python
+// and py -3, and python3 there is usually the Microsoft Store alias, which does not start Python:
+// the lead passes the command setup.py status reports as python_command. The value goes into
+// shell commands as written, so only these three are accepted.
+const PY = A.pythonCommand != null ? A.pythonCommand : 'python3'
 const QUESTION = A.question
 const MODE = (A.mode || 'both').toLowerCase()
 const OUTPUT = (A.outputStyle || (MODE === 'caselaw' ? 'practitioner' : 'academic')).toLowerCase()
@@ -1412,7 +1421,7 @@ the run follows up. Do not search the web and do not open any other file.
 FILE: ${PRIOR_MEMO}
 
 1. Run, exactly as written (the double quotes included):
-   python3 "${SKILLS}/legal-research/prior_memo.py" "${PRIOR_MEMO}"
+   ${PY} "${SKILLS}/legal-research/prior_memo.py" "${PRIOR_MEMO}"
    It prints one JSON object. If its "ok" is false, return opened=false with its "error" in error,
    and stop: do not look for another file and do not guess at one.
 2. Otherwise copy its "sha256" and "bytes" exactly into sha256 and bytes. Then read the whole file
@@ -1851,7 +1860,7 @@ INSTRUCTIONS:
   HARD CAP: 3 fetch attempts total. Do not browse beyond locating this one source.
 - PROBE FIRST when you hold more than one candidate URL (the given one plus a mirror or two):
   test them ALL in ONE Bash call before fetching any —
-    python3 "${PROBE}" "<url1>" "<url2>" ...
+    ${PY} "${PROBE}" "<url1>" "<url2>" ...
   It returns, per URL, fetchable true/false, the HTTP status, the host rule that applies (SSRN,
   bepress, HeinOnline and sign-in walls are known blocks) and a Wayback snapshot URL when one
   exists. Fetch only what it marks fetchable (or the snapshot). A URL it marks not fetchable
@@ -1862,7 +1871,7 @@ INSTRUCTIONS:
   a paywalled source is a legitimate opened=false with the paywall named in fetchNote.
 - PDF URLs: do NOT WebFetch them. Run the capped fetcher instead, via the Bash tool (if Bash isn't
   loaded, first run ToolSearch with query "select:Bash"):
-    python3 "${FETCH_PAGE}" "<url>"
+    ${PY} "${FETCH_PAGE}" "<url>"
   It enforces a hard size cap and extracts the text; if it refuses (too big / unextractable),
   count that as a failed attempt and move to a fallback.
 - LOCAL FILES: if the URL is an absolute file path (starts with "/"), do not use the web at all —
@@ -2475,7 +2484,7 @@ const chunkPrompt = (ch) => `You are a cite-checker confirming authorities a leg
 
 STEP 0 — deterministic case lookup, FIRST, for all the CASE citations below in one shot. Run via
 the Bash tool (if Bash isn't loaded, first run ToolSearch with query "select:Bash"):
-  python3 "${CHECK_CITE}" "<case cite 1>" "<case cite 2>" ...
+  ${PY} "${CHECK_CITE}" "<case cite 1>" "<case cite 2>" ...
 It queries CourtListener's free citation-lookup API. A found result whose case name matches the
 cited caption settles existence and the reporter cite — no web search needed for those checks. If
 the script errors (offline / rate-limited), fall back to web checking.
@@ -2486,7 +2495,7 @@ Then, for EACH authority below, do a QUICK confirmation on the free legal web:
 (1) does it genuinely exist; (2) is the citation accurate; (3) if a quote/proposition is given,
 does it match the source; (4) for CASES, a systematic treatment check via the citing-opinions tool
 (one Bash call per case):
-  python3 "${CL_TOOLS}" citing "<reporter cite>" --limit 15
+  ${PY} "${CL_TOOLS}" citing "<reporter cite>" --limit 15
 Read treatment_probe.most_relevant AND name_search_treatment_probe, prioritizing rows with
 mentions_target=true (the snippet actually names this case's parties). The tool runs TWO routes —
 the citation graph and a full-text search for the case name filed after the decision — because
@@ -2496,7 +2505,7 @@ never report row counts as case counts). A signal row about THIS case (e.g. "ove
 goes in currentTreatment — name the treating case and, if the snippet shows it, the scope (full
 overruling / partial abrogation / narrowing); if scope isn't visible, report the signal with
 "scope unconfirmed". Rows about OTHER cases are noise — ignore them; the tool's caveats explain.
-If the cite will not resolve, run python3 "${CL_TOOLS}" find "<case name>" --cite "<cite>" first:
+If the cite will not resolve, run ${PY} "${CL_TOOLS}" find "<case name>" --cite "<cite>" first:
 an unresolved citation is a search problem, never evidence of fabrication, and opinions whose
 text cite the string confirm it is real. Opinions that postdate your training data are real.
 Also report most_recent_citing_date as a plain fact in currentTreatment — "most recent citing
@@ -2512,11 +2521,11 @@ Authorities tagged [READ IN FULL THIS RUN] were already opened and quoted by a r
 run — skip existence re-confirmation for those; check only citation format and negative treatment.
 ${DEEP
     ? `Be adversarial — try to disprove each; open the source to confirm quotes. When you open a
-source to check a quote, settle verbatim-ness deterministically: python3 "${FETCH_PAGE}" "<url>"
---out ${srcFile(ch, '<index>')}, then python3 "${VERIFY_QUOTES}" ${srcFile(ch, '<index>')} "<quote>" — its
+source to check a quote, settle verbatim-ness deterministically: ${PY} "${FETCH_PAGE}" "<url>"
+--out ${srcFile(ch, '<index>')}, then ${PY} "${VERIFY_QUOTES}" ${srcFile(ch, '<index>')} "<quote>" — its
 verbatim/normalized/altered/not_found status (and word_diff on misses) is the answer; save your
 judgment for whether the passage supports the proposition.`
-    : 'Be efficient — a reliable search/catalog/API hit confirming the case name, reporter, and year is enough for existence; only open the source if something looks off. You are confirming, not re-researching (but if you DO open a source to check a quote, run it through the deterministic verifier: python3 "' + FETCH_PAGE + '" "<url>" --out ' + srcFile(ch, '<index>') + ' && python3 "' + VERIFY_QUOTES + '" ' + srcFile(ch, '<index>') + ' "<quote>").'}
+    : 'Be efficient — a reliable search/catalog/API hit confirming the case name, reporter, and year is enough for existence; only open the source if something looks off. You are confirming, not re-researching (but if you DO open a source to check a quote, run it through the deterministic verifier: ' + PY + ' "' + FETCH_PAGE + '" "<url>" --out ' + srcFile(ch, '<index>') + ' && ' + PY + ' "' + VERIFY_QUOTES + '" ' + srcFile(ch, '<index>') + ' "<quote>").'}
 SCRATCH FILES: other cite-check agents are running at the same time and share the folder, so write
 source dumps ONLY to the path pattern above, substituting the authority's [bracketed] index for
 <index> (one file per authority); never reuse a file for a different authority and never write to
@@ -2696,8 +2705,8 @@ You do not see the other voters and they do not see you: vote on what you found,
 cautious checker usually concludes.
 For (3), settle verbatim-ness DETERMINISTICALLY, not by eye: save the source text to a file and
 run the quote verifier —
-  python3 "${FETCH_PAGE}" "<url>" --out ${refuteFile(c, k)}
-  python3 "${VERIFY_QUOTES}" ${refuteFile(c, k)} "<the quote>"
+  ${PY} "${FETCH_PAGE}" "<url>" --out ${refuteFile(c, k)}
+  ${PY} "${VERIFY_QUOTES}" ${refuteFile(c, k)} "<the quote>"
 (text obtained any other way — Zotero fulltext, a saved page — goes into that same scratch file).
 Use EXACTLY that path — other voters and cite-checkers are running concurrently in the same folder,
 and a shared filename would let you verify the quote against someone else's source.
@@ -2712,13 +2721,13 @@ real, set refuted=true and say why. A wrong-but-fixable citation is NOT a refuta
 refuted=false and give correctedCitation.
 CASE TOOLS (cases only; run them at the point YOUR ROUTE puts them, not before): existence and
 the reporter cite settle deterministically via the Bash tool (load with ToolSearch "select:Bash"
-if needed): python3 "${CHECK_CITE}" "<cite>" (if it finds the case, copy the url it printed into url,
-character for character; otherwise leave url empty); treatment is checked systematically with: python3 "${CL_TOOLS}" citing "<cite>" --limit 15 (read
+if needed): ${PY} "${CHECK_CITE}" "<cite>" (if it finds the case, copy the url it printed into url,
+character for character; otherwise leave url empty); treatment is checked systematically with: ${PY} "${CL_TOOLS}" citing "<cite>" --limit 15 (read
 treatment_probe.most_relevant and name_search_treatment_probe, mentions_target=true rows first; a
 signal about THIS case → currentTreatment with the treating case named; rows about other cases
 are noise; distinct_cases_returned, not row counts, is the number of citing cases). A cite that
-will not resolve is a search problem (python3 "${CL_TOOLS}" find "<name>" --cite "<cite>"), not a
-refutation. For a LOWER-COURT case cited for current law, also run python3 "${CL_TOOLS}" history
+will not resolve is a search problem (${PY} "${CL_TOOLS}" find "<name>" --cite "<cite>"), not a
+refutation. For a LOWER-COURT case cited for current law, also run ${PY} "${CL_TOOLS}" history
 "<cite>" and report in currentTreatment any reversal, vacatur or cert. disposition the docket or a
 later same-litigation opinion shows, and list each such event in laterHistory (what it did, its
 citation or docket number, its date; readThisRun=true only if you opened it and read the
@@ -3126,7 +3135,7 @@ relies on, but did not read it. Find it and read it.
 THE DECISION THE MEMO RELIES ON: ${t.citation}
 WHAT THE CHECKER REPORTED: ${h.event}${h.citation ? `\nWHERE: ${h.citation}` : ''}${h.date ? `\nDATE: ${h.date}` : ''}
 
-- Locate the later order or opinion itself: python3 "${CL_TOOLS}" history "<the decision's cite>"
+- Locate the later order or opinion itself: ${PY} "${CL_TOOLS}" history "<the decision's cite>"
   lists the docket entries after the decision and later same-litigation opinions; CourtListener
   holds many orders as opinions or RECAP documents; the court's own site posts orders and
   judgments. Up to THREE searches and FOUR fetch attempts, then stop.

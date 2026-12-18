@@ -16,7 +16,7 @@ Usage:
     quote_receipt.py --id ID --quote-file QFILE (--source FILE | --url URL)
                      [--url URL] [--pincite P] [--first-page N]
 
-QFILE holds the quotation as plain text (an agent writes it with a quoted heredoc, so no shell
+QFILE holds the quotation as plain text (an agent writes it with the Write tool, so no shell
 quoting can change it); leading and trailing spaces, tabs and line breaks are ignored.
 --source is text the agent already saved (fetch_page.py --out); with only --url the page is
 fetched here with fetch_page.py --out. --pincite and --first-page are passed to the verifier.

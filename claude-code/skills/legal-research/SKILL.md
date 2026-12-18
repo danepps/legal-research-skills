@@ -12,6 +12,13 @@ keeps token use down — the dominant cost in naive fan-out is a frontier model 
 fetched page* — while still preventing hallucinated citations. Add **`deep`** (e.g. "do a deep
 pass") for high-stakes work where thoroughness beats speed.
 
+**Python command.** The commands below start with `python3`. Where `python3` does not start
+Python (usual on Windows, where it is often only a shortcut to the Microsoft Store), use the
+command `/legal-research:setup` reports as `python_command` (`python` or `py -3`) in its place,
+in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
+and keep the first that starts. Pass the same command to the workflow as `pythonCommand`
+(see step 4); its agents then use it too.
+
 ## Sources (open web)
 Case law: CourtListener, Justia, Google Scholar case law, Cornell LII, Caselaw Access Project,
 official court sites. Scholarship: SSRN, Google Scholar, law-school digital-commons repositories,
@@ -131,7 +138,7 @@ Before calling Workflow, make the run self-contained:
    them, or add the rule via `/permissions`.)
 4. Optional but worth a glance: deterministic case-cite verification needs a CourtListener API
    token. **Test it, don't go looking for a file** — run
-   `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/check_cite.py "347 U.S. 483"`; exit 0 with
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/check_cite.py" "347 U.S. 483"`; exit 0 with
    `"found": true` means the token is working and there is nothing to report.
    `check_cite.py` resolves the token from `COURTLISTENER_API_TOKEN`, then
    `COURTLISTENER_TOKEN`, then the file `~/.config/courtlistener/token` — **in that order**,
@@ -169,6 +176,12 @@ Workflow({
 temporary files; left out, it is `/tmp`. Leave it out unless the program that launched this
 session gives you a folder to pass, as one that confines a run to its own folder does. On
 Windows, write it with forward slashes (`C:/Users/me/scratch`): a backslash is refused.
+
+`pythonCommand` (optional, not shown above) is the command the workflow's agents start the
+bundled scripts with; left out, it is `python3`. Pass it only when `python3` does not start
+Python here and another command does (see 'Python command' at the top): exactly `python` or
+`py -3`, the value setup reports as `python_command`. Anything else is refused before any agent
+starts.
 
 Pass `args` as a JSON object, exactly as shown, never as a JSON-encoded string. The workflow
 checks its arguments before it starts any agent: if they arrive as a string that does not parse,
@@ -392,10 +405,12 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
 - **Save the memo with the script; never retype it (2026-11-16).** The memo is the primary
   deliverable, and it is delivered as a file. The completion notification names an
   `<output-file>` holding the workflow's result; copy the memo out of it:
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/save_memo.py "<output-file>" "<working dir>/<Title>.md" --header "<Topic/Date/By block>" --footer "<Production details block>"`.
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/save_memo.py" "<output-file>" "<working dir>/<Title>.md" --header "<Topic/Date/By block>" --footer "<Production details block>"`.
   The script writes the memo byte for byte, puts the header under the title and the footer at the
   very end after a `---` rule (see the header/footer rule below), refuses to overwrite an existing
-  file, and prints a summary without the memo's text. If the draft wrote its own `By:` (or
+  file, and prints a summary without the memo's text. Its `path` is the file it wrote: on Windows
+  a character a file name may not hold, such as `:` or `?` from the title, is replaced, so use that
+  `path` wherever a later step names the saved memo. If the draft wrote its own `By:` (or
   `Topic:` / `Date:`) line under the title, the header's line replaces it and the summary lists it
   under `replacedHeaderLines`; nothing else in the memo is touched. Do NOT paste the memo into chat and do NOT
   write it out with the Write tool: on a metered session model, retyping a finished memo is the
@@ -407,7 +422,7 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
 - **Check the memo's quotations by script (2026-11-16).** In lean mode the cite-check confirms
   that each authority exists and is cited correctly; it does not re-open an opinion to confirm
   the words quoted from it or their page. After saving, run
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/check_memo_quotes.py "<saved memo>" --run-output "<output-file>" --sources "<project dir>" --fetch --append`.
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/check_memo_quotes.py" "<saved memo>" --run-output "<output-file>" --sources "<project dir>" --fetch --append`.
   `--run-output` is the same `<output-file>` the memo was saved from: the run's readers keep the
   text they read, the result lists those files (`sourceTexts`), and the script looks for each
   quotation first in the run's copy of a source it could attach to the quotation's footnote. That is
@@ -526,7 +541,7 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   whose words it does not match. Unapplied edits (above) are applied as written.
   **Recount after a hand edit that adds or removes a citation or a link (second and third reviews
   of 1.6.44).** Run
-  `node ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/recount_links.mjs "<output-file>" "<working dir>/<Title>.md" --edited`.
+  `node "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/recount_links.mjs" "<output-file>" "<working dir>/<Title>.md" --edited`.
   `--edited` says the memo is this run's memo changed by hand; without it, a memo whose text
   before the block differs from the memo the run saved is refused, and so is one whose text after
   the block adds to the counts or holds a link the check takes out. It runs the workflow's own link check on the
@@ -661,7 +676,7 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   from the run's per-agent progress entries — don't assume), the wall-clock duration, the
   reads (`counts.read` opened of `counts.readTarget` planned, with `counts.readsReplacement`
   replacements), and **the measured cost**: run
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/run_usage.py "<transcript dir>"`
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/run_usage.py" "<transcript dir>"`
   on the transcript directory the Workflow launch result named and copy its `footer:` line
   (input-equivalent tokens, agents, turns, and output and input by model), then
   `spend.outputTokens` against `spend.softCap` (what the budget guard saw). The script counts
@@ -725,7 +740,7 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   the memo by hand (a claim with no skeleton line needs an authority or a hedge before it grows).
 - The Markdown file is always saved (step above). Offer the other formats: **Word** via the
   bundled converter —
-  `python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py memo.md memo.docx "<Title>"` (since
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py" memo.md memo.docx "<Title>"` (since
   1.6.44 its links are real Word hyperlinks, reference-style links, autolinks and bare addresses
   included; a link to anything but an http or https address is written as its words, an HTML
   anchor as its words and an image as its alt text; each line of a fenced or indented code block,
