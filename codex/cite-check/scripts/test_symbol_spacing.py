@@ -177,7 +177,7 @@ class ExtractorTests(unittest.TestCase):
 
     def call(self, script, *args):
         result = subprocess.run([sys.executable, str(HERE / script), *map(str, args)],
-                                cwd=self.root, capture_output=True, text=True)
+                                cwd=self.root, capture_output=True, text=True, encoding="utf-8")
         return result
 
     def docx(self, body, notes='', extra=None):
@@ -194,7 +194,7 @@ class ExtractorTests(unittest.TestCase):
         output = self.root / 'extracted.json'
         result = self.call(EXTRACTOR, draft, '--output', output)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return json.loads(output.read_text())
+        return json.loads(output.read_text(encoding="utf-8"))
 
     def test_counts_field_state_labels_and_unchanged_text(self):
         body = (para(run('See 42 U.S.C. § 1983 and ¶' + NBSP + '12.') +
@@ -237,7 +237,7 @@ class ExtractorTests(unittest.TestCase):
     def test_non_docx_is_skipped_with_a_limitation(self):
         for extension in ('.md', '.txt'):
             draft = self.root / ('draft' + extension)
-            draft.write_text('Under § 1 and ¶' + NBSP + '2.')
+            draft.write_text('Under § 1 and ¶' + NBSP + '2.', encoding="utf-8")
             data = self.extract(draft)
             form = data[SLOT]
             self.assertEqual(form['symbol_spacing']['status'], 'not_applicable')
@@ -280,7 +280,7 @@ class ExtractorTests(unittest.TestCase):
         draft = self.docx(para(run('A proposition under § 1.') + '<w:r><w:footnoteReference w:id="2"/></w:r>'),
                           '<w:footnote w:id="2">' + para(run('Alpha v. Beta, 1 F.3d 2 (2000).')) + '</w:footnote>')
         extraction = extract_document(draft)
-        (fixture.run / 'extraction.json').write_text(json.dumps(extraction))
+        (fixture.run / 'extraction.json').write_text(json.dumps(extraction), encoding="utf-8")
         fixture.manifest.update(draft_path=str(draft), draft_sha256=extraction['input_sha256'])
         self.assertEqual(build_prepared_units(extraction), [])
         note = extraction['form_checks']['conventions'][0]['report_markdown']
@@ -288,8 +288,8 @@ class ExtractorTests(unittest.TestCase):
         fixture.report += '\n## Document-wide typography\n\n' + note + '\n'
         result = fixture.validate()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((fixture.run / 'verifier-audit.jsonl').read_text(), '')
-        self.assertEqual(len((fixture.run / 'citation-units.jsonl').read_text().splitlines()), 1)
+        self.assertEqual((fixture.run / 'verifier-audit.jsonl').read_text(encoding="utf-8"), '')
+        self.assertEqual(len((fixture.run / 'citation-units.jsonl').read_text(encoding="utf-8").splitlines()), 1)
         for report in (baseline, fixture.report + note):
             fixture.report = report
             result = fixture.validate()

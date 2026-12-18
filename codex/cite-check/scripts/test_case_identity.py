@@ -20,7 +20,7 @@ class CaseIdentityGates(unittest.TestCase):
         self.base.setUp(); self.addCleanup(self.base.doCleanups)
         self.run = self.base.run
         self.base.manifest['case_identity_version'] = 1
-        self.unit = json.loads((self.run / 'citation-units.jsonl').read_text())
+        self.unit = json.loads((self.run / 'citation-units.jsonl').read_text(encoding="utf-8"))
         self.unit.update(lookup_citation='1 F.3d 2', draft_case_name='Alpha v. Beta', draft_year=2000)
         self.screen('Gamma v. Delta', '2000-01-01')
 
@@ -55,11 +55,11 @@ class CaseIdentityGates(unittest.TestCase):
         result = self.base.validate(mark=True)
         self.assertEqual(result.returncode, 1)
         self.assertIn('unresolved caption mismatch', result.stderr)
-        self.assertEqual(json.loads((self.run / 'run-manifest.json').read_text())['status'], 'ready_for_validation')
+        self.assertEqual(json.loads((self.run / 'run-manifest.json').read_text(encoding="utf-8"))['status'], 'ready_for_validation')
         self.resolve()
         result = self.base.validate(mark=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        snapshot = json.loads((self.run / 'findings.json').read_text())
+        snapshot = json.loads((self.run / 'findings.json').read_text(encoding="utf-8"))
         self.assertEqual(snapshot['items'][0]['identity_resolutions']['caption']['disposition'], 'finding')
 
     def test_year_finding_obeys_existing_metadata_provenance_gate(self):

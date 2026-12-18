@@ -77,7 +77,7 @@ class AttachmentGateTests(unittest.TestCase):
 
             failed = subprocess.run(
                 [sys.executable, str(SCRIPT), str(run_dir), "--require-ready"],
-                capture_output=True, text=True,
+                capture_output=True, text=True, encoding="utf-8",
             )
             self.assertNotEqual(failed.returncode, 0)
             self.assertIn("missing verified PDF attachments", failed.stdout)
@@ -103,7 +103,7 @@ class AttachmentGateTests(unittest.TestCase):
             )
             passed = subprocess.run(
                 [sys.executable, str(SCRIPT), str(run_dir), "--require-ready"],
-                capture_output=True, text=True,
+                capture_output=True, text=True, encoding="utf-8",
             )
             self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
             self.assertIn("READY", passed.stdout)

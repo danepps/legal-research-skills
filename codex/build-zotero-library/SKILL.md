@@ -5,6 +5,8 @@ description: Build or extend a verified Zotero collection for a research project
 
 # Build Zotero Library
 
+If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
+
 Build a useful research collection without inventing sources or leaving uncertain records behind. Treat Zotero writes as a reviewed data pipeline: scope, discover, verify, deduplicate, preview, write, re-fetch, audit.
 
 ## Start a hidden run
@@ -12,11 +14,7 @@ Build a useful research collection without inventing sources or leaving uncertai
 Create run state inside the active project, not beside the final user-facing work:
 
 ```bash
-python3 <skill-dir>/scripts/init_run.py \
-  --project-dir <project-dir> \
-  --request "<user request>" \
-  --library user:<id> \
-  --collection-name "<target collection>"
+python3 "<skill-dir>/scripts/init_run.py" --project-dir <project-dir> --request "<user request>" --library user:<id> --collection-name "<target collection>"
 ```
 
 Add `--require-pdfs` whenever the request requires attached full text. Do not omit it merely because authenticated acquisition may be difficult; the validator must keep the run incomplete until every target has a verified PDF or the user accepts a narrower result.
@@ -30,8 +28,7 @@ Infer a sensible scope when the request is specific. Ask only when a missing cho
 Before proposing candidates, the lead reads a complete inventory of the target library. Save it inside the hidden run directory:
 
 ```bash
-python3 <skill-dir>/scripts/zotero_api.py inventory --library user:<id> \
-  --output <run-dir>/library-inventory.json
+python3 "<skill-dir>/scripts/zotero_api.py" inventory --library user:<id> --output <run-dir>/library-inventory.json
 ```
 
 For a large library, inspect the overall inventory and locally filter relevant slices. A narrow search or a worker's statement that a work is absent does not establish absence from the library. The lead owns the inventory and duplicate decision; give any discovery worker the relevant existing-item list. `child_count` includes notes and non-PDF attachments and never proves that full text is present.
@@ -39,9 +36,9 @@ For a large library, inspect the overall inventory and locally filter relevant s
 Use the connected Zotero MCP tools for semantic library search, metadata reads, and full text when available. Use the bundled Web API helper for exact collection reads and all writes:
 
 ```bash
-python3 <skill-dir>/scripts/zotero_api.py key-info
-python3 <skill-dir>/scripts/zotero_api.py collections --library user:<id>
-python3 <skill-dir>/scripts/zotero_api.py collection-items --library user:<id> --collection <key>
+python3 "<skill-dir>/scripts/zotero_api.py" key-info
+python3 "<skill-dir>/scripts/zotero_api.py" collections --library user:<id>
+python3 "<skill-dir>/scripts/zotero_api.py" collection-items --library user:<id> --collection <key>
 ```
 
 For a new installation, configure the recipient’s own `ZOTERO_API_KEY`, `ZOTERO_LIBRARY_ID`, and `ZOTERO_LIBRARY_TYPE` securely in the host environment. The helper reads those variables first; its macOS Keychain fallback is specific to an existing Codex Zotero setup and is optional. Resolve the recipient’s destination from the API and current request; never copy another researcher’s library IDs or credentials. Never read Claude configuration as a credential source. Pass `--library group:<id>` explicitly for a group library.
@@ -83,8 +80,7 @@ For law-review articles, preserve the source title's leading article and questio
 Precheck proposed records before writing:
 
 ```bash
-python3 <skill-dir>/scripts/verify_items.py --input <run-dir>/planned-items.json \
-  --output <run-dir>/precheck.json
+python3 "<skill-dir>/scripts/verify_items.py" --input <run-dir>/planned-items.json --output <run-dir>/precheck.json
 ```
 
 An identifier-based `PASS` proves bibliographic identity and detects contradictions; it does not prove every Zotero field. The provenance ledger carries that burden. `NO_IDENTIFIER`, `UNRESOLVED`, `UNAVAILABLE`, and `MISMATCH` require more research or a documented manual verification, not optimism.
@@ -96,10 +92,7 @@ Show the user a compact preview before a broad or judgment-heavy write: destinat
 Write no more than 50 items per request. The helper adds an idempotency token and records the exact request hash and API response:
 
 ```bash
-python3 <skill-dir>/scripts/zotero_api.py create-items \
-  --library user:<id> \
-  --input <run-dir>/planned-items.json \
-  --output <run-dir>/write-result.json
+python3 "<skill-dir>/scripts/zotero_api.py" create-items --library user:<id> --input <run-dir>/planned-items.json --output <run-dir>/write-result.json
 ```
 
 Inspect the response's successful, unchanged, and failed maps. Do not report an item as added merely because the HTTP request returned successfully.
@@ -107,9 +100,7 @@ Inspect the response's successful, unchanged, and failed maps. Do not report an 
 For corrections, fetch the current item and use a version-guarded partial update:
 
 ```bash
-python3 <skill-dir>/scripts/zotero_api.py patch-item \
-  --library user:<id> --key <item-key> --version <version> \
-  --input <patch.json>
+python3 "<skill-dir>/scripts/zotero_api.py" patch-item --library user:<id> --key <item-key> --version <version> --input <patch.json>
 ```
 
 Do not delete preexisting items. If a newly created item cannot be corrected or verified, disclose the problem and request approval before deleting it.
@@ -119,25 +110,19 @@ Do not delete preexisting items. If a newly created item cannot be corrected or 
 Prefer an open publisher, journal, repository, author, SSRN, government, or other authorized direct PDF URL. Attach direct PDF bytes and append the verified result to the run ledger:
 
 ```bash
-python3 <skill-dir>/scripts/attach_pdf.py \
-  --library user:<id> --item <parent-key> --url <pdf-url> \
-  --ledger <run-dir>/attachment-results.jsonl
+python3 "<skill-dir>/scripts/attach_pdf.py" --library user:<id> --item <parent-key> --url <pdf-url> --ledger <run-dir>/attachment-results.jsonl
 ```
 
 For a PDF the user downloaded themselves from an authenticated source, attach the local file with its provenance URL:
 
 ```bash
-python3 <skill-dir>/scripts/attach_pdf.py \
-  --library user:<id> --item <parent-key> --file <path-to.pdf> --source-mode file \
-  --source-url <item-url> --ledger <run-dir>/attachment-results.jsonl
+python3 "<skill-dir>/scripts/attach_pdf.py" --library user:<id> --item <parent-key> --file <path-to.pdf> --source-mode file --source-url <item-url> --ledger <run-dir>/attachment-results.jsonl
 ```
 
 If a reused Zotero item already has a stored PDF, verify its bytes instead of adding a duplicate:
 
 ```bash
-python3 <skill-dir>/scripts/attach_pdf.py \
-  --library user:<id> --item <parent-key> --verify-existing \
-  --ledger <run-dir>/attachment-results.jsonl
+python3 "<skill-dir>/scripts/attach_pdf.py" --library user:<id> --item <parent-key> --verify-existing --ledger <run-dir>/attachment-results.jsonl
 ```
 
 The helper parses PDF structure and page content streams with `pypdf` or `PyPDF2`, rejects malformed or unreadable files, re-fetches Zotero attachment metadata, matches Zotero's MD5, and computes a local SHA-256. It writes `VERIFIED` only after parsing and the parent, content type, and stored hash checks pass. If neither parser is available, the attachment remains unverified; install a parser or disclose the incomplete PDF requirement. This is structural verification, not visual inspection or proof that the PDF contains the intended work.
@@ -149,11 +134,9 @@ For each new attachment, the helper fetches the parent item's verified Zotero me
 Verify exactly what Zotero stored, using the keys returned by the write response and the existing keys of every reused target item:
 
 ```bash
-python3 <skill-dir>/scripts/verify_items.py \
-  --library user:<id> --keys <K1,K2,...> \
-  --output <run-dir>/verification.json
+python3 "<skill-dir>/scripts/verify_items.py" --library user:<id> --keys <K1,K2,...> --output <run-dir>/verification.json
 
-python3 <skill-dir>/scripts/validate_run.py <run-dir> --require-ready
+python3 "<skill-dir>/scripts/validate_run.py" <run-dir> --require-ready
 ```
 
 The verification output records the destination library and fetched item metadata. The gate checks target collection membership and agreement with planned bibliographic fields for every added or reused item. A local-input precheck cannot substitute for this readback. Collection and library list helpers follow every API page; `--limit` controls page size, not total coverage.

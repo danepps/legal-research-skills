@@ -33,9 +33,9 @@ class FetchSourceTests(unittest.TestCase):
             self.assertTrue(record["complete_text"])
             self.assertEqual(record["final_url"], "https://example.test/canonical")
             self.assertEqual(len(record["source_sha256"]), 64)
-            self.assertIn("Footnote limitation.", output.read_text())
-            self.assertNotIn("ignore()", output.read_text())
-            self.assertEqual(json.loads(Path(str(output) + ".json").read_text())["text_chars"], len(output.read_text()))
+            self.assertIn("Footnote limitation.", output.read_text(encoding="utf-8"))
+            self.assertNotIn("ignore()", output.read_text(encoding="utf-8"))
+            self.assertEqual(json.loads(Path(str(output) + ".json").read_text(encoding="utf-8"))["text_chars"], len(output.read_text(encoding="utf-8")))
             before = output.read_bytes()
             with patch.object(fetch_source.urllib.request, "urlopen") as network, redirect_stderr(io.StringIO()):
                 self.assertEqual(fetch_source.main(["https://example.test/source", "--out", str(output)]), 1)
@@ -50,6 +50,42 @@ class FetchSourceTests(unittest.TestCase):
             self.assertEqual(fetch_source.main(["https://example.test/source"]), 0)
             self.assertIn('"complete_text": false', output.getvalue())
             self.assertIn("Text truncated to 40,000 characters", output.getvalue())
+
+    def test_poppler_reads_closed_pdf_and_timeout_cleans_up(self):
+        paths = []
+
+        def invoke(args, **kwargs):
+            self.assertEqual(args[1:3], ["-enc", "UTF-8"])
+            self.assertEqual(kwargs["encoding"], "utf-8")
+            path = Path(args[-1] if args[0] == "pdfinfo" else args[-2])
+            paths.append(path)
+            self.assertEqual(path.read_bytes(), b"%PDF-test")
+            if args[0] == "pdfinfo":
+                return subprocess.CompletedProcess(args, 0, "Pages: 1", "")
+            raise subprocess.TimeoutExpired(args, 60)
+
+        with patch.object(fetch_source.shutil, "which", return_value="available"), \
+                patch.object(fetch_source.subprocess, "run", side_effect=invoke):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                fetch_source.extract(b"%PDF-test", "application/pdf", 60)
+        self.assertEqual(len(paths), 2)
+        self.assertEqual(paths[0], paths[1])
+        self.assertFalse(paths[0].exists())
+
+    def test_pdf_cleanup_failure_preserves_extraction(self) -> None:
+        def locked(path):
+            self.addCleanup(Path(path).unlink, missing_ok=True)
+            raise PermissionError("PDF still open")
+
+        with (
+            patch.object(fetch_source.shutil, "which", side_effect=lambda name: name == "pdftotext"),
+            patch.object(fetch_source.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "Excerpt.", "")),
+            patch.object(fetch_source, "os", wraps=fetch_source.os) as source_os,
+        ):
+            source_os.unlink.side_effect = locked
+            text, _ = fetch_source.extract(b"%PDF-test", "application/pdf", 60)
+        source_os.unlink.assert_called_once()
+        self.assertEqual(text, "Excerpt.")
 
     def test_pdf_page_cap_is_reported_even_for_short_text(self) -> None:
         responses = [

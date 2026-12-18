@@ -325,7 +325,7 @@ class DraftComparisonTests(unittest.TestCase):
             root = Path(tmp)
             units = root / 'units.jsonl'
             units.write_text(json.dumps({'unit_id': 'U1', 'source_id': 'S1', 'source_type': 'case',
-                'lookup_citation': '287 U.S. 435', 'draft_case_name': 'Sorrells v. United States', 'draft_year': 1934}) + '\n')
+                'lookup_citation': '287 U.S. 435', 'draft_case_name': 'Sorrells v. United States', 'draft_year': 1934}) + '\n', encoding="utf-8")
             output = root / 'screens.jsonl'
             response = [{'citation': '287 U.S. 435', 'status': 200, 'clusters': [
                 {'case_name': 'Sorrells v. United States', 'date_filed': '1932-12-19'}]}]
@@ -334,7 +334,7 @@ class DraftComparisonTests(unittest.TestCase):
             with patch.object(sys, 'argv', args), patch.object(self.m, 'token', return_value=True), \
                     patch.object(self.m, 'request_json', return_value=response), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(self.m.main(), 0)
-            row = json.loads(output.read_text())
+            row = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(row['unit_id'], 'U1')
             self.assertEqual(row['identity_comparison']['year']['result'], 'mismatch')
             before = output.read_bytes()

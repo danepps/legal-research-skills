@@ -40,7 +40,7 @@ def keychain_value(account: str) -> str | None:
         result = subprocess.run(
             ["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN_SERVICE,
              "-a", account, "-w"],
-            check=True, capture_output=True, text=True,
+            check=True, capture_output=True, text=True, encoding="utf-8",
         )
     except (FileNotFoundError, subprocess.CalledProcessError):
         return None
@@ -448,4 +448,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8
+    use_utf8()
     raise SystemExit(main())

@@ -98,7 +98,7 @@ def support_rechecked(item, current):
 
 
 def snapshot(run):
-    manifest = json.loads((run / "run-manifest.json").read_text())
+    manifest = json.loads((run / "run-manifest.json").read_text(encoding="utf-8"))
     units = {u["unit_id"]: u for u in read_rows(run / "citation-units.jsonl")}
     sources = {s["source_id"]: s for s in read_rows(run / "source-ledger.jsonl")}
     checks = read_rows(run / "quote-checks.jsonl")
@@ -115,7 +115,7 @@ def snapshot(run):
         if uid in units and check.get("source_id") in {None, units[uid]["source_id"]} and check.get("quote"):
             locating.setdefault(uid, set()).add(check["quote"])
     extraction = run / "extraction.json"
-    extracted = json.loads(extraction.read_text()) if extraction.exists() else {}
+    extracted = json.loads(extraction.read_text(encoding="utf-8")) if extraction.exists() else {}
     notes = {n.get("number"): n.get("text") for n in extracted.get("footnotes", [])}
     refs = extracted.get("supra_refs")
     selected = manifest.get("selected_footnotes")
@@ -383,7 +383,7 @@ def main():
     else:
         if len(args.files) != 2:
             parser.error("supply PREVIOUS.json CURRENT.json")
-        previous, current = [json.loads(p.read_text()) for p in args.files]
+        previous, current = [json.loads(p.read_text(encoding="utf-8")) for p in args.files]
         draft = comparison.read_draft(args.draft, current, previous) if args.draft is not None else None
         changes = diff(previous, current, draft)
         check = changes.get("drop_check")
@@ -403,5 +403,7 @@ def main():
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8
+    use_utf8()
     raise SystemExit(main())
 

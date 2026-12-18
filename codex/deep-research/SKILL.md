@@ -5,6 +5,8 @@ description: Run a resumable, source-grounded investigation from the CLI or a Co
 
 # Deep Research
 
+If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
+
 ## Purpose and boundaries
 
 Recreate the useful research behavior of Deep Research in a terminal workflow: plan before searching, gather and evaluate many sources, revisit the question as evidence accumulates, preserve an audit trail, and produce a cited report. Treat this as a portable orchestration protocol, not as the ChatGPT web app itself. Capabilities depend on the CLI’s available web, file, app, MCP, and model tools.

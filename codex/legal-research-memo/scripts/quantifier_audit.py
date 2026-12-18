@@ -53,7 +53,7 @@ def extract_deliverable_text(path: Path) -> str:
                 ["pdftotext", "-layout", str(path), "-"],
                 check=True,
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8",
             )
         except FileNotFoundError as exc:
             raise ValueError("pdftotext is required to audit a PDF deliverable") from exc
@@ -121,4 +121,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8
+    use_utf8()
     raise SystemExit(main())

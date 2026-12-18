@@ -5,6 +5,8 @@ description: Verify legal citations, quotations, pincites, proposition support, 
 
 # Cite Check
 
+If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
+
 Verify a draft against retrieved sources without modifying it. Use deterministic extraction and machine-checked ledgers for structure. Keep draft text, inferred source identity, retrieved evidence, and final judgment in separate fields so a model inference cannot silently become a claim about what the draft says.
 
 ## Non-negotiable rules
@@ -62,9 +64,9 @@ Keep the preview under `<project>/.codex-memo/preflight/<run-id>/` and the new r
 under `<project>/.codex-memo/runs/<run-id>/`:
 
 ```bash
-python3 <skill-dir>/scripts/prepare_run_options.py <draft> --output <hidden-preview-path>
+python3 "<skill-dir>/scripts/prepare_run_options.py" <draft> --output <hidden-preview-path>
 # Regenerate with resolved choice flags, then initialize only a ready preview:
-python3 <skill-dir>/scripts/init_run.py <draft> --run-dir <hidden-run-dir> --options <hidden-preview-path>
+python3 "<skill-dir>/scripts/init_run.py" <draft> --run-dir <hidden-run-dir> --options <hidden-preview-path>
 ```
 
 The preview supports `--libraries LIBRARIES.json`, `--library ID_OR_DESCRIPTION`,
@@ -124,8 +126,7 @@ one `lookup_citation`. Follow the [case screen fields](references/ledger-fields.
 for draft grounding and unavailable access. Run:
 
 ```bash
-python3 <skill-dir>/scripts/check_cite.py --units-file RUN_DIR/citation-units.jsonl \
-  --output RUN_DIR/case-identity-checks.jsonl
+python3 "<skill-dir>/scripts/check_cite.py" --units-file RUN_DIR/citation-units.jsonl --output RUN_DIR/case-identity-checks.jsonl
 ```
 
 The script compares captions and years deterministically without changing lookup
@@ -157,9 +158,7 @@ attribution unresolved.
 Store each retrieved or extracted full-text source under the hidden run directory, preserving form feeds or explicit page markers when available. For each source bundle, create a JSON array whose rows contain `prepared_unit_id`, `unit_id`, `source_id`, `quote`, and any resolved `pincite`, then run:
 
 ```bash
-python3 <skill-dir>/scripts/verify_quotes.py RUN_DIR/cached-sources/SOURCE.txt \
-  --json RUN_DIR/source-quote-items.json \
-  --output RUN_DIR/quote-checks.jsonl --append
+python3 "<skill-dir>/scripts/verify_quotes.py" RUN_DIR/cached-sources/SOURCE.txt --json RUN_DIR/source-quote-items.json --output RUN_DIR/quote-checks.jsonl --append
 ```
 
 Use `verbatim` and `normalized` as deterministic match evidence. An `altered` result requires a human/model review of whether the marked brackets or ellipses are honest; set `alteration_reviewed: true` only after that review. `not_found` means only that the quote did not match this retrieved file. Matches require whole source tokens: a `not_found` row with the `partial_token_match` warning means the draft wording occurs in the file only inside a longer word or number (“eligible” within “ineligible”; “$400,” within “$400,000”); the `partial_token_match` field shows the source wording, and the difference is a substantive mismatch to report. A match with the `match_abuts_digits` warning has digits directly after it, usually a flattened footnote call; inspect `match_excerpt` to exclude a truncated number or identifier before relying on it. If no source text could be obtained, add an `unavailable` quote-check row with the reason and concrete unlock path. Never convert a fuzzy hint into source text without opening the indicated passage.
@@ -235,14 +234,13 @@ Overstatement belongs only under Confirm: possible overstatement, not errors.
 Save `findings.json` beside the hidden `report.md` with:
 
 ```bash
-python3 <skill-dir>/scripts/findings_diff.py --run-dir RUN_DIR --output RUN_DIR/findings.json
+python3 "<skill-dir>/scripts/findings_diff.py" --run-dir RUN_DIR --output RUN_DIR/findings.json
 ```
 
 Generate it after finalizing the ledgers, manifest counts and completion target. On a re-run, copy the prior findings file into the new hidden run as `previous-findings.json`, record its SHA-256 as manifest `previous_findings_sha256`, and open the report (after title/provenance) with:
 
 ```bash
-python3 <skill-dir>/scripts/findings_diff.py RUN_DIR/previous-findings.json RUN_DIR/findings.json \
-  --draft RUN_DIR/source-snapshot.EXT --output RUN_DIR/findings-diff.md
+python3 "<skill-dir>/scripts/findings_diff.py" RUN_DIR/previous-findings.json RUN_DIR/findings.json --draft RUN_DIR/source-snapshot.EXT --output RUN_DIR/findings-diff.md
 ```
 
 The exporter reads the full `supra_refs` list from the run’s extraction.json. Keep every detected reference, including unnamed, broken, unread and non-note uses. In the report include a **Supra references that could not be read** block with each footnote and the rendered context. State when that list was unavailable. A claimed name must identify an author, the beginning of the title, or its declared short title. For a quotation wording complaint, record `sourceText` in its verdict only when you can transcribe the opened source passage and tie it to the affected quotation. Include its reporter lookup key in the citation unit when available.
@@ -282,7 +280,7 @@ The ordinary readiness gate checks the canonical Markdown even when a legacy man
 Run:
 
 ```bash
-python3 <skill-dir>/scripts/validate_run.py <run-dir> --require-ready --mark-complete
+python3 "<skill-dir>/scripts/validate_run.py" <run-dir> --require-ready --mark-complete
 ```
 
 Before running the gate, set manifest `status` to `ready_for_validation`, set `completion_target` to `complete` or `complete_with_limits`, and synchronize manifest counts including `quote_checks`. Only `--mark-complete` may move it to the final state, and only after every check passes. A `complete_with_limits` report may contain unavailable sources only if every unchecked item and unlock path is enumerated.

@@ -5,6 +5,8 @@ description: Find a small set of verified, footnote-ready authorities for one le
 
 # Find Cite
 
+If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
+
 Fill one footnote with the best authority that actually supports the proposition. Return a short ranked list, normally 2–4 authorities, with pinpoints, support, fit, and verification. Keep the work bounded and the answer concise.
 
 ## Set the target
@@ -90,7 +92,7 @@ Save the checking and search records in link-evidence.json beside the proposed p
 A terminal address can follow “available at,” “retrieved from” or “at,” including inside angle brackets. Sentence punctuation and unmatched closing parentheses end the address. A citation link may identify the work by its address, a generic label, its case name or reporter cite, or its article or book title. For another kind of work, look for its opening name or a complete citation part also present in the search record. A link on a different authority gives `other_authority` when it is the only address. Compare the whole edition phrase, including qualifiers before an ordinal. An unread edition requires the same normalized words. Recognize an editor only by capitalized personal-name words followed by “ed.” or “eds.” and a comma. Edition descriptors and ordinals cannot be editor names.
 
 ```bash
-python3 <skill-dir>/scripts/validate_packet.py <packet.json> --evidence <link-evidence.json> --output <delivery.json> --require-ready
+python3 "<skill-dir>/scripts/validate_packet.py" <packet.json> --evidence <link-evidence.json> --output <delivery.json> --require-ready
 ```
 
 Do not present the result as fully verified unless the validator reports `READY`. A `LIMITED` packet may still support a candid partial answer, but state the limitation prominently and do not imply square support.

@@ -1016,7 +1016,7 @@ def _md_texts(text):
     pandoc = shutil.which("pandoc")
     if pandoc:
         rendered = subprocess.run([pandoc, "--sandbox", "--from=gfm", "--to=plain", "--wrap=none"],
-                                  input=text, text=True, capture_output=True, check=True)
+                                  input=text, text=True, encoding="utf-8", capture_output=True, check=True)
         readings.insert(0, rendered.stdout)
     elif re.search(r"[\\\\`~]|^ {4}|^\\t", text, re.M):
         # Where the lightweight reader cannot interpret literal syntax, its

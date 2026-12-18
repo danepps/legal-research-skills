@@ -27,22 +27,22 @@ class OptionsTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        home = patch.dict(os.environ, {"HOME": str(self.root)})
+        home = patch.dict(os.environ, {"HOME": str(self.root), "USERPROFILE": str(self.root)})
         home.start(); self.addCleanup(home.stop)
         self.draft = self.root/'draft.md'
         self.draft.write_text(' '.join(f'A claim.[^{i}]' for i in range(1, 37))+'\n\n'+
-                              '\n'.join(f'[^{i}]: A v. B, 1 U.S. 2, 3 (1900).' for i in range(1, 37)))
+                              '\n'.join(f'[^{i}]: A v. B, 1 U.S. 2, 3 (1900).' for i in range(1, 37)), encoding="utf-8")
         self.ex = extract_document(self.draft)
 
     def save(self, plan):
         path = self.root/'options.json'
-        path.write_text(json.dumps(plan))
+        path.write_text(json.dumps(plan), encoding="utf-8")
         return path
 
     def initialize(self, plan, *flags):
         path = self.save(plan)
         return subprocess.run([sys.executable,str(HERE/'init_run.py'),str(self.draft),'--run-dir',
-                               str(self.root/'run'),'--options',str(path),*flags],capture_output=True,text=True)
+                               str(self.root/'run'),'--options',str(path),*flags],capture_output=True,text=True, encoding="utf-8")
 
     def test_long_draft_gets_one_group_of_only_unsettled_choices(self):
         plan = prepare_options(self.ex)
@@ -76,7 +76,7 @@ class OptionsTests(unittest.TestCase):
         self.assertFalse(plan['counts']['includes_body_citations'])
         p=self.initialize(plan)
         self.assertEqual(p.returncode,0,p.stderr)
-        m=json.loads((self.root/'run/run-manifest.json').read_text())
+        m=json.loads((self.root/'run/run-manifest.json').read_text(encoding="utf-8"))
         self.assertEqual(m['scope'],'focused')
         self.assertEqual(m['review_depth'],'deep')
         self.assertEqual(m['selected_footnotes'],list(range(1,11)))
@@ -105,7 +105,7 @@ class OptionsTests(unittest.TestCase):
         changed=copy.deepcopy(plan);changed['selection']['support']='all'
         with self.assertRaisesRegex(ValueError,'explicit choice'):
             resolved_selection(changed,self.ex['input_sha256'])
-        self.draft.write_text(self.draft.read_text()+'\nChanged.\n')
+        self.draft.write_text(self.draft.read_text(encoding="utf-8")+'\nChanged.\n', encoding="utf-8")
         p=self.initialize(plan)
         self.assertNotEqual(p.returncode,0)
         self.assertIn('draft changed',p.stderr)
@@ -114,9 +114,9 @@ class OptionsTests(unittest.TestCase):
     def test_manifest_cannot_disagree_with_saved_choices(self):
         p=self.initialize(prepare_options(self.ex,coverage='sample',depth='standard',support='off'))
         self.assertEqual(p.returncode,0,p.stderr)
-        path=self.root/'run/run-manifest.json';m=json.loads(path.read_text())
-        m['scope']='standard';path.write_text(json.dumps(m))
-        p=subprocess.run([sys.executable,str(HERE/'validate_run.py'),str(self.root/'run')],capture_output=True,text=True)
+        path=self.root/'run/run-manifest.json';m=json.loads(path.read_text(encoding="utf-8"))
+        m['scope']='standard';path.write_text(json.dumps(m), encoding="utf-8")
+        p=subprocess.run([sys.executable,str(HERE/'validate_run.py'),str(self.root/'run')],capture_output=True,text=True, encoding="utf-8")
         self.assertNotEqual(p.returncode,0)
         self.assertIn('resolved scope/depth/support',p.stdout+p.stderr)
 
@@ -130,9 +130,9 @@ class OptionsTests(unittest.TestCase):
     def test_cli_preview_is_local_and_leaves_draft_unchanged(self):
         before=self.draft.read_bytes();out=self.root/'hidden/options.json'
         p=subprocess.run([sys.executable,str(HERE/'prepare_run_options.py'),str(self.draft),
-                          '--output',str(out),'--coverage','sample','--depth','standard','--support','off'],capture_output=True,text=True)
+                          '--output',str(out),'--coverage','sample','--depth','standard','--support','off'],capture_output=True,text=True, encoding="utf-8")
         self.assertEqual(p.returncode,0,p.stderr)
-        self.assertEqual(json.loads(out.read_text())['selection']['footnotes'],list(range(1,11)))
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8"))['selection']['footnotes'],list(range(1,11)))
         self.assertEqual(self.draft.read_bytes(),before)
 
 
@@ -143,7 +143,7 @@ class SourceCountTests(unittest.TestCase):
         self.draft.write_text('The court said “one two three four five six seven eight nine ten.”[^1] Another claim.[^2] Background.[^3]\n\n'
                               '[^1]: A v. B, 1 U.S. 2, 3 (1900).\n'
                               '[^2]: Doe, Article, 10 Yale L.J. 20, 22 (1900).\n'
-                              '[^3]: See generally Roe, A Book (1900).\n')
+                              '[^3]: See generally Roe, A Book (1900).\n', encoding="utf-8")
         self.ex=extract_document(self.draft);self.inventory=self.root/'inventory';self.inventory.mkdir()
         write_rows(self.inventory/'prepared-units.jsonl',build_prepared_units(self.ex))
         units=[]
@@ -153,7 +153,7 @@ class SourceCountTests(unittest.TestCase):
                               resolved_source_label=row['draft_citation_text'],full_footnote=note['text']))
         write_rows(self.inventory/'citation-units.jsonl',units)
         write_rows(self.inventory/'quote-checks.jsonl',[{'unit_id':'U1','source_id':'S1','prepared_unit_id':'P1'}])
-        cache=self.inventory/'case.txt';cache.write_text('Cached full text.')
+        cache=self.inventory/'case.txt';cache.write_text('Cached full text.', encoding="utf-8")
         write_rows(self.inventory/'source-ledger.jsonl',[
             {'source_id':'S1','status':'retrieved','verification_basis':'primary_full_text',
              'source_path':'case.txt','source_sha256':sha256(cache)},
@@ -162,7 +162,7 @@ class SourceCountTests(unittest.TestCase):
         self.save_manifest()
 
     def save_manifest(self):
-        (self.inventory/'run-manifest.json').write_text(json.dumps(self.manifest))
+        (self.inventory/'run-manifest.json').write_text(json.dumps(self.manifest), encoding="utf-8")
 
     def counts(self,support='off',**kwargs):
         return prepare_options(self.ex,support=support,inventory=self.inventory,defaults=True,**kwargs)['sources']
@@ -175,7 +175,7 @@ class SourceCountTests(unittest.TestCase):
         self.assertEqual(self.counts('all',footnotes=['2'])['full_text_sources'],1)
 
     def test_cache_hash_is_checked_and_missing_inventory_is_unknown(self):
-        (self.inventory/'case.txt').write_text('Changed cache.')
+        (self.inventory/'case.txt').write_text('Changed cache.', encoding="utf-8")
         self.assertEqual(self.counts()['uncached_sources'],2)
         estimate=prepare_options(self.ex)['sources']
         self.assertEqual(estimate['status'],'unknown')

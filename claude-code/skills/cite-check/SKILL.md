@@ -203,7 +203,7 @@ the public JSON inventory from `zotero_servers.py` (no credentials):
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py" --project "<project folder>" --out "<scratch>/libraries.json"
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/source_options.py" "<original draft>" \
     --project "<project folder>" --libraries "<scratch>/libraries.json" \
-    [--folder "<folder named in request>" ...] > "<scratch>/source_options.json"
+    [--folder "<folder named in request>" ...] --out "<scratch>/source_options.json"
 ```
 
 Retain the `--text` check above to disclose unusable libraries. Pass an explicit
@@ -252,7 +252,7 @@ project lines, and lets the user say **this run only**. An ordinary returned
 button selection accepts that stated offer; no answer or a preselected option
 does not. For an accepted save, run the planner again with the same inputs plus
 the chosen flags, `--apply --remember`; for this run only use `--apply` alone.
-Save its output as `source_options.json`. It creates only the chosen default
+Save its output as `source_options.json` with `--out`, as above. It creates only the chosen default
 Sources folder and, with `--remember`, updates only the Source folder and Zotero
 library lines in `CLAUDE.md` for the offered/answered halves, preserving other
 instructions. When both halves were offered, Neither saves both skips, Folder

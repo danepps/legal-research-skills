@@ -100,10 +100,10 @@ class HandoffTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        home = patch.dict(os.environ, {"HOME": str(self.root)})
+        home = patch.dict(os.environ, {"HOME": str(self.root), "USERPROFILE": str(self.root)})
         home.start(); self.addCleanup(home.stop)
         self.draft = self.root / "draft.md"
-        self.draft.write_text("A claim.[^1]\n\n[^1]: Doe, Article (1900).\n")
+        self.draft.write_text("A claim.[^1]\n\n[^1]: Doe, Article (1900).\n", encoding="utf-8")
         self.extraction = extract_document(self.draft)
 
     def test_short_run_still_resolves_library_and_forged_ready_cannot_bypass_it(self):
@@ -123,40 +123,40 @@ class HandoffTests(unittest.TestCase):
 
     def test_cli_cannot_overwrite_its_library_inventory(self):
         path = self.root / "libraries.json"
-        path.write_text(json.dumps(LIBRARIES))
+        path.write_text(json.dumps(LIBRARIES), encoding="utf-8")
         original = path.read_bytes()
         proc = subprocess.run([sys.executable, str(HERE / "prepare_run_options.py"), str(self.draft),
                                "--output", str(path), "--libraries", str(path), "--library", "5A"],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(path.read_bytes(), original)
 
     def test_cli_initialization_validation_and_packet_preserve_chosen_library(self):
         inventory = self.root / "libraries.json"
-        inventory.write_text(json.dumps(LIBRARIES))
+        inventory.write_text(json.dumps(LIBRARIES), encoding="utf-8")
         preview = self.root / "preview.json"
         run = self.root / "run"
         proc = subprocess.run([sys.executable, str(HERE / "prepare_run_options.py"), str(self.draft),
                                "--output", str(preview), "--libraries", str(inventory), "--library", "5A", "--source-choice", "web"],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        plan = json.loads(preview.read_text())
+        plan = json.loads(preview.read_text(encoding="utf-8"))
         self.assertEqual(plan["status"], "ready")
         proc = subprocess.run([sys.executable, str(HERE / "init_run.py"), str(self.draft),
-                               "--run-dir", str(run), "--options", str(preview)], capture_output=True, text=True)
+                               "--run-dir", str(run), "--options", str(preview)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         manifest_path = run / "run-manifest.json"
-        manifest = json.loads(manifest_path.read_text())
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertEqual(manifest["library_access"], plan["library_access"])
         (run / "citation-units.jsonl").write_text(json.dumps({"unit_id": "U1", "source_id": "S1",
-                                                            "footnote_number": 1}) + "\n")
+                                                            "footnote_number": 1}) + "\n", encoding="utf-8")
         packet = build_bundle(run, "S1")
         self.assertEqual(packet["library_selection"]["id"], "group:3")
         self.assertNotIn("libraries", packet)
         manifest["library_access"], _ = library_options(LIBRARIES, library="user:1")
-        manifest_path.write_text(json.dumps(manifest))
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         proc = subprocess.run([sys.executable, str(HERE / "validate_run.py"), str(run)],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("resolved library choice", proc.stdout + proc.stderr)
 

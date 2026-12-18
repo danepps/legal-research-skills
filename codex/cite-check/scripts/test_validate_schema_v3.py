@@ -40,7 +40,7 @@ def main() -> int:
                 str(run),
             ],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8",
             check=False,
         )
         assert initialized.returncode == 0, initialized.stderr
@@ -120,7 +120,7 @@ def main() -> int:
                 str(run / "quote-checks.jsonl"),
             ],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8",
             check=False,
         )
         assert matched.returncode == 0, matched.stderr
@@ -157,7 +157,7 @@ def main() -> int:
                 "--mark-complete",
             ],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8",
             check=False,
         )
         assert valid.returncode == 0, valid.stdout + valid.stderr
@@ -170,7 +170,7 @@ def main() -> int:
         write_jsonl(run / "quote-checks.jsonl", [dict(check, source_id="S2")])
         wrong_source = subprocess.run(
             [sys.executable, str(VALIDATOR), str(run), "--require-ready"],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, encoding="utf-8", check=False,
         )
         assert wrong_source.returncode == 1
         assert "lacks a deterministic match" in wrong_source.stderr
@@ -184,7 +184,7 @@ def main() -> int:
         invalid = subprocess.run(
             [sys.executable, str(VALIDATOR), str(run), "--require-ready"],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8",
             check=False,
         )
         assert invalid.returncode == 1

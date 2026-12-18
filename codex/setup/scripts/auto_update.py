@@ -94,7 +94,7 @@ def lock(root):
 
 def execute(args, *, env=None, cwd=None, check=True, timeout=60):
     try:
-        result = subprocess.run(args, env=env, cwd=cwd, text=True,
+        result = subprocess.run(args, env=env, cwd=cwd, text=True, encoding="utf-8",
                                 capture_output=True, stdin=subprocess.DEVNULL,
                                 timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -454,4 +454,8 @@ def main():
 
 
 if __name__ == "__main__":
+    for stream, errors in ((sys.stdin, "strict"), (sys.stdout, "strict"), (sys.stderr, "backslashreplace")):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")
+        if encoding != "utf8" and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors=errors)
     sys.exit(main())

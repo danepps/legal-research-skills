@@ -1160,7 +1160,7 @@ def main() -> int:
             from quotation_coverage import usable_pages
             ledger = args.output.parent / "source-ledger.jsonl"
             if ledger.is_file():
-                records = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
+                records = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines() if line.strip()]
                 sources = {s["source_id"]: s for s in records}
                 for row in rows:
                     if row["source_id"] not in sources or not usable_pages(sources[row["source_id"]]):
@@ -1177,5 +1177,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8
+    use_utf8()
     raise SystemExit(main())
 

@@ -116,12 +116,12 @@ def main():
     parser.add_argument('--refresh-counts', action='store_true')
     args = parser.parse_args()
     run = args.run_dir
-    manifest = json.loads((run / 'run-manifest.json').read_text())
+    manifest = json.loads((run / 'run-manifest.json').read_text(encoding="utf-8"))
     if manifest.get('support_pass', {}).get('enabled') is not True:
         parser.error('support pass was not enabled at initialization')
     path = run / 'support-units.jsonl'
     existing = {u['unit_id']: u for u in read_rows(path)} if path.exists() else {}
-    rows = build_support_units(json.loads((run/'extraction.json').read_text()),
+    rows = build_support_units(json.loads((run/'extraction.json').read_text(encoding="utf-8")),
                                read_rows(run/'citation-units.jsonl'), read_rows(run/'quote-checks.jsonl'),
                                manifest['support_pass']['scope'])
     for row in rows:
@@ -133,11 +133,13 @@ def main():
         from support_validation import support_counts, support_sentence
         counts = support_counts(rows, read_rows(run/'verdicts.jsonl'), read_rows(run/'verifier-audit.jsonl'))
         manifest.setdefault('counts', {})['support'] = counts
-        (run/'run-manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
+        (run/'run-manifest.json').write_text(json.dumps(manifest, indent=2)+'\n', encoding="utf-8")
         print(support_sentence(counts))
     else:
         print(json.dumps({'units_total': len(rows), 'out_of_scope': sum(r.get('unread_reason') == 'out_of_scope' for r in rows)}))
 
 
 if __name__ == '__main__':
+    from utf8_stdio import use_utf8
+    use_utf8()
     main()

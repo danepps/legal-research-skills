@@ -21,11 +21,11 @@ HERE = Path(__file__).resolve().parent
 
 
 def rows(path):
-    return [json.loads(line) for line in path.read_text().splitlines() if line]
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
 def write(path, data):
-    path.write_text(''.join(json.dumps(row)+'\n' for row in data))
+    path.write_text(''.join(json.dumps(row)+'\n' for row in data), encoding="utf-8")
 
 
 class ExtractionTests(unittest.TestCase):
@@ -49,7 +49,7 @@ class ExtractionTests(unittest.TestCase):
     def test_markdown_orphan(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td)/'draft.md'
-            path.write_text('Rule.[^1]\n\n[^1]: A source.\n[^2]: Orphan.\n')
+            path.write_text('Rule.[^1]\n\n[^1]: A source.\n[^2]: Orphan.\n', encoding="utf-8")
             data = extract_document(path)
             self.assertIsNone(data['footnotes'][1]['anchor'])
             self.assertTrue(any('no body anchor' in w for w in data['warnings']))
@@ -118,9 +118,9 @@ class PageTests(unittest.TestCase):
 
     def test_cli_errors(self):
         with tempfile.TemporaryDirectory() as td:
-            path = Path(td)/'source.txt'; path.write_text('*431 First *432 Second *433 Third')
+            path = Path(td)/'source.txt'; path.write_text('*431 First *432 Second *433 Third', encoding="utf-8")
             def call(page):
-                return subprocess.run([sys.executable, str(HERE/'verify_quotes.py'), str(path), '--page', page], capture_output=True, text=True)
+                return subprocess.run([sys.executable, str(HERE/'verify_quotes.py'), str(path), '--page', page], capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(call('431-32').returncode, 0)
             self.assertNotEqual(call('800').returncode, 0)
             self.assertIn('431-433', call('800').stderr)
@@ -242,12 +242,12 @@ class SupportTests(unittest.TestCase):
 
     def test_initialization(self):
         with tempfile.TemporaryDirectory() as td:
-            draft = Path(td)/'d.md'; draft.write_text('Rule.[^1]\n\n[^1]: See A, 1 U.S. 2, 3 (2000).\n')
+            draft = Path(td)/'d.md'; draft.write_text('Rule.[^1]\n\n[^1]: See A, 1 U.S. 2, 3 (2000).\n', encoding="utf-8")
             for enabled in (False, True):
                 run = Path(td)/str(enabled)
-                p = subprocess.run([sys.executable, str(HERE/'init_run.py'), str(draft), '--run-dir', str(run), *(['--support'] if enabled else [])], capture_output=True, text=True)
+                p = subprocess.run([sys.executable, str(HERE/'init_run.py'), str(draft), '--run-dir', str(run), *(['--support'] if enabled else [])], capture_output=True, text=True, encoding="utf-8")
                 self.assertEqual(p.returncode, 0, p.stderr)
-                m = json.loads((run/'run-manifest.json').read_text())
+                m = json.loads((run/'run-manifest.json').read_text(encoding="utf-8"))
                 self.assertEqual(m['schema_version'], 7 if enabled else 6)
                 self.assertEqual(m['support_pass']['enabled'], enabled)
                 if enabled: self.assertEqual(rows(run/'citation-screening.jsonl')[0]['signal'], 'see')
@@ -261,12 +261,12 @@ class SupportTests(unittest.TestCase):
             units = fixture[2][:7]; verdicts = fixture[5][:7]; audits = fixture[6]
             quotation = 'The source supplies these eight words for quotation matching.'
             body = [f'The rule applies.[^{i}]' for i in range(1, 7)] + [f'“{quotation}”[^{7}]']
-            draft.write_text('\n\n'.join(body + [f"[^{i}]: {u['draft_citation_text']}" for i,u in enumerate(units, 1)]))
+            draft.write_text('\n\n'.join(body + [f"[^{i}]: {u['draft_citation_text']}" for i,u in enumerate(units, 1)]), encoding='utf-8')
             def command(script, *args):
-                return subprocess.run([sys.executable, str(HERE/script), *map(str,args)], capture_output=True, text=True)
+                return subprocess.run([sys.executable, str(HERE/script), *map(str,args)], capture_output=True, text=True, encoding="utf-8")
             result = command('init_run.py', draft, '--run-dir', run, '--support')
             self.assertEqual(result.returncode, 0, result.stderr)
-            extraction = json.loads((run/'extraction.json').read_text())
+            extraction = json.loads((run/'extraction.json').read_text(encoding="utf-8"))
             for index, u in enumerate(units):
                 u.update(full_footnote=extraction['footnotes'][index]['text'], draft_find_string=u['draft_citation_text'], caption_in_draft='footnote')
                 if index == 2: u['resolved_source_label'] = units[1]['resolved_source_label']
@@ -282,9 +282,9 @@ class SupportTests(unittest.TestCase):
             write(run/'citation-units.jsonl', units)
             source_map = {u['source_id']:{'source_id':u['source_id'], 'source_type':u['source_type'], 'canonical_citation':u['resolved_source_label'], 'status':'retrieved', 'verification_basis':'primary_full_text'} for u in units}
             write(run/'source-ledger.jsonl', list(source_map.values()))
-            source = run/'cached.txt'; source.write_text('<<pg. 9>>'+quotation)
+            source = run/'cached.txt'; source.write_text('<<pg. 9>>'+quotation, encoding="utf-8")
             quote_items = run/'quote-items.json'
-            quote_items.write_text(json.dumps([{'unit_id':'U7','source_id':'S7','prepared_unit_id':'P1','quote':quotation,'pincite':'9'}]))
+            quote_items.write_text(json.dumps([{'unit_id':'U7','source_id':'S7','prepared_unit_id':'P1','quote':quotation,'pincite':'9'}]), encoding="utf-8")
             result = command('verify_quotes.py', source, '--json', quote_items, '--output', run/'quote-checks.jsonl')
             self.assertEqual(result.returncode, 0, result.stderr)
             write(run/'verdicts.jsonl', verdicts); write(run/'verifier-audit.jsonl', audits)
@@ -298,12 +298,12 @@ class SupportTests(unittest.TestCase):
                     review[name] = {'status':'checked','routes':[{'route':route,'status':'checked','query':'fixture query','checked_at':'2026-10-25','evidence':'No hits in fixture.'} for route in routes_]}
                 reviews.append(review)
             write(run/'case-review.jsonl', reviews)
-            manifest = json.loads((run/'run-manifest.json').read_text())
+            manifest = json.loads((run/'run-manifest.json').read_text(encoding="utf-8"))
             manifest.pop('cache_recovery_version', None)  # Pre-recovery support fixture.
             manifest.pop('case_identity_version', None)  # Pre-identity-screen support fixture.
             manifest.update(status='ready_for_validation',completion_target='complete')
             manifest['counts'].update(quote_checks=1, verified=5, partial=1, mismatch=1, unverified=0, existence_only=3)
-            (run/'run-manifest.json').write_text(json.dumps(manifest))
+            (run/'run-manifest.json').write_text(json.dumps(manifest), encoding="utf-8")
             result = command('prepare_support_units.py', run, '--refresh-counts')
             self.assertEqual(result.returncode, 0, result.stderr)
             support = rows(run/'support-units.jsonl')
@@ -314,7 +314,7 @@ class SupportTests(unittest.TestCase):
             report += '## Needs your attention\nNone\n## Subsequent history & treatment\n'
             report += '\n'.join(f"Case review {r['source_id']}: history=checked; treatment=checked." for r in reviews)
             report += '\n## Proposition support\nNot supported (fix or re-cite): U2.\nConfirm: possible overstatement: U3.\nQualified support (posture): U4.\n## Couldn\'t check\nNone\n'
-            (run/'report.md').write_text(report)
+            (run/'report.md').write_text(report, encoding="utf-8")
             def validate():
                 result = command('findings_diff.py','--run-dir',run,'--output',run/'findings.json')
                 self.assertEqual(result.returncode,0,result.stderr)
@@ -343,7 +343,7 @@ class SupportTests(unittest.TestCase):
         units = rows(base.run/'citation-units.jsonl')
         units[0].update(signal='', pincite='', parenthetical='', opinion_note='')
         write(base.run/'citation-units.jsonl', units)
-        extraction = json.loads((base.run/'extraction.json').read_text())
+        extraction = json.loads((base.run/'extraction.json').read_text(encoding="utf-8"))
         support = build_support_units(extraction, units, [], 'all')
         write(base.run/'support-units.jsonl', support)
         source = rows(base.run/'source-ledger.jsonl')[0]

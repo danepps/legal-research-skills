@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline lifecycle tests for proofreading occurrence and completion integrity."""
 import json
+import stat
 import subprocess
 import sys
 import tempfile
@@ -10,10 +11,10 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent
 
 def read_rows(path):
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 def write_json(path, value):
-    path.write_text(json.dumps(value) + '\n')
+    path.write_text(json.dumps(value) + '\n', encoding="utf-8")
 
 class WorkflowIntegrityTests(unittest.TestCase):
     def setUp(self):
@@ -23,14 +24,14 @@ class WorkflowIntegrityTests(unittest.TestCase):
         self.run = self.root / '.run'
 
     def call(self, script, *args):
-        return subprocess.run([sys.executable, str(SCRIPTS / script), *map(str, args)], capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(SCRIPTS / script), *map(str, args)], capture_output=True, text=True, encoding="utf-8")
 
     def initialize(self, text, *init_args):
         draft = self.root / 'Draft.md'
-        draft.write_text(text)
+        draft.write_text(text, encoding="utf-8")
         result = self.call('init_run.py', draft, '--run-dir', self.run, *init_args)
         self.assertEqual(result.returncode, 0, result.stderr)
-        manifest = json.loads((self.run / 'run-manifest.json').read_text())
+        manifest = json.loads((self.run / 'run-manifest.json').read_text(encoding="utf-8"))
         for chunk in read_rows(self.run / 'chunks.jsonl'):
             result = {
                 'chunk_id': chunk['chunk_id'], 'source_sha256': manifest['draft_sha256'], 'status': 'complete',
@@ -58,24 +59,29 @@ class WorkflowIntegrityTests(unittest.TestCase):
         findings = read_rows(self.run / 'findings.jsonl')
         self.assertEqual(len(findings), 2)
         self.assertEqual([row['location']['char_start'] for row in findings], [16, 75])
-        report = (self.run / 'report.md').read_text()
+        report = (self.run / 'report.md').read_text(encoding="utf-8")
         self.assertNotIn('B000001', report)
         self.assertIn('through draft', report)
 
     def test_missing_snapshot_blocks_readiness(self):
         self.initialize('This clean paragraph contains a complete sentence for a controlled offline review.\n')
         self.assertEqual(self.call('validate_run.py', self.run, '--require-ready').returncode, 0)
-        self.assertEqual((self.run / 'source-snapshot.md').stat().st_mode & 0o222, 0)
-        self.assertNotEqual((self.root / 'Draft.md').stat().st_mode & 0o222, 0)
-        (self.run / 'source-snapshot.md').unlink()
+        # Windows exposes the read-only flag, POSIX has three write bits.
+        write_bits = stat.S_IWRITE if sys.platform == "win32" else 0o222
+        snapshot = self.run / 'source-snapshot.md'
+        self.assertEqual(snapshot.stat().st_mode & write_bits, 0)
+        self.assertNotEqual((self.root / 'Draft.md').stat().st_mode & write_bits, 0)
+        if sys.platform == "win32":
+            snapshot.chmod(stat.S_IWRITE)
+        snapshot.unlink()
         result = self.call('validate_run.py', self.run, '--require-ready')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('snapshot is missing', result.stderr)
 
     def test_report_footer_survives_real_readiness_and_publication(self):
         self.initialize('This clean paragraph contains a complete sentence for a controlled offline review.\n')
-        manifest = json.loads((self.run / 'run-manifest.json').read_text())
-        report = (self.run / 'report.md').read_text()
+        manifest = json.loads((self.run / 'run-manifest.json').read_text(encoding="utf-8"))
+        report = (self.run / 'report.md').read_text(encoding="utf-8")
         body, rule, footer = report.rpartition('\n---\n')
         self.assertTrue(rule)
         self.assertEqual([line for line in report.splitlines() if line.strip()][1], 'Run status: **complete**')
@@ -84,7 +90,7 @@ class WorkflowIntegrityTests(unittest.TestCase):
         self.assertEqual(footer, f"\nDraft: `{manifest['draft_path']}`  \nSource SHA-256: `{manifest['draft_sha256']}`  \n")
         result = self.call('publish_report.py', self.run, '--model', 'fixture', '--tokens', '0', '--subagents', 'none')
         self.assertEqual(result.returncode, 0, result.stderr)
-        published = (self.root / 'Draft — Proofread.md').read_text()
+        published = (self.root / 'Draft — Proofread.md').read_text(encoding="utf-8")
         self.assertEqual(published.rpartition('\n---\n')[0], body)
         self.assertIn(f"\nDraft: `{manifest['original_draft_path']}`  \n", published)
         self.assertIn(f"\nSource SHA-256: `{manifest['draft_sha256']}`  \n", published)
@@ -92,10 +98,10 @@ class WorkflowIntegrityTests(unittest.TestCase):
     def test_readiness_rejects_misplaced_missing_or_changed_provenance(self):
         self.initialize('This clean paragraph contains a complete sentence for a controlled offline review.\n')
         path = self.run / 'report.md'
-        report = path.read_text()
+        report = path.read_text(encoding="utf-8")
         body, _, footer = report.rpartition('\n---\n')
         title, _, substance = body.partition('\n')
-        manifest = json.loads((self.run / 'run-manifest.json').read_text())
+        manifest = json.loads((self.run / 'run-manifest.json').read_text(encoding="utf-8"))
         mutations = {
             'legacy header': title + '\n' + footer + '\n' + substance,
             'duplicate metadata': title + '\n' + footer + '\n' + substance + '\n---\n' + footer,
@@ -108,7 +114,7 @@ class WorkflowIntegrityTests(unittest.TestCase):
         }
         for name, text in mutations.items():
             with self.subTest(mutation=name):
-                path.write_text(text)
+                path.write_text(text, encoding="utf-8")
                 result = self.call('validate_run.py', self.run, '--require-ready')
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('provenance', result.stderr)
@@ -117,7 +123,7 @@ class WorkflowIntegrityTests(unittest.TestCase):
         self.initialize('This clean paragraph contains a complete sentence for a controlled offline review.\n')
         chunk = read_rows(self.run / 'chunks.jsonl')[0]
         path = self.run / 'agent-results' / f"{chunk['chunk_id']}.json"
-        result = json.loads(path.read_text())
+        result = json.loads(path.read_text(encoding="utf-8"))
         for malformed in ('The draft has an error.', {}, {'location': {'block_id': 'MISSING', 'char_start': 0, 'char_end': 1}, 'excerpt': 'invented'}):
             with self.subTest(finding=malformed):
                 result['findings'] = [malformed]
@@ -130,7 +136,7 @@ class WorkflowIntegrityTests(unittest.TestCase):
         original = read_rows(self.run / 'static-findings.jsonl')[0]
         chunk = read_rows(self.run / 'chunks.jsonl')[0]
         path = self.run / 'agent-results' / f"{chunk['chunk_id']}.json"
-        result = json.loads(path.read_text())
+        result = json.loads(path.read_text(encoding="utf-8"))
         result['findings'] = [original]
         write_json(path, result)
         self.assertEqual(self.call('merge_findings.py', self.run).returncode, 0)
@@ -139,7 +145,7 @@ class WorkflowIntegrityTests(unittest.TestCase):
     def test_missing_or_incomplete_clean_audit_blocks_readiness(self):
         self.initialize('This clean paragraph contains a complete sentence for a controlled offline review.\n')
         path = next((self.run / 'agent-results').glob('*-audit.json'))
-        audit = json.loads(path.read_text())
+        audit = json.loads(path.read_text(encoding="utf-8"))
         audit['reviewed_block_ids'] = []
         write_json(path, audit)
         result = self.call('validate_run.py', self.run, '--require-ready')
@@ -155,7 +161,7 @@ class WorkflowIntegrityTests(unittest.TestCase):
         chunks = read_rows(self.run / 'chunks.jsonl')
         self.assertEqual(len(chunks), 3)
         first_path = self.run / 'agent-results' / f"{chunks[0]['chunk_id']}-audit.json"
-        result = json.loads(first_path.read_text())
+        result = json.loads(first_path.read_text(encoding="utf-8"))
         finding = read_rows(self.run / 'static-findings.jsonl')[0]
         finding['impact'] = 'high'
         result['findings'] = [finding]
@@ -164,8 +170,8 @@ class WorkflowIntegrityTests(unittest.TestCase):
             (self.run / 'agent-results' / f"{chunk['chunk_id']}-audit.json").unlink()
         self.assertEqual(self.call('merge_findings.py', self.run).returncode, 0)
         finding = read_rows(self.run / 'findings.jsonl')[0]
-        (self.run / 'dispositions.jsonl').write_text(json.dumps({'finding_id': finding['finding_id'], 'status': 'confirmed'}) + '\n')
-        (self.run / 'verifier-audit.jsonl').write_text(json.dumps({'finding_id': finding['finding_id'], 'source_sha256': finding['source_sha256'], 'audit_status': 'confirmed'}) + '\n')
+        (self.run / 'dispositions.jsonl').write_text(json.dumps({'finding_id': finding['finding_id'], 'status': 'confirmed'}) + '\n', encoding="utf-8")
+        (self.run / 'verifier-audit.jsonl').write_text(json.dumps({'finding_id': finding['finding_id'], 'source_sha256': finding['source_sha256'], 'audit_status': 'confirmed'}) + '\n', encoding="utf-8")
         self.call('build_report.py', self.run)
         result = self.call('validate_run.py', self.run, '--require-ready')
         self.assertNotEqual(result.returncode, 0)
