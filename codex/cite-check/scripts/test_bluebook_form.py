@@ -32,8 +32,10 @@ class BluebookFormTests(unittest.TestCase):
                 self.assertIn(rule, {row["rule"] for row in form.citation_form_lint(citation, LOC, True)})
 
     def test_model_citations_raise_no_finding(self):
-        records = json.loads((HERE.parents[2] / "claude-code" / "skills" / "legal-research" /
-                              "bluebook_model_citations.json").resolve().read_text(encoding="utf-8"))["citations"]
+        records = json.loads(next(
+            p for p in (HERE.parents[2] / "claude-code" / "skills" / "legal-research" / "bluebook_model_citations.json",
+                        HERE.parents[3] / "skills" / "legal-research" / "bluebook_model_citations.json")
+            if p.exists()).read_text(encoding="utf-8"))["citations"]
         for key, in_footnote in (("law_review", True), ("court_document", False)):
             for index, record in enumerate(records, 1):
                 plain = re.sub(r"</?(?:i|u|sc)>", "", record[key]).replace("\xa0", " ")
