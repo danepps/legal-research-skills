@@ -1,0 +1,2822 @@
+{
+ "_about": "Tables from The Bluebook: A Uniform System of Citation (22nd ed.), as of 2026-12-18. T6, T7, T10.1, T12, T13, T9, T11 and T14: each row is [entry, abbreviation] exactly as the table prints it, bracket alternatives and curly apostrophes included; citeform.py expands the brackets. T8: each row is one explanatory phrase with its trailing comma, if it takes one. T16: the table's lines as printed (some entries span several lines). Table T1's code forms are in bluebook_t1_codes.json. Read by scripts only, never by a model. When a new edition comes out, update the rows and change 'edition'.",
+ "edition": "22nd",
+ "retrieved": "2026-12-18",
+ "source": "https://www.legalbluebook.com/bluebook/v22/tables",
+ "T6": {
+  "title": "Case Names and Institutional Authors in Citations",
+  "pages": "333-36",
+  "notes": "Abbreviate these words in case names in citations (R. 10.2.2) and in periodical titles (R. 16). Plurals add 's' unless shown otherwise. In periodical titles only, 'University' is 'U.', and 'a', 'at', 'in', 'of', 'the' are omitted ('on' is kept); a title left with one word is not abbreviated.",
+  "rows": [
+   [
+    "Academ[ic, y]",
+    "Acad."
+   ],
+   [
+    "Account[ant, ing, ancy]",
+    "Acct."
+   ],
+   [
+    "Administrat[ive, ion]",
+    "Admin."
+   ],
+   [
+    "Administrat[or, rix]",
+    "Adm’[r, x]"
+   ],
+   [
+    "Advertising",
+    "Advert."
+   ],
+   [
+    "Advoca[te, cy]",
+    "Advoc."
+   ],
+   [
+    "Affair",
+    "Aff."
+   ],
+   [
+    "Africa[n]",
+    "Afr."
+   ],
+   [
+    "Agricultur[e, al]",
+    "Agric."
+   ],
+   [
+    "Alliance",
+    "All."
+   ],
+   [
+    "Alternative",
+    "Alt."
+   ],
+   [
+    "Amendment",
+    "Amend."
+   ],
+   [
+    "America[n]",
+    "Am."
+   ],
+   [
+    "American Bar Association",
+    "A.B.A."
+   ],
+   [
+    "American Law Institute",
+    "A.L.I."
+   ],
+   [
+    "Ancestry",
+    "Anc."
+   ],
+   [
+    "and",
+    "&"
+   ],
+   [
+    "Annual",
+    "Ann."
+   ],
+   [
+    "Appellate",
+    "App."
+   ],
+   [
+    "Arbitrat[ion, or]",
+    "Arb."
+   ],
+   [
+    "Artificial Intelligence",
+    "A.I."
+   ],
+   [
+    "Associate",
+    "Assoc."
+   ],
+   [
+    "Association",
+    "Ass’n"
+   ],
+   [
+    "Atlantic",
+    "Atl."
+   ],
+   [
+    "Attorney",
+    "Att’y"
+   ],
+   [
+    "Authority",
+    "Auth."
+   ],
+   [
+    "Automo[bile, tive]",
+    "Auto."
+   ],
+   [
+    "Avenue",
+    "Ave."
+   ],
+   [
+    "Bankruptcy",
+    "Bankr."
+   ],
+   [
+    "Behavior[al]",
+    "Behav."
+   ],
+   [
+    "Board",
+    "Bd."
+   ],
+   [
+    "British",
+    "Brit."
+   ],
+   [
+    "Broadcast[er, ing]",
+    "Broad."
+   ],
+   [
+    "Brothers",
+    "Bros."
+   ],
+   [
+    "Brotherhood",
+    "Bhd."
+   ],
+   [
+    "Building",
+    "Bldg."
+   ],
+   [
+    "Bulletin",
+    "Bull."
+   ],
+   [
+    "Business[es]",
+    "Bus."
+   ],
+   [
+    "Capital",
+    "Cap."
+   ],
+   [
+    "Casualt[y, ies]",
+    "Cas."
+   ],
+   [
+    "Catholic",
+    "Cath."
+   ],
+   [
+    "Cent[er, re]",
+    "Ctr."
+   ],
+   [
+    "Central",
+    "Cent."
+   ],
+   [
+    "Chemical",
+    "Chem."
+   ],
+   [
+    "Children",
+    "Child."
+   ],
+   [
+    "Chronicle",
+    "Chron."
+   ],
+   [
+    "Circuit",
+    "Cir."
+   ],
+   [
+    "Civil",
+    "Civ."
+   ],
+   [
+    "Civil Libert[y, ies]",
+    "C.L."
+   ],
+   [
+    "Civil Rights",
+    "C.R."
+   ],
+   [
+    "Coalition",
+    "Coal."
+   ],
+   [
+    "College",
+    "Coll."
+   ],
+   [
+    "Commentary",
+    "Comment."
+   ],
+   [
+    "Commerc[e, ial]",
+    "Com."
+   ],
+   [
+    "Commission",
+    "Comm’n"
+   ],
+   [
+    "Commissioner",
+    "Comm’r"
+   ],
+   [
+    "Committee",
+    "Comm."
+   ],
+   [
+    "Communication",
+    "Commc’n"
+   ],
+   [
+    "Community",
+    "Cmty."
+   ],
+   [
+    "Company",
+    "Co."
+   ],
+   [
+    "Comparative",
+    "Compar."
+   ],
+   [
+    "Compensation",
+    "Comp."
+   ],
+   [
+    "Computer",
+    "Comput."
+   ],
+   [
+    "Condominium",
+    "Condo."
+   ],
+   [
+    "Conference",
+    "Conf."
+   ],
+   [
+    "Congress[ional]",
+    "Cong."
+   ],
+   [
+    "Consolidated",
+    "Consol."
+   ],
+   [
+    "Constitution[al]",
+    "Const."
+   ],
+   [
+    "Construction",
+    "Constr."
+   ],
+   [
+    "Contemporary",
+    "Contemp."
+   ],
+   [
+    "Continental",
+    "Cont’l"
+   ],
+   [
+    "Contract",
+    "Cont."
+   ],
+   [
+    "Conveyance[r]",
+    "Conv."
+   ],
+   [
+    "Cooperat[ion, ive]",
+    "Coop."
+   ],
+   [
+    "Corporat[e, ion]",
+    "Corp."
+   ],
+   [
+    "Correction[s, al]",
+    "Corr."
+   ],
+   [
+    "Cosmetic",
+    "Cosm."
+   ],
+   [
+    "Counsel[or, ors, or’s]",
+    "Couns."
+   ],
+   [
+    "County",
+    "Cnty."
+   ],
+   [
+    "Court",
+    "Ct."
+   ],
+   [
+    "Criminal",
+    "Crim."
+   ],
+   [
+    "Defen[d, der, se]",
+    "Def."
+   ],
+   [
+    "Delinquen[t, cy]",
+    "Delinq."
+   ],
+   [
+    "Department",
+    "Dep’t"
+   ],
+   [
+    "Detention",
+    "Det."
+   ],
+   [
+    "Develop[er, ment]",
+    "Dev."
+   ],
+   [
+    "Digest",
+    "Dig."
+   ],
+   [
+    "Digital",
+    "Digit."
+   ],
+   [
+    "Diplomacy",
+    "Dipl."
+   ],
+   [
+    "Director",
+    "Dir."
+   ],
+   [
+    "Discount",
+    "Disc."
+   ],
+   [
+    "Dispute",
+    "Disp."
+   ],
+   [
+    "Distribut[or, ing, ion]",
+    "Distrib."
+   ],
+   [
+    "District",
+    "Dist."
+   ],
+   [
+    "Division",
+    "Div."
+   ],
+   [
+    "Docket",
+    "Dkt."
+   ],
+   [
+    "Doctor",
+    "Dr."
+   ],
+   [
+    "East[ern]",
+    "E."
+   ],
+   [
+    "Econom[ic, ical, ics, y]",
+    "Econ."
+   ],
+   [
+    "Editor[ial]",
+    "Ed."
+   ],
+   [
+    "Education[al]",
+    "Educ."
+   ],
+   [
+    "Electr[ic, ical, icity, onic]",
+    "Elec."
+   ],
+   [
+    "Employ[ee, er, ment]",
+    "Emp."
+   ],
+   [
+    "Enforcement",
+    "Enf’t"
+   ],
+   [
+    "Engineer",
+    "Eng’r"
+   ],
+   [
+    "Engineering",
+    "Eng’g"
+   ],
+   [
+    "English",
+    "Eng."
+   ],
+   [
+    "Enterprise",
+    "Enter."
+   ],
+   [
+    "Entertainment",
+    "Ent."
+   ],
+   [
+    "Environment[al]",
+    "Env’t"
+   ],
+   [
+    "Equality",
+    "Equal."
+   ],
+   [
+    "Equipment",
+    "Equip."
+   ],
+   [
+    "Estate",
+    "Est."
+   ],
+   [
+    "Europe[an]",
+    "Eur."
+   ],
+   [
+    "Examiner",
+    "Exam’r"
+   ],
+   [
+    "Exchange",
+    "Exch."
+   ],
+   [
+    "Executive",
+    "Exec."
+   ],
+   [
+    "Execut[or, rix]",
+    "Ex’[r, x]"
+   ],
+   [
+    "Explorat[ion, ory]",
+    "Expl."
+   ],
+   [
+    "Export[er, ation]",
+    "Exp."
+   ],
+   [
+    "Faculty",
+    "Fac."
+   ],
+   [
+    "Family",
+    "Fam."
+   ],
+   [
+    "Federal",
+    "Fed."
+   ],
+   [
+    "Federation",
+    "Fed’n"
+   ],
+   [
+    "Fidelity",
+    "Fid."
+   ],
+   [
+    "Financ[e, ial, ing]",
+    "Fin."
+   ],
+   [
+    "Fortnightly",
+    "Fort."
+   ],
+   [
+    "Forum",
+    "F."
+   ],
+   [
+    "Foundation",
+    "Found."
+   ],
+   [
+    "General",
+    "Gen."
+   ],
+   [
+    "Global",
+    "Glob."
+   ],
+   [
+    "Government",
+    "Gov’t"
+   ],
+   [
+    "Group",
+    "Grp."
+   ],
+   [
+    "Guarant[y, or]",
+    "Guar."
+   ],
+   [
+    "Hispanic",
+    "Hisp."
+   ],
+   [
+    "Histor[ical, y]",
+    "Hist."
+   ],
+   [
+    "Hospital[ity]",
+    "Hosp."
+   ],
+   [
+    "Housing",
+    "Hous."
+   ],
+   [
+    "Human",
+    "Hum."
+   ],
+   [
+    "Humanity",
+    "Human."
+   ],
+   [
+    "Immigration",
+    "Immigr."
+   ],
+   [
+    "Import[er, ation]",
+    "Imp."
+   ],
+   [
+    "Incorporated",
+    "Inc."
+   ],
+   [
+    "Indemnity",
+    "Indem."
+   ],
+   [
+    "Independen[ce, t]",
+    "Indep."
+   ],
+   [
+    "Industr[y, ial, ies]",
+    "Indus."
+   ],
+   [
+    "Inequality",
+    "Ineq."
+   ],
+   [
+    "Information",
+    "Info."
+   ],
+   [
+    "Injury",
+    "Inj."
+   ],
+   [
+    "Institut[e, ion]",
+    "Inst."
+   ],
+   [
+    "Insurance",
+    "Ins."
+   ],
+   [
+    "Intellectual",
+    "Intell."
+   ],
+   [
+    "Intelligence",
+    "Intel."
+   ],
+   [
+    "Interdisciplinary",
+    "Interdisc."
+   ],
+   [
+    "Interest",
+    "Int."
+   ],
+   [
+    "International",
+    "Int’l"
+   ],
+   [
+    "Invest[ment, or]",
+    "Inv."
+   ],
+   [
+    "Journal[s]",
+    "J."
+   ],
+   [
+    "Judicial",
+    "Jud."
+   ],
+   [
+    "Juridical",
+    "Jurid."
+   ],
+   [
+    "Jurisprudence",
+    "Juris."
+   ],
+   [
+    "Justice",
+    "Just."
+   ],
+   [
+    "Juvenile",
+    "Juv."
+   ],
+   [
+    "Labor",
+    "Lab."
+   ],
+   [
+    "Laboratory",
+    "Lab’y"
+   ],
+   [
+    "Law[s]",
+    "L."
+   ],
+   [
+    "Law (first word)",
+    "Law"
+   ],
+   [
+    "Lawyer",
+    "Law."
+   ],
+   [
+    "Legislat[ion, ive]",
+    "Legis."
+   ],
+   [
+    "Liability",
+    "Liab."
+   ],
+   [
+    "Librar[y, ian]",
+    "Libr."
+   ],
+   [
+    "Limited",
+    "Ltd."
+   ],
+   [
+    "Litigation",
+    "Litig."
+   ],
+   [
+    "Local",
+    "Loc."
+   ],
+   [
+    "Machine[ry]",
+    "Mach."
+   ],
+   [
+    "Magazine",
+    "Mag."
+   ],
+   [
+    "Maintenance",
+    "Maint."
+   ],
+   [
+    "Management",
+    "Mgmt."
+   ],
+   [
+    "Manufacturer",
+    "Mfr."
+   ],
+   [
+    "Manufacturing",
+    "Mfg."
+   ],
+   [
+    "Maritime",
+    "Mar."
+   ],
+   [
+    "Market",
+    "Mkt."
+   ],
+   [
+    "Marketing",
+    "Mktg."
+   ],
+   [
+    "Matrimonial",
+    "Matrim."
+   ],
+   [
+    "Mechanic[al]",
+    "Mech."
+   ],
+   [
+    "Medic[al, inal, ine]",
+    "Med."
+   ],
+   [
+    "Memorial",
+    "Mem’l"
+   ],
+   [
+    "Merchan[t, dise, dising]",
+    "Merch."
+   ],
+   [
+    "Metropolitan",
+    "Metro."
+   ],
+   [
+    "Military",
+    "Mil."
+   ],
+   [
+    "Mineral",
+    "Min."
+   ],
+   [
+    "Modern",
+    "Mod."
+   ],
+   [
+    "Mortgage",
+    "Mortg."
+   ],
+   [
+    "Municipal[ity]",
+    "Mun."
+   ],
+   [
+    "Mutual",
+    "Mut."
+   ],
+   [
+    "National",
+    "Nat’l"
+   ],
+   [
+    "Nationality",
+    "Nat’y"
+   ],
+   [
+    "Natural",
+    "Nat."
+   ],
+   [
+    "Negligence",
+    "Negl."
+   ],
+   [
+    "Negotiat[ion, or]",
+    "Negot."
+   ],
+   [
+    "Newsletter",
+    "Newsl."
+   ],
+   [
+    "North[ern]",
+    "N."
+   ],
+   [
+    "Northeast[ern]",
+    "Ne."
+   ],
+   [
+    "Northwest[ern]",
+    "Nw."
+   ],
+   [
+    "Number",
+    "No."
+   ],
+   [
+    "Offic[e, ial]",
+    "Off."
+   ],
+   [
+    "Opinion",
+    "Op."
+   ],
+   [
+    "Order",
+    "Ord."
+   ],
+   [
+    "Organiz[ation, ing]",
+    "Org."
+   ],
+   [
+    "Pacific",
+    "Pac."
+   ],
+   [
+    "Parish",
+    "Par."
+   ],
+   [
+    "Partnership",
+    "P’ship"
+   ],
+   [
+    "Patent",
+    "Pat."
+   ],
+   [
+    "Person[al, nel]",
+    "Pers."
+   ],
+   [
+    "Perspective",
+    "Persp."
+   ],
+   [
+    "Pharmaceutic[al]",
+    "Pharm."
+   ],
+   [
+    "Philosoph[ical, y]",
+    "Phil."
+   ],
+   [
+    "Planning",
+    "Plan."
+   ],
+   [
+    "Policy",
+    "Pol’y"
+   ],
+   [
+    "Politic[al, s]",
+    "Pol."
+   ],
+   [
+    "Practi[cal, ce, titioner]",
+    "Prac."
+   ],
+   [
+    "Preserv[e, ation]",
+    "Pres."
+   ],
+   [
+    "Priva[cy, te]",
+    "Priv."
+   ],
+   [
+    "Probat[e, ion]",
+    "Prob."
+   ],
+   [
+    "Problems",
+    "Probs."
+   ],
+   [
+    "Proce[eding, dure]",
+    "Proc."
+   ],
+   [
+    "Product[ion]",
+    "Prod."
+   ],
+   [
+    "Profession[al]",
+    "Pro."
+   ],
+   [
+    "Property",
+    "Prop."
+   ],
+   [
+    "Protection",
+    "Prot."
+   ],
+   [
+    "Psycholog[ical, ist, y]",
+    "Psych."
+   ],
+   [
+    "Public",
+    "Pub."
+   ],
+   [
+    "Publication",
+    "Publ’n"
+   ],
+   [
+    "Publishing",
+    "Publ’g"
+   ],
+   [
+    "Quarterly",
+    "Q."
+   ],
+   [
+    "Railroad",
+    "R.R."
+   ],
+   [
+    "Railway",
+    "Ry."
+   ],
+   [
+    "Record",
+    "Rec."
+   ],
+   [
+    "Referee",
+    "Ref."
+   ],
+   [
+    "Refin[ing, ement]",
+    "Refin."
+   ],
+   [
+    "Regional",
+    "Reg’l"
+   ],
+   [
+    "Register",
+    "Reg."
+   ],
+   [
+    "Regulat[ion, or, ory]",
+    "Regul."
+   ],
+   [
+    "Rehabilitat[ion, ive]",
+    "Rehab."
+   ],
+   [
+    "Relation",
+    "Rel."
+   ],
+   [
+    "Report[er]",
+    "Rep."
+   ],
+   [
+    "Reproduct[ion, ive]",
+    "Reprod."
+   ],
+   [
+    "Research",
+    "Rsch."
+   ],
+   [
+    "Reserv[ation, e]",
+    "Rsrv."
+   ],
+   [
+    "Resolution",
+    "Resol."
+   ],
+   [
+    "Resource[s]",
+    "Res."
+   ],
+   [
+    "Responsibility",
+    "Resp."
+   ],
+   [
+    "Restaurant",
+    "Rest."
+   ],
+   [
+    "Retirement",
+    "Ret."
+   ],
+   [
+    "Review, Revista",
+    "Rev."
+   ],
+   [
+    "Rights",
+    "Rts."
+   ],
+   [
+    "Road",
+    "Rd."
+   ],
+   [
+    "Savings",
+    "Sav."
+   ],
+   [
+    "School",
+    "Sch."
+   ],
+   [
+    "Scien[ce, tific]",
+    "Sci."
+   ],
+   [
+    "Scottish",
+    "Scot."
+   ],
+   [
+    "Secretary",
+    "Sec’y"
+   ],
+   [
+    "Securit[y, ies]",
+    "Sec."
+   ],
+   [
+    "Sentencing",
+    "Sent’g"
+   ],
+   [
+    "Service",
+    "Serv."
+   ],
+   [
+    "Shareholder, Stockholder",
+    "S’holder"
+   ],
+   [
+    "Social",
+    "Soc."
+   ],
+   [
+    "Society",
+    "Soc’y"
+   ],
+   [
+    "Sociolog[ical, y]",
+    "Socio."
+   ],
+   [
+    "Solicitor",
+    "Solic."
+   ],
+   [
+    "Solution",
+    "Sol."
+   ],
+   [
+    "South[ern]",
+    "S."
+   ],
+   [
+    "Southeast[ern]",
+    "Se."
+   ],
+   [
+    "Southwest[ern]",
+    "Sw."
+   ],
+   [
+    "Statistic[s, al]",
+    "Stat."
+   ],
+   [
+    "Steamship[s]",
+    "S.S."
+   ],
+   [
+    "Street",
+    "St."
+   ],
+   [
+    "Studies",
+    "Stud."
+   ],
+   [
+    "Subcommittee",
+    "Subcomm."
+   ],
+   [
+    "Supreme Court",
+    "Sup. Ct."
+   ],
+   [
+    "Surety",
+    "Sur."
+   ],
+   [
+    "Survey",
+    "Surv."
+   ],
+   [
+    "Symposium",
+    "Symp."
+   ],
+   [
+    "System[s]",
+    "Sys."
+   ],
+   [
+    "Taxation",
+    "Tax’n"
+   ],
+   [
+    "Teacher",
+    "Tchr."
+   ],
+   [
+    "Techn[ical, ique, ology, ological]",
+    "Tech."
+   ],
+   [
+    "Telecommunication",
+    "Telecomm."
+   ],
+   [
+    "Tele[phone, graph]",
+    "Tel."
+   ],
+   [
+    "Temporary",
+    "Temp."
+   ],
+   [
+    "Township",
+    "Twp."
+   ],
+   [
+    "Transcontinental",
+    "Transcon."
+   ],
+   [
+    "Transnational",
+    "Transnat’l"
+   ],
+   [
+    "Transport[ation]",
+    "Transp."
+   ],
+   [
+    "Tribune",
+    "Trib."
+   ],
+   [
+    "Trust[ee]",
+    "Tr."
+   ],
+   [
+    "Turnpike",
+    "Tpk."
+   ],
+   [
+    "Uniform",
+    "Unif."
+   ],
+   [
+    "United States",
+    "U.S."
+   ],
+   [
+    "University",
+    "Univ."
+   ],
+   [
+    "Urban",
+    "Urb."
+   ],
+   [
+    "Utility",
+    "Util."
+   ],
+   [
+    "Village",
+    "Vill."
+   ],
+   [
+    "Week",
+    "Wk."
+   ],
+   [
+    "Weekly",
+    "Wkly."
+   ],
+   [
+    "West[ern]",
+    "W."
+   ],
+   [
+    "Yearbook (or Year Book)",
+    "Y.B."
+   ]
+  ]
+ },
+ "T7": {
+  "title": "Court Names",
+  "pages": "337-39",
+  "notes": "Court-name abbreviations for the parenthetical that follows a case citation (R. 10.4). Words not listed can be combined into a composite abbreviation.",
+  "rows": [
+   [
+    "Administrative Court",
+    "Admin. Ct."
+   ],
+   [
+    "Admiralty [Court, Division]",
+    "Adm."
+   ],
+   [
+    "Aldermen’s Court",
+    "Alder. Ct."
+   ],
+   [
+    "Appeals Court",
+    "App. Ct."
+   ],
+   [
+    "Appellate Court",
+    "App. Ct."
+   ],
+   [
+    "Appellate Department",
+    "App. Dep’t"
+   ],
+   [
+    "Appellate Division",
+    "App. Div."
+   ],
+   [
+    "Armed Services Board of Contract Appeals",
+    "ASBCA"
+   ],
+   [
+    "Bankruptcy Appellate Panel",
+    "B.A.P."
+   ],
+   [
+    "Bankruptcy [Court, Judge]",
+    "Bankr."
+   ],
+   [
+    "Board of Contract Appeals",
+    "B.C.A."
+   ],
+   [
+    "Board of Immigration Appeals",
+    "B.I.A."
+   ],
+   [
+    "Board of Patent Appeals and Interferences",
+    "B.P.A.I."
+   ],
+   [
+    "Board of Tax Appeals",
+    "B.T.A."
+   ],
+   [
+    "Borough Court",
+    "<Name> Bor. Ct."
+   ],
+   [
+    "Central District",
+    "C.D."
+   ],
+   [
+    "Chancery [Court, Division]",
+    "Ch."
+   ],
+   [
+    "Children’s Court",
+    "Child. Ct."
+   ],
+   [
+    "Circuit Court (old federal)",
+    "C.C."
+   ],
+   [
+    "Circuit Court (state)",
+    "Cir. Ct."
+   ],
+   [
+    "Circuit Court of Appeals (federal)",
+    "Cir."
+   ],
+   [
+    "Circuit Court of Appeals (state)",
+    "Cir. Ct. App."
+   ],
+   [
+    "City Court",
+    "<Name> City Ct."
+   ],
+   [
+    "Civil Appeals",
+    "Civ. App."
+   ],
+   [
+    "Civil Court of Record",
+    "Civ. Ct. Rec."
+   ],
+   [
+    "Civil District Court",
+    "Civ. Dist. Ct."
+   ],
+   [
+    "Claims Court",
+    "Cl. Ct."
+   ],
+   [
+    "Commerce Court",
+    "Comm. Ct."
+   ],
+   [
+    "Commission",
+    "Comm’n"
+   ],
+   [
+    "Common Pleas",
+    "C.P. <when appropriate, name county or similar subdivision>"
+   ],
+   [
+    "Commonwealth Court",
+    "Commw. Ct."
+   ],
+   [
+    "Conciliation Court",
+    "Concil. Ct."
+   ],
+   [
+    "County Court",
+    "<Name> Cnty. Ct."
+   ],
+   [
+    "County Judge’s Court",
+    "Cnty. J. Ct."
+   ],
+   [
+    "Court",
+    "Ct."
+   ],
+   [
+    "Court of Appeal (English)",
+    "C.A."
+   ],
+   [
+    "Court of Appeals (federal)",
+    "Cir."
+   ],
+   [
+    "Court of Appeal[s] (state)",
+    "Ct. App."
+   ],
+   [
+    "Court of Appeals for the Armed Forces",
+    "C.A.A.F."
+   ],
+   [
+    "Court of Appeals for Veterans Claims",
+    "Vet. App."
+   ],
+   [
+    "Court of Civil Appeals",
+    "Civ. App."
+   ],
+   [
+    "Court of Claims",
+    "Ct. Cl."
+   ],
+   [
+    "Court of Criminal Appeals",
+    "Crim. App."
+   ],
+   [
+    "Court of Customs and Patent Appeals",
+    "C.C.P.A."
+   ],
+   [
+    "Court of Customs Appeals",
+    "Ct. Cust. App."
+   ],
+   [
+    "Court of Errors",
+    "Ct. Err."
+   ],
+   [
+    "Court of Errors and Appeals",
+    "Ct. Err. & App."
+   ],
+   [
+    "Court of Federal Claims",
+    "Fed. Cl."
+   ],
+   [
+    "Court of [General, Special] Sessions",
+    "Ct. <Gen. or Spec.> Sess."
+   ],
+   [
+    "Court of International Trade",
+    "Ct. Int’l Trade"
+   ],
+   [
+    "Court of Military Appeals",
+    "C.M.A."
+   ],
+   [
+    "Court of Military Review",
+    "C.M.R."
+   ],
+   [
+    "Court of Special Appeals",
+    "Ct. Spec. App."
+   ],
+   [
+    "Court of Veterans Appeals",
+    "Ct. Vet. App."
+   ],
+   [
+    "Criminal Appeals",
+    "Crim. App."
+   ],
+   [
+    "Criminal District Court",
+    "Crim. Dist. Ct."
+   ],
+   [
+    "Customs Court",
+    "Cust. Ct."
+   ],
+   [
+    "District Court (federal)",
+    "D."
+   ],
+   [
+    "District Court (state)",
+    "Dist. Ct."
+   ],
+   [
+    "District Court of Appeal[s]",
+    "Dist. Ct. App."
+   ],
+   [
+    "Division",
+    "Div."
+   ],
+   [
+    "Domestic Relations Court",
+    "Dom. Rel. Ct."
+   ],
+   [
+    "Eastern District",
+    "E.D."
+   ],
+   [
+    "Emergency Court of Appeals",
+    "Emer. Ct. App."
+   ],
+   [
+    "Equity [Court, Division]",
+    "Eq."
+   ],
+   [
+    "Family Court",
+    "Fam. Ct."
+   ],
+   [
+    "Foreign Intelligence Surveillance Court",
+    "F.I.S.C."
+   ],
+   [
+    "Foreign Intelligence Surveillance Court of Review",
+    "F.I.S.C.R."
+   ],
+   [
+    "High Court",
+    "High Ct."
+   ],
+   [
+    "Judicial District",
+    "Jud. Dist."
+   ],
+   [
+    "Judicial Division",
+    "Jud. Div."
+   ],
+   [
+    "Judicial Panel on Multidistrict Litigation",
+    "J.P.M.L."
+   ],
+   [
+    "Justice of the Peace’s Court",
+    "J.P. Ct."
+   ],
+   [
+    "Juvenile Court",
+    "Juv. Ct."
+   ],
+   [
+    "Land Court",
+    "Land Ct."
+   ],
+   [
+    "Law Court",
+    "Law Ct."
+   ],
+   [
+    "Law Division",
+    "Law Div."
+   ],
+   [
+    "Magistrate Division",
+    "Magis. Div."
+   ],
+   [
+    "Magistrate’s Court",
+    "Magis. Ct."
+   ],
+   [
+    "Middle District",
+    "M.D."
+   ],
+   [
+    "Municipal Court",
+    "<Name> Mun. Ct."
+   ],
+   [
+    "Northern District",
+    "N.D."
+   ],
+   [
+    "Orphans’ Court",
+    "Orphans’ Ct."
+   ],
+   [
+    "Parish Court",
+    "<Name> Parish Ct."
+   ],
+   [
+    "Police Justice’s Court",
+    "Police J. Ct."
+   ],
+   [
+    "Prerogative Court",
+    "Prerog. Ct."
+   ],
+   [
+    "Probate Court",
+    "Prob. Ct."
+   ],
+   [
+    "Public Utilities Commission",
+    "P.U.C."
+   ],
+   [
+    "Real Estate Commission",
+    "Real Est. Comm’n"
+   ],
+   [
+    "Recorder’s Court",
+    "Rec’s Ct."
+   ],
+   [
+    "Southern District",
+    "S.D."
+   ],
+   [
+    "Special Court, Regional Rail Reorganization Act",
+    "Reg’l Rail Reorg. Ct."
+   ],
+   [
+    "Superior Court",
+    "Super. Ct."
+   ],
+   [
+    "Supreme Court (federal)",
+    "U.S."
+   ],
+   [
+    "Supreme Court (other)",
+    "Sup. Ct."
+   ],
+   [
+    "Supreme Court, Appellate Division",
+    "App. Div."
+   ],
+   [
+    "Supreme Court, Appellate Term",
+    "App. Term"
+   ],
+   [
+    "Supreme Court of Errors",
+    "Sup. Ct. Err."
+   ],
+   [
+    "Supreme Judicial Court",
+    "Sup. Jud. Ct."
+   ],
+   [
+    "Surrogate’s Court",
+    "Sur. Ct."
+   ],
+   [
+    "Tax Appeal Court",
+    "Tax App. Ct."
+   ],
+   [
+    "Tax Court",
+    "T.C."
+   ],
+   [
+    "Teen Court",
+    "Teen Ct."
+   ],
+   [
+    "Temporary Emergency Court of Appeals",
+    "Temp. Emer. Ct. App."
+   ],
+   [
+    "Territor[ial, y]",
+    "Terr."
+   ],
+   [
+    "Trademark Trial and Appeal Board",
+    "T.T.A.B."
+   ],
+   [
+    "Traffic Court",
+    "Traffic Ct."
+   ],
+   [
+    "Tribal Court",
+    "<Name> Tribal Ct."
+   ],
+   [
+    "Tribunal",
+    "Trib."
+   ],
+   [
+    "Water Court",
+    "Water Ct."
+   ],
+   [
+    "Western District",
+    "W.D."
+   ],
+   [
+    "Workmen’s Compensation Division",
+    "Workmen’s Comp. Div."
+   ],
+   [
+    "Youth Court",
+    "Youth Ct."
+   ]
+  ]
+ },
+ "T10.1": {
+  "title": "U.S. States, Cities, and Territories",
+  "pages": "340-42",
+  "notes": "For case names in citations (R. 10.2.2), court parentheticals (R. 10.4), institutional authors and periodical titles. City names not listed may be built from the state abbreviations (Oklahoma City -> Okla. City).",
+  "states": [
+   [
+    "Alabama",
+    "Ala."
+   ],
+   [
+    "Alaska",
+    "Alaska"
+   ],
+   [
+    "Arizona",
+    "Ariz."
+   ],
+   [
+    "Arkansas",
+    "Ark."
+   ],
+   [
+    "California",
+    "Cal."
+   ],
+   [
+    "Colorado",
+    "Colo."
+   ],
+   [
+    "Connecticut",
+    "Conn."
+   ],
+   [
+    "Delaware",
+    "Del."
+   ],
+   [
+    "Florida",
+    "Fla."
+   ],
+   [
+    "Georgia",
+    "Ga."
+   ],
+   [
+    "Hawaii",
+    "Haw."
+   ],
+   [
+    "Idaho",
+    "Idaho"
+   ],
+   [
+    "Illinois",
+    "Ill."
+   ],
+   [
+    "Indiana",
+    "Ind."
+   ],
+   [
+    "Iowa",
+    "Iowa"
+   ],
+   [
+    "Kansas",
+    "Kan."
+   ],
+   [
+    "Kentucky",
+    "Ky."
+   ],
+   [
+    "Louisiana",
+    "La."
+   ],
+   [
+    "Maine",
+    "Me."
+   ],
+   [
+    "Maryland",
+    "Md."
+   ],
+   [
+    "Massachusetts",
+    "Mass."
+   ],
+   [
+    "Michigan",
+    "Mich."
+   ],
+   [
+    "Minnesota",
+    "Minn."
+   ],
+   [
+    "Mississippi",
+    "Miss."
+   ],
+   [
+    "Missouri",
+    "Mo."
+   ],
+   [
+    "Montana",
+    "Mont."
+   ],
+   [
+    "Nebraska",
+    "Neb."
+   ],
+   [
+    "Nevada",
+    "Nev."
+   ],
+   [
+    "New Hampshire",
+    "N.H."
+   ],
+   [
+    "New Jersey",
+    "N.J."
+   ],
+   [
+    "New Mexico",
+    "N.M."
+   ],
+   [
+    "New York",
+    "N.Y."
+   ],
+   [
+    "North Carolina",
+    "N.C."
+   ],
+   [
+    "North Dakota",
+    "N.D."
+   ],
+   [
+    "Ohio",
+    "Ohio"
+   ],
+   [
+    "Oklahoma",
+    "Okla."
+   ],
+   [
+    "Oregon",
+    "Or."
+   ],
+   [
+    "Pennsylvania",
+    "Pa."
+   ],
+   [
+    "Rhode Island",
+    "R.I."
+   ],
+   [
+    "South Carolina",
+    "S.C."
+   ],
+   [
+    "South Dakota",
+    "S.D."
+   ],
+   [
+    "Tennessee",
+    "Tenn."
+   ],
+   [
+    "Texas",
+    "Tex."
+   ],
+   [
+    "Utah",
+    "Utah"
+   ],
+   [
+    "Vermont",
+    "Vt."
+   ],
+   [
+    "Virginia",
+    "Va."
+   ],
+   [
+    "Washington",
+    "Wash."
+   ],
+   [
+    "West Virginia",
+    "W. Va."
+   ],
+   [
+    "Wisconsin",
+    "Wis."
+   ],
+   [
+    "Wyoming",
+    "Wyo."
+   ]
+  ],
+  "cities": [
+   [
+    "Austin",
+    "Aus."
+   ],
+   [
+    "Baltimore",
+    "Balt."
+   ],
+   [
+    "Boston",
+    "Bos."
+   ],
+   [
+    "Chicago",
+    "Chi."
+   ],
+   [
+    "Dallas",
+    "Dall."
+   ],
+   [
+    "Denver",
+    "Denv."
+   ],
+   [
+    "Fort Worth",
+    "Ft. Wor."
+   ],
+   [
+    "Houston",
+    "Hou."
+   ],
+   [
+    "Jacksonville",
+    "Jack."
+   ],
+   [
+    "Las Vegas",
+    "L.V."
+   ],
+   [
+    "Los Angeles",
+    "L.A."
+   ],
+   [
+    "Miami",
+    "Mia."
+   ],
+   [
+    "Nashville",
+    "Nash."
+   ],
+   [
+    "New York",
+    "N.Y.C."
+   ],
+   [
+    "Philadelphia",
+    "Phila."
+   ],
+   [
+    "Phoenix",
+    "Phx."
+   ],
+   [
+    "San Antonio",
+    "S.A."
+   ],
+   [
+    "San Diego",
+    "S.D."
+   ],
+   [
+    "San Francisco",
+    "S.F."
+   ],
+   [
+    "San Jose",
+    "S.J."
+   ]
+  ],
+  "territories": [
+   [
+    "American Samoa",
+    "Am. Sam."
+   ],
+   [
+    "District of Columbia",
+    "D.C."
+   ],
+   [
+    "Northern Mariana Islands",
+    "N. Mar. I."
+   ],
+   [
+    "Puerto Rico",
+    "P.R."
+   ],
+   [
+    "Virgin Islands",
+    "V.I."
+   ]
+  ]
+ },
+ "T12": {
+  "title": "Months",
+  "pages": "346",
+  "notes": "In citations, abbreviate the names of months as follows.",
+  "rows": [
+   [
+    "January",
+    "Jan."
+   ],
+   [
+    "February",
+    "Feb."
+   ],
+   [
+    "March",
+    "Mar."
+   ],
+   [
+    "April",
+    "Apr."
+   ],
+   [
+    "May",
+    "May"
+   ],
+   [
+    "June",
+    "June"
+   ],
+   [
+    "July",
+    "July"
+   ],
+   [
+    "August",
+    "Aug."
+   ],
+   [
+    "September",
+    "Sep."
+   ],
+   [
+    "October",
+    "Oct."
+   ],
+   [
+    "November",
+    "Nov."
+   ],
+   [
+    "December",
+    "Dec."
+   ]
+  ]
+ },
+ "T13": {
+  "title": "Institutional Names in Periodical Titles",
+  "pages": "346-48",
+  "notes": "Abbreviate English-language periodical titles with T13 first, then T6 and T10, word by word; a word in none of them stays in full. Commas are dropped, other punctuation kept, and words after a colon left out. A journal's own preferred abbreviation may differ.",
+  "rows": [
+   [
+    "Air Force",
+    "A.F."
+   ],
+   [
+    "Albany",
+    "Alb."
+   ],
+   [
+    "American Intellectual Property Law Association",
+    "AIPLA"
+   ],
+   [
+    "[Journal of the] American Medical Association",
+    "[J]AMA"
+   ],
+   [
+    "American Society of Composers, Authors & Publishers",
+    "ASCAP"
+   ],
+   [
+    "Boston College",
+    "B.C."
+   ],
+   [
+    "Boston University",
+    "B.U."
+   ],
+   [
+    "Brigham Young University",
+    "BYU"
+   ],
+   [
+    "Brooklyn",
+    "Brook."
+   ],
+   [
+    "Buffalo",
+    "Buff."
+   ],
+   [
+    "California (California Law Review only)",
+    "Calif."
+   ],
+   [
+    "Capital",
+    "Cap."
+   ],
+   [
+    "Chapman",
+    "Chap."
+   ],
+   [
+    "Chartered Life Underwriters",
+    "C.L.U."
+   ],
+   [
+    "Cincinnati",
+    "Cin."
+   ],
+   [
+    "City University of New York",
+    "CUNY"
+   ],
+   [
+    "Cleveland",
+    "Clev."
+   ],
+   [
+    "Columbia",
+    "Colum."
+   ],
+   [
+    "Cumberland",
+    "Cumb."
+   ],
+   [
+    "Detroit",
+    "Det."
+   ],
+   [
+    "Dickinson",
+    "Dick."
+   ],
+   [
+    "Duquesne",
+    "Duq."
+   ],
+   [
+    "East[ern]",
+    "E."
+   ],
+   [
+    "Florida International University",
+    "FIU"
+   ],
+   [
+    "George Mason",
+    "Geo. Mason"
+   ],
+   [
+    "George Washington",
+    "Geo. Wash."
+   ],
+   [
+    "Georgetown",
+    "Geo."
+   ],
+   [
+    "Gonzaga",
+    "Gonz."
+   ],
+   [
+    "Harvard",
+    "Harv."
+   ],
+   [
+    "Howard",
+    "How."
+   ],
+   [
+    "John Marshall",
+    "J. Marshall"
+   ],
+   [
+    "Judge Advocate General['s]",
+    "JAG"
+   ],
+   [
+    "Lawyers Reports Annotated",
+    "L.R.A."
+   ],
+   [
+    "Loyola",
+    "Loy."
+   ],
+   [
+    "Marquette",
+    "Marq."
+   ],
+   [
+    "Memphis",
+    "Mem."
+   ],
+   [
+    "New England",
+    "New Eng."
+   ],
+   [
+    "New England Journal of Medicine",
+    "NEJM"
+   ],
+   [
+    "New York University [School of Law]",
+    "N.Y.U."
+   ],
+   [
+    "North[ern]",
+    "N."
+   ],
+   [
+    "Northeast[ern]",
+    "Ne."
+   ],
+   [
+    "Northwest[ern]",
+    "Nw."
+   ],
+   [
+    "Penn State [Dickinson]",
+    "Penn. St. [Dick.]"
+   ],
+   [
+    "Pepperdine",
+    "Pepp."
+   ],
+   [
+    "Pittsburgh",
+    "Pitt."
+   ],
+   [
+    "Proceedings of the National Academy of Sciences of the United States of America",
+    "PNAS"
+   ],
+   [
+    "Richmond",
+    "Rich."
+   ],
+   [
+    "Rocky Mountain Mineral Law Institute",
+    "Rocky Mtn. Min. L. Inst."
+   ],
+   [
+    "Saint Louis",
+    "St. Louis"
+   ],
+   [
+    "South[ern]",
+    "S."
+   ],
+   [
+    "Southeast[ern]",
+    "Se."
+   ],
+   [
+    "Southern Methodist University",
+    "SMU"
+   ],
+   [
+    "Southwest[ern]",
+    "Sw."
+   ],
+   [
+    "Stanford",
+    "Stan."
+   ],
+   [
+    "State",
+    "St."
+   ],
+   [
+    "Temple",
+    "Temp."
+   ],
+   [
+    "Thomas Jefferson",
+    "T. Jefferson"
+   ],
+   [
+    "Thurgood Marshall",
+    "T. Marshall"
+   ],
+   [
+    "Toledo",
+    "Tol."
+   ],
+   [
+    "Tulane",
+    "Tul."
+   ],
+   [
+    "Universidad de Puerto Rico",
+    "U.P.R."
+   ],
+   [
+    "University of California",
+    "U.C."
+   ],
+   [
+    "University of California, Los Angeles",
+    "UCLA"
+   ],
+   [
+    "University of Missouri-Kansas City",
+    "UMKC"
+   ],
+   [
+    "University of the District of Columbia David A. Clarke School of Law",
+    "UDC/DCSL"
+   ],
+   [
+    "University of West Los Angeles",
+    "UWLA"
+   ],
+   [
+    "Vanderbilt",
+    "Vand."
+   ],
+   [
+    "Villanova",
+    "Vill."
+   ],
+   [
+    "Washington & Lee",
+    "Wash. & Lee"
+   ],
+   [
+    "West[ern]",
+    "W."
+   ],
+   [
+    "William & Mary",
+    "Wm. & Mary"
+   ],
+   [
+    "William Mitchell",
+    "Wm. Mitchell"
+   ]
+  ]
+ },
+ "T8": {
+  "title": "T8 Explanatory Phrases",
+  "url": "https://www.legalbluebook.com/bluebook/v22/tables/t8-explanatory-phrases",
+  "rows": [
+   "acq.,",
+   "acq. in result,",
+   "aff’d,",
+   "aff’d by an equally divided court,",
+   "aff’d mem.,",
+   "aff’d on other grounds,",
+   "aff’d on reh’g,",
+   "aff’g",
+   "amended by",
+   "appeal denied,",
+   "appeal dismissed,",
+   "appeal docketed,",
+   "appeal filed,",
+   "argued,",
+   "cert. denied,",
+   "cert. dismissed,",
+   "cert. dismissed as improvidently granted,",
+   "cert. granted,",
+   "certifying question[s] to",
+   "dismissing appeal from",
+   "enforced,",
+   "enforcing",
+   "invalidated by",
+   "mandamus denied,",
+   "mandate held,",
+   "modified,",
+   "modifying",
+   "nonacq.,",
+   "overruled by",
+   "perm. app. denied,",
+   "perm. app. granted,",
+   "petition for cert. filed,",
+   "prob. juris. noted,",
+   "reh’g granted [denied],",
+   "rev’d,",
+   "rev’d on other grounds,",
+   "rev’d summarily,",
+   "rev’g",
+   "vacated,",
+   "vacating as moot",
+   "withdrawn,"
+  ]
+ },
+ "T9": {
+  "title": "T9 Legislative Documents",
+  "url": "https://www.legalbluebook.com/bluebook/v22/tables/t9-legislative-documents",
+  "rows": [
+   [
+    "Annals",
+    "Annals"
+   ],
+   [
+    "Annual",
+    "Ann."
+   ],
+   [
+    "Assembly[man, woman, member]",
+    "Assemb."
+   ],
+   [
+    "Bill",
+    "B."
+   ],
+   [
+    "Committee",
+    "Comm."
+   ],
+   [
+    "Concurrent",
+    "Con."
+   ],
+   [
+    "Conference",
+    "Conf."
+   ],
+   [
+    "Congress[ional]",
+    "Cong."
+   ],
+   [
+    "Debate",
+    "Deb."
+   ],
+   [
+    "Delegate",
+    "Del."
+   ],
+   [
+    "Document[s]",
+    "Doc."
+   ],
+   [
+    "Executive",
+    "Exec."
+   ],
+   [
+    "Federal",
+    "Fed."
+   ],
+   [
+    "House",
+    "H."
+   ],
+   [
+    "House of Delegates",
+    "H.D."
+   ],
+   [
+    "House of Representatives",
+    "H.R."
+   ],
+   [
+    "Joint",
+    "J."
+   ],
+   [
+    "Legislat[ion, ive]",
+    "Legis."
+   ],
+   [
+    "Legislature",
+    "Leg."
+   ],
+   [
+    "Miscellaneous",
+    "Misc."
+   ],
+   [
+    "Number",
+    "No."
+   ],
+   [
+    "Order",
+    "Order"
+   ],
+   [
+    "Record",
+    "Rec."
+   ],
+   [
+    "Register",
+    "Reg."
+   ],
+   [
+    "Regular",
+    "Reg."
+   ],
+   [
+    "Report",
+    "Rep."
+   ],
+   [
+    "Representative",
+    "Rep."
+   ],
+   [
+    "Resolution",
+    "Res."
+   ],
+   [
+    "Senate",
+    "S."
+   ],
+   [
+    "Senator",
+    "Sen."
+   ],
+   [
+    "Service",
+    "Serv."
+   ],
+   [
+    "Session",
+    "Sess."
+   ],
+   [
+    "Special",
+    "Spec."
+   ],
+   [
+    "Subcommittee",
+    "Subcomm."
+   ]
+  ]
+ },
+ "T11": {
+  "title": "T11 Judges and Officials",
+  "url": "https://www.legalbluebook.com/bluebook/v22/tables/t11-judges-and-officials",
+  "rows": [
+   [
+    "Administrative Law Judge",
+    "A.L.J."
+   ],
+   [
+    "Arbitrator",
+    "Arb."
+   ],
+   [
+    "Assembly[man, woman, member]",
+    "Assemb."
+   ],
+   [
+    "Attorney General",
+    "Att’y Gen."
+   ],
+   [
+    "Baron",
+    "B."
+   ],
+   [
+    "Chancellor",
+    "C."
+   ],
+   [
+    "Chief Baron",
+    "C.B."
+   ],
+   [
+    "Chief Judge, Chief Justice",
+    "C.J."
+   ],
+   [
+    "Commissioner",
+    "Comm’r"
+   ],
+   [
+    "Delegate",
+    "Del."
+   ],
+   [
+    "Honorable",
+    "Hon."
+   ],
+   [
+    "Judge, Justice",
+    "J."
+   ],
+   [
+    "Judges, Justices",
+    "JJ."
+   ],
+   [
+    "Lord Justice",
+    "L.J."
+   ],
+   [
+    "Magistrate",
+    "Mag."
+   ],
+   [
+    "Master of the Rolls",
+    "M.R."
+   ],
+   [
+    "Mediator",
+    "Med."
+   ],
+   [
+    "Referee",
+    "Ref."
+   ],
+   [
+    "Representative",
+    "Rep."
+   ],
+   [
+    "Senator",
+    "Sen."
+   ],
+   [
+    "Vice Chancellor",
+    "V.C."
+   ]
+  ]
+ },
+ "T14": {
+  "title": "T14 Publishing Terms",
+  "url": "https://www.legalbluebook.com/bluebook/v22/tables/t14-publishing-terms",
+  "rows": [
+   [
+    "abridge[d, ment]",
+    "abr."
+   ],
+   [
+    "annotated",
+    "ann."
+   ],
+   [
+    "anonymous",
+    "anon."
+   ],
+   [
+    "circa",
+    "c."
+   ],
+   [
+    "compil[ation, ed]",
+    "comp."
+   ],
+   [
+    "copyright",
+    "copy."
+   ],
+   [
+    "draft",
+    "drft."
+   ],
+   [
+    "edit[ion, or]",
+    "ed."
+   ],
+   [
+    "manuscript",
+    "ms."
+   ],
+   [
+    "mimeograph",
+    "mimeo."
+   ],
+   [
+    "new series",
+    "n.s."
+   ],
+   [
+    "no date",
+    "n.d."
+   ],
+   [
+    "no place",
+    "n.p."
+   ],
+   [
+    "no publisher",
+    "n. pub."
+   ],
+   [
+    "offprint",
+    "offprt."
+   ],
+   [
+    "old series",
+    "o.s."
+   ],
+   [
+    "permanent",
+    "perm."
+   ],
+   [
+    "photoduplicated reprint",
+    "photo. reprt."
+   ],
+   [
+    "printing",
+    "prtg."
+   ],
+   [
+    "replacement",
+    "repl."
+   ],
+   [
+    "reprint",
+    "reprt."
+   ],
+   [
+    "revis[ed, ion]",
+    "rev."
+   ],
+   [
+    "special",
+    "spec."
+   ],
+   [
+    "temporary",
+    "temp."
+   ],
+   [
+    "tentative",
+    "tent."
+   ],
+   [
+    "translat[ion, or]",
+    "trans."
+   ],
+   [
+    "unabridged",
+    "unabr."
+   ],
+   [
+    "volume",
+    "vol."
+   ]
+  ]
+ },
+ "T16": {
+  "title": "T16 Subdivisions",
+  "url": "https://www.legalbluebook.com/bluebook/v22/tables/t16-subdivisions",
+  "lines": [
+   "ch. 3",
+   "addendum\tadd.",
+   "amendment\tamend.",
+   "annotation\tannot.",
+   "appendix\tapp.",
+   "article\tart.",
+   "attachment\tattach.",
+   "bibliography\tbibliog.",
+   "book\tbk.",
+   "chapter\tch.",
+   "clause\tcl.",
+   "column\tcol.",
+   "comment[ary]\tcmt.",
+   "decision\tdec.",
+   "department\tdept.",
+   "division\tdiv.",
+   "example\tex.",
+   "figure\tfig.",
+   "folio\tfol.",
+   "footnote[s]",
+   "in cross-references   ",
+   "in other references\t",
+   "note, notes ",
+   "n., nn.                                                   ",
+   "historical note[s]\thist. n., hist. nn.",
+   "hypothetical\thypo.",
+   "illustration[s]\tillus.",
+   "introduction\tintro.",
+   "line[s]\tl., ll.",
+   "number\tno.",
+   "page[s] ",
+   "in cross-references",
+   "in other references\t",
+   "p., pp.",
+   "[at]",
+   "paragraph[s] ",
+   "if symbol appears in source  ",
+   "if otherwise\t",
+   "¶, ¶¶",
+   "para., paras.",
+   "part\tpt.",
+   "preamble\tpmbl.",
+   "principle\tprinc.",
+   "publication\tpub.",
+   "rule\tr.",
+   "schedule\tsched.",
+   "section[s] ",
+   "in amending act ",
+   "in all other contexts\t",
+   "sec., secs.",
+   "§, §§",
+   "series, serial\tser.",
+   "subdivision\tsubdiv.",
+   "subsection\tsubsec.",
+   "supplement\tsupp.",
+   "table\ttbl.",
+   "title\ttit.",
+   "volume\tvol."
+  ]
+ }
+}

@@ -14,9 +14,47 @@ from common import SCHEMA_VERSION, file_sha256, normalize_space, utc_now, word_c
 from header_footer import collect as collect_headers_footers
 from endnotes import index as endnote_index, reference_copy, visible
 from symbol_spacing import collect_symbol_spacing, footnote_labels, skipped_symbol_spacing, TEXT_LIMITATION
+import bluebook_form
 
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+BLUEBOOK_LIMITATION = "Bluebook citation-form checks could not run because an abbreviation-table data file was missing or unreadable."
+
+
+def collect_bluebook_form(blocks: list[dict], notes: list[dict]) -> dict:
+    """Run body and note checks once, then apply the shared draft-wide roll-up."""
+    findings = []
+    try:
+        for block in blocks:
+            findings += bluebook_form.citation_form_lint(
+                str(block.get("text", "")),
+                {"block_id": block.get("block_id"), "story": block.get("story", "body")}, False)
+        for note in notes:
+            findings += bluebook_form.citation_form_lint(
+                str(note.get("text", "")),
+                {"block_id": note.get("block_id"), "story": note.get("story", "footnote")}, True)
+        findings, conventions = bluebook_form.citation_form_rollup(findings)
+    except (OSError, UnicodeError, ValueError):
+        return {
+            "citation_form": {"status": "skipped", "limitation": BLUEBOOK_LIMITATION},
+            "citation_form_findings": [], "citation_form_conventions": [],
+        }
+    return {
+        "citation_form": {
+            "status": "checked", "scope": "body text, footnotes and endnotes",
+            "finding_count": len(findings), "convention_count": len(conventions),
+        },
+        "citation_form_findings": findings, "citation_form_conventions": conventions,
+    }
+
+
+def add_bluebook_form(formatting: dict, blocks: list[dict], notes: list[dict]) -> str | None:
+    result = collect_bluebook_form(blocks, notes)
+    if (result["citation_form"].get("status") == "checked"
+            and not result["citation_form_findings"] and not result["citation_form_conventions"]):
+        return None
+    formatting.update(result)
+    return result["citation_form"].get("limitation")
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 
 
@@ -390,6 +428,9 @@ def main() -> int:
     if input_format != 'docx':
         formatting = skipped_symbol_spacing()
         limitations.append(TEXT_LIMITATION)
+    limitation = add_bluebook_form(formatting, blocks, notes)
+    if limitation:
+        limitations.append(limitation)
     output = {
         "schema_version": SCHEMA_VERSION,
         "input_path": str(path),

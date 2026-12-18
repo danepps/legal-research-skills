@@ -221,6 +221,49 @@ def check_symbol_spacing_parity(root: Path = ROOT) -> list[str]:
     return failures
 
 
+def check_bluebook_form_parity(root: Path = ROOT) -> list[str]:
+    """The two independently installed Codex copies match citeform and its data."""
+    def functions(path: Path) -> dict[str, str]:
+        found = {}
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            first = node.body[0] if node.body else None
+            if isinstance(first, ast.Expr) and isinstance(getattr(first, "value", None), ast.Constant) \
+                    and isinstance(first.value.value, str):
+                node.body.pop(0)
+            found[node.name] = ast.dump(node)
+        return found
+
+    failures = []
+    shared_dir = root / "claude-code/skills/legal-research"
+    copies = [root / "codex" / skill / "scripts/bluebook_form.py"
+              for skill in ("internal-proofread", "cite-check")]
+    try:
+        if copies[0].read_text(encoding="utf-8") != copies[1].read_text(encoding="utf-8"):
+            failures.append("bluebook_form.py: the two Codex copies differ")
+        wanted = functions(shared_dir / "citeform.py")
+        actual = functions(copies[0])
+        for name, body in actual.items():
+            if name not in wanted:
+                failures.append(f"bluebook_form.py: {name} is absent from citeform.py")
+            elif body != wanted[name]:
+                failures.append(f"bluebook_form.py: {name} differs from citeform.py")
+        for name in ("citation_form_lint", "citation_form_rollup", "citation_form_lint_doc",
+                     "classify_case_name", "case_name_abbrev_lint"):
+            if name not in actual:
+                failures.append(f"bluebook_form.py: missing {name}")
+        for filename in ("bluebook_tables.json", "bluebook_t1_codes.json"):
+            source = (shared_dir / filename).read_bytes()
+            for skill in ("internal-proofread", "cite-check"):
+                if (root / "codex" / skill / "scripts" / filename).read_bytes() != source:
+                    failures.append(f"{filename}: {skill} copy differs from Claude data")
+    except (OSError, SyntaxError) as exc:
+        failures.append(f"Bluebook form: cannot compare the copies: {exc}")
+    print(f"  2 Bluebook-form modules and 4 data copies checked, {len(failures)} problems")
+    return failures
+
+
 def main() -> int:
     print(f"legal-research-skills checks (Python {sys.version.split()[0]})")
     all_failures: list[str] = []
@@ -229,6 +272,7 @@ def main() -> int:
         ("Python compile", compile_python),
         ("Local-source helper parity", check_local_source_parity),
         ("Symbol-spacing detector parity", check_symbol_spacing_parity),
+        ("Bluebook-form parity", check_bluebook_form_parity),
         ("Markdown links", check_markdown_links),
         ("SKILL.md frontmatter", check_frontmatter),
         ("Codex UI metadata", check_codex_ui_metadata),

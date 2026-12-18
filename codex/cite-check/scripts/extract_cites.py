@@ -16,6 +16,7 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 import md_render
+import bluebook_form
 from supra import read_supras, supra_names_target
 from symbol_spacing import collect_symbol_spacing, skipped_symbol_spacing, TEXT_LIMITATION
 
@@ -51,6 +52,42 @@ REPORTER = (
 CASE_CITE = re.compile(rf"\b\d{{1,4}}\s+(?:{REPORTER})\s+(?:\([^)]*\)\s+)?\d{{1,10}}\b")
 LEADING_ID = re.compile(r"^\s*(?:(?:but\s+)?(?:see(?:\s+also)?|cf\.|accord|contra)\s*[,;]?\s*)?(?:e\.g\.,?\s*)?(?:id\.|ibid\.)", re.IGNORECASE)
 DELETED_TAGS = {W + "del", W + "moveFrom"}
+BLUEBOOK_LIMITATION = "Bluebook citation-form checks could not run because an abbreviation-table data file was missing or unreadable."
+
+
+def collect_bluebook_form(paragraphs: list[str], footnotes: list[dict]) -> dict[str, object]:
+    """Run the table checks once per draft; data-file trouble is a disclosed skip."""
+    findings = []
+    try:
+        for index, text in enumerate(paragraphs, 1):
+            findings += bluebook_form.citation_form_lint(
+                text, {"where": "body", "para": index}, False)
+        for note in footnotes:
+            label = note_key(note)
+            findings += bluebook_form.citation_form_lint(
+                str(note.get("text", "")), {"where": "footnote", "note": label}, True)
+        findings, conventions = bluebook_form.citation_form_rollup(findings)
+    except (OSError, UnicodeError, ValueError):
+        return {
+            "citation_form": {"status": "skipped", "limitation": BLUEBOOK_LIMITATION},
+            "citation_form_findings": [], "citation_form_conventions": [],
+        }
+    return {
+        "citation_form": {
+            "status": "checked", "scope": "body text and footnotes",
+            "finding_count": len(findings), "convention_count": len(conventions),
+        },
+        "citation_form_findings": findings, "citation_form_conventions": conventions,
+    }
+
+
+def add_bluebook_form(form_checks: dict, paragraphs: list[str], footnotes: list[dict]) -> str | None:
+    result = collect_bluebook_form(paragraphs, footnotes)
+    if (result["citation_form"].get("status") == "checked"
+            and not result["citation_form_findings"] and not result["citation_form_conventions"]):
+        return None
+    form_checks.update(result)
+    return result["citation_form"].get("limitation")
 
 
 def note_key(row: dict) -> int | str | None:
@@ -402,6 +439,9 @@ def extract_document(path: Path, min_quote_words: int = 8, include_deleted: bool
         raise ValueError("supported inputs are .docx, .md, .markdown, and .txt")
 
     paragraphs = list(parsed["paragraphs"])
+    limitation = add_bluebook_form(parsed["form_checks"], paragraphs, parsed["footnotes"])
+    if limitation:
+        parsed.setdefault("limitations", []).append(limitation)
     id_to_number = dict(parsed["id_to_rendered_number"])
     anchors = footnote_anchors(paragraphs, set(parsed.get("block_quote_paragraphs", []))
                                | set(parsed.get("block_quote_candidates", [])))
