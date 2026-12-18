@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stderr, redirect_stdout
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -37,6 +38,7 @@ class FetchSourceTests(unittest.TestCase):
             self.assertNotIn("ignore()", output.read_text(encoding="utf-8"))
             self.assertEqual(json.loads(Path(str(output) + ".json").read_text(encoding="utf-8"))["text_chars"], len(output.read_text(encoding="utf-8")))
             before = output.read_bytes()
+            self.assertEqual(record["text_sha256"], hashlib.sha256(before).hexdigest())
             with patch.object(fetch_source.urllib.request, "urlopen") as network, redirect_stderr(io.StringIO()):
                 self.assertEqual(fetch_source.main(["https://example.test/source", "--out", str(output)]), 1)
                 network.assert_not_called()

@@ -51,7 +51,8 @@ def prepare_audit(run, citation="Test Authority", location="local:test"):
         "distinct_contribution": "Supplies the governing rule.",
     }
     (run / "claim-ledger.jsonl").write_text(json.dumps(claim) + "\n", encoding="utf-8")
-    (run / "source-ledger.jsonl").write_text(json.dumps(source) + "\n", encoding="utf-8")
+    # The archived Node receipt binds the exact ledger bytes, including the final LF.
+    (run / "source-ledger.jsonl").write_bytes((json.dumps(source) + "\n").encode("utf-8"))
     manifest_path = run / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["coverage_cells"] = ["issue-rule"]

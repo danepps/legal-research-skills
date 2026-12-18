@@ -234,7 +234,9 @@ def main(argv):
         )
     if out_path:
         try:
-            with open(out_path, "w", encoding="utf-8") as f:
+            # newline="\n": the file's bytes are the text that is hashed below. Without it,
+            # Windows writes \r\n and the printed sha256 no longer names the file.
+            with open(out_path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
         except OSError as e:
             print(f"FETCH FAILED: cannot write --out file: {e}", file=sys.stderr)

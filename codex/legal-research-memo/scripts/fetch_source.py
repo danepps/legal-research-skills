@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
         if output:
             # Exclusive creation protects parallel lanes even if both passed
             # the early exists check before either wrote its result.
-            with output.open("x", encoding="utf-8") as handle:
+            with output.open("x", encoding="utf-8", newline="\n") as handle:
                 handle.write(text)
             with record_path.open("x", encoding="utf-8") as handle:
                 json.dump(metadata, handle, ensure_ascii=False, indent=2)
