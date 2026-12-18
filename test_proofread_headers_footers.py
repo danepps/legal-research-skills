@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +20,24 @@ CODEX = ROOT / 'codex/internal-proofread/scripts'
 W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 REL = 'http://schemas.openxmlformats.org/package/2006/relationships'
+
+
+def golden_subs(source, out):
+    """Placeholders for the run's own paths, each as written and as JSON writes it (a Windows
+    path's backslashes doubled; on macOS and Linux the two forms are the same)."""
+    subs = {}
+    for path, name in ((source, '<SOURCE>'), (out, '<OUT>')):
+        subs[json.dumps(str(path))[1:-1]] = name
+        subs[str(path)] = name
+    return subs
+
+
+def golden_text(text):
+    """On Windows a path under the output folder is written with backslashes (JSON-escaped);
+    the goldens, made on macOS, have forward slashes there."""
+    if os.sep == '\\':
+        text = re.sub(r'<OUT>(?:\\\\[^"\\\s]+)+', lambda m: m.group(0).replace('\\\\', '/'), text)
+    return text
 
 
 def run(text):
@@ -98,7 +117,8 @@ class CoverageTests(unittest.TestCase):
         if suffix == '.docx':
             docx(source, stories, sections, body)
         else:
-            source.write_text('A clean body paragraph.\n', encoding="utf-8")
+            # bytes, so the draft is the goldens' input on every platform (text mode writes CRLF on Windows)
+            source.write_bytes(b'A clean body paragraph.\n')
         out = self.root / f'out-{self.counter}'
         out.mkdir()
         if tree == 'claude':
@@ -202,7 +222,7 @@ class CoverageTests(unittest.TestCase):
 
     def normalized_outputs(self, tree, result):
         source, out, data, _ = result
-        replacements = {str(source): '<SOURCE>', str(out): '<OUT>', hashlib.sha256(source.read_bytes()).hexdigest(): '<SHA>'}
+        replacements = dict(golden_subs(source, out), **{hashlib.sha256(source.read_bytes()).hexdigest(): '<SHA>'})
         if tree == 'codex':
             replacements[data['extracted_at']] = '<TIME>'
         answer = {}
@@ -211,7 +231,7 @@ class CoverageTests(unittest.TestCase):
                 value = path.read_text(encoding="utf-8")
                 for old, new in replacements.items():
                     value = value.replace(old, new)
-                answer[str(path.relative_to(out))] = value
+                answer[path.relative_to(out).as_posix()] = golden_text(value)
         return answer
 
     def test_no_stories_matches_release_golden(self):

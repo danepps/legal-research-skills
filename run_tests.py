@@ -64,7 +64,9 @@ def run_test_programs(skip_codex: bool = False) -> list[str]:
         status = "ok" if proc.returncode == 0 else f"FAILED (exit {proc.returncode})"
         print(f"  {status:22s} {rel(test)}")
         if proc.returncode != 0:
-            tail = (proc.stdout + proc.stderr).strip().splitlines()[-15:]
+            # RUN_TESTS_TAIL_LINES: how much of a failing program's output to show (default 15;
+            # the Windows CI job asks for more, as its logs are the only view of a Windows run)
+            tail = (proc.stdout + proc.stderr).strip().splitlines()[-int(os.environ.get("RUN_TESTS_TAIL_LINES") or 15):]
             failures.append(f"{rel(test)}:\n    " + "\n    ".join(tail))
     print(f"  {len(tests)} test programs, {len(tests) - len(failures)} passed")
     return failures

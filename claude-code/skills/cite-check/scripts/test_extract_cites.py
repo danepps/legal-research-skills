@@ -264,9 +264,10 @@ import extract_cites as _ec  # noqa: E402
 with tempfile.TemporaryDirectory() as td2:
     d2 = os.path.join(td2, "draft.docx")
     build_docx(d2)
-    z2 = zipfile.ZipFile(d2)
-    nb = _ec.parse_footnotes_xml(_ec._load_xml(z2, "word/footnotes.xml"))
-    pb, ob, _, _, _ = _ec.parse_body_xml(_ec._load_xml(z2, "word/document.xml"))
+    # closed before the temp folder is removed: Windows will not delete a file still open
+    with zipfile.ZipFile(d2) as z2:
+        nb = _ec.parse_footnotes_xml(_ec._load_xml(z2, "word/footnotes.xml"))
+        pb, ob, _, _, _ = _ec.parse_body_xml(_ec._load_xml(z2, "word/document.xml"))
     i2n = _ec.build_number_map(ob)
     nn = {i2n[f]: t for f, t in nb.items() if f in i2n}
     pb2 = list(pb)

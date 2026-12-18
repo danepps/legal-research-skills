@@ -56,4 +56,6 @@ jobs:
           (Get-Command pdftotext).Source
           (Get-Command pdfinfo).Source
       - name: Run offline checks (Claude Code side)
+        env:
+          RUN_TESTS_TAIL_LINES: "300"
         run: python run_tests.py --skip-codex

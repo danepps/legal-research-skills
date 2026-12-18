@@ -198,7 +198,13 @@ class LocalTests(unittest.TestCase):
         self.assertTrue(any(a.startswith("zotero-sweep") for a in result["agents"]))
         self.assertFalse(any(a.startswith("exist-secondary") for a in result["agents"]))
         self.assertEqual(result["counts"]["verbatim"], 1)
-        self.assertEqual(result["sweepCommands"], [[str(HERE / "zotero_sweep.py"), str(extract), str(report_path), "--ids", "1"]])
+        # The workflow joins skillsDir and the script's place with '/', so on Windows the command
+        # holds a path such as D:\...\skills/cite-check/scripts/zotero_sweep.py, which Windows
+        # and Python read as the same file; compared as paths.
+        self.assertEqual(len(result["sweepCommands"]), 1)
+        sweep = result["sweepCommands"][0]
+        self.assertEqual([Path(a) for a in sweep[:3]] + sweep[3:],
+                         [HERE / "zotero_sweep.py", extract, report_path, "--ids", "1"])
         prompts = "\n".join(p["prompt"] for p in result["prompts"])
         self.assertIn("LOCAL COPY: copy.txt", prompts)
         self.assertIn("Working-paper/forthcoming/manuscript marker", prompts)

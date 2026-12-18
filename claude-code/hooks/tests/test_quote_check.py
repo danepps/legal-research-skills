@@ -45,7 +45,9 @@ def run(entries, last, retry=False, session="t", skill=True, subagents=None, env
     "@TMP@" in entries and file texts stands for the temp dir."""
     tmp = tempfile.mkdtemp()
     main = os.path.join(tmp, "sess.jsonl")
-    fix = lambda e: json.loads(json.dumps(e).replace("@TMP@", tmp))
+    # Inside a JSON string the temp dir goes in JSON-escaped: a Windows path's backslashes
+    # would otherwise be read as escapes.
+    fix = lambda e: json.loads(json.dumps(e).replace("@TMP@", json.dumps(tmp)[1:-1]))
     write_jsonl(main, [fix(e) for e in (SKILL_ON if skill else []) + entries])
     for rel, sub in (subagents or {}).items():
         write_jsonl(os.path.join(tmp, "sess", "subagents", rel), sub)

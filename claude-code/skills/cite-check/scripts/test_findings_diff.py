@@ -1812,7 +1812,9 @@ DR1 = 'Vale wrote that "%s."[^1]\n\n[^1]: %s, 104 (2010).\n' % (RIVER_BAD, VALE7
 DR2 = 'Vale wrote that "%s."[^1]\n\n[^1]: %s, 104 (2010).\n' % (RIVER, VALE7)
 DR3 = DR2 + "\n"
 for n_, t_ in (("g1.md", DR1), ("g2.md", DR2), ("g3.md", DR3)):
-    open(os.path.join(tmp, n_), "w", encoding="utf-8").write(t_)
+    # bytes, so the file is the text snapshotSha256 is taken of (text mode writes CRLF on Windows)
+    with open(os.path.join(tmp, n_), "wb") as f_:
+        f_.write(t_.encode("utf-8"))
 g1 = G("g1.json", {"snapshotSha256": sha(DR1.encode()), "date": "gen1", "items": [LEG_Q]})
 g2 = G("g2.json", {"snapshotSha256": sha(DR2.encode()), "date": "gen2", "items": [], "coverage": COV3})
 g3 = G("g3.json", {"snapshotSha256": sha(DR3.encode()), "date": "gen3", "items": [], "coverage": COV3})

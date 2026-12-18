@@ -151,7 +151,8 @@ for bad, why in (("python3.12", "a versioned name"), ("py", "py without -3"), ("
 
 def harness_prompts(scenario, extra):
     env = dict(os.environ, LR_ALL_PROMPTS="1")
-    p = subprocess.run([node, str(HARNESS), str(WORKFLOW), scenario, "0", json.dumps(extra)], capture_output=True, text=True, env=env)
+    p = subprocess.run([node, str(HARNESS), str(WORKFLOW), scenario, "0", json.dumps(extra)], capture_output=True, text=True,
+                       encoding="utf-8", env=env)
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("harness failed")

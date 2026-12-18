@@ -2,7 +2,9 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +18,24 @@ ROOT = Path(__file__).resolve().parent
 CLAUDE = ROOT / 'claude-code/skills/proofread/scripts'
 CODEX = ROOT / 'codex/internal-proofread/scripts'
 W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+
+
+def golden_subs(source, out):
+    """Placeholders for the run's own paths, each as written and as JSON writes it (a Windows
+    path's backslashes doubled; on macOS and Linux the two forms are the same)."""
+    subs = {}
+    for path, name in ((source, '<SOURCE>'), (out, '<OUT>')):
+        subs[json.dumps(str(path))[1:-1]] = name
+        subs[str(path)] = name
+    return subs
+
+
+def golden_text(text):
+    """On Windows a path under the output folder is written with backslashes (JSON-escaped);
+    the goldens, made on macOS, have forward slashes there."""
+    if os.sep == '\\':
+        text = re.sub(r'<OUT>(?:\\\\[^"\\\s]+)+', lambda m: m.group(0).replace('\\\\', '/'), text)
+    return text
 
 
 def run(text, italic=False):
@@ -448,7 +468,7 @@ new AF('args','budget','agent','parallel','phase','log',src)(
             replacements.validate_replacement(dict(location=dict(location, char_start=0, char_end=len(text)), excerpt=text, replacement='Before the call after the call.', category='typo'), {'B000001': block})
 
     def normalized(self, source, out, data):
-        substitutions = {str(source): '<SOURCE>', str(out): '<OUT>', hashlib.sha256(source.read_bytes()).hexdigest(): '<SHA>'}
+        substitutions = dict(golden_subs(source, out), **{hashlib.sha256(source.read_bytes()).hexdigest(): '<SHA>'})
         if 'extracted_at' in data:
             substitutions[data['extracted_at']] = '<TIME>'
         result = {}
@@ -457,7 +477,7 @@ new AF('args','budget','agent','parallel','phase','log',src)(
                 text = f.read_text(encoding="utf-8")
                 for old, new in substitutions.items():
                     text = text.replace(old, new)
-                result[str(f.relative_to(out))] = text
+                result[f.relative_to(out).as_posix()] = golden_text(text)
         return result
 
     def test_no_endnotes_matches_19c9937_bytes(self):

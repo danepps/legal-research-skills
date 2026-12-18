@@ -49,6 +49,9 @@ try:
     with open(draft, "wb") as f:
         f.write(body)
     os.chmod(draft, 0o644)
+    # Windows keeps only a read-only flag, so the mode reads back as 0o666 there; on macOS and
+    # Linux it is 0o644. Either way the snapshot must leave it as it was.
+    draft_mode = stat.S_IMODE(os.stat(draft).st_mode)
 
     # ---- snapshot -----------------------------------------------------------------------
     snap = os.path.join(TMP, "scratch", "snapshot.docx")
@@ -60,7 +63,8 @@ try:
     check("snapshot: sha256 is the copy's SHA-256", info.get("sha256") == hashlib.sha256(body).hexdigest(), info)
     check("snapshot: the copy is write-protected", info.get("read_only") is True and not os.access(snap, os.W_OK))
     check("snapshot: the draft is untouched (bytes and mode)",
-          open(draft, "rb").read() == body and stat.S_IMODE(os.stat(draft).st_mode) == 0o644)
+          open(draft, "rb").read() == body and stat.S_IMODE(os.stat(draft).st_mode) == draft_mode
+          and (draft_mode == 0o644 or not POSIX), oct(draft_mode))
     check("snapshot: utc is the time in the date -u form",
           re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", info.get("utc", "")) is not None, info)
     check("snapshot: output is ASCII", all(ord(c) < 128 for c in out), out)
