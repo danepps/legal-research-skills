@@ -558,7 +558,12 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   whose words it does not match. Unapplied edits (above) are applied as written.
   **Recount after a hand edit that adds or removes a citation or a link (second and third reviews
   of 1.6.44).** Run
-  `node "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/recount_links.mjs" "<output-file>" "<working dir>/<Title>.md" --edited`.
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/recount_links.py" "<output-file>" "<working dir>/<Title>.md" --edited`.
+  It starts `recount_links.mjs` with Node.js. Exit status 4 means this machine has no `node`: the
+  recount did not run, and nothing else in the run is affected. Deliver the memo as for exit status
+  2 below (the line under the block), and tell the user once that the links were not recounted
+  after the edit because Node.js is not installed, and that installing it from https://nodejs.org
+  lets the recount run next time.
   `--edited` says the memo is this run's memo changed by hand; without it, a memo whose text
   before the block differs from the memo the run saved is refused, and so is one whose text after
   the block adds to the counts or holds a link the check takes out. It runs the workflow's own link check on the
