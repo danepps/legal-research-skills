@@ -1,5 +1,14 @@
 # Codex plugin changes
 
+## 1.7.18 — 2026-12-18
+
+Companion to Claude plugin 1.6.50.
+
+- The skills’ scripts and command lines now run on Windows, where Codex runs commands in PowerShell with or without Git for Windows installed. On a Mac or Linux, nothing should look different.
+- Every Codex test program runs in GitHub Actions on Windows under Python 3.11, 3.13 and 3.15. We tested sample command lines only in PowerShell 7 on a Mac. We have not run the skills inside Codex on a Windows machine.
+- Windows PowerShell 5.1 removes straight double quotation marks from text passed on a command line. Deep Research offers `--usage-file` so you can pass that text in a file and keep the quotation marks.
+- We fixed two problems on all systems. On Windows, Cite Check could not read PDFs when looking up local sources, and a fetched source’s saved file could differ from its recorded checksum.
+
 ## 1.7.17 — 2026-12-18
 
 Companion to Claude plugin 1.6.49, with better coverage of Bluebook rules.

@@ -2,6 +2,38 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.50 (2026-12-18)
+
+What a user will notice, in brief:
+- Windows. The plugin's scripts, hooks and skill commands now run on Windows, with or without Git
+  for Windows installed. Without it, Claude Code runs commands in PowerShell, and nothing needs
+  changing there. Python 3.11 or later is needed, under any of the names `python3`, `python` or
+  `py -3`; `/legal-research:setup` finds which one works.
+- On a Mac or Linux nothing should look different.
+
+What was tested, and what was not: every test program in this repository now runs in GitHub
+Actions on Windows (Python 3.11, 3.13 and 3.15) as well as Linux, and the hooks and sample skill
+commands run there under PowerShell 7 and Windows PowerShell 5.1 with no Unix shell available. The
+plugin has not yet been run inside Claude Code on a Windows machine. Treat Windows as new, and
+please report what you find.
+
+Known limit on Windows: Windows PowerShell 5.1 removes straight double quotation marks from text
+passed on a command line. A quotation that itself contains quoted words can therefore reach the
+quotation checker altered and be reported as not found. PowerShell 7 does not do this.
+
+Faults found by the Windows runs and fixed for every system:
+- /cite-check's lookup of local source copies could not read any PDF on Windows (it waited on the
+  text extractor in a way Windows allows only for network connections).
+- A page saved by the research page fetcher could differ from the checksum printed for it on
+  Windows (line endings).
+
+For anyone changing the skills: `AGENTS.md` now lists the rules that keep one copy of each script
+and skill file working on macOS, Linux and Windows, and `run_tests.py` checks several of them.
+Details by ticket (WIN1 to WIN8): hooks start from one command line that `sh` and PowerShell both
+read; scripts set UTF-8 on their own input and output; steps that needed a Unix shell (`>`, `cp`,
+`date`, `mkdir -p`, `sed`, `grep`) use `--out`, `file_tools.py` or Claude's own tools; workflows
+take the interpreter's name as `pythonCommand`; file names are made safe for Windows.
+
 ## 1.6.49 (2026-12-18)
 
 - Better coverage of Bluebook rules. /cite-check and /proofread now check the form of statute,
