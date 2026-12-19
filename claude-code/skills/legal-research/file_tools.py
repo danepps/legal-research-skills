@@ -16,7 +16,8 @@ Usage:
         printed).
     python3 file_tools.py now --local
         Print the local time and time zone as 2026-12-18 09:04 CST (what `date "+%Y-%m-%d %H:%M %Z"`
-        printed; WIN8). Where the zone's name is not plain ASCII, its UTC offset (UTC-06:00).
+        printed; WIN8). Where the system gives no one-word ASCII abbreviation (Windows names the
+        zone in full), its UTC offset: 2026-12-18 09:04 UTC-06:00.
     python3 file_tools.py copy-new <source> <destination>
         Copy only if <destination> does not exist (what `cp -n` did). Prints one JSON line,
         {"copied": <destination>}; when the destination exists, copies nothing and exits 1 with
@@ -40,13 +41,18 @@ def utc_now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def zone_label(name, offset):
+    """The zone as one ASCII word: its abbreviation (CST), or its UTC offset (UTC-06:00) where the
+    system gives no abbreviation. Windows names a zone in full ('Central Standard Time',
+    'Coordinated Universal Time'), and some systems in another script."""
+    if name and name.isascii() and " " not in name:
+        return name
+    return "UTC%s:%s" % (offset[:3], offset[3:5])
+
+
 def local_now():
     now = datetime.datetime.now().astimezone()
-    zone = now.strftime("%Z")
-    if not zone or not zone.isascii():
-        off = now.strftime("%z")
-        zone = "UTC%s:%s" % (off[:3], off[3:5])
-    return now.strftime("%Y-%m-%d %H:%M ") + zone
+    return now.strftime("%Y-%m-%d %H:%M ") + zone_label(now.strftime("%Z"), now.strftime("%z"))
 
 
 def sha256(path):

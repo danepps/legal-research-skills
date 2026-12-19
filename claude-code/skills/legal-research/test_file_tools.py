@@ -100,7 +100,14 @@ try:
     # ---- now --local (WIN8: replaces date "+%Y-%m-%d %H:%M %Z" in the SKILL files) -------
     rc, out, err = tool("now", "--local")
     local = out.strip()
-    m = re.fullmatch(r"(\d{4}-\d\d-\d\d \d\d:\d\d) (\S.*)", local)
+    m = re.fullmatch(r"(\d{4}-\d\d-\d\d \d\d:\d\d) (\S+)", local)
+    sys.path.insert(0, HERE)
+    import file_tools as ft  # noqa: E402
+    check("now --local: the zone is one word; a full Windows zone name, a non-ASCII one or none gives the UTC offset",
+          ft.zone_label("CST", "-0600") == "CST" and ft.zone_label("Central Standard Time", "-0600") == "UTC-06:00"
+          and ft.zone_label("Coordinated Universal Time", "+0000") == "UTC+00:00"
+          and ft.zone_label("\u4e2d\u56fd\u6807\u51c6\u65f6\u95f4", "+0800") == "UTC+08:00"
+          and ft.zone_label("", "+0530") == "UTC+05:30", "zone_label")
     check("now --local: prints the local time and zone as 2026-12-18 09:04 CST", rc == 0 and m is not None
           and local.isascii(), out)
     if m:
