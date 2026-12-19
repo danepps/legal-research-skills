@@ -2,6 +2,31 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.51 (2026-12-18)
+
+What a user will notice, in brief:
+- Windows: the known limit in 1.6.50 is removed. Words from your draft, a source or you
+  (quotations, case names, titles, search terms, a library description, the memo's header and
+  footer) now reach the plugin's scripts in a file, not on the command line. Windows PowerShell
+  5.1 removed straight double quotation marks from such text, and PowerShell changed a `$` or a
+  backtick in it, so a quotation could be reported as not found.
+- A memo whose title holds `$`, a backtick or a double quotation mark is saved under a file name
+  without them, on every system. Before, such a title could break the save command.
+- /build-library: several search terms given to the library inventory are again searched
+  separately (one per line of a file). In 1.6.50 they had become one phrase.
+- Otherwise nothing should look different on a Mac or Linux.
+
+Details: the scripts gain `--title-file`, `--header-file`, `--footer-file`, `--match-file`,
+`--grep-file` and `--name-file`; the command-line forms still work. The workflows pass quotations
+to the quotation checker as JSON in a file and case names in a name file; /cite-check's history
+pass writes one name file per case, and its tool budget rises by one call per case. The Codex
+skills take the same change (Codex 1.7.19).
+
+What was tested: the new options under PowerShell 7 and Windows PowerShell 5.1 in GitHub Actions,
+with text holding straight and curly quotation marks, `$` and backticks; every test program on
+Windows (Python 3.11, 3.13 and 3.15) and Linux. Still not run inside Claude Code on a Windows
+machine.
+
 ## 1.6.50 (2026-12-18)
 
 What a user will notice, in brief:
