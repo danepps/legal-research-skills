@@ -6,7 +6,8 @@
     python manifest.py tee <log file> <program> [<argument> ...]
 
 tee runs a program with its output (both streams) going to the log file as the program's own
-bytes, prints the log's last 80 lines decoded as UTF-8, and exits with the program's exit code.
+bytes, prints the lines that report a failure or a skip and the log's last 60 lines,
+decoded as UTF-8, and exits with the program's exit code.
 
 Used to show whether running the suite wrote anything inside the carried folder. On Windows
 the paths are opened with the \\\\?\\ prefix, so a tree deeper than 260 characters can be read
@@ -50,7 +51,12 @@ def diff(a: dict, b: dict) -> dict:
     added = sorted(set(fb) - set(fa))
     removed = sorted(set(fa) - set(fb))
     changed = sorted(k for k in set(fa) & set(fb) if fa[k] != fb[k])
+    by_folder: dict[str, int] = {}
+    for f in added:
+        key = "__pycache__ (bytecode)" if "__pycache__/" in f else "/".join(f.split("/")[:2])
+        by_folder[key] = by_folder.get(key, 0) + 1
     return {"before": len(fa), "after": len(fb), "added": len(added), "removed": len(removed),
+            "added_by_folder": dict(sorted(by_folder.items(), key=lambda kv: -kv[1])),
             "changed": len(changed), "added_files": added[:200], "removed_files": removed[:200],
             "changed_files": changed[:200]}
 
@@ -93,7 +99,11 @@ def main(argv: list[str]) -> int:
         with open(ext(argv[1]), "wb") as log:
             code = subprocess.run(argv[2:], stdout=log, stderr=subprocess.STDOUT).returncode
         text = Path(ext(argv[1])).read_bytes().decode("utf-8", errors="replace")
-        print("\n".join(text.splitlines()[-80:]))
+        lines = text.splitlines()
+        flagged = [l for l in lines if "FAILED (exit" in l or l.startswith(("FAIL ", "skip "))]
+        if flagged:
+            print("flagged lines:\n" + "\n".join(flagged) + "\n--- last 60 lines:")
+        print("\n".join(lines[-60:]))
         print(f"exit {code}")
         return code
     else:

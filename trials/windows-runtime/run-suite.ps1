@@ -37,6 +37,7 @@ function Step([string] $name, [scriptblock] $body) {
 $tmp = $env:RUNNER_TEMP
 switch ($Place) {
   'plain' { $base = Join-Path $tmp 'app' }
+  'noreg' { $base = Join-Path $tmp 'app' }
   'odd'   { $base = Join-Path $tmp "Program Files $([char]0x00DC)n$([char]0x00EF)c$([char]0x00F8)d$([char]0x00E9) $([char]0x540D)$([char]0x524D)\App $([char]0x03A9)" }
   default {
     $base = Join-Path $tmp 'deep'
@@ -61,9 +62,24 @@ Step 'copy' {
   & $HelperPy (Join-Path $tools 'manifest.py') copy $Repo $skills --skip .git --skip __pycache__
 }
 $py = Join-Path $rt 'python\python.exe'
+# Snapshots of the folder as carried, before any Python runs from it
+& $HelperPy (Join-Path $tools 'manifest.py') snap $rt (Join-Path $Out 'snap-0.json')
+& $HelperPy (Join-Path $tools 'manifest.py') snap $skills (Join-Path $Out 'snap-skills-0.json')
 if ($Form -eq 'embed-nopth') {
   Get-ChildItem -LiteralPath (Join-Path $rt 'python') -Filter '*._pth' | Rename-Item -NewName { $_.Name + '.off' }
 }
+
+# ---- noreg: hide the Pythons registered in the registry (PEP 514 keys), which a Python with
+# no ._pth file may read to find a standard library
+if ($Place -eq 'noreg') {
+  foreach ($k in 'HKLM:\SOFTWARE\Python', 'HKLM:\SOFTWARE\WOW6432Node\Python', 'HKCU:\SOFTWARE\Python') {
+    if (Test-Path $k) { Rename-Item -Path $k -NewName 'Python-hidden-by-trial'; Write-Host "registry key hidden: $k" }
+  }
+}
+$status.registry_pythons = @(foreach ($k in 'HKLM:\SOFTWARE\Python\PythonCore', 'HKCU:\SOFTWARE\Python\PythonCore') {
+  if (Test-Path $k) { Get-ChildItem $k | ForEach-Object { "$k\$($_.PSChildName)" } }
+})
+Write-Host "registered Pythons: $($status.registry_pythons -join ', ')"
 
 # ---- PATH: no Python but the carried one --------------------------------------------------
 foreach ($f in 'C:\Windows\py.exe', 'C:\Windows\pyw.exe') {
@@ -89,21 +105,21 @@ $found = foreach ($n in 'python', 'python3', 'py', 'pdftotext', 'pdfinfo', 'uv',
 }
 $found | Write-Host
 $status.commands = $found
-$status.python_info = (& $py -c "import sys, os; print(sys.version.split()[0], sys.executable, 'flags.isolated=%d safe_path=%d' % (sys.flags.isolated, sys.flags.safe_path), 'path=', sys.path, 'site=', 'site' in sys.modules, 'venv=', __import__('importlib.util').util.find_spec('venv') is not None, 'ensurepip=', __import__('importlib.util').util.find_spec('ensurepip') is not None, 'pip=', __import__('importlib.util').util.find_spec('pip') is not None, 'tkinter=', __import__('importlib.util').util.find_spec('tkinter') is not None)" 2>&1) -join ' '
+$status.python_info = (& $py -X utf8 -c "import sys, os; print(sys.version.split()[0], sys.executable, 'flags.isolated=%d safe_path=%d' % (sys.flags.isolated, sys.flags.safe_path), 'path=', sys.path, 'site=', 'site' in sys.modules, 'venv=', __import__('importlib.util').util.find_spec('venv') is not None, 'ensurepip=', __import__('importlib.util').util.find_spec('ensurepip') is not None, 'pip=', __import__('importlib.util').util.find_spec('pip') is not None, 'tkinter=', __import__('importlib.util').util.find_spec('tkinter') is not None)" 2>&1) -join ' '
 Write-Host "carried python: $($status.python_info)"
 # Each module a skill script imports from the standard library, tried in the carried Python.
-$status.imports = (& $py -c "import importlib.util, sys; bad=[]; [bad.append(m) for m in ['ssl','sqlite3','ctypes','lzma','bz2','zlib','hashlib','json','urllib.request','xml.etree.ElementTree','zipfile','tarfile','unittest','unittest.mock','tempfile','subprocess','concurrent.futures','email','html.parser','csv','decimal','venv','ensurepip','pip','idlelib','tkinter','pydoc','doctest'] if not importlib.util.find_spec(m)]; print('missing:', bad)" 2>&1) -join ' '
+$status.imports = (& $py -X utf8 -c "import importlib.util, sys; bad=[]; [bad.append(m) for m in ['ssl','sqlite3','ctypes','lzma','bz2','zlib','hashlib','json','urllib.request','xml.etree.ElementTree','zipfile','tarfile','unittest','unittest.mock','tempfile','subprocess','concurrent.futures','email','html.parser','csv','decimal','venv','ensurepip','pip','idlelib','tkinter','pydoc','doctest'] if not importlib.util.find_spec(m)]; print('missing:', bad)" 2>&1) -join ' '
 Write-Host "imports: $($status.imports)"
 # A path over 260 characters opened without the \\?\ prefix: works only where long paths are on.
-$status.long_path_probe = (& $py -c "import os,sys,tempfile; d=os.path.join(os.environ['RUNNER_TEMP'], 'lp-' + 'x'*120, 'y'*120); p=os.path.join(d, 'z.txt'); print(len(p), end=' ');
+$status.long_path_probe = (& $py -X utf8 -c "import os,sys,tempfile; d=os.path.join(os.environ['RUNNER_TEMP'], 'lp-' + 'x'*120, 'y'*120); p=os.path.join(d, 'z.txt'); print(len(p), end=' ');
 try:
     os.makedirs(d, exist_ok=True); open(p, 'w', encoding='utf-8').close(); print('created')
 except OSError as e: print('refused', e)" 2>&1) -join ' '
 Write-Host "long path probe: $($status.long_path_probe)"
+& $HelperPy (Join-Path $tools 'manifest.py') snap $rt (Join-Path $Out 'snap-p.json')
+& $HelperPy (Join-Path $tools 'manifest.py') diff (Join-Path $Out 'snap-0.json') (Join-Path $Out 'snap-p.json') (Join-Path $Out 'diff-probes.json')
 
 # ---- the suite ------------------------------------------------------------------------------
-& $HelperPy (Join-Path $tools 'manifest.py') snap $rt (Join-Path $Out 'snap-0.json')
-& $HelperPy (Join-Path $tools 'manifest.py') snap $skills (Join-Path $Out 'snap-skills-0.json')
 $runTests = Join-Path $skills 'run_tests.py'
 $m = Join-Path $tools 'manifest.py'
 if ($Writable) {
@@ -111,11 +127,17 @@ if ($Writable) {
   $status.suite_logs['writable'] = 'suite-writable.txt'
   & $HelperPy (Join-Path $tools 'manifest.py') snap $rt (Join-Path $Out 'snap-1.json')
   & $HelperPy (Join-Path $tools 'manifest.py') diff (Join-Path $Out 'snap-0.json') (Join-Path $Out 'snap-1.json') (Join-Path $Out 'diff-writable.json')
-  # Put the folder back as carried before sealing, so the sealed run starts from the same files.
-  $d = Get-Content -LiteralPath (Join-Path $Out 'diff-writable.json') -Raw -Encoding utf8 | ConvertFrom-Json
-  foreach ($f in $d.added_files) { Remove-Item -LiteralPath ('\\?\' + (Join-Path $rt ($f -replace '/', '\'))) -Force -ErrorAction Ignore }
-  & $HelperPy (Join-Path $tools 'manifest.py') snap $rt (Join-Path $Out 'snap-0.json')
 }
+# Put the folder back as carried before sealing, so the sealed run starts from the same files.
+foreach ($n in 'diff-probes.json', 'diff-writable.json') {
+  $p = Join-Path $Out $n
+  if (Test-Path -LiteralPath $p) {
+    $d = Get-Content -LiteralPath $p -Raw -Encoding utf8 | ConvertFrom-Json
+    foreach ($f in $d.added_files) { Remove-Item -LiteralPath ('\\?\' + (Join-Path $rt ($f -replace '/', '\'))) -Force -ErrorAction Ignore }
+  }
+}
+& $HelperPy (Join-Path $tools 'manifest.py') snap $rt (Join-Path $Out 'snap-0b.json')
+& $HelperPy (Join-Path $tools 'manifest.py') diff (Join-Path $Out 'snap-0.json') (Join-Path $Out 'snap-0b.json') (Join-Path $Out 'diff-restored.json')
 
 # ---- seal: read-only attribute, and deny writing, adding, deleting to Everyone, recursively ---------------
 Step 'seal' {
