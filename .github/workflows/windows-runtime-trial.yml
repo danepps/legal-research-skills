@@ -65,7 +65,7 @@ jobs:
           python -m pip install --quiet sigstore
           $v = (python -m sigstore verify identity --bundle $bundle --cert-identity $e.sigstore_identity --cert-oidc-issuer $e.sigstore_issuer $zip 2>&1) -join "`n"
           $lines += "sigstore verify (identity $($e.sigstore_identity), issuer $($e.sigstore_issuer)): exit $LASTEXITCODE`n$v"
-          $lines += "python-build-standalone SHA256SUMS line: " + ((Invoke-WebRequest -Uri 'https://github.com/astral-sh/python-build-standalone/releases/download/20261201/SHA256SUMS' -UseBasicParsing).Content -split "`n" | Where-Object { $_ -like "*$($pins.python_pbs.file)" })
+          $lines += "python-build-standalone SHA256SUMS line: " + ([Text.Encoding]::UTF8.GetString((Invoke-WebRequest -Uri 'https://github.com/astral-sh/python-build-standalone/releases/download/20261201/SHA256SUMS' -UseBasicParsing).Content) -split "`n" | Where-Object { $_ -like "*$($pins.python_pbs.file)" })
           $lines += "uv .sha256 file: " + [Text.Encoding]::UTF8.GetString((Invoke-WebRequest -Uri ($pins.uv.url + '.sha256') -UseBasicParsing).Content)
           $lines | Set-Content -Path (Join-Path $res 'embed-check.txt') -Encoding utf8
           $lines | Write-Host

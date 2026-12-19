@@ -60,7 +60,9 @@ def copy(src: str, dst: str, skip: set[str]) -> int:
     s, d = ext(src), ext(dst)
     for dirpath, dirnames, filenames in os.walk(s):
         dirnames[:] = [x for x in dirnames if x not in skip]
-        target = os.path.join(d, os.path.relpath(dirpath, s))
+        rel = os.path.relpath(dirpath, s)
+        # With the \\?\ prefix Windows takes a path literally, so "." must not appear in it.
+        target = d if rel == "." else os.path.join(d, rel)
         os.makedirs(target, exist_ok=True)
         for name in filenames:
             shutil.copy2(os.path.join(dirpath, name), os.path.join(target, name))

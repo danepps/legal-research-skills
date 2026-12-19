@@ -66,6 +66,9 @@ if ($Form -eq 'embed-nopth') {
 }
 
 # ---- PATH: no Python but the carried one --------------------------------------------------
+foreach ($f in 'C:\Windows\py.exe', 'C:\Windows\pyw.exe') {
+  if (Test-Path -LiteralPath $f) { Rename-Item -LiteralPath $f -NewName ((Split-Path $f -Leaf) + '.off'); Write-Host "renamed $f" }
+}
 $sep = [IO.Path]::PathSeparator
 $keep = foreach ($d in ($env:PATH -split $sep)) {
   if (-not $d) { continue }
@@ -74,9 +77,6 @@ $keep = foreach ($d in ($env:PATH -split $sep)) {
   if ($hit -or $d -match 'WindowsApps' -or $d -match 'hostedtoolcache\\windows\\Python') {
     Write-Host "taken off PATH (holds Python): $d"
   } else { $d }
-}
-foreach ($f in 'C:\Windows\py.exe', 'C:\Windows\pyw.exe') {
-  if (Test-Path -LiteralPath $f) { Rename-Item -LiteralPath $f -NewName ((Split-Path $f -Leaf) + '.off'); Write-Host "renamed $f" }
 }
 foreach ($v in 'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'PYTHONUSERBASE', 'pythonLocation', 'Python_ROOT_DIR', 'Python2_ROOT_DIR', 'Python3_ROOT_DIR', 'PKG_CONFIG_PATH') {
   Remove-Item "Env:$v" -ErrorAction Ignore
@@ -122,7 +122,7 @@ Step 'seal' {
   & attrib +R "$rt\*" /S /D
   & icacls $rt /deny '*S-1-1-0:(OI)(CI)(WD,AD,WEA,WA,DE,DC)' /T /C /Q
 }
-$probe = Join-Path $rt 'python\Lib\seal-probe.txt'
+$probe = Join-Path $rt 'python\seal-probe.txt'
 try { [IO.File]::WriteAllText($probe, 'x'); $status.seal_probe = 'WRITE SUCCEEDED: the folder is not sealed' }
 catch { $status.seal_probe = "write refused: $($_.Exception.InnerException.Message)$($_.Exception.Message)" }
 Write-Host "seal probe: $($status.seal_probe)"
@@ -165,6 +165,7 @@ if ($Extras) {
 }
 $pdfDir = Join-Path $work 'pdf'
 if (-not (Test-Path -LiteralPath (Join-Path $pdfDir 'crop.pdf'))) {
+  $pdfDir = Join-Path $work 'pdf-for-uv'
   & $py (Join-Path $tools 'samples.py') --repo $skills --work $pdfDir --out (Join-Path $Out 'pdf-windows-uvonly.json') --bin (Join-Path $rt 'poppler\bin') | Out-Null
 }
 Step 'uv' { & $py (Join-Path $tools 'uvcheck.py') --uv (Join-Path $rt 'uv') --python $py --repo $skills --pdf (Join-Path $pdfDir 'crop.pdf') --work (Join-Path $work 'uv') --out (Join-Path $Out 'uv.json') }
