@@ -33,18 +33,23 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/setup/setup.py" status
 - If none starts: on a Mac the first use of `python3` opens a dialog offering to install the
   command line developer tools. Tell the user to click Install, wait for it to finish (a few
   minutes), then type `/legal-research:setup` again. On Windows, tell them to install Python
-  3.15 or later from python.org (tick the option that adds python.exe to PATH; from 3.15 Python
-  reads and writes text as UTF-8 by default on Windows too, which keeps characters such as §,
-  curly quotation marks and dashes intact in the scripts' output), then quit the Claude app
-  fully and open it again (closing the window is not enough), and run setup again. After that
-  install the command is `python` or `py -3`, not `python3`: setup finds it on its own, so do
-  not send the user back to install Python a second time because `python3` still fails.
+  3.15 or later as step 2 of the plugin's Windows page describes, with what to click
+  (https://github.com/danepps/legal-research-skills/blob/main/WINDOWS.md#step-2-install-python);
+  do not describe the installers from memory. In short: the Python project now recommends its
+  Python install manager, from python.org or the Microsoft Store, and its older full installer
+  (the one with the box that adds python.exe to PATH) is not made for Python 3.16 or later. From
+  3.15 Python reads and writes text as UTF-8 by default on Windows too, which keeps characters
+  such as §, curly quotation marks and dashes intact in the scripts' output. Then they quit the
+  Claude app fully and open it again (closing the window is not enough), and run setup again.
+  After that install the command may be `python` or `py -3` rather than `python3`: setup tries
+  all three on its own, so do not send the user back to install Python a second time because
+  `python3` still fails.
 - `python_command.command` in the report is the command that starts Python 3.11 or later on
   this computer (`python3`, `python` or `py -3`). Every skill in this plugin uses it in place
   of `python3` when they differ. If it is not `python3`, add one line to the checklist, such as
   Python: 3.13, run as `python`. If `python_command.ok` is false (only a Python older than
-  3.11 starts) or `python_command.command` is null: same advice as when none starts, with the
-  current python.org installer.
+  3.11 starts) or `python_command.command` is null: same advice as when none starts (on
+  Windows, the same step 2 of the Windows page).
 - `pdftotext_installed` says whether `pdftotext` (from the poppler tools) is on the PATH. It is
   optional: with it the skills read the text of PDF sources (many court opinions and law-review
   articles are PDFs); without it a PDF is skipped and an HTML copy is looked for instead. Report

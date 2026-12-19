@@ -12,7 +12,7 @@ With shell commands, check:
 - Whether `git` is on the PATH, and which command starts Python, with its version (3.11 or newer is needed). Try `python3`, then `python`, then `py -3`, and keep the first that starts and reports 3.11 or newer: on Windows Python is usually `python` or `py`, and a `python3` there is often only a shortcut to the Microsoft Store that does not start Python. Use that command wherever this page says `python3`.
 - Whether the `claude` or `codex` command is on the PATH. The desktop apps do not always put it there.
 
-If `git` or `python3` is missing on a Mac, run `xcode-select --install` and tell the person to click **Install** in the dialog that appears and to tell you when it finishes (a few minutes). On Windows, ask them to install [Git for Windows](https://git-scm.com/download/win) and Python 3.15 or later from python.org (ticking the option that adds python.exe to PATH; from 3.15 Python uses UTF-8 by default on Windows too, which keeps characters such as §, curly quotation marks and dashes intact in the scripts' output), then quit the app fully and open it again (closing the window is not enough). After that install the command is `python` or `py -3`, not `python3`; do not ask them to install Python again because `python3` still fails. If Python is older than 3.11, point them to the current installer at python.org. Do not use `sudo` or administrator privileges. On Windows, [WINDOWS.md](WINDOWS.md) gives the person these installations as numbered steps, with what to click; point them to it rather than describing the installers from memory. Git for Windows is needed there because Claude Code downloads the plugin with `git`.
+If `git` or `python3` is missing on a Mac, run `xcode-select --install` and tell the person to click **Install** in the dialog that appears and to tell you when it finishes (a few minutes). On Windows, ask them to install [Git for Windows](https://git-scm.com/downloads/win) and Python 3.15 or later (from 3.15 Python uses UTF-8 by default on Windows too, which keeps characters such as §, curly quotation marks and dashes intact in the scripts' output), then quit the app fully and open it again (closing the window is not enough). [WINDOWS.md](WINDOWS.md) gives the person these installations as numbered steps, with what to click; point them to it rather than describing the installers from memory. For Python it leads with the Python install manager, which the Python project now recommends for Windows; the older full installer, with its box that adds python.exe to PATH, is not made for Python 3.16 or later. After the install, try `python3`, `python` and `py -3` again: the command may be `python` or `py -3` rather than `python3`, so do not ask them to install Python again because `python3` still fails. If Python is older than 3.11, point them to the same page. Do not use `sudo` or administrator privileges. Git for Windows is needed there because Claude Code downloads the plugin with `git`.
 
 ## 2. Claude Code
 
@@ -31,13 +31,13 @@ If the marketplace is already registered, run `claude plugin marketplace update 
 
 If that line is not recognized, the Claude Code version is older; the two-line form is `/plugin marketplace add danepps/legal-research-skills` and then `/plugin install legal-research@danepps`. If either form fails with a message about a blocked or unapproved marketplace, the person's organization manages Claude for them: stop and point them to the "Your organization manages Claude for you" item under [Trouble getting started?](README.md#trouble-getting-started) in the README, which has a request to send their administrator.
 
-**Configure.** The new `/legal-research:setup` skill will not load until a new session, so do its work now. Find the installed setup script:
+**Configure.** The new `/legal-research:setup` skill will not load until a new session, so do its work now. Find the installed setup script with this line, which runs unchanged in Bash, zsh and PowerShell (on Windows Claude Code may run its commands in PowerShell, and has no Bash at all without Git Bash); write the Python command step 1 found in place of `python3`, and run it on one line:
 
-```sh
-find ~/.claude/plugins -path '*legal-research*/skills/setup/setup.py' 2>/dev/null
+```text
+python3 -c "import glob, os; p = sorted(glob.glob(os.path.expanduser('~/.claude/plugins/cache/*/legal-research/*/skills/setup/setup.py')), key=os.path.getmtime); print(p[-1] if p else 'not found')"
 ```
 
-If it lists more than one (older versions can linger in the cache), use the most recently modified.
+It prints the path of the most recently modified copy (older versions can linger in the cache). If it prints `not found`, the install did not finish, or the plugins folder was moved with the `CLAUDE_CODE_PLUGIN_CACHE_DIR` setting; then look for `legal-research/*/skills/setup/setup.py` under that folder with your file search tool.
 
 Then read the `SKILL.md` beside it and follow it from step 1 to the end, using that path wherever it says `${CLAUDE_PLUGIN_ROOT}/skills/setup/setup.py`. It covers Python, the CourtListener token, web access, dynamic workflows, optional own source copies (Zotero and/or a PDF folder), and automatic updates (optional).
 

@@ -136,12 +136,12 @@ def free_text_args(cmd):
     return found
 
 
-def md_command_lines(path):
+def md_command_lines(path, text=None):
     """(line number, command) for each command line: fenced lines that start with a command word
     or follow a line ending in a backslash, and inline code spans that start with a command word
-    and have an argument."""
+    and have an argument. text: the Markdown to read in place of the file's (a part of it)."""
     out = []
-    lines = path.read_text(encoding="utf-8").splitlines()
+    lines = (path.read_text(encoding="utf-8") if text is None else text).splitlines()
     fence = False
     for n, line in enumerate(lines, 1):
         s = line.strip()
@@ -242,12 +242,30 @@ for md in md_files:
 print("ok   %d command lines read in %d Markdown files" % (total, len(md_files)))
 check("the static check finds command lines to read", total > 50, total)
 
+# The root INSTALL.md, up to its Codex section, is what Claude Code follows to install and set up
+# the plugin (N6, 2026-12-19): the same rules apply to its command lines. Its Codex section is for
+# Codex and is not read here.
+INSTALL_MD = PLUGIN.parent / "INSTALL.md"
+install_text = INSTALL_MD.read_text(encoding="utf-8")
+claude_part = install_text.split("\n## 3. Codex", 1)[0]
+check("INSTALL.md: the part before '## 3. Codex' is found", len(claude_part) < len(install_text))
+install_cmds = md_command_lines(INSTALL_MD, claude_part)
+for n, cmd in install_cmds:
+    bad = problems(cmd)
+    if bad:
+        check("INSTALL.md:%d: %s" % (n, cmd[:100]), False, "; ".join(bad))
+FIND_SETUP = [c for _, c in install_cmds if c.startswith("python3 -c ") and "setup.py" in c]
+check("INSTALL.md: one command line finds the installed setup.py, with python3", len(FIND_SETUP) == 1, FIND_SETUP)
+FIND_SETUP = FIND_SETUP[0] if len(FIND_SETUP) == 1 else None
+print("ok   %d command lines read in INSTALL.md before its Codex section" % len(install_cmds))
+
 # The check itself, on lines it must refuse and lines it must pass.
 for bad_line in ('python3 "x.py" "a" \\', 'python3 "x.py" --at "$(date -u)"', "python3 x.py <<'EOF'",
                  'python3 "x.py" && python3 "y.py"', 'python3 "x.py" | head', 'python3 "x.py" > "out.json"',
                  'python3 "x.py" 2>/dev/null', 'python3 "$HOME/x.py"', "LANG=C python3 x.py",
                  "python3 x.py 'it'\\''s'", "python3 x.py ~/a.pdf", "python3 x.py --keys K1,K2",
-                 'date "+%Y-%m-%d %H:%M %Z"', "cp -n a b", "grep -n x y", "sed -n 1,5p f",
+                 'date "+%Y-%m-%d %H:%M %Z"', "cp -n a b",
+                 "find ~/.claude/plugins -path '*legal-research*/skills/setup/setup.py' 2>/dev/null", "grep -n x y", "sed -n 1,5p f",
                  'curl -sL -A "Mozilla/5.0" -o <file> <url>', "uv run <this skill's directory>/crop_pdf.py <file.pdf>",
                  # WIN9: free text on the command line where the script takes it in a file.
                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/save_memo.py" "<o>" "<d>/<Title>.md" --header "<Topic/Date/By block>"',
@@ -447,6 +465,26 @@ ARGV_SCRIPT = "import json, sys\nsys.stdout.write(json.dumps(sys.argv[1:]))\n"
 FREE = "It's the \u201cclear statement\u201d rule \u2014 \u2018plain\u2019 \u00a7 1983, $1.50 a `tick`"
 
 
+def fake_plugins_home(root):
+    """A home folder (with a space and an em dash in its name) holding two cached versions of this
+    plugin, the newer one modified later, and a setup.py of another plugin and of the marketplace
+    clone that the INSTALL.md line must not pick. Returns (home, the path the line must print)."""
+    home = root / "home \u2014 user"
+    cache = home / ".claude" / "plugins" / "cache"
+    want = None
+    for i, rel in enumerate(("danepps/legal-research/1.6.50", "other/other-plugin/2.0.0",
+                             "danepps/legal-research/1.6.51")):
+        d = cache / rel / "skills" / "setup"
+        d.mkdir(parents=True)
+        (d / "setup.py").write_bytes(b"# stand-in\n")
+        os.utime(str(d / "setup.py"), (1700000000 + 1000 * i, 1700000000 + 1000 * i))
+        want = d / "setup.py"
+    clone = home / ".claude" / "plugins" / "marketplaces" / "danepps" / "claude-code" / "skills" / "setup"
+    clone.mkdir(parents=True)
+    (clone / "setup.py").write_bytes(b"# stand-in\n")
+    return home, want
+
+
 def ps_single(s):
     """s as a PowerShell single-quoted argument, per the skills' rule: each single quotation mark
     in it, straight or curly, typed twice."""
@@ -620,6 +658,20 @@ for shell, exe in SHELLS:
             check(tag + ": run again, copy-new leaves the file and says exists", rc == 1 and '"exists"' in out,
                   (rc, out, err[-200:]))
 
+        # 7a. INSTALL.md's line that finds the installed setup.py (N6), with a home folder whose
+        #     name has a space and an em dash: it prints the newer cached copy of this plugin.
+        if FIND_SETUP:
+            home, want = fake_plugins_home(tmp)
+            saved = dict(env)
+            env.update(HOME=str(home), USERPROFILE=str(home))
+            try:
+                rc, out, err = run(FIND_SETUP)
+            finally:
+                env.clear()
+                env.update(saved)
+            check(tag + ": INSTALL.md's line finds the newest installed setup.py",
+                  rc == 0 and Path(out.strip()) == want, (rc, out[-300:], err[-300:]))
+
         # 8. On Windows, curl.exe is the real curl (in Windows PowerShell 5.1, curl is Invoke-WebRequest).
         if os.name == "nt":
             rc, out, err = run("curl.exe --version")
@@ -631,6 +683,22 @@ for shell, exe in SHELLS:
                     os.chmod(os.path.join(dirpath, n), 0o644)
                 except OSError:
                     pass
+        shutil.rmtree(tmp, ignore_errors=True)
+
+# INSTALL.md's line in a POSIX shell too, where there is one (macOS, Linux, Git Bash).
+sh = shutil.which("sh")
+if FIND_SETUP and sh:
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        home, want = fake_plugins_home(tmp)
+        cmd = FIND_SETUP if os.name != "nt" else "python" + FIND_SETUP[len("python3"):]
+        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home),
+                   PATH=os.pathsep.join([os.path.dirname(sys.executable), os.environ.get("PATH", "")]))
+        p = subprocess.run([sh, "-c", cmd], capture_output=True, env=env, cwd=str(tmp), timeout=60)
+        out = p.stdout.decode("utf-8", "replace")
+        check("sh: INSTALL.md's line finds the newest installed setup.py",
+              p.returncode == 0 and Path(out.strip()) == want, (p.returncode, out[-300:], p.stderr[-300:]))
+    finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 print("\n%d failure(s)" % fails)

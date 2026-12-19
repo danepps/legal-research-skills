@@ -1,6 +1,6 @@
 # Using Legal Research Skills on Windows
 
-This page is for anyone setting up the research tools for Claude on a Windows PC. It covers what to install first and how to check that everything works. You type nothing into a terminal except in two optional steps, and those give the exact line to paste.
+This page is for anyone setting up the research tools for Claude on a Windows PC. It covers what to install first and how to check that everything works. You type nothing into a terminal except one line that installs Python (step 2) and one in an optional step, and both give the exact line to paste.
 
 The main guide is the [README](README.md). This page adds what is different on Windows; for the rest, follow the README.
 
@@ -27,22 +27,27 @@ You need nothing else. During setup Claude may offer two optional extras: a prog
 
 ## Step 2. Install Python
 
-1. Open [python.org/downloads/windows](https://www.python.org/downloads/windows/).
-2. Under the newest Python 3.15 release, download the Windows installer. Most PCs need the 64-bit version.
-3. Open the downloaded file. **On the first screen, tick the box that adds python.exe to PATH.** This tick lets Claude find Python. Then click **Install Now**.
-4. If the last screen offers to disable the path length limit, you may click it (Windows asks for permission). It is the same setting as [the long-path setting](#if-a-file-path-is-too-long) below.
-5. Click **Close**.
+The Python project now recommends its **Python install manager** for Windows: a small program that installs Python and keeps it up to date. Install the manager first, then Python itself.
 
-**If python.org offers only the 'Python install manager':** python.org now recommends this newer tool, and Python 3.15 is the last version with the installer described above. Install the manager from python.org or from the Microsoft Store, then add Python itself:
-
-1. Click **Start**, type `PowerShell`, and open **Windows PowerShell**.
-2. Paste this line and press **Enter**:
+1. Install the Python install manager in one of these two ways:
+   - from the Microsoft Store: open [its page in the Store](https://apps.microsoft.com/detail/9NQ7512CXL7T) and click **Install**; or
+   - from python.org: open [python.org/downloads](https://www.python.org/downloads/), download the Python install manager, open the downloaded file and click **Install**.
+2. Click **Start**, type `PowerShell`, and open **Windows PowerShell**.
+3. Paste this line and press **Enter**:
 
    ```text
    py install 3.15
    ```
 
-3. Answer any questions it asks with the suggested choice. Close the window when it finishes.
+4. If it asks whether to add a folder to your PATH, you may say no: Claude starts Python with the `python` and `py` commands, which the manager provides without that folder. Answer any other question with the suggested choice. Close the window when it finishes.
+
+**If you would rather use the older installer:** python.org also offers the full Python installer for Python 3.15. It is the last version for which that installer is made: the Python project will not produce it for Python 3.16 or later.
+
+1. Open [python.org/downloads/windows](https://www.python.org/downloads/windows/).
+2. Under the newest Python 3.15 release, download the Windows installer. Most PCs need the 64-bit version.
+3. Open the downloaded file. **On the first screen, tick the box that adds python.exe to PATH.** This tick lets Claude find Python. Then click **Install Now**.
+4. If the last screen offers to disable the path length limit, you may click it (Windows asks for permission). It is the same setting as [the long-path setting](#if-a-file-path-is-too-long) below.
+5. Click **Close**.
 
 ## Step 3. Quit Claude completely and open it again
 
