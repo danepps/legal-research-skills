@@ -7,8 +7,9 @@ relative Markdown link, validates SKILL.md frontmatter and Codex UI
 metadata, and checks the Claude Code plugin manifests. Exits non-zero if anything fails.
 
 --skip-codex leaves out the test programs of the Codex packages (everything under
-codex/ and the root test_codex_*.py files). Only the Windows CI job uses it; the
-other checks, which read the Codex files without running them, still run.
+codex/ and the root test_codex_*.py files), for a quick local run. No CI job uses it:
+the Windows job runs the Codex test programs too. The other checks, which read the
+Codex files without running them, still run.
 """
 from __future__ import annotations
 

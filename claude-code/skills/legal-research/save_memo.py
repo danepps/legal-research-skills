@@ -94,14 +94,28 @@ def with_header_footer(memo: str, header: str, footer: str):
 # is used as given. The JSON summary's "path" is the file actually written.
 ON_WINDOWS = sys.platform == "win32"
 WINDOWS_FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+# Device names Windows reserves, in any case, alone or "followed immediately by an extension"
+# ("NUL.txt and NUL.tar.gz are both equivalent to NUL"), per Microsoft's "Naming Files, Paths, and
+# Namespaces". COM and LPT take a digit 1 to 9 or one of the superscript digits ¹ ² ³ (U+00B9,
+# U+00B2, U+00B3), which that page says Windows also reads as digits. A space or dot before the
+# first dot ("CON .md") is treated the same way, to be safe: that page does not say how Windows
+# reads such a name, and renaming it costs nothing. CONIN$ and CONOUT$ are not on that page; they
+# are added because Python 3.13's os.path.isreserved counts them as reserved on Windows.
+WINDOWS_RESERVED = re.compile("(?:CON(?:IN\\$|OUT\\$)?|PRN|AUX|NUL|(?:COM|LPT)[1-9\u00b9\u00b2\u00b3])[ .]*", re.I)
 
 
 def windows_safe_name(name: str) -> str:
     """name with the characters Windows refuses in a file name replaced: ": " reads as " - ", a "?"
-    is dropped, any other is "-"; a trailing space or dot (also refused) is dropped."""
+    is dropped, any other is "-"; a trailing space or dot (also refused), before the extension or
+    after it, is dropped; and a reserved device name ("CON", "nul", "COM1", "LPT\u00b9", with or
+    without an extension) gets a "_" after it, so "CON.md" is saved as "CON_.md"."""
+    name = name.rstrip(" .") or "memo"
     stem, dot, ext = name.rpartition(".") if "." in name.lstrip(".") else (name, "", "")
     stem = re.sub(r"\s*:\s*", " - ", stem).replace("?", "")
     stem = WINDOWS_FORBIDDEN.sub("-", stem).rstrip(" .") or "memo"
+    first, sep, rest = stem.partition(".")
+    if WINDOWS_RESERVED.fullmatch(first):
+        stem = first.rstrip(" .") + "_" + sep + rest
     return stem + dot + WINDOWS_FORBIDDEN.sub("-", ext)
 
 

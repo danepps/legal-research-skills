@@ -426,7 +426,8 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   The script writes the memo byte for byte, puts the header under the title and the footer at the
   very end after a `---` rule (see the header/footer rule below), refuses to overwrite an existing
   file, and prints a summary without the memo's text. Its `path` is the file it wrote: on Windows
-  a character a file name may not hold, such as `:` or `?` from the title, is replaced, so use that
+  a character a file name may not hold, such as `:` or `?` from the title, is replaced, and a name
+  Windows reserves for a device, such as `CON` or `Aux`, gets a `_` after it, so use that
   `path` wherever a later step names the saved memo. If the draft wrote its own `By:` (or
   `Topic:` / `Date:`) line under the title, the header's line replaces it and the summary lists it
   under `replacedHeaderLines`; nothing else in the memo is touched. Do NOT paste the memo into chat and do NOT
