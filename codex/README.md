@@ -187,7 +187,7 @@ paths and avoids maintaining duplicate skill copies. The repository catalog is
 points only to `./codex`.
 
 The package includes its [MIT license](LICENSE). Increment the plugin's semantic version when releasing changes. Run
-`python3 run_tests.py` from the repository root before publishing; this includes
+`python3 "run_tests.py"` from the repository root before publishing; this includes
 the offline packaging checks in `test_codex_plugin.py`. The package adds no MCP
 servers, lifecycle hooks, credential files, or browser companion. The optional
 updater uses the operating system scheduler only after explicit setup.
@@ -199,7 +199,7 @@ For a checkout that has not been pushed yet, test discovery by adding that
 checkout as a local marketplace:
 
 ```sh
-codex plugin marketplace add /absolute/path/to/legal-research-skills
+codex plugin marketplace add "/absolute/path/to/legal-research-skills"
 codex plugin list --marketplace danepps-legal-research-codex --available --json
 ```
 

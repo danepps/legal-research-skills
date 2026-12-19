@@ -144,8 +144,7 @@ extraction when `body`; use null with `caption_in_draft: none`. `draft_year` is 
 four-digit string/integer occurring in `draft_citation_text`, or null when absent.
 The lead checks that it is the decision year, not another parenthetical's date.
 
-Run `check_cite.py --units-file RUN_DIR/citation-units.jsonl --output
-RUN_DIR/case-identity-checks.jsonl`. Each request contains one unit's reporter
+Run `python3 "<skill-dir>/scripts/check_cite.py" --units-file "RUN_DIR/citation-units.jsonl" --output "RUN_DIR/case-identity-checks.jsonl"`. Each request contains one unit's reporter
 cite; input association never depends on API offsets or batch result order.
 Non-case units are ignored. For an individual lookup use `--name` and `--year`;
 plain `--input-file` text batches do not infer either field. Link individual rows
@@ -319,8 +318,7 @@ requirement and exception analysis. High/critical adverse findings must also
 appear in the ordinary verdict/audit ledgers. Keep treatment flags separate from
 history corrections.
 
-Generate `findings.json` using `scripts/findings_diff.py --run-dir RUN_DIR
---output RUN_DIR/findings.json` after finalizing the manifest and ledgers. The gate
+Generate `findings.json` using `python3 "<skill-dir>/scripts/findings_diff.py" --run-dir "RUN_DIR" --output "RUN_DIR/findings.json"` after finalizing the manifest and ledgers. The gate
 reconciles it to those records. It preserves each occurrence while grouping
 stable content keys for comparison. Keep previous findings in the hidden run as
 `previous-findings.json`, with manifest `previous_findings_sha256`; insert the
@@ -353,7 +351,7 @@ continue to use the existing locating-text check.
 
 ## Opt-in support pass (schema v7)
 
-`init_run.py --support [--support-scope pincited|all]` writes schema 7 and
+`python3 "<skill-dir>/scripts/init_run.py" "DRAFT" --support` (optionally add `--support-scope pincited` or `--support-scope all`) writes schema 7 and
 `support_pass: {"enabled": true, "scope": "pincited"}` (or `all`). Without the
 flag, the manifest remains schema 6 with `support_pass: {"enabled": false}`;
 all old completion contracts are preserved. The extra workflow is opt-in, never
@@ -382,7 +380,7 @@ units from support review. The lead confirms all short-form resolutions.
 After segmentation and quote linking, run:
 
 ```bash
-python3 <skill-dir>/scripts/prepare_support_units.py RUN_DIR
+python3 "<skill-dir>/scripts/prepare_support_units.py" "RUN_DIR"
 ```
 
 This writes one `support-units.jsonl` row per eligible unquoted external instance,
