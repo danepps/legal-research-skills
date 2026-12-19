@@ -1503,6 +1503,8 @@ def command_validate(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from text_arguments import text_option
+
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     initialize = commands.add_parser("init", help="create a new run state")
@@ -1536,7 +1538,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--status", choices=sorted(LANE_TERMINAL), required=True
     )
     lane_finish.add_argument("--output")
-    lane_finish.add_argument("--reason")
+    text_option(lane_finish, "--reason")
     lane_finish.set_defaults(func=command_lane_finish)
 
     lane_followup = commands.add_parser(
@@ -1544,8 +1546,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     lane_followup.add_argument("run_directory", type=Path)
     lane_followup.add_argument("lane_id")
-    lane_followup.add_argument("--reason", required=True)
-    lane_followup.add_argument("--expected-gain", required=True)
+    text_option(lane_followup, "--reason", required=True)
+    text_option(lane_followup, "--expected-gain", required=True)
     lane_followup.set_defaults(func=command_lane_followup)
 
     budget_expand = commands.add_parser(
@@ -1553,19 +1555,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     budget_expand.add_argument("run_directory", type=Path)
     budget_expand.add_argument("--new-lane-limit", type=int, required=True)
-    budget_expand.add_argument("--reason", required=True)
-    budget_expand.add_argument("--evidence-gain", required=True)
+    text_option(budget_expand, "--reason", required=True)
+    text_option(budget_expand, "--evidence-gain", required=True)
     budget_expand.set_defaults(func=command_budget_expand)
 
     checkpoint = commands.add_parser("checkpoint", help="append an event and usage")
     checkpoint.add_argument("run_directory", type=Path)
-    checkpoint.add_argument("--event", required=True)
+    text_option(checkpoint, "--event", required=True)
     checkpoint.add_argument("--lane")
-    checkpoint.add_argument("--reason")
+    text_option(checkpoint, "--reason")
     usage = checkpoint.add_mutually_exclusive_group()
     usage.add_argument("--usage-file", type=Path, help="UTF-8 file containing the usage JSON object")
     usage.add_argument("--usage", help="JSON object of measured usage increments")
-    checkpoint.add_argument("--data", help="JSON object with event-specific fields")
+    text_option(checkpoint, "--data", help="JSON object with event-specific fields")
     checkpoint.add_argument("--status", choices=sorted(ACTIVE_STATES | EXIT_STATES))
     checkpoint.set_defaults(func=command_checkpoint)
 

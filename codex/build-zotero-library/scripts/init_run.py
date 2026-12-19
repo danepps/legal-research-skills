@@ -30,11 +30,13 @@ def write_json(path: Path, value: object) -> None:
 
 
 def main() -> int:
+    from text_arguments import text_option
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-dir", required=True, type=Path)
-    parser.add_argument("--request", required=True)
+    text_option(parser, "--request", required=True)
     parser.add_argument("--library", type=parse_library)
-    parser.add_argument("--collection-name", default="")
+    text_option(parser, "--collection-name", default="")
     parser.add_argument("--collection-key", default="")
     parser.add_argument("--require-pdfs", action="store_true")
     parser.add_argument("--run-id")

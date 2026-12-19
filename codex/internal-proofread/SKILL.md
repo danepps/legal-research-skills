@@ -6,7 +6,7 @@ description: Proofread long legal, scholarly, academic, policy, or professional 
 # Internal Proofread
 
 If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
-Each command runs unchanged in Bash, zsh and PowerShell on one line. In PowerShell, for text from a draft, source or user, use single quotes instead of double quotes, with each straight or curly single quotation mark typed twice.
+Each command runs unchanged in Bash, zsh and PowerShell on one line. Keep free text from drafts, sources and users off the command line. Use the file-writing tool to save it in hidden scratch space as UTF-8 and pass the quoted path. For plain-text file options, write one value per file. The reader removes an optional BOM and one final CRLF, LF or CR. Keep paths, IDs, URLs and fixed choices on the command line.
 
 Compile the draft into stable text blocks, check its global structure deterministically, distribute owned chunks to bounded readers, and synthesize every candidate through a proof ledger. Preserve the source draft and distinguish genuine errors from stylistic preferences.
 
@@ -191,10 +191,10 @@ then come footnotes, endnotes, then other header/footer findings. Keep every occ
 header/footer label; a repeated record with any first-page use sorts with that group.
 Its exact search anchor remains in the header/footer prose, without a body fallback.
 
-After the readiness gate passes, publish the only visible report with exact provenance values:
+After the readiness gate passes, put the exact model label in `MODEL.txt` and actual roles and counts (or `none`) in `SUBAGENTS.txt`. Publish the only visible report with exact provenance values:
 
 ```bash
-python3 "<skill-dir>/scripts/publish_report.py" "<run-dir>" --model "<exact-model-label>" --tokens "<aggregate-run-token-count>" --subagents "<actual roles and counts, or none>"
+python3 "<skill-dir>/scripts/publish_report.py" "<run-dir>" --model-file "MODEL.txt" --tokens "<aggregate-run-token-count>" --subagents-file "SUBAGENTS.txt"
 ```
 
 The publisher calculates generation time and elapsed wall-clock time, completes the final provenance block, and records the metadata in the hidden manifest. It may replace an existing Codex-authored report of this exact draft, recognizing either the final-block layout or a legacy provenance header. It must preserve any other file at `<draft-stem> — Proofread.md` and fall back to `<draft-stem> — Codex Proofread.md`; an explicit occupied `--output` path is an error unless it identifies a Codex report of this draft. Obtain the model label and aggregate token count from the current Codex run or session accounting. Do not estimate either value. If exact aggregate token accounting is unavailable, replace `--tokens N` with `--tokens-unavailable`. This prints `tokens unavailable (runtime did not expose exact usage)` and records a null count. The final provenance block follows all report content. Accounting limitations never waive the readiness gate.

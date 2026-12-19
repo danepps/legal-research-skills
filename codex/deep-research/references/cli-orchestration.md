@@ -87,10 +87,10 @@ Use this default mapping when the named custom-agent roles or matching CLI profi
 
 Do not make `research-critic` the default for deep runs, and do not use it merely to restate a stable draft. Keep the model family fixed during the first calibration; change model family only after representative evaluations show that a lower-cost model preserves the required accuracy.
 
-For a bounded standalone CLI worker, enforce the matching profile file with a command shaped like:
+Write the bounded task and return schema in WORKDIR/TASK.md. For a bounded standalone CLI worker, enforce the matching profile file with a command shaped like:
 
 ```bash
-codex exec --profile research-mechanical -C "WORKDIR" "BOUNDED TASK AND RETURN SCHEMA"
+codex exec --profile research-mechanical -C "WORKDIR" "Read TASK.md and follow its task and return schema."
 ```
 
 Use `research-balanced` for the medium tier. In an existing multi-agent session, spawn the corresponding `research_mechanical`, `research_balanced`, or `research_critic` custom-agent role instead of launching a nested CLI. The lead remains in the parent session. If neither named roles nor profile files are available, fall back to the available agent mechanism, narrow the task and output contract, and record that model/reasoning routing was not enforced.

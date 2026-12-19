@@ -175,11 +175,17 @@ def build_report(target: str, limit: int) -> dict[str, Any]:
 
 
 def main():
+    from text_arguments import read_text_argument
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", help='reporter citation or inspected "cluster:ID"')
+    citation = parser.add_mutually_exclusive_group(required=True)
+    citation.add_argument("--citation-file", type=read_text_argument)
+    citation.add_argument("case", nargs="?", help='reporter citation or inspected "cluster:ID"')
     parser.add_argument("--limit", type=int, default=20)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.citation_file is not None:
+        args.case = args.citation_file
     if not 1 <= args.limit <= 100:
         parser.error("--limit must be between 1 and 100")
     try:
