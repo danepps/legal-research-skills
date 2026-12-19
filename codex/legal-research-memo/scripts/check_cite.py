@@ -225,12 +225,19 @@ def screen(text, name=None, limit=10):
 
 
 def main():
+    from text_arguments import text_option, read_text_argument
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("text", nargs="*")
+    parser.add_argument("--citation-file", type=read_text_argument, action="append")
     parser.add_argument("--input-file", type=Path)
-    parser.add_argument("--name", help="Caption for a single citation; never inferred from the first batch match")
+    text_option(parser, "--name", help="Caption for a single citation; never inferred from the first batch match")
     parser.add_argument("--limit", type=int, default=10)
     args = parser.parse_args()
+    if args.citation_file:
+        if args.text or args.input_file:
+            parser.error("--citation-file cannot be combined with positional text or --input-file")
+        args.text = args.citation_file
     chunks = [text.strip() for text in args.text if text.strip()]
     if args.input_file:
         chunks.append(args.input_file.read_text(encoding="utf-8"))

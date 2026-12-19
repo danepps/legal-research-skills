@@ -6,16 +6,16 @@ description: Build or extend a verified Zotero collection for a research project
 # Build Zotero Library
 
 If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
-Each command runs unchanged in Bash, zsh and PowerShell on one line. In PowerShell, for text from a draft, source or user, use single quotes instead of double quotes, with each straight or curly single quotation mark typed twice.
+Each command runs unchanged in Bash, zsh and PowerShell on one line. Keep free text from drafts, sources and users off the command line. Use the file-writing tool to save it in hidden scratch space as UTF-8 and pass the quoted path. For plain-text file options, write one value per file. The reader removes an optional BOM and one final CRLF, LF or CR. Keep paths, IDs, URLs and fixed choices on the command line.
 
 Build a useful research collection without inventing sources or leaving uncertain records behind. Treat Zotero writes as a reviewed data pipeline: scope, discover, verify, deduplicate, preview, write, re-fetch, audit.
 
 ## Start a hidden run
 
-Create run state inside the active project, not beside the final user-facing work:
+Save the user request in `REQUEST.txt` and the target collection name in `COLLECTION-NAME.txt`. Create run state inside the active project:
 
 ```bash
-python3 "<skill-dir>/scripts/init_run.py" --project-dir "<project-dir>" --request "<user request>" --library "user:<id>" --collection-name "<target collection>"
+python3 "<skill-dir>/scripts/init_run.py" --project-dir "<project-dir>" --request-file "REQUEST.txt" --library "user:<id>" --collection-name-file "COLLECTION-NAME.txt"
 ```
 
 Add `--require-pdfs` whenever the request requires attached full text. Do not omit it merely because authenticated acquisition may be difficult; the validator must keep the run incomplete until every target has a verified PDF or the user accepts a narrower result.

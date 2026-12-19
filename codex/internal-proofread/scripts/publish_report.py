@@ -58,13 +58,15 @@ def codex_report_for(path: Path, original: Path) -> bool:
 
 
 def main() -> int:
+    from text_arguments import text_option
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=Path)
-    parser.add_argument("--model", required=True, help="exact Codex model label used for the run")
+    text_option(parser, "--model", required=True, help="exact Codex model label used for the run")
     accounting = parser.add_mutually_exclusive_group(required=True)
     accounting.add_argument("--tokens", type=int, help="aggregate runtime-reported token count")
     accounting.add_argument("--tokens-unavailable", action="store_true", help="runtime did not expose exact aggregate usage")
-    parser.add_argument("--subagents", required=True, help="actual roles/counts, or none")
+    text_option(parser, "--subagents", required=True, help="actual roles/counts, or none")
     parser.add_argument("--output", type=Path, help="visible Markdown destination")
     args = parser.parse_args()
 

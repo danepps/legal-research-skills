@@ -6,7 +6,7 @@ description: Verify legal citations, quotations, pincites, proposition support, 
 # Cite Check
 
 If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
-Each command runs unchanged in Bash, zsh and PowerShell on one line. In PowerShell, for text from a draft, source or user, use single quotes instead of double quotes, with each straight or curly single quotation mark typed twice.
+Each command runs unchanged in Bash, zsh and PowerShell on one line. Keep free text from drafts, sources and users off the command line. Use the file-writing tool to save it in hidden scratch space as UTF-8 and pass the quoted path. For plain-text file options, write one value per file. The reader removes an optional BOM and one final CRLF, LF or CR. Keep paths, IDs, URLs and fixed choices on the command line.
 
 Verify a draft against retrieved sources without modifying it. Use deterministic extraction and machine-checked ledgers for structure. Keep draft text, inferred source identity, retrieved evidence, and final judgment in separate fields so a model inference cannot silently become a claim about what the draft says.
 
@@ -70,7 +70,7 @@ python3 "<skill-dir>/scripts/prepare_run_options.py" "<draft>" --output "<hidden
 python3 "<skill-dir>/scripts/init_run.py" "<draft>" --run-dir "<hidden-run-dir>" --options "<hidden-preview-path>"
 ```
 
-The preview supports `--libraries "LIBRARIES.json"`, `--library "ID_OR_DESCRIPTION"`,
+The preview supports `--libraries "LIBRARIES.json"`, `--library-file "LIBRARY-DESCRIPTION.txt"`,
 `--no-zotero`, `--footnotes 45-80` (or explicit numbers), `--coverage sample`,
 `--depth` (standard or deep), and `--support` (off, pincited or all). Its `--defaults` resolves
 unspecified review choices to whole draft, standard, support off; it skips an
@@ -141,7 +141,7 @@ The helper creates a new output file and refuses to overwrite one; preserve
 earlier outputs on retries and reconcile the active ledger without discarding
 unresolved mismatches. A raw text batch alone does not supply draft metadata.
 
-Retrieve the opinion itself for quotes, holdings, propositions, and pins. Before calling a lookup miss unconfirmed, run both caption and quoted citation-string fallbacks with `python3 "<skill-dir>/scripts/check_cite.py" "CITATION" --name "A v. B"`; inspect candidate identities and citing passages, and record all routes tried or unavailable. A citing passage is corroboration, not conclusive identity proof. Use `too_recent_for_free_index` only with a basis for that explanation, never merely because a citation is unfamiliar. Recommend a direct official-record or database spot-check when unresolved.
+Retrieve the opinion itself for quotes, holdings, propositions, and pins. Before calling a lookup miss unconfirmed, run both caption and quoted citation-string fallbacks with `python3 "<skill-dir>/scripts/check_cite.py" --citation-file "RUN_DIR/citation.txt" --name-file "RUN_DIR/caption.txt"`; inspect candidate identities and citing passages, and record all routes tried or unavailable. A citing passage is corroboration, not conclusive identity proof. Use `too_recent_for_free_index` only with a basis for that explanation, never merely because a citation is unfamiliar. Recommend a direct official-record or database spot-check when unresolved.
 
 Write one row per unique source to `source-ledger.jsonl` and one row per citation unit to `verdicts.jsonl`. For scholarship, run the [local folder pass](references/run-picker.md#local-copies-and-the-fourth-question) before other retrieval, treating its matches as proposals; for unmatched sources inspect the selected library before the web and compare cited and current versions of manuscripts. Honor a Zotero skip choice; report whether library access was skipped, absent, unassessed or unavailable. For an absent quote, search sibling sources named in the same footnote; use `misattributed` if the passage appears in a different cited source.
 

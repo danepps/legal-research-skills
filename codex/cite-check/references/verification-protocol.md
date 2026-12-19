@@ -19,7 +19,7 @@ Treat citation lookup as identity screening. Retrieve the opinion for quotations
 
 `check_cite.py` deterministically compares the draft caption/year supplied with
 each citation against the unambiguous lookup's `case_name`/`date_filed`. Supply
-them explicitly from the draft through `--name`/`--year` for a single cite or
+them explicitly from the draft through `--name-file`/`--year` for a single cite or
 the per-unit JSONL mode; never infer a caption from the returned case. The script
 does not parse caption boundaries or rely on API text-position fields.
 See [case screen fields](ledger-fields.md#case-identity-screens) for the run ledger.

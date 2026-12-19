@@ -220,6 +220,8 @@ def resolved_selection(plan: dict, draft_hash: str) -> dict:
 
 
 def main() -> int:
+    from text_arguments import read_text_argument
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("draft", type=Path)
     parser.add_argument("--output", type=Path, required=True)
@@ -235,6 +237,8 @@ def main() -> int:
     parser.add_argument("--remember-sources", action="store_true", help="accepted project-save offer; applied by init_run")
     library_choice = parser.add_mutually_exclusive_group()
     library_choice.add_argument("--library", help="observed library id, name or unambiguous description")
+    library_choice.add_argument("--library-file", dest="library", type=read_text_argument,
+                                help="UTF-8 file with an observed library name or description")
     library_choice.add_argument("--no-zotero", action="store_true", help="use supplied files and web sources this run")
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--ask", action="store_true", help="offer any unsettled choices even on a short draft")
