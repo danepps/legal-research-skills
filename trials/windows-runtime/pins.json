@@ -1,0 +1,50 @@
+{
+ "about": "The programs a Windows app would carry, pinned for the Windows runtime trial. One entry per download. sha256 is checked on every run; a null sha256 means the value is not yet pinned and the run reports what it found. Sources of each checksum are given in sha256_source.",
+ "python_pbs": {
+  "what": "CPython 3.12.16 for Windows x64, python-build-standalone release 20261201, install_only_stripped build",
+  "version": "3.12.16",
+  "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.12.16%2B20261201-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+  "file": "cpython-3.12.16+20261201-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+  "sha256": "952f83b16f7e8023bac5e1c48dba9e4c1b9a14d63341eb5433c05869093acb97",
+  "sha256_source": "the release's own SHA256SUMS file (https://github.com/astral-sh/python-build-standalone/releases/download/20261201/SHA256SUMS); a copy downloaded on 2026-12-19 hashed to the same value",
+  "size": 22379892,
+  "builder": "Astral (astral-sh/python-build-standalone), built on GitHub Actions with Microsoft's compiler",
+  "licence": "CPython: PSF License Agreement (LICENSE.txt in the archive), with its 'Additional Conditions for this Windows binary build' on Microsoft Distributable Code; the build scripts: MPL-2.0; bundled libraries under their own licences"
+ },
+ "python_embed": {
+  "what": "CPython 3.12.10 Windows embeddable package (64-bit) from python.org. 3.12.10 is the last 3.12 release with Windows binaries; later 3.12 releases are source-only (checked by the workflow's probe of 3.12.11 to 3.12.16)",
+  "version": "3.12.10",
+  "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
+  "file": "python-3.12.10-embed-amd64.zip",
+  "sha256": null,
+  "sha256_source": "not published by python.org for this release as far as this trial could see; the workflow checks the file against python.org's Sigstore bundle and the MD5 on the release page, then the SHA-256 it computes is pinned here",
+  "sigstore_bundle": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip.sigstore",
+  "sigstore_identity": "thomas@python.org",
+  "sigstore_issuer": "https://accounts.google.com",
+  "release_page": "https://www.python.org/downloads/release/python-31210/",
+  "builder": "the Python Software Foundation (python.org release managers)",
+  "licence": "PSF License Agreement, with the same 'Additional Conditions for this Windows binary build' paragraph"
+ },
+ "poppler": {
+  "what": "poppler 26.09.0 for Windows x64 as repackaged by oschwartz10612/poppler-windows, release v26.09.0-0; only pdftotext.exe, pdfinfo.exe and the DLLs they load are carried",
+  "version": "26.09.0",
+  "url": "https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip",
+  "file": "Release-26.09.0-0.zip",
+  "sha256": "7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0",
+  "sha256_source": "computed on a copy downloaded on 2026-12-19; the workflow prints the digest GitHub records for the release asset (gh api) beside it. The project publishes no checksum file of its own",
+  "size": 43709956,
+  "builder": "conda-forge (poppler-feedstock, built with Microsoft's compiler); repackaged unchanged by oschwartz10612/poppler-windows, whose own scripts are MIT",
+  "licence": "poppler: GPL-2.0-or-later as conda-forge declares it; each of the DLLs carried with it under its own licence (listed by the workflow)"
+ },
+ "uv": {
+  "what": "uv 0.13.13 for Windows x64, the official uv-x86_64-pc-windows-msvc.zip (uv.exe, uvx.exe, uvw.exe)",
+  "version": "0.13.13",
+  "url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip",
+  "file": "uv-x86_64-pc-windows-msvc.zip",
+  "sha256": "b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a",
+  "sha256_source": "the release's own uv-x86_64-pc-windows-msvc.zip.sha256 file; a copy downloaded on 2026-12-19 hashed to the same value",
+  "size": 15732878,
+  "builder": "Astral, on GitHub Actions; the three programs carry an Authenticode signature (the workflow reports its signer)",
+  "licence": "MIT or Apache-2.0 (LICENSE-MIT, LICENSE-APACHE in astral-sh/uv), plus the licences of the Rust crates compiled in"
+ }
+}
