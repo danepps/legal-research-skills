@@ -2,6 +2,41 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.52 (2026-12-19)
+
+What a user will notice, in brief:
+- A draft whose file name holds `$` or a backtick is now snapshotted, and its redline and citation
+  ledger saved, under the right name, on every system. Before, PowerShell, and bash for `$`,
+  changed the name, and the snapshot failed.
+- Windows: the legal-research, cite-check and find-cite workflows are always given a scratch
+  folder that exists. Left out, they used `/tmp`, which on Windows is `C:\tmp` and usually does
+  not exist.
+- Windows: a memo whose title is a name Windows reserves for a device (`CON`, `PRN`, `AUX`, `NUL`,
+  `COM1` to `COM9`, `LPT1` to `LPT9`, `CONIN$`, `CONOUT$`) is saved with `_` after the name, so
+  `CON.md` becomes `CON_.md`, and the reported path says so. Before, it could not be saved.
+- The link recount after a hand edit to a memo now says plainly when Node.js is not installed: the
+  memo is delivered with its counts marked as predating the edit, and you are told where to get
+  Node.js.
+- Windows: a new page, `WINDOWS.md`, walks through setup on a Windows PC: Git for Windows (Claude
+  Code needs it to download the plugin, though not to run it), Python 3.11 or later, installing
+  the plugin and checking it with `/legal-research:setup`, and the long-path setting. The install
+  page's step that finds the setup script now runs in PowerShell as well as a Unix shell.
+- Codex: the CourtListener token step in `INSTALL.md` works again. Since 1.6.50 the setup script
+  stopped with a missing-module error when downloaded by itself, as that step has Codex do.
+- Otherwise nothing should look different on a Mac or Linux.
+
+Details: `file_tools.py` gains `scratch`, `snapshot --src-file` and `copy-new --dst-file`, and
+`citation_ledger.py` gains `--out-file`; the command-line forms still work. `recount_links.py`
+runs the link recount when `node` is found and otherwise prints a 'skipped' line. `setup.py` falls
+back to its own copy of the UTF-8 setup when `utf8_stdio.py` is not beside it. Nothing in the
+Codex skills changes, so their version stays at 1.7.19.
+
+What was tested, and what was not: every test program on Windows (Python 3.11, 3.13 and 3.15) and
+Linux in GitHub Actions. The reserved-name rule was tested through a simulated Windows path, not
+by saving a file named `CON.md` on Windows. No step of `WINDOWS.md` has been tried on a Windows
+PC, and the plugin has still not been run inside Claude Code on a Windows machine; please report
+what you find.
+
 ## 1.6.51 (2026-12-18)
 
 What a user will notice, in brief:
