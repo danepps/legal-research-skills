@@ -99,8 +99,9 @@ WINDOWS_FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 # Namespaces". COM and LPT take a digit 1 to 9 or one of the superscript digits ¹ ² ³ (U+00B9,
 # U+00B2, U+00B3), which that page says Windows also reads as digits. A space or dot before the
 # first dot ("CON .md") is treated the same way, to be safe: that page does not say how Windows
-# reads such a name, and renaming it costs nothing.
-WINDOWS_RESERVED = re.compile("(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9\u00b9\u00b2\u00b3])[ .]*", re.I)
+# reads such a name, and renaming it costs nothing. CONIN$ and CONOUT$ are not on that page; they
+# are added because Python 3.13's os.path.isreserved counts them as reserved on Windows.
+WINDOWS_RESERVED = re.compile("(?:CON(?:IN\\$|OUT\\$)?|PRN|AUX|NUL|(?:COM|LPT)[1-9\u00b9\u00b2\u00b3])[ .]*", re.I)
 
 
 def windows_safe_name(name: str) -> str:

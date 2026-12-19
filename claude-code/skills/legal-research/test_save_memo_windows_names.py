@@ -52,11 +52,12 @@ RESERVED = [
     ("COM\u00b9.md", "COM\u00b9_.md"), ("COM\u00b2.md", "COM\u00b2_.md"), ("LPT\u00b3.md", "LPT\u00b3_.md"),
     ("CON .md", "CON_.md"), ("CON.md ", "CON_.md"),
     ("Aux?.md", "Aux_.md"),
+    ("CONIN$.md", "CONIN$_.md"), ("conout$", "conout$_"),
 ]
 for given, want in RESERVED:
     check("reserved name %r -> %r" % (given, want), n(given) == want, n(given))
 NOT_RESERVED = ["COM0.md", "LPT0.md", "COM10.md", "CONSOLE.md", "Con law memo.md", "NULL.md",
-                "AUXILIARY.md", "my CON.md", "COM\u2074.md", ".con", "Contract: aux.md", "Aux: notes.md"]
+                "AUXILIARY.md", "my CON.md", "CONIN.md", "CONOUT$S.md", "COM\u2074.md", ".con", "Contract: aux.md", "Aux: notes.md"]
 for given in NOT_RESERVED:
     check("not a reserved name, kept apart from refused characters: %r" % given,
           n(given) == given.replace(": ", " - "), n(given))
