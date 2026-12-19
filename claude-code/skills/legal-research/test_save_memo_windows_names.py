@@ -36,6 +36,27 @@ check("a question mark is dropped", n("Does \u00a7 1983 reach private parties?.m
 check("other refused characters become dashes", n('A/B <c> "d" | e*.md') == "A-B -c- -d- - e-.md", n('A/B <c> "d" | e*.md'))
 check("a trailing dot or space before the extension is dropped", n("Memo. .md") == "Memo.md", n("Memo. .md"))
 check("a name with nothing to change is kept", n("Remedies memo \u2014 2026.md") == "Remedies memo \u2014 2026.md")
+check("a trailing space or dot after the extension is dropped", n("memo.md ") == "memo.md" and n("memo.md.") == "memo.md",
+      (n("memo.md "), n("memo.md.")))
+
+# Reserved device names (Microsoft, "Naming Files, Paths, and Namespaces"): CON, PRN, AUX, NUL,
+# COM1-9, COM and a superscript 1-3, LPT likewise; in any case; alone or "followed immediately by
+# an extension" (NUL.txt and NUL.tar.gz are both NUL). Each gets a "_" after the device name.
+RESERVED = [
+    ("CON.md", "CON_.md"), ("con.md", "con_.md"), ("Con", "Con_"), ("PRN.md", "PRN_.md"),
+    ("aux.md", "aux_.md"), ("NUL.tar.md", "NUL_.tar.md"), ("nul.md", "nul_.md"),
+    ("COM1.md", "COM1_.md"), ("com9.md", "com9_.md"), ("LPT1.md", "LPT1_.md"), ("lpt5.md", "lpt5_.md"),
+    ("COM\u00b9.md", "COM\u00b9_.md"), ("COM\u00b2.md", "COM\u00b2_.md"), ("LPT\u00b3.md", "LPT\u00b3_.md"),
+    ("CON .md", "CON_.md"), ("CON.md ", "CON_.md"),
+    ("Aux?.md", "Aux_.md"),
+]
+for given, want in RESERVED:
+    check("reserved name %r -> %r" % (given, want), n(given) == want, n(given))
+NOT_RESERVED = ["COM0.md", "LPT0.md", "COM10.md", "CONSOLE.md", "Con law memo.md", "NULL.md",
+                "AUXILIARY.md", "my CON.md", "COM\u2074.md", ".con", "Contract: aux.md", "Aux: notes.md"]
+for given in NOT_RESERVED:
+    check("not a reserved name, kept apart from refused characters: %r" % given,
+          n(given) == given.replace(": ", " - "), n(given))
 
 
 def save(dest, windows):
@@ -66,6 +87,10 @@ try:
           rc == 0 and out["path"] == want and os.path.isfile(want), out)
     rc, out = save(os.path.join(TMP, "win", "Entrapment: is it a jury question?.md"), windows=True)
     check("Windows: the safe name is not overwritten either", rc == 2 and out["saved"] is False, out)
+    rc, out = save(os.path.join(TMP, "win", "Con.md"), windows=True)
+    want = os.path.join(TMP, "win", "Con_.md")
+    check("Windows: a memo titled with a reserved device name is written as Con_.md",
+          rc == 0 and out["path"] == want and os.path.isfile(want), out)
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 
