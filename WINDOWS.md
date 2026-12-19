@@ -107,7 +107,7 @@ This line sets the Windows setting that the [Python documentation](https://docs.
 
 ## Known limits on Windows
 
-- **Quotations that contain quotation marks.** If your PC has only the older Windows PowerShell 5.1, a quotation that itself contains straight double quotation marks (`"`) can reach the quotation checker altered and be reported as not found. Check any such report against your source. Installing [PowerShell 7](https://aka.ms/powershell) avoids this, because Claude uses PowerShell 7 when it is installed.
+- **Quotations that contain quotation marks, before version 1.6.51.** In version 1.6.50, on a PC with only the older Windows PowerShell 5.1, a quotation that itself contained straight double quotation marks (`"`) could reach the quotation checker altered and be reported as not found. Version 1.6.51 removed this limit. If you installed earlier, update the plugin.
 - **WSL.** Plugins do not work in a WSL session. Use a **Local** session.
 - **Optional extras.** The Windows install routes for the optional PDF text reader and the Zotero helper have not been tried with this plugin.
 
