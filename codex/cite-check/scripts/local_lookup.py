@@ -215,6 +215,8 @@ def record_identity_review(run, source_id, status, locator, reason):
 
 
 def main():
+    from text_arguments import text_option
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--folder", action="append", default=[])
@@ -222,8 +224,8 @@ def main():
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--review-source")
     parser.add_argument("--identity-status", choices=["confirmed", "rejected"])
-    parser.add_argument("--identity-locator")
-    parser.add_argument("--identity-reason")
+    text_option(parser, "--identity-locator")
+    text_option(parser, "--identity-reason")
     args = parser.parse_args()
     try:
         run = args.run_dir.expanduser().resolve()

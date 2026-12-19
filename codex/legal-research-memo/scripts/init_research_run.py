@@ -55,6 +55,8 @@ def default_run_dir(project_dir: Path, question: str) -> Path:
 
 
 def main() -> int:
+    from text_arguments import text_option
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "run_dir",
@@ -68,10 +70,10 @@ def main() -> int:
         default=Path.cwd(),
         help="project root used by the default hidden run directory",
     )
-    parser.add_argument("--question", required=True)
+    text_option(parser, "--question", required=True)
     parser.add_argument("--mode", choices=["doctrinal", "scholarly", "hybrid"], required=True)
     parser.add_argument("--effort", choices=["targeted", "standard", "deep"], required=True)
-    parser.add_argument("--jurisdiction", default="")
+    text_option(parser, "--jurisdiction", default="")
     parser.add_argument("--cutoff", default=date.today().isoformat())
     parser.add_argument("--output-format", default="md")
     parser.add_argument(
@@ -80,7 +82,7 @@ def main() -> int:
         default=[],
         help="final memo path; repeat only for expressly requested derivative deliverables",
     )
-    parser.add_argument("--producer", default="Codex")
+    text_option(parser, "--producer", default="Codex")
     parser.add_argument(
         "--session-id",
         default=os.environ.get("CODEX_THREAD_ID") or os.environ.get("CODEX_SESSION_ID") or "",

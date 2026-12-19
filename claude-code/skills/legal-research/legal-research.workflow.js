@@ -248,10 +248,15 @@ const CL_TOOLS = `${SKILLS}/legal-research/cl_case_tools.py`
 const PROBE = `${SKILLS}/legal-research/probe_sources.py`
 // Deterministic quote verifier (lives in the sibling cite-check skill, shipped in the same plugin).
 const VERIFY_QUOTES = `${SKILLS}/cite-check/scripts/verify_quotes.py`
-// WIN8: a quotation passed as an argument holds the source's own characters. In PowerShell a
-// double-quoted argument expands $ and the backtick and ends at a curly double quotation mark,
-// so there the quote goes in single quotes, each single quotation mark in it typed twice.
-const QUOTE_ARG = '(in PowerShell, put the quote in single quotes instead, typing each single quotation mark in it, straight or curly, twice: inside double quotes PowerShell expands $ and the backtick and ends the argument at a curly double quotation mark)'
+// WIN9: words from a source, a draft or the user never go on a command line. There a shell changes
+// them: PowerShell expands $ and the backtick inside double quotes and ends an argument at a curly
+// double quotation mark, and Windows PowerShell 5.1 drops straight double quotation marks. (WIN8
+// had the agent put a quote in single quotes in PowerShell; that cannot help with 5.1.) So the
+// agent writes a quotation to a JSON file with the Write tool and passes it with verify_quotes.py
+// --json, and a case name to a text file passed with cl_case_tools.py --name-file.
+const WRITE_PATH_NOTE = SCRATCH_Q ? ' (give the Write tool the path without its double quotes)' : ''
+const QUOTE_JSON = `with the Write tool (ToolSearch "select:Write" if it is not loaded)${WRITE_PATH_NOTE}, as a JSON list, [{"quote": "..."}], the quote copied exactly, with only JSON's own escapes (\\" for a straight double quotation mark, \\\\ for a backslash); never put a quote on the command line`
+const NAME_FILE = `with the Write tool${WRITE_PATH_NOTE}, the case name exactly as cited and nothing else; never put a case name on the command line`
 
 const BLUEBOOK = `CITATION FORMAT (Bluebook, lightweight):
 - Cases: *Brown v. Bd. of Educ.*, 347 U.S. 483, 495 (1954); add the deciding court for
@@ -2488,7 +2493,11 @@ const checkerUrl = (c) => {
   return f ? webAddress(f.url) : ''
 }
 const srcFile = (ch, idx) => scratch(`c${ch[0].gi}`, `-src-${idx}.txt`)
+const quoteFile = (ch, idx) => scratch(`c${ch[0].gi}`, `-q-${idx}.json`)
+const nameFile = (ch, idx) => scratch(`c${ch[0].gi}`, `-name-${idx}.txt`)
 const refuteFile = (c, k) => scratch(`refute-${c.gi}-v${k}`, '.txt')
+const refuteQuoteFile = (c, k) => scratch(`refute-${c.gi}-v${k}`, '-q.json')
+const refuteNameFile = (c, k) => scratch(`refute-${c.gi}-v${k}`, '-name.txt')
 
 const chunkPrompt = (ch) => `You are a cite-checker confirming authorities a legal memo relies on.
 
@@ -2516,7 +2525,8 @@ never report row counts as case counts). A signal row about THIS case (e.g. "ove
 goes in currentTreatment — name the treating case and, if the snippet shows it, the scope (full
 overruling / partial abrogation / narrowing); if scope isn't visible, report the signal with
 "scope unconfirmed". Rows about OTHER cases are noise — ignore them; the tool's caveats explain.
-If the cite will not resolve, run ${PY} "${CL_TOOLS}" find "<case name>" --cite "<cite>" first:
+If the cite will not resolve, write the case name to ${nameFile(ch, '<index>')} ${NAME_FILE}, and run
+${PY} "${CL_TOOLS}" find --name-file ${nameFile(ch, '<index>')} --cite "<cite>" first:
 an unresolved citation is a search problem, never evidence of fabrication, and opinions whose
 text cite the string confirm it is real. Opinions that postdate your training data are real.
 Also report most_recent_citing_date as a plain fact in currentTreatment — "most recent citing
@@ -2533,11 +2543,11 @@ run — skip existence re-confirmation for those; check only citation format and
 ${DEEP
     ? `Be adversarial — try to disprove each; open the source to confirm quotes. When you open a
 source to check a quote, settle verbatim-ness deterministically: ${PY} "${FETCH_PAGE}" "<url>"
---out ${srcFile(ch, '<index>')}, then ${PY} "${VERIFY_QUOTES}" ${srcFile(ch, '<index>')} "<quote>"
-${QUOTE_ARG} — its
+--out ${srcFile(ch, '<index>')}, then write the quote to ${quoteFile(ch, '<index>')} ${QUOTE_JSON}, and run
+${PY} "${VERIFY_QUOTES}" ${srcFile(ch, '<index>')} --json ${quoteFile(ch, '<index>')} — its
 verbatim/normalized/altered/not_found status (and word_diff on misses) is the answer; save your
 judgment for whether the passage supports the proposition.`
-    : 'Be efficient — a reliable search/catalog/API hit confirming the case name, reporter, and year is enough for existence; only open the source if something looks off. You are confirming, not re-researching (but if you DO open a source to check a quote, run it through the deterministic verifier: ' + PY + ' "' + FETCH_PAGE + '" "<url>" --out ' + srcFile(ch, '<index>') + ', then ' + PY + ' "' + VERIFY_QUOTES + '" ' + srcFile(ch, '<index>') + ' "<quote>" ' + QUOTE_ARG + ').'}
+    : 'Be efficient — a reliable search/catalog/API hit confirming the case name, reporter, and year is enough for existence; only open the source if something looks off. You are confirming, not re-researching (but if you DO open a source to check a quote, run it through the deterministic verifier: ' + PY + ' "' + FETCH_PAGE + '" "<url>" --out ' + srcFile(ch, '<index>') + ', then write the quote to ' + quoteFile(ch, '<index>') + ' ' + QUOTE_JSON + ', and run ' + PY + ' "' + VERIFY_QUOTES + '" ' + srcFile(ch, '<index>') + ' --json ' + quoteFile(ch, '<index>') + ').'}
 SCRATCH FILES: other cite-check agents are running at the same time and share the folder, so write
 source dumps ONLY to the path pattern above, substituting the authority's [bracketed] index for
 <index> (one file per authority); never reuse a file for a different authority and never write to
@@ -2718,8 +2728,8 @@ cautious checker usually concludes.
 For (3), settle verbatim-ness DETERMINISTICALLY, not by eye: save the source text to a file and
 run the quote verifier —
   ${PY} "${FETCH_PAGE}" "<url>" --out ${refuteFile(c, k)}
-  ${PY} "${VERIFY_QUOTES}" ${refuteFile(c, k)} "<the quote>"
-${QUOTE_ARG}
+  then write the quote to ${refuteQuoteFile(c, k)} ${QUOTE_JSON}, and run
+  ${PY} "${VERIFY_QUOTES}" ${refuteFile(c, k)} --json ${refuteQuoteFile(c, k)}
 (text obtained any other way — Zotero fulltext, a saved page — goes into that same scratch file).
 Use EXACTLY that path — other voters and cite-checkers are running concurrently in the same folder,
 and a shared filename would let you verify the quote against someone else's source.
@@ -2739,7 +2749,8 @@ character for character; otherwise leave url empty); treatment is checked system
 treatment_probe.most_relevant and name_search_treatment_probe, mentions_target=true rows first; a
 signal about THIS case → currentTreatment with the treating case named; rows about other cases
 are noise; distinct_cases_returned, not row counts, is the number of citing cases). A cite that
-will not resolve is a search problem (${PY} "${CL_TOOLS}" find "<name>" --cite "<cite>"), not a
+will not resolve is a search problem (write the case name to ${refuteNameFile(c, k)} ${NAME_FILE}, then
+run ${PY} "${CL_TOOLS}" find --name-file ${refuteNameFile(c, k)} --cite "<cite>"), not a
 refutation. For a LOWER-COURT case cited for current law, also run ${PY} "${CL_TOOLS}" history
 "<cite>" and report in currentTreatment any reversal, vacatur or cert. disposition the docket or a
 later same-litigation opinion shows, and list each such event in laterHistory (what it did, its

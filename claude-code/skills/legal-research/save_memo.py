@@ -15,6 +15,12 @@ delivering it, and a retyped memo can drift from the one that was cite-checked.
                also gives (the draft sometimes writes its own "By:" line) is replaced, not
                duplicated; the summary lists each line replaced.
 --footer TEXT  appended at the very end after a "---" rule (the Production details block)
+--header-file FILE, --footer-file FILE
+               the same text read from a UTF-8 file (WIN9): the SKILL writes the block with the
+               Write tool and passes its path, so no shell changes its quotation marks, `$` or
+               backticks. A byte-order mark and one final line break are dropped, nothing else
+               (utf8_stdio.read_text_file). Giving --header and --header-file together (or the
+               footer pair) is an error, exit status 2.
 
 It never overwrites: if the destination exists it stops with exit status 2. It prints a JSON
 summary (path, size, exitState, counts, how Finalize ran, edits still to apply by hand) and
@@ -103,9 +109,17 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("output_file", help="the <output-file> path from the workflow's completion notification")
     ap.add_argument("destination", help="the .md file to create (must not exist)")
-    ap.add_argument("--header", default="", help="text to insert under the title line")
-    ap.add_argument("--footer", default="", help="text to append after a --- rule")
+    ap.add_argument("--header", help="text to insert under the title line")
+    ap.add_argument("--footer", help="text to append after a --- rule")
+    ap.add_argument("--header-file", help="UTF-8 file holding the header text (in place of --header)")
+    ap.add_argument("--footer-file", help="UTF-8 file holding the footer text (in place of --footer)")
     a = ap.parse_args(argv)
+    from utf8_stdio import text_argument  # imported here so that importing this module needs no path set-up
+    try:
+        header = text_argument(a.header, a.header_file, "--header", "--header-file") or ""
+        footer = text_argument(a.footer, a.footer_file, "--footer", "--footer-file") or ""
+    except (OSError, ValueError) as e:
+        ap.error(str(e))
 
     src = Path(a.output_file).expanduser()
     dest = Path(a.destination).expanduser()
@@ -127,7 +141,7 @@ def main(argv=None) -> int:
         print(json.dumps({"saved": False, "error": "destination already exists; choose another name: %s" % dest}))
         return 2
 
-    text, replaced = with_header_footer(result["memo"], a.header, a.footer)
+    text, replaced = with_header_footer(result["memo"], header, footer)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with open(dest, "x", encoding="utf-8") as fh:
         fh.write(text)

@@ -167,7 +167,9 @@ gives `Sep.` for September. Dates in prose are left alone.
 
 ### Journal titles (R. 16, R. 6.1(a), T6, T10, T13)
 
-`python3 citeform.py journal-abbr "<title>"` prints the abbreviation: T13 institutions first,
+`python3 citeform.py journal-abbr --title-file "<file holding the title>"` (the title written to
+the file with the Write tool, one per line, never put on the command line; WIN9) prints the
+abbreviation: T13 institutions first,
 then T10 places and T6 words; `a`, `at`, `in`, `of` and `the` dropped (`on` kept); a title
 left with one word stays in full; `University` is `U.` and, as part of an institution's name,
 is set off by a space (`Nw. U. L. Rev.`, `S. Ill. U. L.J.`), while other single capitals close

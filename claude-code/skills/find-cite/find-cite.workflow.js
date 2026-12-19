@@ -599,7 +599,10 @@ Use the Bash tool for the scripts below, or PowerShell where there is no Bash (T
 "select:Bash,PowerShell" if it is not loaded).
 1. EXISTENCE, deterministically: ${PY} "${CHECK_CITE}" "<volume> <reporter> <first page>"
    A found result whose case name matches settles existence and the reporter cite. A cite that does not
-   resolve is a search problem, not a bad cite: run ${PY} "${CL_TOOLS}" find "<case name>" --cite "<cite>"
+   resolve is a search problem, not a bad cite: write the case name with the Write tool${SCRATCH_Q ? ' (the path without its double quotes)' : ''}, exactly
+   and nothing else, to ${scratch(slot, '-name.txt')} (never put a case name on the command line: a shell
+   changes its $, backticks and quotation marks), then run
+   ${PY} "${CL_TOOLS}" find --name-file ${scratch(slot, '-name.txt')} --cite "<cite>"
    before concluding anything. exists=false only if both fail and a web search for the name finds nothing.
    If the record shows a different case at that cite, or a different year, correct the fields from the
    record and say so in notes; never keep a citation the record contradicts.

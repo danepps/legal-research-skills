@@ -20,7 +20,7 @@ Translate already-given instructions into flags:
 | Specific notes | `--footnotes 18 23 45-50` | Those notes only; cannot combine with `--coverage` |
 | Review depth | `--depth standard` or `--depth deep` | Deep adds independent review of load-bearing checks and all adverse findings in the selected scope |
 | Dedicated support pass | `--support off`, `pincited`, or `all` | Off by default; `all` also includes whole-work reading |
-| Zotero library | `--libraries "LIBRARIES.json" --library "ID_OR_DESCRIPTION"` | Select from an observed public inventory; short digit-bearing descriptions such as `5A` are retained |
+| Zotero library | `--libraries "LIBRARIES.json" --library-file "LIBRARY-DESCRIPTION.txt"` | Select from an observed public inventory; short digit-bearing descriptions such as `5A` are retained |
 | Skip Zotero | `--no-zotero` | Skip Zotero; still ask about folders if unsettled |
 | Named source folder | `--folder "DIR"` (repeatable), optionally `--project "DIR"` | Settle the folder choice without a question |
 | Source-dialog answer | `--source-choice folder`, `web`, or `library:ID` | Repeat library and folder for both; web stands alone |
@@ -172,10 +172,10 @@ previews and full text remain under `RUN_DIR/cached-sources/local/` and are reus
 `--apply` attaches the proposal to `source_path`/`source_sha256`, preserving the
 original path/hash and observed evidence in `local_copy`. It sets
 `local_identity_review.status: pending`, never a verification verdict. Before
-reliance, inspect the first content page for the cited work and edition and record:
+reliance, inspect the first content page for the cited work and edition. Save its locator (including file page) in `IDENTITY-LOCATOR.txt` and observed title, author and edition evidence in `IDENTITY-REASON.txt`. Record the review:
 
 ```bash
-python3 "<skill-dir>/scripts/local_lookup.py" "RUN_DIR" --review-source SOURCE_ID --identity-status confirmed --identity-locator "first content page, file page N" --identity-reason "Observed title, author and edition evidence"
+python3 "<skill-dir>/scripts/local_lookup.py" "RUN_DIR" --review-source SOURCE_ID --identity-status confirmed --identity-locator-file "IDENTITY-LOCATOR.txt" --identity-reason-file "IDENTITY-REASON.txt"
 ```
 
 Use `rejected` on mismatch. That removes the proposal's active text pointer,

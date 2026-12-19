@@ -19,11 +19,14 @@ Python (usual on Windows, where it is often only a shortcut to the Microsoft Sto
 command `/legal-research:setup` reports as `python_command` (`python` or `py -3`) in its place,
 in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
 and keep the first that starts. Each command is one line that runs unchanged in Bash, zsh
-and PowerShell (Claude's shell on Windows): run it as written, on one line. One difference: in
-PowerShell, an argument that carries words from the draft or the user (a title) goes in single
-quotes instead of double, with each single quotation mark in it, straight or curly, typed twice
-(`''`, `’’`); inside double quotes PowerShell expands `$` and the backtick and ends the
-argument at a curly double quotation mark.
+and PowerShell (Claude's shell on Windows): run it as written, on one line. **Words from the
+draft or the user never go on a command line** (a title): write them with the Write tool,
+exactly and nothing else, to a file in the session scratchpad (`<scratch>` below), and pass that
+file's path with the script's file option, as the commands below do (`--title-file`). On a
+command line a shell changes such words: PowerShell expands `$` and the backtick inside double
+quotes and ends an argument at a curly double quotation mark, and Windows PowerShell 5.1 drops
+straight double quotation marks from an argument. Paths, ids and URLs stay on the command line,
+in double quotes.
 
 DOCX headers and footers are now read, including first-page author notes; generated
 page furniture is excluded. Repeated prose is reviewed once with every section/type
@@ -398,7 +401,8 @@ is what it was before the option existed.
 - Surface `exitState` and any `degradation` (e.g. likely-severity findings shipped
   unvetted under budget pressure) and offer a targeted re-run.
 - Offer a **.docx** copy via
-  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py" "<report>.md" "<report>.docx" "<Title>"`.
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py" "<report>.md" "<report>.docx" --title-file "<scratch>/report-title.txt"`,
+  the report's title written to that file with the Write tool first.
 - Note once what was and wasn't covered: on a `.docx`, italics/small caps WERE checked
   against the document's real run formatting (block-quote layout and indentation were not);
   on a markdown draft, no formatting was visible at all. Citation *substance* is never
