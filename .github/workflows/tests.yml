@@ -34,6 +34,41 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      # WIN7: the hooks on a PC without Git for Windows, where Claude Code runs hook commands in
+      # PowerShell. Every folder holding an sh program is taken off PATH for this step only; the
+      # test then starts pwsh and powershell itself and runs the real hooks.json command lines.
+      # These steps come before the full suite so that a failure here shows within minutes.
+      - name: Hooks under PowerShell, with no sh on PATH
+        shell: pwsh
+        env:
+          HOOK_TEST_REQUIRE: pwsh,powershell
+        run: |
+          $sep = [IO.Path]::PathSeparator
+          $keep = foreach ($d in ($env:PATH -split $sep)) {
+            if (-not $d) { continue }
+            if (Get-ChildItem -LiteralPath $d -Filter 'sh*' -File -ErrorAction Ignore | Where-Object { $_.BaseName -eq 'sh' }) {
+              Write-Host "taken off PATH (holds sh): $d"
+            } else { $d }
+          }
+          $env:PATH = $keep -join $sep
+          $left = Get-Command sh -ErrorAction Ignore
+          if ($left) { throw "sh is still on PATH: $($left.Source)" }
+          Write-Host "sh: not on PATH"
+          Write-Host "pwsh: $((Get-Command pwsh).Source) $($PSVersionTable.PSVersion)"
+          Write-Host "powershell: $((Get-Command powershell -ErrorAction Ignore).Source)"
+          Write-Host "python3 on PATH: $(@(Get-Command python3 -All -ErrorAction Ignore).Source -join ', ')"
+          Write-Host "python on PATH: $(@(Get-Command python -All -ErrorAction Ignore).Source -join ', ')"
+          Write-Host "py on PATH: $(@(Get-Command py -All -ErrorAction Ignore).Source -join ', ')"
+          python claude-code/hooks/tests/test_hook_launcher.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # WIN7: the same hook commands under Git Bash, the hook shell when Git for Windows is installed.
+      - name: Hooks under Git Bash
+        shell: bash
+        env:
+          HOOK_TEST_REQUIRE: sh
+        run: |
+          echo "sh: $(command -v sh)"
+          python claude-code/hooks/tests/test_hook_launcher.py
       # Poppler for Windows (pdftotext, pdfinfo), from the release builds published at
       # github.com/oschwartz10612/poppler-windows. Its bin folder goes on PATH so the PDF
       # tests run rather than skip.

@@ -1,6 +1,7 @@
 """Shared helpers for the legal-research plugin's quotation hooks.
 
-Both hook scripts run as `python3 -I -B <script>` and add their own directory to
+Both hook scripts run with `-I -B -X utf8` (hooks.json: run_hook.sh under sh, or the same
+probe written in PowerShell where there is no sh) and add their own directory to
 sys.path before importing this module, so no package install is needed.
 """
 import glob

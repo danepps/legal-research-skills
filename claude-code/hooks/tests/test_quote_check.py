@@ -702,13 +702,16 @@ check("summary note silent when no skill is active", out == {})
 # ---- the hook commands -----------------------------------------------------------------
 # -I ignores PYTHONDONTWRITEBYTECODE, so each command must carry -B itself: a host that
 # ships its own Python inside a signed bundle must not have bytecode written into it (1.6.30).
-# Since WIN3 the commands run hooks/scripts/run_hook.sh, which picks the interpreter and starts
-# it with -I -B -X utf8; tests/test_hook_launcher.py checks the launcher itself.
+# Since WIN3 the commands run hooks/scripts/run_hook.sh under sh, which picks the interpreter
+# and starts it with -I -B -X utf8; since WIN7 the same line carries a PowerShell part for
+# Windows without Git Bash. tests/test_hook_launcher.py checks both parts and runs them.
 with open(os.path.join(HERE, "..", "hooks.json"), encoding="utf-8") as f:
     commands = [h["command"] for groups in json.load(f)["hooks"].values()
                 for group in groups for h in group["hooks"]]
 check("every hook command runs its script through run_hook.sh (Python with -I -B -X utf8)",
-      len(commands) == 2 and all(c.startswith('sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/run_hook.sh" ') for c in commands))
+      len(commands) == 2 and all(
+          c.startswith('set hook "\\" <#"; exec sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/run_hook.sh" ')
+          and " -I -B -X utf8 $s;exit $LASTEXITCODE" in c for c in commands))
 
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)
