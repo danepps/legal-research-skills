@@ -41,6 +41,12 @@ Usage:
     python3 cl_case_tools.py history "397 F. Supp. 3d 126" [--name "<case name>"] [--max-entries 100]
     python3 cl_case_tools.py find "Students for Fair Admissions v. Harvard" [--cite "397 F. Supp. 3d 126"] [--year 2019]
     python3 cl_case_tools.py pdf "536 U.S. 181" [--out FILE]
+    python3 cl_case_tools.py find --name-file FILE [--cite "397 F. Supp. 3d 126"]
+
+--name-file FILE (every command; WIN9) reads the case name from a UTF-8 file in place of --name, or
+of find's NAME argument: the workflows have agents write a case name taken from a draft with the
+Write tool, so no shell changes its quotation marks, `$` (United States v. $8,850) or backticks. A
+byte-order mark and one final line break are dropped, nothing else. Giving both forms is an error.
 
 Output: one JSON object on stdout. IMPORTANT caveats baked into the output:
 signal hits are TRIAGE flags — the flagged language may concern a different
@@ -762,7 +768,7 @@ def main(argv):
     p2.add_argument("--limit", type=int, default=15, help="same-litigation opinions to list")
     p2.set_defaults(fn=cmd_history)
     p3 = sub.add_parser("find", help="resolve a case by name (and by who cites its citation string) when the cite will not resolve")
-    p3.add_argument("name", help='case name, e.g. "Fought v. City of Wilkes-Barre"')
+    p3.add_argument("name", nargs="?", help='case name, e.g. "Fought v. City of Wilkes-Barre" (or --name-file)')
     p3.add_argument("--cite", help="the reporter citation as the draft gives it")
     p3.add_argument("--year", type=int, help="decision year (searches year-1..year+1)")
     p3.add_argument("--limit", type=int, default=10)
@@ -772,7 +778,18 @@ def main(argv):
     p4.add_argument("--out", help="download the PDF to this path")
     p4.add_argument("--name", help="case name, used to resolve the case when the cite will not")
     p4.set_defaults(fn=cmd_pdf)
+    for p in (p1, p2, p3, p4):
+        p.add_argument("--name-file", help="UTF-8 file holding the case name (WIN9), in place of "
+                       + ("the NAME argument" if p is p3 else "--name"))
     args = ap.parse_args(argv)
+    from utf8_stdio import text_argument  # imported here so that importing this module needs no path set-up
+    try:
+        args.name = text_argument(args.name, args.name_file,
+                                  "the case name as an argument" if args.cmd == "find" else "--name", "--name-file")
+    except (OSError, ValueError) as e:
+        ap.error(str(e))
+    if args.cmd == "find" and args.name is None:
+        ap.error("find needs the case name: as an argument, or in a file with --name-file")
     return args.fn(args)
 
 

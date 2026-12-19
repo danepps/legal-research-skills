@@ -25,7 +25,7 @@ never a clean treatment result. Keep the existing route requirements below.
 ## Existence before history
 
 Use `check_cite.py`'s deterministic comparison before treating a lookup hit as
-the cited case. Supply the printed caption/year explicitly (`--name`/`--year`
+the cited case. Supply the printed caption/year explicitly (`--name-file`/`--year`
 for one cite, or `--units-file` with the fields in
 [ledger-fields.md](ledger-fields.md#case-identity-screens)). Preserve the output
 in `case-identity-checks.jsonl`. A nameless cite uses null caption and produces
@@ -42,10 +42,10 @@ A reporter-lookup miss triggers both a caption search (one distinctive word per
 side in `caseName:`) and a full-text phrase search for the citation string:
 
 ```bash
-python3 "<skill-dir>/scripts/check_cite.py" "REPORTER CITATION" --name "A v. B"
+python3 "<skill-dir>/scripts/check_cite.py" --citation-file "RUN_DIR/citation.txt" --name-file "RUN_DIR/caption.txt"
 ```
 
-`--name` is for a single citation and must come from the draft. Raw text batch
+`--name-file` is for a single citation and must come from the draft. Raw text batch
 misses still receive citation-text searches; obtain each missing caption from the
 draft/context and rerun that cite. `--units-file` carries each unit's caption into
 the existing fallback searches as well as the comparison.
@@ -59,7 +59,7 @@ pass its explicit `cluster:ID` to the helpers when reporter lookup remains absen
 ## History
 
 ```bash
-python3 "<skill-dir>/scripts/case_history.py" "REPORTER CITATION" --limit 100 --output "RUN_DIR/currentness/S1-history.json"
+python3 "<skill-dir>/scripts/case_history.py" --citation-file "RUN_DIR/citation.txt" --limit 100 --output "RUN_DIR/currentness/S1-history.json"
 ```
 
 The helper fetches post-decision entries with `docket=<id>` and
@@ -95,7 +95,7 @@ an advisory question with the missing verification step.
 When the companion `legal-research-memo` skill is available:
 
 ```bash
-python3 "<legal-research-memo-dir>/scripts/courtlistener_treatment.py" "REPORTER CITATION" --limit 20 --output "RUN_DIR/currentness/S1-treatment.json"
+python3 "<legal-research-memo-dir>/scripts/courtlistener_treatment.py" --citation-file "RUN_DIR/citation.txt" --limit 20 --output "RUN_DIR/currentness/S1-treatment.json"
 ```
 
 Otherwise perform and record the equivalent available searches directly: the

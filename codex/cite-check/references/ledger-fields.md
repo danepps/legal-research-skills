@@ -146,7 +146,7 @@ The lead checks that it is the decision year, not another parenthetical's date.
 
 Run `python3 "<skill-dir>/scripts/check_cite.py" --units-file "RUN_DIR/citation-units.jsonl" --output "RUN_DIR/case-identity-checks.jsonl"`. Each request contains one unit's reporter
 cite; input association never depends on API offsets or batch result order.
-Non-case units are ignored. For an individual lookup use `--name` and `--year`;
+Non-case units are ignored. For an individual lookup use `--name-file` and `--year`;
 plain `--input-file` text batches do not infer either field. Link individual rows
 to their `unit_id`, `source_id`, and `lookup_citation` before ledger use.
 

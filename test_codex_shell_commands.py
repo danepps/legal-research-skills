@@ -1,5 +1,10 @@
 """Check portable commands in Codex packages and exercise examples offline."""
+import argparse
 import base64
+from contextlib import redirect_stdout, redirect_stderr
+import io
+import runpy
+from unittest.mock import patch
 import json
 from pathlib import Path
 import re
@@ -43,10 +48,24 @@ def commands(path):
                     yield span
 
 
+WORDS = "O’Brien's ‘fee’ “quoted” \"hi\" $1.50 " + chr(96) + " 50% \\ & 東京\r\nمرحبا"
+FREE = re.compile(
+    r"--(?:collection-name|identity-locator|identity-reason|question|jurisdiction|producer|"
+    r"model|subagents|reason|expected-gain|evidence-gain|audience|data|name|detail|next-action|"
+    r"gate-note|assumption|(?:resolve-)?(?:blocker|unresolved)|usage)(?=[ =])"
+    r'|--library[ =](?!"?(?:ID\b|(?:user|group):|\d+\b))'
+    r'|--event[ =](?!source_added\b)'
+    r'|--request[ =](?!"[^"]+\.json")'
+    r'|(?:check_cite|case_history|courtlistener_treatment)\.py"?\s+(?!--|"cluster:)'
+    r'|verify_quotes\.py"?\s+"[^"]+"\s+(?!--)'
+    r'|^research (?!--)|BOUNDED TASK AND RETURN SCHEMA'
+)
+
+
 def portable(line):
     outside = re.sub(r'"[^"]*"', '""', line)
     return not (
-        line.split()[0] in UNIX or re.match(r"^(?:py|python)\s", line)
+        FREE.search(line) or line.split()[0] in UNIX or re.match(r"^(?:py|python)\s", line)
         or "\n" in line or "$" in line or "~/" in line or "~\\" in line
         or outside.count('"') % 2 or BARE.search(outside)
     )
@@ -58,7 +77,7 @@ class ShellCommands(unittest.TestCase):
         for skill in sorted(ROOT.glob("*/SKILL.md")):
             note = skill.read_text(encoding="utf-8")
             for phrase in ("python3` does not start Python", "Bash, zsh and PowerShell",
-                           "single quotes instead of double", "straight or curly single quotation mark typed twice"):
+                           "Keep free text", "file-writing tool", "UTF-8"):
                 self.assertIn(phrase, note[:1800], skill)
             for path in skill.parent.rglob("*.md"):
                 for line in commands(path):
@@ -71,12 +90,97 @@ class ShellCommands(unittest.TestCase):
         self.assertGreaterEqual(total, 75)
 
     def test_reject_regressions(self):
-        for bad in ("date +%F", "grep x", "sed -n", "cp a b", "mkdir -p x", "python3 x.py",
+        for bad in ('--library "ID_OR_DESCRIPTION"', '--name="A v. B"', '--request "<user request>"',
+                    'python3 "check_cite.py" "CITATION"', '--event "Some text"', '--reason "REASON"',
+                    'python3 "verify_quotes.py" "source.txt" "QUOTATION"',
+                    'research "QUESTION"', '--gate-note currentness="some note"', "date +%F", "grep x", "sed -n", "cp a b", "mkdir -p x", "python3 x.py",
                     "python3 <skill-dir>/x.py", "python3 - \\", "python3 - <<EOF", "python3 - $(x)",
                     'python3 - > "file"', "python3 - && echo", "python3 - 'name'", 'python3 "~/x.py"',
                     "--keys K1,K2", "--url https://example.org", "--output RUN_DIR", "--file DRAFT"):
             self.assertFalse(portable(bad), bad)
         self.assertTrue(portable('curl "https://example.org/?a=1&b=2" -o "draft file.pdf"'))
+
+    def test_reader(self):
+        from text_arguments import read_text_argument
+        copies = list(ROOT.glob("*/scripts/text_arguments.py"))
+        self.assertEqual(len(copies), 5)
+        self.assertEqual(len({p.read_bytes() for p in copies}), 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "words.txt"
+            for ending in ("", "\r\n", "\n", "\r"):
+                value = "  " + WORDS + "\n  "
+                path.write_bytes(("\ufeff" + value + ending).encode("utf-8"))
+                self.assertEqual(read_text_argument(path), value)
+            path.write_bytes(b"\xef\xbb\xbf\xef\xbb\xbf x\n\n")
+            self.assertEqual(read_text_argument(path), "\ufeff x\n")
+            path.write_bytes(b"\xff")
+            with self.assertRaisesRegex(argparse.ArgumentTypeError, "UTF-8"):
+                read_text_argument(path)
+
+    def test_file_options(self):
+        # Compare parser output before network calls, timestamps or side effects.
+        cases = [
+            ("build-zotero-library", "init_run", "--project-dir project", "request collection-name"),
+            ("internal-proofread", "publish_report", "run --tokens 20", "model subagents"),
+            ("cite-check", "prepare_run_options", "draft --output preview", "library"),
+            ("cite-check", "local_lookup", "run", "identity-locator identity-reason"),
+            ("legal-research-memo", "init_research_run", "--mode doctrinal --effort standard",
+             "question jurisdiction producer"),
+            ("legal-research-memo", "checkpoint_run", "run --phase frame",
+             "event detail next-action assumption blocker unresolved resolve-blocker resolve-unresolved gate-note"),
+            ("deep-research", "research_run", "lane-followup run id", "reason expected-gain"),
+            ("deep-research", "research_run", "budget-expand run --new-lane-limit 4", "reason evidence-gain"),
+            ("deep-research", "research_run", "checkpoint run", "event reason data"),
+            ("deep-research", "research_run", "lane-finish run id --status completed", "reason"),
+            ("cite-check", "check_cite", "", "citation name"),
+            ("legal-research-memo", "check_cite", "", "citation name"),
+            ("cite-check", "case_history", "", "citation"),
+            ("legal-research-memo", "courtlistener_treatment", "", "citation"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "free text.txt"
+            path.write_bytes(("\ufeff" + WORDS + "\r\n").encode("utf-8"))
+            for skill, script, fixed, fields in cases:
+                scripts = ROOT / skill / "scripts"
+                with self.subTest(skill=skill, script=script, fixed=fixed), patch.object(
+                        sys, "path", [str(scripts), *sys.path]), patch.dict(sys.modules):
+                    main = runpy.run_path(str(scripts / (script + ".py")))["main"]
+                    parse = argparse.ArgumentParser.parse_args
+
+                    def capture(parser):
+                        args = parse(parser)
+                        if "citation" in fields:
+                            return args
+                        print(vars(args))
+                        raise SystemExit(0)
+
+                    def invoke(argv, expected=0):
+                        out, err = io.StringIO(), io.StringIO()
+                        with patch.object(sys, "argv", [script, *fixed.split(), *argv]), \
+                                patch.object(argparse.ArgumentParser, "parse_args", capture), \
+                                redirect_stdout(out), redirect_stderr(err):
+                            try:
+                                code = main()
+                            except SystemExit as exc:
+                                code = exc.code
+                        self.assertEqual(code, expected, err.getvalue())
+                        return err.getvalue() if expected else out.getvalue()
+
+                    # Exercise positional normalization too, replacing only external lookups.
+                    main.__globals__.update(token=lambda: True, screen=lambda *a: a,
+                                            build_history=lambda *a: a, build_report=lambda *a: a)
+                    direct, files = [], []
+                    for field in fields.split():
+                        if field != "citation":
+                            direct.append("--" + field)
+                        direct.append(WORDS)
+                        files.extend(["--" + field + "-file", str(path)])
+                    output = invoke(direct)
+                    self.assertIn("東京", output)
+                    self.assertEqual(output, invoke(files))
+                    for field in fields.split():
+                        extra = ([] if field == "citation" else ["--" + field]) + [WORDS]
+                        self.assertRegex(invoke(extra + files, 2), "not allowed|cannot be combined")
 
     def test_powershell(self):
         shells = [path for name in ("pwsh", "powershell") if (path := shutil.which(name))]
@@ -88,7 +192,7 @@ class ShellCommands(unittest.TestCase):
             with self.subTest(shell=shell), tempfile.TemporaryDirectory(prefix="Codex — ") as tmp:
                 folder = Path(tmp)
 
-                def run(path, marker, replacements):
+                def run(path, marker, replacements, *, expect_json=True):
                     line, = [cmd for cmd in commands(path) if marker in cmd]
                     for key, value in replacements.items():
                         line = line.replace(key, value)
@@ -98,7 +202,8 @@ class ShellCommands(unittest.TestCase):
                     result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
                                             cwd=folder, capture_output=True, encoding="utf-8")
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    return json.loads(result.stdout)
+                    if expect_json:
+                        return json.loads(result.stdout)
 
                 (folder / "REQUEST.json").write_bytes(b'{"question":"Why?","depth":"focused","cutoff":"2026-08-04"}')
                 (folder / "USAGE.json").write_bytes(b'{"tool_calls":1,"sources":1}')
@@ -111,7 +216,7 @@ class ShellCommands(unittest.TestCase):
                 # Capture argv in place of contacting Zotero.
                 scripts = folder / "scripts"
                 scripts.mkdir()
-                for name in ("init_run.py", "verify_items.py", "attach_pdf.py"):
+                for name in ("verify_items.py", "attach_pdf.py"):
                     (scripts / name).write_bytes(b"import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
                 args = {"<skill-dir>": folder.as_posix(), "<run-dir>": "run folder"}
                 keys = run(zotero, " --keys ", {**args, "<K1,K2,...>": "K1,K2,K3"})
@@ -119,9 +224,14 @@ class ShellCommands(unittest.TestCase):
                 self.assertIn("run folder/verification.json", keys)
                 url = "https://example.org/p?a=1&b=2"
                 self.assertIn(url, run(zotero, " --url ", {**args, "<pdf-url>": url}))
-                words = "O’Brien's “fee” $1.50"
-                literal = "'" + re.sub("['‘’]", lambda m: m[0] * 2, words) + "'"
-                self.assertIn(words, run(zotero, " --request ", {**args, '"<user request>"': literal}))
+                for name in ("REQUEST.txt", "COLLECTION-NAME.txt"):
+                    (folder / name).write_bytes(("\ufeff" + WORDS + "\r\n").encode("utf-8"))
+                run(zotero, " --request-file ", {"<skill-dir>": zotero.parent.as_posix(),
+                          "<project-dir>": folder.as_posix(), "<id>": "123"}, expect_json=False)
+                run_dir, = (folder / ".codex-zotero" / "runs").iterdir()
+                saved = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+                self.assertEqual(saved["request"], WORDS)
+                self.assertEqual(saved["collection"]["name"], WORDS)
                 print(f"{shell}: init, checkpoint, keys, URL and free text passed")
 
 

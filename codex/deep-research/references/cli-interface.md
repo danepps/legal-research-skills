@@ -10,7 +10,7 @@ This is the host-facing interface for a thin CLI wrapper or Codex terminal comma
 
 ## Deterministic run helper
 
-Use these commands inside the hidden run directory workflow. For the checkpoint example, save `{"tool_calls":1,"sources":1}` as UTF-8 in `USAGE.json`, substituting measured increments. Validation also works without `--output`.
+Use these commands inside the hidden run directory workflow. For the checkpoint example, save `{"tool_calls":1,"sources":1}` as UTF-8 in `USAGE.json`, substituting measured increments. For a custom event, use `--event-file`. Supply any checkpoint reason or event-specific JSON object with `--reason-file` or `--data-file`. Validation also works without `--output`.
 
 ```text
 python3 "<skill-dir>/scripts/research_run.py" init "RUN_DIRECTORY" --request "REQUEST.json"
@@ -18,9 +18,9 @@ python3 "<skill-dir>/scripts/research_run.py" lanes-init "RUN_DIRECTORY" --lanes
 python3 "<skill-dir>/scripts/research_run.py" lanes-add "RUN_DIRECTORY" --lanes "READ-OR-VERIFY-LANES.json"
 python3 "<skill-dir>/scripts/research_run.py" lanes-next "RUN_DIRECTORY"
 python3 "<skill-dir>/scripts/research_run.py" lane-start "RUN_DIRECTORY" LANE_ID
-python3 "<skill-dir>/scripts/research_run.py" lane-followup "RUN_DIRECTORY" LANE_ID --reason "REASON" --expected-gain "GAIN"
+python3 "<skill-dir>/scripts/research_run.py" lane-followup "RUN_DIRECTORY" LANE_ID --reason-file "REASON.txt" --expected-gain-file "EXPECTED-GAIN.txt"
 python3 "<skill-dir>/scripts/research_run.py" lane-finish "RUN_DIRECTORY" LANE_ID --status completed --output "packets/STAGE/LANE_ID.json"
-python3 "<skill-dir>/scripts/research_run.py" budget-expand "RUN_DIRECTORY" --new-lane-limit N --reason "REASON" --evidence-gain "GAIN"
+python3 "<skill-dir>/scripts/research_run.py" budget-expand "RUN_DIRECTORY" --new-lane-limit N --reason-file "REASON.txt" --evidence-gain-file "EVIDENCE-GAIN.txt"
 python3 "<skill-dir>/scripts/research_run.py" checkpoint "RUN_DIRECTORY" --event source_added --lane primary --usage-file "USAGE.json"
 python3 "<skill-dir>/scripts/research_run.py" resume "RUN_DIRECTORY"
 python3 "<skill-dir>/scripts/research_run.py" validate "RUN_DIRECTORY" --output "VALIDATION.json"
@@ -36,10 +36,9 @@ Completion validation rejects dangling claim/source references even when the oth
 
 ## Inputs
 
-Support a free-text question or a brief file. Useful options include:
+Save the question and audience in the brief file. Useful options include:
 
 ```text
-research "QUESTION"
 research --brief "brief.md"
 ```
 
@@ -50,7 +49,6 @@ Option reference (vertical bars separate alternatives):
   --sites "DOMAIN[,DOMAIN...]"     allowed or prioritized domains
   --apps "NAME[,NAME...]"          authorized read-only connectors
   --cutoff YYYY-MM-DD
-  --audience "AUDIENCE"
   --format md|"md,docx"|docx|pdf|json   default: md; DOCX is an optional derivative
   --output "RUN_DIRECTORY"         default: hidden project-local .codex-memo/runs/RUN_ID
   --depth focused|standard|deep

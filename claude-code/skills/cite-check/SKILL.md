@@ -18,11 +18,14 @@ command `/legal-research:setup` reports as `python_command` (`python` or `py -3`
 in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
 and keep the first that starts. Pass the same command to the workflow as `pythonCommand`
 (see step 4); its agents then use it too. Each command is one line that runs unchanged in
-Bash, zsh and PowerShell (Claude's shell on Windows): run it as written, on one line. One
-difference: in PowerShell, an argument that carries words from the draft, a source or the user
-(a title, a description) goes in single quotes instead of double, with each single quotation
-mark in it, straight or curly, typed twice (`''`, `’’`); inside double quotes PowerShell
-expands `$` and the backtick and ends the argument at a curly double quotation mark.
+Bash, zsh and PowerShell (Claude's shell on Windows): run it as written, on one line. **Words
+from the draft, a source or the user never go on a command line** (a title, a description):
+write them with the Write tool, exactly and nothing else, to a file in the session scratchpad
+(`<scratch>` below), and pass that file's path with the script's file option, as the commands
+below do (`--title-file`, `--match-file`). On a command line a shell changes such words:
+PowerShell expands `$` and the backtick inside double quotes and ends an argument at a curly
+double quotation mark, and Windows PowerShell 5.1 drops straight double quotation marks from an
+argument. Paths, ids, URLs and citations stay on the command line, in double quotes.
 
 It reuses the **legal-research** skill's machinery (`check_cite.py`, `fetch_page.py`, the
 CourtListener token, the budget-degradation ladder) and its house rules (open-web only, never verify
@@ -253,8 +256,10 @@ questions still go in one interaction. Never offer unavailable libraries.
 **Typed library descriptions still work.** Use the existing matcher:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py" --match "<description>" --project "<project folder>"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py" --match-file "<scratch>/library-description.txt" --project "<project folder>"
 ```
+
+The user's description goes in that file first, written with the Write tool exactly as typed.
 
 Pass a clear match as `--choose library:<server>` (and `--choose folder` for
 both). List all overflow names so a typed description can select any library.
@@ -930,7 +935,8 @@ support, findings, spend, … }`.
   of their footnotes; if `counts.highSeveritySingleChecker` is non-zero, say those findings rest on
   one checker.
 - Offer a **.docx** copy via the bundled converter:
-  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py" "<report>.md" "<report>.docx" "<Title>"`.
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py" "<report>.md" "<report>.docx" --title-file "<scratch>/report-title.txt"`,
+  the report's title written to that file with the Write tool first.
 - Note once, in the deliver message: free/open-web sources only, so a Westlaw/Lexis pass and a
   manual Bluebook check remain the user's responsibility before publication. Citation *form* now
   gets its own section (short cites + typeface), but signal order, citation order, and cite

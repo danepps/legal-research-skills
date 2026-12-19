@@ -6,7 +6,7 @@ description: Find a small set of verified, footnote-ready authorities for one le
 # Find Cite
 
 If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
-Each command runs unchanged in Bash, zsh and PowerShell on one line. In PowerShell, for text from a draft, source or user, use single quotes instead of double quotes, with each straight or curly single quotation mark typed twice.
+Each command runs unchanged in Bash, zsh and PowerShell on one line. Keep free text from drafts, sources and users off the command line. Use the file-writing tool to save it in hidden scratch space as UTF-8 and pass the quoted path. For plain-text file options, write one value per file. The reader removes an optional BOM and one final CRLF, LF or CR. Keep paths, IDs, URLs and fixed choices on the command line.
 
 Fill one footnote with the best authority that actually supports the proposition. Return a short ranked list, normally 2–4 authorities, with pinpoints, support, fit, and verification. Keep the work bounded and the answer concise.
 

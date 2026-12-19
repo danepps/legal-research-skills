@@ -15,12 +15,16 @@ Python (usual on Windows, where it is often only a shortcut to the Microsoft Sto
 command `/legal-research:setup` reports as `python_command` (`python` or `py -3`) in its place,
 in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
 and keep the first that starts. Each command is one line that runs unchanged in Bash, zsh
-and PowerShell (Claude's shell on Windows): run it as written, on one line. Two differences in
+and PowerShell (Claude's shell on Windows): run it as written, on one line. One difference in
 PowerShell: type `curl.exe` where a command here says `curl` (in Windows PowerShell, `curl`
-names Invoke-WebRequest, which takes other options); and put an argument that carries words
-from a source or the user (search terms) in single quotes instead of double, with each single
-quotation mark in it, straight or curly, typed twice (`''`, `’’`), since inside double quotes
-PowerShell expands `$` and the backtick and ends the argument at a curly double quotation mark.
+names Invoke-WebRequest, which takes other options). **Words from a source or the user never
+go on a command line** (search terms, a journal's name): write them with the Write tool,
+exactly and nothing else, to a file in the session scratchpad (`<scratch>` below; with none,
+the system's temporary folder), and pass that file's path with the script's file option, as
+the commands below do (`--grep-file`, `--title-file`). On a command line a shell changes such
+words: PowerShell expands `$` and the backtick inside double quotes and ends an argument at a
+curly double quotation mark, and Windows PowerShell 5.1 drops straight double quotation marks
+from an argument. Paths, ids, keys and URLs stay on the command line, in double quotes.
 
 ## 0. Step zero — read the whole library before you do anything else
 
@@ -29,8 +33,11 @@ library and *read all of it*:
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/library_inventory.py" --group <ID>   # or --user
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/library_inventory.py" --group <ID> --grep "<terms>"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/library_inventory.py" --group <ID> --grep-file "<scratch>/grep-terms.txt"
 ```
+
+For `--grep-file`, first write the search terms to that file with the Write tool, one term per
+line; a row is shown when any term occurs in its title, authors or publication.
 
 One line per top-level item: year, PDF-or-not, authors, title, publication, item key. The PDF
 column is true only when a child attachment with content type `application/pdf` exists (a
@@ -82,7 +89,7 @@ library, `<USER_ID>`, and any group libraries you use).
   any verification or PDF work (§2a); then keep a lightweight final check right before the
   `POST /items` as a backstop — it catches items added earlier in the same run and
   exact-edition collisions the earlier screens miss. For one-off lookups mid-run,
-  `library_inventory.py --grep <terms>` beats `mcp__zotero__zotero_search_items`, because
+  `library_inventory.py --grep-file "<scratch>/grep-terms.txt"` (§0) beats `mcp__zotero__zotero_search_items`, because
   it searches the list you already hold rather than issuing a fresh narrow query.
 - Create items: `POST /users/<USER_ID>/items` with a JSON array (≤50/request). Check the
   response's `success`/`failed` maps. Get a blank template from
@@ -138,8 +145,9 @@ shows the correct data, so take the fields from there.
    Hist.`, `Sup. Ct. Rev.` — NOT all caps. The citation style applies the small caps itself, so
    store `Colum. L. Rev.`, never `COLUM. L. REV.` Full name stays in `publicationTitle`; the
    abbreviation goes in `journalAbbreviation`. Start from
-   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/citeform.py" journal-abbr "<full journal name>"`,
-   which applies the 22nd edition's T13, T10 and T6 and R. 6.1(a) spacing to the name; it
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/citeform.py" journal-abbr --title-file "<scratch>/journal.txt"`,
+   the journal's full name written to that file with the Write tool first (one name per line
+   for several), which applies the 22nd edition's T13, T10 and T6 and R. 6.1(a) spacing to the name; it
    knows the tables, not a journal's own preference, so check its answer against Hein's. Hein's citation display renders it in caps/small
    caps ("62 COLUM. L. REV. 633") — use it for the wording but convert to mixed case; for an
    unfamiliar journal, verify the T13 form rather than guessing. For an online companion/

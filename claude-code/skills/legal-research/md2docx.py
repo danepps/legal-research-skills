@@ -21,7 +21,9 @@ backslash escape gives its mark, and a character reference ("&amp;", "&#38;") wr
 semicolon gives its character. test_md2docx.py checks that one document with no link converts byte
 for byte as plugin 1.6.43's converter did; that does not hold for every document (lines a code
 span runs across are now joined, for one).
-Usage: python3 md2docx.py input.md output.docx ["Document Title"]
+Usage: python3 md2docx.py input.md output.docx ["Document Title" | --title-file FILE]
+--title-file reads the title from a UTF-8 file (a byte-order mark and one final line break dropped,
+nothing else changed); giving it and the third argument together is an error (exit status 2).
 """
 import sys, re, zipfile, html, bisect
 from html.entities import html5 as HTML5_ENTITIES
@@ -670,8 +672,29 @@ DOC_RELS = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </Relationships>'''
 
 def main():
-    inp, outp = sys.argv[1], sys.argv[2]
-    title = sys.argv[3] if len(sys.argv) > 3 else ''
+    # The title is words from a memo or a report: the SKILLs write it to a file with the Write tool
+    # and pass --title-file FILE (WIN9), so no shell changes its quotation marks, $ or backticks.
+    # The third argument still works; both at once is an error.
+    from utf8_stdio import text_argument
+    args = sys.argv[1:]
+    title_file = None
+    if '--title-file' in args:
+        i = args.index('--title-file')
+        if i + 1 >= len(args):
+            print('--title-file needs a file name', file=sys.stderr)
+            sys.exit(2)
+        title_file = args[i + 1]
+        args = args[:i] + args[i + 2:]
+    if len(args) < 2:
+        print('usage: md2docx.py input.md output.docx ["Document Title" | --title-file FILE]', file=sys.stderr)
+        sys.exit(2)
+    inp, outp = args[0], args[1]
+    try:
+        title = text_argument(args[2] if len(args) > 2 else None, title_file,
+                              'the third argument (the title)', '--title-file') or ''
+    except (OSError, ValueError) as e:
+        print(str(e), file=sys.stderr)
+        sys.exit(2)
     with open(inp, encoding='utf-8') as f:
         md = f.read()
     document = build(md, title)

@@ -18,11 +18,17 @@ command `/legal-research:setup` reports as `python_command` (`python` or `py -3`
 in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
 and keep the first that starts. Pass the same command to the workflow as `pythonCommand`
 (see step 4); its agents then use it too. Each command is one line that runs unchanged in
-Bash, zsh and PowerShell (Claude's shell on Windows): run it as written, on one line. One
-difference: in PowerShell, an argument that carries words from the memo, a source or the user
-(a title, the header or footer block) goes in single quotes instead of double, with each single
-quotation mark in it, straight or curly, typed twice (`''`, `’’`); inside double quotes
-PowerShell expands `$` and the backtick and ends the argument at a curly double quotation mark.
+Bash, zsh and PowerShell (Claude's shell on Windows): run it as written, on one line. **Words
+from the memo, a source or the user never go on a command line** (a title, the header and footer
+blocks): write them with the Write tool, exactly and nothing else, to a file in the session
+scratchpad (`<scratch>` below; with none, the system's temporary folder), and pass that file's
+path with the script's file option, as the commands below do (`--title-file`, `--header-file`,
+`--footer-file`). On a command line a shell changes such words: PowerShell expands `$` and the
+backtick inside double quotes and ends an argument at a curly double quotation mark, and Windows
+PowerShell 5.1 drops straight double quotation marks from an argument. Paths, ids, URLs and
+citations stay on the command line, in double quotes. A file name made from a title (the saved
+memo's) leaves out `$`, the backtick and double quotation marks, straight or curly, since its
+path goes on a command line.
 
 ## Sources (open web)
 Case law: CourtListener, Justia, Google Scholar case law, Cornell LII, Caselaw Access Project,
@@ -410,7 +416,9 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
 - **Save the memo with the script; never retype it (2026-11-16).** The memo is the primary
   deliverable, and it is delivered as a file. The completion notification names an
   `<output-file>` holding the workflow's result; copy the memo out of it:
-  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/save_memo.py" "<output-file>" "<working dir>/<Title>.md" --header "<Topic/Date/By block>" --footer "<Production details block>"`.
+  write the Topic/Date/By block and the Production details block with the Write tool to two
+  files in the session scratchpad (`<scratch>/memo-header.txt`, `<scratch>/memo-footer.txt`), then run
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/save_memo.py" "<output-file>" "<working dir>/<Title>.md" --header-file "<scratch>/memo-header.txt" --footer-file "<scratch>/memo-footer.txt"`.
   The script writes the memo byte for byte, puts the header under the title and the footer at the
   very end after a `---` rule (see the header/footer rule below), refuses to overwrite an existing
   file, and prints a summary without the memo's text. Its `path` is the file it wrote: on Windows
@@ -745,7 +753,8 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   the memo by hand (a claim with no skeleton line needs an authority or a hedge before it grows).
 - The Markdown file is always saved (step above). Offer the other formats: **Word** via the
   bundled converter —
-  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py" memo.md memo.docx "<Title>"` (since
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py" memo.md memo.docx --title-file "<scratch>/memo-title.txt"`,
+  the title written to that file with the Write tool first (since
   1.6.44 its links are real Word hyperlinks, reference-style links, autolinks and bare addresses
   included; a link to anything but an http or https address is written as its words, an HTML
   anchor as its words and an image as its alt text; each line of a fenced or indented code block,

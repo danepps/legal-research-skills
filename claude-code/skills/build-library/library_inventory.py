@@ -11,6 +11,8 @@ Usage:
   python3 library_inventory.py --user            # personal library
   python3 library_inventory.py --group <ID> --json      # machine-readable
   python3 library_inventory.py --group <ID> --grep kahan lenity
+  python3 library_inventory.py --group <ID> --grep-file FILE   # the terms, one per line, in a
+                                                               # UTF-8 file (WIN9; not with --grep)
 
 Output is one line per top-level item:
   YEAR | PDF | AuthorLastNames | Title | Publication | ITEMKEY
@@ -102,7 +104,16 @@ def main():
     ap.add_argument("--json", action="store_true", help="emit JSON")
     ap.add_argument("--grep", nargs="+", metavar="TERM",
                     help="only show rows matching any term (case-insensitive)")
+    ap.add_argument("--grep-file", metavar="FILE",
+                    help="the --grep terms read from a UTF-8 file, one term per line (WIN9)")
     a = ap.parse_args()
+    from utf8_stdio import text_argument  # imported here so that importing this module needs no path set-up
+    try:
+        a.grep = text_argument(a.grep, a.grep_file, "--grep", "--grep-file", lines=True)
+    except (OSError, ValueError) as e:
+        ap.error(str(e))
+    if a.grep_file and not a.grep:
+        ap.error("--grep-file holds no term (one term per line)")
 
     key = api_key()
     if a.user and not USER_ID:

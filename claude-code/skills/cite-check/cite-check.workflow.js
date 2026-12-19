@@ -465,6 +465,14 @@ const slotOf = (kind, text) => {
   for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0
   return `${kind}-${h.toString(36)}`
 }
+// WIN9: a case name from the draft never goes on a command line. There a shell changes it:
+// PowerShell expands $ (United States v. $8,850 in U.S. Currency) and the backtick inside double
+// quotes and ends an argument at a curly double quotation mark, and Windows PowerShell 5.1 drops
+// straight double quotation marks. The agent writes it to a file with the Write tool and passes
+// cl_case_tools.py --name-file. (Quotations already go in a JSON file, verify_quotes.py --json.)
+const NAME_FILE = `with the Write tool (ToolSearch "select:Write" if it is not loaded)${SCRATCH_Q ? ' (give the Write tool the path without its double quotes)' : ''}, the case name exactly as the draft gives it and nothing else; never put a case name on the command line`
+const existNameFile = (batch) => scratch(slotOf('ex', JSON.stringify(batch)), '-name-<n>.txt')
+const historyNameFile = (batch) => scratch(slotOf('h', JSON.stringify(batch)), '-name-<n>.txt')
 // Every agent that can save a file gets this, not only the ones given a path for a source's text.
 // An agent with no path makes one up (/tmp/<case>.txt), which two agents can collide on and which
 // a confined run refuses (2026-11-26 trial of the legal-research workflow).
@@ -1209,8 +1217,10 @@ STEP 2 — for each citation:
   CourtListener's citation metadata is uneven (a case can be present and full-text searchable with
   no reporter citation attached), and recent U.S. Reports volumes lag. BEFORE any web search, run
   the name-search fallback, one shell call per unresolved cite (the case name comes from the
-  draft's footnote; if you were given none, use the citation alone):
-    ${PY} "${CL_TOOLS}" find "<case name as cited>" --cite "<citation>" --year <year if known>
+  draft's footnote; if you were given none, use the citation alone). First write the name to
+  ${existNameFile(batch)} ${NAME_FILE},
+  where <n> is the citation's position in the list above (1, 2, ...), then run:
+    ${PY} "${CL_TOOLS}" find --name-file ${existNameFile(batch)} --cite "<citation>" --year <year if known>
   It returns (a) candidates — opinions whose caption matches, with their citations, court and
   date; a candidate whose court/date/parties match the draft's cite settles existence
   (exists=true, basis "courtlistener-api", note "resolved by name search; no reporter cite on
@@ -2531,8 +2541,12 @@ CASES (echo each cite exactly as given):
 ${batch.map((c) => `- cite: ${c.cite}${c.caseName ? ` | name: ${c.caseName}` : ''}${c.dateFiled ? ` | decided: ${c.dateFiled}` : ''} | ${c.scotus ? 'SUPREME COURT (no docket pass; treatment only)' : 'lower court (history + treatment)'} | draft cite text already carries history words: ${c.draftHasHistory ? 'YES' : 'no'} | cited in notes ${c.notes.join(', ') || '?'}\n    draft cite(s): ${c.draftTexts.map((t) => JSON.stringify(t)).join(' || ') || '(none captured)'}`).join('\n')}
 
 FOR EACH CASE, via Bash or PowerShell (load with ToolSearch "select:Bash,PowerShell" if needed):
+0. Every case with a name above — write the name once to
+     ${historyNameFile(batch)}
+   ${NAME_FILE}, where <n> is the case's position in the list above (1, 2, ...); the commands
+   below read it with --name-file. A case with no name: leave out --name-file.
 1. Lower-court cases only — subsequent history:
-     ${PY} "${CL_TOOLS}" history "<cite>" --name "<case name>" --year <decision year>
+     ${PY} "${CL_TOOLS}" history "<cite>" --name-file ${historyNameFile(batch)} --year <decision year>
    Read origin (court, level, docket number), docket.flagged_entries (each entry's flags name
    what it is evidence of: notice_of_appeal, usca_judgment_or_opinion, mandate, cert_granted /
    cert_denied, amended_or_substituted_opinion, reconsideration, vacated, remanded ...),
@@ -2544,7 +2558,7 @@ FOR EACH CASE, via Bash or PowerShell (load with ToolSearch "select:Bash,PowerSh
    filed, <date>" — not an outcome. An "(Attachments: ... Amended Opinion ...)" parenthetical is
    a known, unretrieved amendment — report it as such.
 2. Every case — treatment:
-     ${PY} "${CL_TOOLS}" citing "<cite>" --name "<case name>" --limit 10
+     ${PY} "${CL_TOOLS}" citing "<cite>" --name-file ${historyNameFile(batch)} --limit 10
    Run it once per case and read the WHOLE output. Never shorten it (no head, tail, cut or a
    byte limit): the treatment rows are what this step is for, and a run that cut each output at
    3,500 bytes read none of them. Set treatmentReadInFull false when any of a case's output went
@@ -2560,7 +2574,7 @@ FOR EACH CASE, via Bash or PowerShell (load with ToolSearch "select:Bash,PowerSh
    disapproving: set treatmentFlag false, leave treatment empty, and say what you set aside in note. Copy routes.* counts and
    distinct_cases_returned into treatmentRoutes with most_recent_citing_date.
 3. If the cite does not resolve, the tool says so: run
-     ${PY} "${CL_TOOLS}" find "<case name>" --cite "<cite>" --year <year>
+     ${PY} "${CL_TOOLS}" find --name-file ${historyNameFile(batch)} --cite "<cite>" --year <year>
    and retry with cluster:<id> from the matching candidate. If nothing resolves, status
    "not-resolved" — that is a coverage gap, not evidence about the case.
 
@@ -2590,7 +2604,7 @@ Pace yourself; on a 429 rate-limit, wait and retry once — then move on and mar
 "tool-error" rather than retrying again.
 
 ${tempFiles(slotOf('h', JSON.stringify(batch)))}
-${TOOL_CAP(4 + 3 * batch.length)}`
+${TOOL_CAP(4 + 4 * batch.length)}`
 const historyBatches = []
 const historyTargets = HISTORY_ON ? historyCases.filter((c) => c.exists) : []
 for (let i = 0; i < historyTargets.length; i += HISTORY_BATCH) historyBatches.push(historyTargets.slice(i, i + HISTORY_BATCH))
