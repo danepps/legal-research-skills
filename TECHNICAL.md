@@ -180,7 +180,7 @@ One offline command covers both folders. It runs every `test_*.py` entry point a
 python3 run_tests.py
 ```
 
-The same command runs in GitHub Actions on Python 3.11, 3.12, and 3.13.
+The same command runs in GitHub Actions on Linux (Python 3.11, 3.12 and 3.13) and on Windows (Python 3.11, 3.13 and 3.15). `AGENTS.md` lists the rules a change must follow to pass on all three systems.
 
 ## Status
 
