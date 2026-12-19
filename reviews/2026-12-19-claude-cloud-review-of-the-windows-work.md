@@ -268,7 +268,7 @@ Not run here, by inference from the text and the Windows CI log of run 504335407
 
 ## Test run
 
-Run in this session: `python3 /home/user/worktrees/c4-skills/run_tests.py` at `9b57b18`, Python 3.13.18 on Linux, with no `pwsh` on PATH. The PowerShell parts of the tests therefore skipped here; I ran pwsh 7.4.6 separately, for the hook experiments only. Summary lines, verbatim:
+Run in this session: `python3 run_tests.py` at `9b57b18`, Python 3.13.18 on Linux, with no `pwsh` on PATH. The PowerShell parts of the tests therefore skipped here; I ran pwsh 7.4.6 separately, for the hook experiments only. Summary lines, verbatim:
 
 ```
 legal-research-skills checks (Python 3.13.18)
