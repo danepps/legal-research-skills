@@ -19,6 +19,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
 sys.path.insert(0, HERE)
 import save_memo  # noqa: E402
+from utf8_stdio import use_utf8  # noqa: E402
+
+use_utf8()  # the names printed below include characters outside the Windows ANSI code page
 
 fails = 0
 
