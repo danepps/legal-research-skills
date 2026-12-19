@@ -64,7 +64,7 @@ version and missing-attachment failures distinct in evidence and unlock paths.
 After core verification and requested support, before reporting:
 
 ```bash
-python3 <skill-dir>/scripts/cache_recovery.py RUN_DIR
+python3 "<skill-dir>/scripts/cache_recovery.py" "RUN_DIR"
 ```
 
 The helper searches all reachable cached source texts for each unresolved or

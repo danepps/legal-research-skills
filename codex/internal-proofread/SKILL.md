@@ -6,6 +6,7 @@ description: Proofread long legal, scholarly, academic, policy, or professional 
 # Internal Proofread
 
 If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
+Each command runs unchanged in Bash, zsh and PowerShell on one line. In PowerShell, for text from a draft, source or user, use single quotes instead of double quotes, with each straight or curly single quotation mark typed twice.
 
 Compile the draft into stable text blocks, check its global structure deterministically, distribute owned chunks to bounded readers, and synthesize every candidate through a proof ledger. Preserve the source draft and distinguish genuine errors from stylistic preferences.
 
@@ -71,7 +72,7 @@ report says so plainly.
 - Independently audit every high-impact rejected omission, duplication, cross-reference, or numbering candidate.
 - Treat OOXML footnote IDs as storage identifiers, never as Word's displayed note numbers. Resolve note cross-references through `display_note_to_block` in `symbols.json`.
 - Prohibit recursive delegation and retry malformed worker output at most once.
-- Do not call a run complete until `validate_run.py --require-ready` passes.
+- Do not call a run complete until `python3 "<skill-dir>/scripts/validate_run.py" "RUN_DIR" --require-ready` passes.
 
 ## Initialize the run
 
@@ -80,13 +81,13 @@ Identify the draft and requested output. Ask only when a missing choice would ma
 Create a fresh hidden run directory. Omit `--run-dir` for the standard location. Standard review uses moderately larger packets to control orchestration cost while retaining the mandatory second pass:
 
 ```bash
-python3 "<skill-dir>/scripts/init_run.py" <draft>
+python3 "<skill-dir>/scripts/init_run.py" "<draft>"
 ```
 
 Use `--review-depth exhaustive` for unusually dense, high-stakes, or expressly exhaustive pre-publication review. It restores the 800–1,200-word primary packet range and smaller recall packets:
 
 ```bash
-python3 "<skill-dir>/scripts/init_run.py" <draft> --review-depth exhaustive
+python3 "<skill-dir>/scripts/init_run.py" "<draft>" --review-depth exhaustive
 ```
 
 Read the printed `run_dir` from initialization and use it for every later command. Supply `--run-dir` only when an explicit hidden or temporary audit location is required. Never point it at a visible workspace folder.
@@ -103,13 +104,13 @@ Initialization copies the live draft to `source-snapshot.<ext>` and removes its 
 The standard local-review chunk is 1,200–1,800 core words with about 120 context words on each side. Reduce the limits further for unusually dense footnotes or tables:
 
 ```bash
-python3 "<skill-dir>/scripts/init_run.py" <draft> --run-dir <run-dir> --min-words 500 --target-words 700 --max-words 900 --context-words 100
+python3 "<skill-dir>/scripts/init_run.py" "<draft>" --run-dir "<run-dir>" --min-words 500 --target-words 700 --max-words 900 --context-words 100
 ```
 
 Inspect `run-manifest.json`, `document.json`, `symbols.json`, `static-findings.jsonl`, and `chunks.jsonl`. Run basic validation before delegation:
 
 ```bash
-python3 "<skill-dir>/scripts/validate_run.py" <run-dir>
+python3 "<skill-dir>/scripts/validate_run.py" "<run-dir>"
 ```
 
 For DOCX limitations and marked-copy rules, read [references/docx-output.md](references/docx-output.md).
@@ -135,13 +136,13 @@ Audit at least ten percent of chunks reported clean as specified in the orchestr
 Merge static and agent candidates:
 
 ```bash
-python3 "<skill-dir>/scripts/merge_findings.py" <run-dir>
+python3 "<skill-dir>/scripts/merge_findings.py" "<run-dir>"
 ```
 
 Create the mandatory fine-grained recall pass:
 
 ```bash
-python3 "<skill-dir>/scripts/make_recall_packets.py" <run-dir>
+python3 "<skill-dir>/scripts/make_recall_packets.py" "<run-dir>"
 ```
 
 Give each recall packet to a fresh `proofread-chunk`, wait for complete ownership, and merge again. Recall packets search for new semantic residue, nonadjacent duplication, transposed defined terms, malformed noun phrases, internal conflicts, and secondary errors; they must not repeat listed first-pass spans.
@@ -149,7 +150,7 @@ Give each recall packet to a fresh `proofread-chunk`, wait for complete ownershi
 When another current or prior proofreading report exists for the same draft, ingest it only after the blind passes. This includes an earlier Codex report whose findings should be carried forward and freshly verified:
 
 ```bash
-python3 "<skill-dir>/scripts/ingest_challenger.py" <run-dir> <report.md>
+python3 "<skill-dir>/scripts/ingest_challenger.py" "<run-dir>" "<report.md>"
 ```
 
 Resolve or waive every pending `challenger-unmatched.jsonl` item with a reason, then merge again. Do not assume a challenger is correct merely because it reported an item.
@@ -163,8 +164,8 @@ Partition high-impact findings that remain confirmed, likely, queried, or fixed 
 After provisional dispositions, create and run the rejection audit:
 
 ```bash
-python3 "<skill-dir>/scripts/make_rejection_packets.py" <run-dir>
-python3 "<skill-dir>/scripts/merge_rejection_audit.py" <run-dir>
+python3 "<skill-dir>/scripts/make_rejection_packets.py" "<run-dir>"
+python3 "<skill-dir>/scripts/merge_rejection_audit.py" "<run-dir>"
 ```
 
 Give every rejection packet to a fresh `proofread-verifier`. Reopen or revise every disposition required by `rejection-audit.jsonl`. For a `whether` or `if` omission, require identification of the subject and finite predicate of the entire clause.
@@ -176,7 +177,7 @@ Rerun `merge_findings.py` after any worker or lane result changes. Keep the lead
 Build the canonical report:
 
 ```bash
-python3 "<skill-dir>/scripts/build_report.py" <run-dir>
+python3 "<skill-dir>/scripts/build_report.py" "<run-dir>"
 ```
 
 Put confirmed errors first, followed by likely errors, author queries, pre-publication checks, an optional style-consistency section, and limitations. Use `prepublication` for correct-for-now slip-opinion pagination placeholders and similar publication-stage tasks; do not call them confirmed errors. For every visible item, include a `Find in draft` anchor copied exactly from the frozen source: normally 14 words and expanded up to 24 when needed for uniqueness. When a short repeated footnote cannot yield a unique anchor, use a unique anchor from its body-text call site and label it. Keep the shorter `Draft` field focused on the defect. Use the `style` disposition for accepted spelling, hyphenation, capitalization, or house-style alternatives that are not textual errors. Summarize the rejected-candidate count; keep full rejection details in the ledgers. Add `--include-rejected` only when the user wants an audit appendix. Report findings in document order, using section names, visible note numbers, and approximate progress through the draft as human locations. Keep internal block IDs in the audit artifacts; the exact search anchor is the primary user locator.
@@ -193,7 +194,7 @@ Its exact search anchor remains in the header/footer prose, without a body fallb
 After the readiness gate passes, publish the only visible report with exact provenance values:
 
 ```bash
-python3 "<skill-dir>/scripts/publish_report.py" <run-dir> --model <exact-model-label> --tokens <aggregate-run-token-count> --subagents "<actual roles and counts, or none>"
+python3 "<skill-dir>/scripts/publish_report.py" "<run-dir>" --model "<exact-model-label>" --tokens "<aggregate-run-token-count>" --subagents "<actual roles and counts, or none>"
 ```
 
 The publisher calculates generation time and elapsed wall-clock time, completes the final provenance block, and records the metadata in the hidden manifest. It may replace an existing Codex-authored report of this exact draft, recognizing either the final-block layout or a legacy provenance header. It must preserve any other file at `<draft-stem> — Proofread.md` and fall back to `<draft-stem> — Codex Proofread.md`; an explicit occupied `--output` path is an error unless it identifies a Codex report of this draft. Obtain the model label and aggregate token count from the current Codex run or session accounting. Do not estimate either value. If exact aggregate token accounting is unavailable, replace `--tokens N` with `--tokens-unavailable`. This prints `tokens unavailable (runtime did not expose exact usage)` and records a null count. The final provenance block follows all report content. Accounting limitations never waive the readiness gate.
@@ -205,7 +206,7 @@ If the user requests a marked DOCX, create a separate tracked-change copy only t
 Run:
 
 ```bash
-python3 "<skill-dir>/scripts/validate_run.py" <run-dir> --require-ready
+python3 "<skill-dir>/scripts/validate_run.py" "<run-dir>" --require-ready
 ```
 
 Fix stale merges or reports, first-pass or recall coverage gaps, pending challenger items, missing lane results, undisposed findings, overlapping duplicate findings, and missing retained-finding or rejection audits. Use `complete_with_limits` only for explicit unresolved limitations; never use it to bypass required coverage or independent verification.

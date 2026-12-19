@@ -605,7 +605,10 @@ def command_init(args: argparse.Namespace) -> int:
 def command_checkpoint(args: argparse.Namespace) -> int:
     run_dir = args.run_directory.resolve()
     state = load_json(run_dir / "run-state.json")
-    usage_delta = parse_object(args.usage, "usage") if args.usage else {}
+    if args.usage_file is not None:
+        usage_delta = load_json(args.usage_file)
+    else:
+        usage_delta = parse_object(args.usage, "usage") if args.usage else {}
     guarded_usage = {"worker_lanes", "worker_interactions", "lane_starts", "followups"}
     manually_recorded = sorted(guarded_usage & usage_delta.keys())
     if manually_recorded:
@@ -1559,7 +1562,9 @@ def build_parser() -> argparse.ArgumentParser:
     checkpoint.add_argument("--event", required=True)
     checkpoint.add_argument("--lane")
     checkpoint.add_argument("--reason")
-    checkpoint.add_argument("--usage", help="JSON object of measured usage increments")
+    usage = checkpoint.add_mutually_exclusive_group()
+    usage.add_argument("--usage-file", type=Path, help="UTF-8 file containing the usage JSON object")
+    usage.add_argument("--usage", help="JSON object of measured usage increments")
     checkpoint.add_argument("--data", help="JSON object with event-specific fields")
     checkpoint.add_argument("--status", choices=sorted(ACTIVE_STATES | EXIT_STATES))
     checkpoint.set_defaults(func=command_checkpoint)

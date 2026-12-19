@@ -18,8 +18,7 @@ independent audit reuses the file but independently examines the relevant passag
 After segmentation, prepare the bounded assignment:
 
 ```bash
-python3 <skill-dir>/scripts/prepare_source_bundle.py RUN_DIR SOURCE_ID \
-  --output RUN_DIR/source-bundles/SOURCE_ID.json
+python3 "<skill-dir>/scripts/prepare_source_bundle.py" "RUN_DIR" SOURCE_ID --output "RUN_DIR/source-bundles/SOURCE_ID.json"
 ```
 
 The packet preserves complete footnotes and body context, relevant prepared
@@ -82,10 +81,7 @@ directly when available. If local Codex JSONL logs are available, explicitly nam
 the lead and all worker logs and the bounded run interval:
 
 ```bash
-python3 <skill-dir>/scripts/usage_report.py \
-  --session LEAD.jsonl --session WORKER.jsonl \
-  --start START_ISO_WITH_TIMEZONE --end END_ISO_WITH_TIMEZONE \
-  --output RUN_DIR/usage-summary.json
+python3 "<skill-dir>/scripts/usage_report.py" --session "LEAD.jsonl" --session "WORKER.jsonl" --start START_ISO_WITH_TIMEZONE --end END_ISO_WITH_TIMEZONE --output "RUN_DIR/usage-summary.json"
 ```
 
 The helper subtracts cumulative counters at the window boundaries. Repeated

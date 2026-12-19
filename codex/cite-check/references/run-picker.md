@@ -6,7 +6,7 @@ instructions, including existing budget limits, throughout the handoff.
 
 ## Preview
 
-Run `scripts/prepare_run_options.py DRAFT --output PREVIEW.json`, with the preview
+Run `python3 "<skill-dir>/scripts/prepare_run_options.py" "DRAFT" --output "PREVIEW.json"`, with the preview
 inside `<project>/.codex-memo/preflight/<run-id>/`. Do not put it in the final run
 directory: `init_run.py` requires that directory to be new. Extraction is local;
 the preview performs no research, downloads or agent calls.
@@ -20,9 +20,9 @@ Translate already-given instructions into flags:
 | Specific notes | `--footnotes 18 23 45-50` | Those notes only; cannot combine with `--coverage` |
 | Review depth | `--depth standard` or `--depth deep` | Deep adds independent review of load-bearing checks and all adverse findings in the selected scope |
 | Dedicated support pass | `--support off`, `pincited`, or `all` | Off by default; `all` also includes whole-work reading |
-| Zotero library | `--libraries LIBRARIES.json --library ID_OR_DESCRIPTION` | Select from an observed public inventory; short digit-bearing descriptions such as `5A` are retained |
+| Zotero library | `--libraries "LIBRARIES.json" --library "ID_OR_DESCRIPTION"` | Select from an observed public inventory; short digit-bearing descriptions such as `5A` are retained |
 | Skip Zotero | `--no-zotero` | Skip Zotero; still ask about folders if unsettled |
-| Named source folder | `--folder DIR` (repeatable), optionally `--project DIR` | Settle the folder choice without a question |
+| Named source folder | `--folder "DIR"` (repeatable), optionally `--project "DIR"` | Settle the folder choice without a question |
 | Source-dialog answer | `--source-choice folder`, `web`, or `library:ID` | Repeat library and folder for both; web stands alone |
 | Remember accepted answer | `--remember-sources` | Apply the offered project save during initialization, not preview |
 
@@ -34,7 +34,7 @@ The helper only encodes whole-draft and numbered-footnote coverage. Other focuse
 requests use the existing direct initializer `--scope focused` route.
 
 The preview reports extracted note and prepared-quotation counts, not an exhaustive
-citation count. Optional `--inventory PRIOR_RUN_DIR` uses a completed, reconciled
+citation count. Optional `--inventory "PRIOR_RUN_DIR"` uses a completed, reconciled
 inventory for the same draft hash and a scope covering the selection. It counts
 unique full-text sources for quotes, recorded pincites and the selected support
 pass. Cached files must match their recorded hashes. Missing, stale, incomplete or
@@ -94,7 +94,7 @@ choose among several libraries on the user's behalf.
 The preview resolves folders in this order: an explicit `--folder`; the
 project's `Source folder:` line; a `Sources` subfolder beside the original draft
 (any capitalization); the path in `~/.config/legal-research/source-folder`.
-Setup writes that shared default with `setup.py source-folder DIR`. Relative
+The shared default can be set by Claude Code setup. Relative
 project paths resolve against the project directory. `Source folder: none`
 disables folder fallback, even if Sources or a default exists. An explicit
 request can override the project default. Codex prefers `AGENTS.md` settings,
@@ -143,7 +143,7 @@ After initialization and source resolution, populate `source-ledger.jsonl` with
 one row per source and its full `canonical_citation`, then run:
 
 ```bash
-python3 <skill-dir>/scripts/local_lookup.py RUN_DIR --apply
+python3 "<skill-dir>/scripts/local_lookup.py" "RUN_DIR" --apply
 ```
 
 The widened fourth question replaces the library-only question; there is no fifth
@@ -175,9 +175,7 @@ original path/hash and observed evidence in `local_copy`. It sets
 reliance, inspect the first content page for the cited work and edition and record:
 
 ```bash
-python3 <skill-dir>/scripts/local_lookup.py RUN_DIR --review-source SOURCE_ID \
-  --identity-status confirmed --identity-locator 'first content page, file page N' \
-  --identity-reason 'Observed title, author and edition evidence'
+python3 "<skill-dir>/scripts/local_lookup.py" "RUN_DIR" --review-source SOURCE_ID --identity-status confirmed --identity-locator "first content page, file page N" --identity-reason "Observed title, author and edition evidence"
 ```
 
 Use `rejected` on mismatch. That removes the proposal's active text pointer,
@@ -243,12 +241,11 @@ the scope. Do not ask another approval question after clear choices arrive.
 Regenerate the preview from the answers, supplying each settled flag. For example:
 
 ```bash
-python3 <skill-dir>/scripts/prepare_run_options.py DRAFT \
-  --output PREVIEW.json --coverage sample --depth deep --support pincited
-python3 <skill-dir>/scripts/init_run.py DRAFT --run-dir NEW_RUN_DIR --options PREVIEW.json
+python3 "<skill-dir>/scripts/prepare_run_options.py" "DRAFT" --output "PREVIEW.json" --coverage sample --depth deep --support pincited
+python3 "<skill-dir>/scripts/init_run.py" "DRAFT" --run-dir "NEW_RUN_DIR" --options "PREVIEW.json"
 ```
 
-When library discovery was performed, retain `--libraries LIBRARIES.json` and
+When library discovery was performed, retain `--libraries "LIBRARIES.json"` and
 the settled `--library ID` or `--no-zotero` on regeneration. The saved
 `library_access` record and frozen `source_access` plan are copied to the manifest and checked against the frozen
 preview; source packets carry the library selection. The local lookup uses the

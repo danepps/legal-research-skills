@@ -90,7 +90,7 @@ Do not make `research-critic` the default for deep runs, and do not use it merel
 For a bounded standalone CLI worker, enforce the matching profile file with a command shaped like:
 
 ```bash
-codex exec --profile research-mechanical -C WORKDIR "BOUNDED TASK AND RETURN SCHEMA"
+codex exec --profile research-mechanical -C "WORKDIR" "BOUNDED TASK AND RETURN SCHEMA"
 ```
 
 Use `research-balanced` for the medium tier. In an existing multi-agent session, spawn the corresponding `research_mechanical`, `research_balanced`, or `research_critic` custom-agent role instead of launching a nested CLI. The lead remains in the parent session. If neither named roles nor profile files are available, fall back to the available agent mechanism, narrow the task and output contract, and record that model/reasoning routing was not enforced.

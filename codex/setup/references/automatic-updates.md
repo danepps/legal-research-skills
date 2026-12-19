@@ -46,16 +46,15 @@ transactional rollback of the native plugin manager.
 ## Status and removal
 
 Ask `$legal-research:setup` to show status, check for updates now, or disable
-automatic updates. Alternatively, with the default Codex home:
+automatic updates. Alternatively, replace `<Codex home>` with the full path to the configured Codex home (by default, the `.codex` folder in the user profile):
 
 ```sh
-python3 ~/.codex/legal-research-updater/auto_update.py status
-python3 ~/.codex/legal-research-updater/auto_update.py run --force
-python3 ~/.codex/legal-research-updater/auto_update.py disable
+python3 "<Codex home>/legal-research-updater/auto_update.py" status
+python3 "<Codex home>/legal-research-updater/auto_update.py" run --force
+python3 "<Codex home>/legal-research-updater/auto_update.py" disable
 ```
 
-Use the actual Codex home when customized. On Windows, use `python` and the
-equivalent path under your user profile. `status` reports whether updates are
+`status` reports whether updates are
 enabled, whether the scheduler confirms registration, and the latest attempt.
 `updated` and `up_to_date` require a successful installed-version readback;
 `failed` includes the error, and `skipped` means the plugin was removed or

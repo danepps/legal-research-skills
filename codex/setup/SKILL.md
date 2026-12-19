@@ -6,6 +6,7 @@ description: Set up, inspect, disable, or troubleshoot optional automatic update
 # Legal Research setup
 
 If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
+Each command runs unchanged in Bash, zsh and PowerShell on one line. In PowerShell, for text from a draft, source or user, use single quotes instead of double quotes, with each straight or curly single quotation mark typed twice.
 
 Manage optional daily updates for this Codex plugin. The helper uses the native
 Codex plugin manager and a per-user OS schedule. It does not configure research
