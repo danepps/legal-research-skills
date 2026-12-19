@@ -17,7 +17,12 @@ Python (usual on Windows, where it is often only a shortcut to the Microsoft Sto
 command `/legal-research:setup` reports as `python_command` (`python` or `py -3`) in its place,
 in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
 and keep the first that starts. Pass the same command to the workflow as `pythonCommand`
-(see step 4); its agents then use it too.
+(see step 4); its agents then use it too. Each command is one line that runs unchanged in
+Bash, zsh and PowerShell (Claude's shell on Windows): run it as written, on one line. One
+difference: in PowerShell, an argument that carries words from the draft, a source or the user
+(a title, a description) goes in single quotes instead of double, with each single quotation
+mark in it, straight or curly, typed twice (`''`, `’’`); inside double quotes PowerShell
+expands `$` and the backtick and ends the argument at a curly double quotation mark.
 
 It reuses the **legal-research** skill's machinery (`check_cite.py`, `fetch_page.py`, the
 CourtListener token, the budget-degradation ladder) and its house rules (open-web only, never verify
@@ -201,9 +206,7 @@ the public JSON inventory from `zotero_servers.py` (no credentials):
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py" --project "<project folder>" --out "<scratch>/libraries.json"
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/source_options.py" "<original draft>" \
-    --project "<project folder>" --libraries "<scratch>/libraries.json" \
-    [--folder "<folder named in request>" ...] --out "<scratch>/source_options.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/source_options.py" "<original draft>" --project "<project folder>" --libraries "<scratch>/libraries.json" [--folder "<folder named in request>" ...] --out "<scratch>/source_options.json"
 ```
 
 Retain the `--text` check above to disclose unusable libraries. Pass an explicit
@@ -352,8 +355,7 @@ Then write the lists into the data module the workflow loads (1.6.41; `--support
 `support:true`):
 
 ```
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/workflow_data.py" "<scratch>/cite-check-data.workflow.js" \
-    --ledger "<scratch>/ledger_args.json" --support "<scratch>/support_args.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/workflow_data.py" "<scratch>/cite-check-data.workflow.js" --ledger "<scratch>/ledger_args.json" --support "<scratch>/support_args.json"
 ```
 
 It prints one line, `{"dataPath": "<absolute path>", "dataCounts": {"ledger": N, "secondaryCites": M,
@@ -371,10 +373,7 @@ Never scan loose PDFs beside the draft. Missing configured folders are disclosed
 Run the local helper before the Zotero helper, using the same source keys:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py" "<scratch>/source_lookup.json" \
-    --draft "<original draft path>" --source-options "<scratch>/source_options.json" \
-    --secondary "<scratch>/ledger_args.json" --support "<scratch>/support_args.json" \
-    --cache-dir "<scratch>/local-cache"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py" "<scratch>/source_lookup.json" --draft "<original draft path>" --source-options "<scratch>/source_options.json" --secondary "<scratch>/ledger_args.json" --support "<scratch>/support_args.json" --cache-dir "<scratch>/local-cache"
 ```
 
 Omit `--support` unless support is enabled. Without a plan, the helper uses the same discovery order for headless/legacy calls;
@@ -427,13 +426,8 @@ source, including when all sources are local. If Zotero is unavailable or skippe
 set `zotero:false`, omit the following two commands, and keep the local report:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/zotero_lookup.py" "<scratch>/zotero_lookup.json" \
-    --server <zoteroServer> [--server zotero ...] \
-    --secondary "<scratch>/ledger_args.json" --support "<scratch>/support_args.json" \
-    --local-lookup "<scratch>/source_lookup.json" \
-    --cache-dir "<scratch>/zotero-cache" --project "<project folder>"
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py" "<scratch>/source_lookup.json" \
-    --merge-zotero "<scratch>/zotero_lookup.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/zotero_lookup.py" "<scratch>/zotero_lookup.json" --server <zoteroServer> [--server zotero ...] --secondary "<scratch>/ledger_args.json" --support "<scratch>/support_args.json" --local-lookup "<scratch>/source_lookup.json" --cache-dir "<scratch>/zotero-cache" --project "<project folder>"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/local_lookup.py" "<scratch>/source_lookup.json" --merge-zotero "<scratch>/zotero_lookup.json"
 ```
 
 Omit `--support` unless enabled. Then, with or without Zotero:
@@ -848,7 +842,7 @@ support, findings, spend, … }`.
 - **Research memo header & production footer (required):** the report opens directly under the title with the structured
   header block (`Topic:` / `Date:` / `By:`); the `Production details:` block goes at the
   **very end of the file** (after everything else, set off by a `---` rule) — never up
-  top. `Date` is local time (`date "+%Y-%m-%d %H:%M %Z"` when writing the file); `By` is
+  top. `Date` is local time (`python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" now --local` when writing the file); `By` is
   `Claude-<orchestrating session model>` (exact id); `Production details` names the
   skill, the workflow-agent model(s) actually used (read them off the run's per-agent
   progress entries — don't assume the model map), the wall-clock duration, and the token

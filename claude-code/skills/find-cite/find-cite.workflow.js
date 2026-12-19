@@ -88,9 +88,10 @@ const RUN_TAG = String(A.runTag || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 2
 // a host that confines a run to its own folder (the Dubitante app) passes one inside it, because
 // such a run cannot write /tmp. The folder must exist. A path with a space or another character
 // the shell would split on is written inside double quotes, so the same text works in a command
-// and in the Read tool's file_path once the quotes are dropped.
+// and in the Read tool's file_path once the quotes are dropped. A comma or an @ is quoted too
+// (WIN8): PowerShell reads a bare a,b as a list and a leading @ as an array or a splat.
 const SCRATCH_DIR = String(A.scratchDir || '').trim().replace(/\/+$/, '') || '/tmp'
-const SCRATCH_Q = /^[A-Za-z0-9_.\/@%+=:,-]+$/.test(SCRATCH_DIR) ? '' : '"'
+const SCRATCH_Q = /^[A-Za-z0-9_.\/%+=:-]+$/.test(SCRATCH_DIR) ? '' : '"'
 const scratch = (slot, suffix = '') => `${SCRATCH_Q}${SCRATCH_DIR}/fc-${RUN_TAG}-${slot}${suffix}${SCRATCH_Q}`
 // Every agent that can save a file gets this. Agents given no path made one up (/tmp/<case>.txt),
 // which two agents can collide on and which a confined run refuses (2026-11-26 trial).
@@ -332,8 +333,8 @@ training data are real; verify them like any other and never discount them as un
   pages refuse automated fetches.
 - Scholarship: law-school digital-commons repositories, authors' faculty pages, journal websites, SSRN
   abstract pages, Google Scholar, HeinOnline citation pages (no login).
-TOOLS: if WebSearch, WebFetch or Bash is not callable, first run ToolSearch with query
-"select:WebSearch,WebFetch,Bash".`
+TOOLS: if WebSearch, WebFetch or a shell tool (Bash, or PowerShell where there is no Bash) is not
+callable, first run ToolSearch with query "select:WebSearch,WebFetch,Bash,PowerShell".`
 
 const ZOTERO_SEARCH = ZOTERO
   ? `ZOTERO: search the user's Zotero library FIRST (server "${ZOTERO}"): run ToolSearch with query
@@ -594,7 +595,8 @@ CANDIDATE: ${c.citation}
 URL FROM THE SEARCH: ${c.url || '(none)'}
 SEARCH SNIPPET (not a quotation; never copy it as one): ${c.supportingLanguage || c.why || ''}
 
-Use the Bash tool for the scripts below (ToolSearch "select:Bash" if it is not loaded).
+Use the Bash tool for the scripts below, or PowerShell where there is no Bash (ToolSearch
+"select:Bash,PowerShell" if it is not loaded).
 1. EXISTENCE, deterministically: ${PY} "${CHECK_CITE}" "<volume> <reporter> <first page>"
    A found result whose case name matches settles existence and the reporter cite. A cite that does not
    resolve is a search problem, not a bad cite: run ${PY} "${CL_TOOLS}" find "<case name>" --cite "<cite>"
@@ -604,7 +606,8 @@ Use the Bash tool for the scripts below (ToolSearch "select:Bash" if it is not l
 2. OPEN THE OPINION and save its text: ${PY} "${FETCH_PAGE}" "<url>" --out ${scratch(slot, '-src.txt')}
    Prefer the Caselaw Access Project page (official U.S. Reports star pagination), then CourtListener, LII,
    FindLaw. With more than one candidate URL, test them all in one call first: ${PY} "${PROBE}" "<url1>" "<url2>".
-   Never print the whole file: grep -n -i the saved file for the passage, read small excerpts, or print one
+   Never print the whole file: search the saved file for the passage (case-insensitive, with line numbers:
+   the Grep tool where you have it, as on Windows, else grep -n -i through Bash), read small excerpts with the Read tool (offset and limit), or print one
    printed page with ${PY} "${VERIFY_QUOTES}" ${scratch(slot, '-src.txt')} --page <N>.
    Confirm (a) whether the passage supports the proposition: squarely, partially, or not at all; (b) whether it
    is in the MAJORITY opinion (otherwise give opinionPart and opinionAuthor); (c) the printed page it sits on,
@@ -642,8 +645,8 @@ ${ZOTERO ? '' : 'Do not call any Zotero tool: no library was named for this run.
    peer-edited journal, 2 strong secondary or specialty, 3 other).
 2. OPEN THE TEXT if you can and save it: ${PY} "${FETCH_PAGE}" "<url>" --out ${scratch(slot, '-src.txt')}
    (repository and faculty-page PDFs work; SSRN downloads and HeinOnline usually do not). With more than one
-   candidate URL, test them all first: ${PY} "${PROBE}" "<url1>" "<url2>". Never print the whole file: grep
-   it, read excerpts, or print one page with ${PY} "${VERIFY_QUOTES}" ${scratch(slot, '-src.txt')} --page <N> --first-page <first printed page>.
+   candidate URL, test them all first: ${PY} "${PROBE}" "<url1>" "<url2>". Never print the whole file: search
+   it (the Grep tool, else grep through Bash), read excerpts with the Read tool, or print one page with ${PY} "${VERIFY_QUOTES}" ${scratch(slot, '-src.txt')} --page <N> --first-page <first printed page>.
    Confirm whether the piece supports the proposition (squarely, partially, not at all) and the printed page of
    the supporting passage. pinciteSeen=true only if you saw that page in the text. If only the piece's
    existence and general thesis can be confirmed, set opened=false and give no pincite.

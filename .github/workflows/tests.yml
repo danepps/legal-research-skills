@@ -37,11 +37,14 @@ jobs:
       # WIN7: the hooks on a PC without Git for Windows, where Claude Code runs hook commands in
       # PowerShell. Every folder holding an sh program is taken off PATH for this step only; the
       # test then starts pwsh and powershell itself and runs the real hooks.json command lines.
+      # WIN8, in the same step: command lines copied from the skill files, run in pwsh and
+      # powershell. Both programs run even if the first fails; the step fails if either does.
       # These steps come before the full suite so that a failure here shows within minutes.
-      - name: Hooks under PowerShell, with no sh on PATH
+      - name: Hooks and skill commands under PowerShell, with no sh on PATH
         shell: pwsh
         env:
           HOOK_TEST_REQUIRE: pwsh,powershell
+          SHELL_TEST_REQUIRE: pwsh,powershell
         run: |
           $sep = [IO.Path]::PathSeparator
           $keep = foreach ($d in ($env:PATH -split $sep)) {
@@ -59,8 +62,15 @@ jobs:
           Write-Host "python3 on PATH: $(@(Get-Command python3 -All -ErrorAction Ignore).Source -join ', ')"
           Write-Host "python on PATH: $(@(Get-Command python -All -ErrorAction Ignore).Source -join ', ')"
           Write-Host "py on PATH: $(@(Get-Command py -All -ErrorAction Ignore).Source -join ', ')"
+          Write-Host "curl.exe: $((Get-Command curl.exe -ErrorAction Ignore).Source)"
+          Write-Host "--- hooks (WIN7)"
           python claude-code/hooks/tests/test_hook_launcher.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hooks = $LASTEXITCODE
+          Write-Host "--- skill command lines (WIN8)"
+          python claude-code/skills/test_shell_neutral_commands.py
+          $skills = $LASTEXITCODE
+          Write-Host "test_hook_launcher.py exit $hooks; test_shell_neutral_commands.py exit $skills"
+          if ($hooks -ne 0 -or $skills -ne 0) { exit 1 }
       # WIN7: the same hook commands under Git Bash, the hook shell when Git for Windows is installed.
       - name: Hooks under Git Bash
         shell: bash

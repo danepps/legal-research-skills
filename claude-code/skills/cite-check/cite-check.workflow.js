@@ -453,9 +453,10 @@ const RUN_TAG = (() => {
 // confines a run to its own folder (the Dubitante app) passes one inside it, because such a run
 // cannot write /tmp. The folder must exist. A path with a space or another character the shell
 // would split on is written inside double quotes, so the same text works in a command and in the
-// Read tool's file_path once the quotes are dropped.
+// Read tool's file_path once the quotes are dropped. A comma or an @ is quoted too (WIN8):
+// PowerShell reads a bare a,b as a list and a leading @ as an array or a splat.
 const SCRATCH_DIR = String(A.scratchDir || '').trim().replace(/\/+$/, '') || '/tmp'
-const SCRATCH_Q = /^[A-Za-z0-9_.\/@%+=:,-]+$/.test(SCRATCH_DIR) ? '' : '"'
+const SCRATCH_Q = /^[A-Za-z0-9_.\/%+=:-]+$/.test(SCRATCH_DIR) ? '' : '"'
 const scratch = (tag, suffix = '') => `${SCRATCH_Q}${SCRATCH_DIR}/cc-${RUN_TAG}-${tag}${suffix}${SCRATCH_Q}`
 // A short stable tag for an agent that has no index of its own (an existence or history batch).
 const slotOf = (kind, text) => {
@@ -672,7 +673,7 @@ For sources without a local match, use FREE / OPEN-WEB SOURCES (no Westlaw/Lexis
   path, do NOT burn retries.
 - PROBE BEFORE YOU FETCH (2026-10-27 — most of a run's cost was agents fetching URLs one at a
   time and reasoning between 403s and 404s on sources that ended unverifiable anyway). Gather every
-  candidate URL for a source first, then test them ALL in ONE Bash call:
+  candidate URL for a source first, then test them ALL in ONE shell call:
     ${PY} "${PROBE}" "<url1>" "<url2>" ...
   It returns, per URL, fetchable true/false, the HTTP status, the host rule that applies, and a
   Wayback Machine snapshot URL when one exists for an unreachable page. Fetch ONLY the URLs it
@@ -680,8 +681,8 @@ For sources without a local match, use FREE / OPEN-WEB SOURCES (no Westlaw/Lexis
   marks not fetchable counts as one of your ${MIRROR_CAP} attempts without a fetch; nothing it
   marks blocked, not-found or subscription is fetched or retried with a variant. No fetchable
   candidate and no snapshot = unverifiable: report the probe's unlock path and stop.
-- PDFs: never WebFetch a PDF and never \`open\`/GUI-view one. Run the capped fetcher via Bash
-  (load Bash with ToolSearch "select:Bash" if needed): ${PY} "${FETCH_PAGE}" "<url>"
+- PDFs: never WebFetch a PDF and never \`open\`/GUI-view one. Run the capped fetcher via Bash or PowerShell
+  (load it with ToolSearch "select:Bash,PowerShell" if needed): ${PY} "${FETCH_PAGE}" "<url>"
 TOOLS: WebSearch and WebFetch. If not callable, first run ToolSearch query "select:WebSearch,WebFetch".`
 
 // Deterministic quote check: the model proposes, the script proves. Shared by
@@ -1069,8 +1070,8 @@ const segPrompt = (ch) => `You are resolving quotations in a law-review draft to
 source each one hangs on, before any verification. Precision here is everything: the practice run's
 worst false findings all came from mis-resolving which source a quote belonged to.
 
-STEP 1 — load your units. Run via the Bash tool (load it first with ToolSearch "select:Bash" if
-needed):
+STEP 1 — load your units. Run via the Bash tool, or PowerShell where there is no Bash (load it
+first with ToolSearch "select:Bash,PowerShell" if needed):
   ${PY} "${PREPARE}" "${EXTRACT_PATH}" ${ch.load}
 This prints a JSON array of quote-units. Each has: id, loc (body/footnote), quote, sentence (the
 draft's surrounding body sentence), footnote number, home_note (the FULL footnote text), leading_id,
@@ -1195,8 +1196,8 @@ for (let i = 0; i < CASE_CITES.length; i += EXIST_BATCH) existBatches.push(CASE_
 const existPrompt = (batch) => `You are confirming that case citations from a law-review draft are
 real, and catching reporter typos. Do NOT read opinions here — this is existence + reporter only.
 
-STEP 1 — run the deterministic CourtListener lookup on ALL of them at once, via Bash (load with
-ToolSearch "select:Bash" if needed):
+STEP 1 — run the deterministic CourtListener lookup on ALL of them at once, via Bash or PowerShell (load with
+ToolSearch "select:Bash,PowerShell" if needed):
   ${PY} "${CHECK_CITE}" ${batch.map((c) => `"${c}"`).join(' ')}
 It returns, per citation: found (bool), case_name, date_filed.
 
@@ -1207,7 +1208,7 @@ STEP 2 — for each citation:
 - NOT found -> a citation that will not resolve is a SEARCH problem, never evidence of a bad cite:
   CourtListener's citation metadata is uneven (a case can be present and full-text searchable with
   no reporter citation attached), and recent U.S. Reports volumes lag. BEFORE any web search, run
-  the name-search fallback, one Bash call per unresolved cite (the case name comes from the
+  the name-search fallback, one shell call per unresolved cite (the case name comes from the
   draft's footnote; if you were given none, use the citation alone):
     ${PY} "${CL_TOOLS}" find "<case name as cited>" --cite "<citation>" --year <year if known>
   It returns (a) candidates — opinions whose caption matches, with their citations, court and
@@ -1646,7 +1647,7 @@ const supportFoldBlock = (b) => {
 === SUPPORT UNITS (opt-in proposition-support pass) — ${units.length} unquoted cite(s) to the SAME source ===
 Besides the quotes, the draft cites this source WITHOUT a quotation in the places below. Since you
 have the text on disk, read each cited page and judge whether it supports what the draft cites it
-for. Load the units (proposition sentence, full footnote, signal, parenthetical) via Bash:
+for. Load the units (proposition sentence, full footnote, signal, parenthetical) via Bash or PowerShell:
   ${PY} "${PREPARE_SUPPORT}" "${EXTRACT_PATH}" --pick ${units.map((u) => u.id).join(' ')}
 ${units.map(supportUnitLine).join('\n')}
 Read a pincited page from your saved source file with:
@@ -1942,7 +1943,7 @@ const sweptIds = new Set()
   for (let i = 0; i < sweepIds.length; i += SWEEP_CHUNK) chunks.push(sweepIds.slice(i, i + SWEEP_CHUNK))
   if (SOURCE_PRELOOKED && EXTRACT_PATH && chunks.length && !tight(RESERVE_REPORT + chunks.length * COST.sweep)) {
     const outs = await parallel(chunks.map((ids, k) => () => spawn(`Run ONE deterministic command and report its output. No judgment, no other tools.
-Via Bash (load it with ToolSearch "select:Bash" if needed):
+Via Bash or PowerShell (load it with ToolSearch "select:Bash,PowerShell" if needed):
   ${PY} "${ZOTERO_SWEEP}" "${EXTRACT_PATH}" "${SOURCE_LOOKUP}" --ids ${ids.join(' ')}
 It prints {"results": [...]}. Return that results array in the schema, every row, copying each field
 exactly as printed (omit a field the row does not have). Do not add, drop, or change anything.
@@ -2025,7 +2026,7 @@ ${b.units.map(supportUnitLine).join('\n')}`).join('\n\n')}
 ${TOOL_CAP(4 + bundles.reduce((n, b) => n + (b.zotero && b.zotero.text ? 4 : 8), 0))}
 
 STEP 1 — load the units (proposition sentence, preceding sentence, full footnote, signal,
-parenthetical, opinion note), via Bash (load it with ToolSearch "select:Bash" if needed):
+parenthetical, opinion note), via Bash or PowerShell (load it with ToolSearch "select:Bash,PowerShell" if needed):
   ${PY} "${PREPARE_SUPPORT}" "${EXTRACT_PATH}" --pick ${bundles.flatMap((b) => b.units.map((u) => u.id)).join(' ')}
 
 STEP 2 — fetch each source ONCE (stop after ${MIRROR_CAP} attempts; then every unit on it is
@@ -2039,8 +2040,10 @@ PDF, use --first-page only after calibrating printed labels against physical seg
 For a LOCAL COPY without eligible printed pagination, disclose the locator as not judged; do not
 pass the draft pin as a file-page number. Then read the PINCITED page of each eligible unit:
   ${PY} "${VERIFY_QUOTES}" ${scratch(tag, '-sup-<slug>.txt')} --page <pincite> [--first-page <printed first page>]
-(a range "512-514" works; if the file has no page boundaries the tool says so — then grep -n the
-proposition's key terms and read a targeted excerpt with sed -n). For a WHOLE-WORK unit, read the
+(a range "512-514" works; if the file has no page boundaries the tool says so — then search the
+file for the proposition's key terms (with line numbers: the Grep tool where you have it, as on
+Windows, else grep -n through Bash) and read a targeted excerpt with the Read tool (offset and
+limit)). For a WHOLE-WORK unit, read the
 holding / abstract / introduction and the part that bears on the claim; cap your effort.
 
 STEP 3 — one verdict per unit, per the rules below. Echo each support id and sourceKey exactly.
@@ -2290,7 +2293,7 @@ were checker artifacts; re-derive this one from the FULL context and do not defe
 THE SUPPORT UNIT ID IS ${f.id} — return exactly that number in the id field.
 
 STEP 1 — load the unit (proposition sentence, preceding sentence, clause before a mid-sentence
-marker, FULL footnote, footnote prose, signal, parenthetical, opinion note), via Bash:
+marker, FULL footnote, footnote prose, signal, parenthetical, opinion note), via Bash or PowerShell:
   ${PY} "${PREPARE_SUPPORT}" "${EXTRACT_PATH}" --pick ${f.id}
 
 FIRST CHECKER SAID: verdict "${f.verdict}" — ${f.reason || '(no reason)'}
@@ -2527,7 +2530,7 @@ is supported.
 CASES (echo each cite exactly as given):
 ${batch.map((c) => `- cite: ${c.cite}${c.caseName ? ` | name: ${c.caseName}` : ''}${c.dateFiled ? ` | decided: ${c.dateFiled}` : ''} | ${c.scotus ? 'SUPREME COURT (no docket pass; treatment only)' : 'lower court (history + treatment)'} | draft cite text already carries history words: ${c.draftHasHistory ? 'YES' : 'no'} | cited in notes ${c.notes.join(', ') || '?'}\n    draft cite(s): ${c.draftTexts.map((t) => JSON.stringify(t)).join(' || ') || '(none captured)'}`).join('\n')}
 
-FOR EACH CASE, via Bash (load with ToolSearch "select:Bash" if needed):
+FOR EACH CASE, via Bash or PowerShell (load with ToolSearch "select:Bash,PowerShell" if needed):
 1. Lower-court cases only — subsequent history:
      ${PY} "${CL_TOOLS}" history "<cite>" --name "<case name>" --year <decision year>
    Read origin (court, level, docket number), docket.flagged_entries (each entry's flags name

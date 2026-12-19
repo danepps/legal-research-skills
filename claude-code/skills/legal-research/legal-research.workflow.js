@@ -87,9 +87,10 @@ const RUN_TAG = (() => {
 // a host that confines a run to its own folder (the Dubitante app) passes one inside it, because
 // such a run cannot write /tmp. The folder must exist. A path with a space or another character
 // the shell would split on is written inside double quotes, so the same text works in a command
-// and in the Read tool's file_path once the quotes are dropped.
+// and in the Read tool's file_path once the quotes are dropped. A comma or an @ is quoted too
+// (WIN8): PowerShell reads a bare a,b as a list and a leading @ as an array or a splat.
 const SCRATCH_DIR = String(A.scratchDir || '').trim().replace(/\/+$/, '') || '/tmp'
-const SCRATCH_Q = /^[A-Za-z0-9_.\/@%+=:,-]+$/.test(SCRATCH_DIR) ? '' : '"'
+const SCRATCH_Q = /^[A-Za-z0-9_.\/%+=:-]+$/.test(SCRATCH_DIR) ? '' : '"'
 const scratch = (slot, suffix = '') => `${SCRATCH_Q}${SCRATCH_DIR}/lr-${RUN_TAG}-${slot}${suffix}${SCRATCH_Q}`
 // A short stable slot name for an agent that has no index of its own (a reader, a survey vector).
 const slotOf = (kind, text) => {
@@ -247,6 +248,10 @@ const CL_TOOLS = `${SKILLS}/legal-research/cl_case_tools.py`
 const PROBE = `${SKILLS}/legal-research/probe_sources.py`
 // Deterministic quote verifier (lives in the sibling cite-check skill, shipped in the same plugin).
 const VERIFY_QUOTES = `${SKILLS}/cite-check/scripts/verify_quotes.py`
+// WIN8: a quotation passed as an argument holds the source's own characters. In PowerShell a
+// double-quoted argument expands $ and the backtick and ends at a curly double quotation mark,
+// so there the quote goes in single quotes, each single quotation mark in it typed twice.
+const QUOTE_ARG = '(in PowerShell, put the quote in single quotes instead, typing each single quotation mark in it, straight or curly, twice: inside double quotes PowerShell expands $ and the backtick and ends the argument at a curly double quotation mark)'
 
 const BLUEBOOK = `CITATION FORMAT (Bluebook, lightweight):
 - Cases: *Brown v. Bd. of Educ.*, 347 U.S. 483, 495 (1954); add the deciding court for
@@ -1859,7 +1864,7 @@ INSTRUCTIONS:
     "<title>" digitalcommons OR site:.edu to locate a mirror).
   HARD CAP: 3 fetch attempts total. Do not browse beyond locating this one source.
 - PROBE FIRST when you hold more than one candidate URL (the given one plus a mirror or two):
-  test them ALL in ONE Bash call before fetching any —
+  test them ALL in ONE shell call before fetching any —
     ${PY} "${PROBE}" "<url1>" "<url2>" ...
   It returns, per URL, fetchable true/false, the HTTP status, the host rule that applies (SSRN,
   bepress, HeinOnline and sign-in walls are known blocks) and a Wayback snapshot URL when one
@@ -1869,8 +1874,8 @@ INSTRUCTIONS:
   browser-automation tools, library proxies, SSO/login flows, or PDF-download acrobatics to get
   past a paywall or bot wall (HeinOnline, WAF-protected repositories, publisher sites) —
   a paywalled source is a legitimate opened=false with the paywall named in fetchNote.
-- PDF URLs: do NOT WebFetch them. Run the capped fetcher instead, via the Bash tool (if Bash isn't
-  loaded, first run ToolSearch with query "select:Bash"):
+- PDF URLs: do NOT WebFetch them. Run the capped fetcher instead, via the Bash tool, or PowerShell where there is no
+  Bash (if neither is loaded, first run ToolSearch with query "select:Bash,PowerShell"):
     ${PY} "${FETCH_PAGE}" "<url>"
   It enforces a hard size cap and extracts the text; if it refuses (too big / unextractable),
   count that as a failed attempt and move to a fallback.
@@ -2483,7 +2488,8 @@ const refuteFile = (c, k) => scratch(`refute-${c.gi}-v${k}`, '.txt')
 const chunkPrompt = (ch) => `You are a cite-checker confirming authorities a legal memo relies on.
 
 STEP 0 — deterministic case lookup, FIRST, for all the CASE citations below in one shot. Run via
-the Bash tool (if Bash isn't loaded, first run ToolSearch with query "select:Bash"):
+the Bash tool, or PowerShell where there is no Bash (if neither is loaded, first run ToolSearch
+with query "select:Bash,PowerShell"):
   ${PY} "${CHECK_CITE}" "<case cite 1>" "<case cite 2>" ...
 It queries CourtListener's free citation-lookup API. A found result whose case name matches the
 cited caption settles existence and the reporter cite — no web search needed for those checks. If
@@ -2494,7 +2500,7 @@ for character; leave url empty when it printed none.
 Then, for EACH authority below, do a QUICK confirmation on the free legal web:
 (1) does it genuinely exist; (2) is the citation accurate; (3) if a quote/proposition is given,
 does it match the source; (4) for CASES, a systematic treatment check via the citing-opinions tool
-(one Bash call per case):
+(one shell call per case):
   ${PY} "${CL_TOOLS}" citing "<reporter cite>" --limit 15
 Read treatment_probe.most_relevant AND name_search_treatment_probe, prioritizing rows with
 mentions_target=true (the snippet actually names this case's parties). The tool runs TWO routes —
@@ -2522,10 +2528,11 @@ run — skip existence re-confirmation for those; check only citation format and
 ${DEEP
     ? `Be adversarial — try to disprove each; open the source to confirm quotes. When you open a
 source to check a quote, settle verbatim-ness deterministically: ${PY} "${FETCH_PAGE}" "<url>"
---out ${srcFile(ch, '<index>')}, then ${PY} "${VERIFY_QUOTES}" ${srcFile(ch, '<index>')} "<quote>" — its
+--out ${srcFile(ch, '<index>')}, then ${PY} "${VERIFY_QUOTES}" ${srcFile(ch, '<index>')} "<quote>"
+${QUOTE_ARG} — its
 verbatim/normalized/altered/not_found status (and word_diff on misses) is the answer; save your
 judgment for whether the passage supports the proposition.`
-    : 'Be efficient — a reliable search/catalog/API hit confirming the case name, reporter, and year is enough for existence; only open the source if something looks off. You are confirming, not re-researching (but if you DO open a source to check a quote, run it through the deterministic verifier: ' + PY + ' "' + FETCH_PAGE + '" "<url>" --out ' + srcFile(ch, '<index>') + ' && ' + PY + ' "' + VERIFY_QUOTES + '" ' + srcFile(ch, '<index>') + ' "<quote>").'}
+    : 'Be efficient — a reliable search/catalog/API hit confirming the case name, reporter, and year is enough for existence; only open the source if something looks off. You are confirming, not re-researching (but if you DO open a source to check a quote, run it through the deterministic verifier: ' + PY + ' "' + FETCH_PAGE + '" "<url>" --out ' + srcFile(ch, '<index>') + ', then ' + PY + ' "' + VERIFY_QUOTES + '" ' + srcFile(ch, '<index>') + ' "<quote>" ' + QUOTE_ARG + ').'}
 SCRATCH FILES: other cite-check agents are running at the same time and share the folder, so write
 source dumps ONLY to the path pattern above, substituting the authority's [bracketed] index for
 <index> (one file per authority); never reuse a file for a different authority and never write to
@@ -2707,6 +2714,7 @@ For (3), settle verbatim-ness DETERMINISTICALLY, not by eye: save the source tex
 run the quote verifier —
   ${PY} "${FETCH_PAGE}" "<url>" --out ${refuteFile(c, k)}
   ${PY} "${VERIFY_QUOTES}" ${refuteFile(c, k)} "<the quote>"
+${QUOTE_ARG}
 (text obtained any other way — Zotero fulltext, a saved page — goes into that same scratch file).
 Use EXACTLY that path — other voters and cite-checkers are running concurrently in the same folder,
 and a shared filename would let you verify the quote against someone else's source.
@@ -2720,8 +2728,8 @@ If you cannot confirm a claimed quote or pincite, or you are genuinely uncertain
 real, set refuted=true and say why. A wrong-but-fixable citation is NOT a refutation — set
 refuted=false and give correctedCitation.
 CASE TOOLS (cases only; run them at the point YOUR ROUTE puts them, not before): existence and
-the reporter cite settle deterministically via the Bash tool (load with ToolSearch "select:Bash"
-if needed): ${PY} "${CHECK_CITE}" "<cite>" (if it finds the case, copy the url it printed into url,
+the reporter cite settle deterministically via the Bash tool, or PowerShell where there is no Bash (load with ToolSearch
+"select:Bash,PowerShell" if needed): ${PY} "${CHECK_CITE}" "<cite>" (if it finds the case, copy the url it printed into url,
 character for character; otherwise leave url empty); treatment is checked systematically with: ${PY} "${CL_TOOLS}" citing "<cite>" --limit 15 (read
 treatment_probe.most_relevant and name_search_treatment_probe, mentions_target=true rows first; a
 signal about THIS case → currentTreatment with the treating case named; rows about other cases
