@@ -30,11 +30,13 @@ You need **only one** of these apps:
 - **I already use Claude:** follow the [same guide](#set-up-with-claude-desktop). If the desktop app is already installed, start at step 2.
 - **I already use Codex:** follow the [Codex desktop guide](#set-up-with-codex). You do not need the Codex command-line tool.
 
+**On a Windows PC,** read [Using Legal Research Skills on Windows](WINDOWS.md) first. It covers the two programs to install before the plugin (Git for Windows and Python) and how to check that everything works. Windows support is new and has not yet been tried inside Claude on a Windows PC.
+
 The add-ons are free. Using them requires access to Claude Code or Codex through your AI provider. A full cite-check can use a substantial amount of your plan, so begin with a short document.
 
 ## Set up with Claude desktop
 
-These steps are for Mac or Windows. You will need a Claude plan that includes Claude Code, such as Pro or Max; eligible Team and Enterprise accounts also work. See [Claude's getting-started guide](https://code.claude.com/docs/en/desktop-quickstart) for account requirements.
+These steps are for Mac or Windows. On Windows, first install Git for Windows and Python as described in [steps 1 to 3 of the Windows page](WINDOWS.md#step-1-install-git-for-windows). You will need a Claude plan that includes Claude Code, such as Pro or Max; eligible Team and Enterprise accounts also work. See [Claude's getting-started guide](https://code.claude.com/docs/en/desktop-quickstart) for account requirements.
 
 ### 1. Install and open Claude
 
@@ -124,7 +126,7 @@ A normal AI conversation can help with a research question. These skills add a r
 
 When the details panel opens, choose **Install for you** and select **Install**. Then continue with step 5.
 
-**Your computer asks to install “command line developer tools.”** On a Mac, click **Install**, wait for it to finish, and retry the step. The name sounds technical, but this is an installer dialog; you do not need to type Terminal commands. If setup still reports missing software, follow its next instructions. On Windows, plugin installation needs [Git for Windows](https://git-scm.com/download/win); install it and restart Claude if prompted that Git is missing.
+**Your computer asks to install “command line developer tools.”** On a Mac, click **Install**, wait for it to finish, and retry the step. The name sounds technical, but this is an installer dialog; you do not need to type Terminal commands. If setup still reports missing software, follow its next instructions. On Windows, plugin installation needs [Git for Windows](https://git-scm.com/downloads/win); install it and quit Claude completely before opening it again if you are told that Git is missing. The [Windows page](WINDOWS.md) has the steps.
 
 **The setup shortcut does not appear.** Start a new conversation in the Code tab after installation. If it is still missing, click **+** beside the message box, then **Add plugins** (or **Plugins → Browse plugins**) and check that Legal Research is installed. See [Claude's plugin instructions](https://code.claude.com/docs/en/desktop#install-plugins).
 
