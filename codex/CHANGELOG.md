@@ -1,5 +1,13 @@
 # Codex plugin changes
 
+## 1.7.19 — 2026-12-18
+
+Companion to Claude plugin 1.6.51.
+
+- The skills now pass quotations, titles, case names, search terms and other free text to the scripts in UTF-8 files, using new options such as `--citation-file`, `--name-file` and `--question-file`. This fixes the problem noted under 1.7.18. Windows PowerShell 5.1 removes straight double quotation marks from command-line text. Passing the text in a file keeps those marks and also prevents PowerShell from changing text that contains a `$` or a backtick.
+- You can still pass text on the command line. On a Mac or Linux, nothing should look different.
+- In GitHub Actions run 50438415492, all 113 of 113 test programs passed on Windows under Python 3.11, 3.13 and 3.15 and on Linux. We tested sample command lines in PowerShell 7 and Windows PowerShell 5.1. We still have not run the skills inside Codex on a Windows machine.
+
 ## 1.7.18 — 2026-12-18
 
 Companion to Claude plugin 1.6.50.
