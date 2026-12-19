@@ -63,7 +63,11 @@ fails = 0
 
 def check(name, ok, detail=""):
     global fails
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok or not detail else "\n     " + str(detail)))
+    line = ("ok   " if ok else "FAIL ") + name + ("" if ok or not detail else "\n     " + str(detail))
+    try:
+        print(line)
+    except UnicodeEncodeError:      # a console code page that cannot show a character in the detail
+        print(line.encode("ascii", "backslashreplace").decode("ascii"))
     if not ok:
         fails += 1
 

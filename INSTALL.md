@@ -34,7 +34,7 @@ If that line is not recognized, the Claude Code version is older; the two-line f
 **Configure.** The new `/legal-research:setup` skill will not load until a new session, so do its work now. Find the installed setup script with this line, which runs unchanged in Bash, zsh and PowerShell (on Windows Claude Code may run its commands in PowerShell, and has no Bash at all without Git Bash); write the Python command step 1 found in place of `python3`, and run it on one line:
 
 ```text
-python3 -c "import glob, os; p = sorted(glob.glob(os.path.expanduser('~/.claude/plugins/cache/*/legal-research/*/skills/setup/setup.py')), key=os.path.getmtime); print(p[-1] if p else 'not found')"
+python3 -c "import glob, os, sys; p = sorted(glob.glob(os.path.expanduser('~/.claude/plugins/cache/*/legal-research/*/skills/setup/setup.py')), key=os.path.getmtime); sys.stdout.buffer.write((p[-1] if p else 'not found').encode('utf-8'))"
 ```
 
 It prints the path of the most recently modified copy (older versions can linger in the cache). If it prints `not found`, the install did not finish, or the plugins folder was moved with the `CLAUDE_CODE_PLUGIN_CACHE_DIR` setting; then look for `legal-research/*/skills/setup/setup.py` under that folder with your file search tool.
