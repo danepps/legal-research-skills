@@ -2793,17 +2793,20 @@ return no finding elsewhere and no conventions. Other notes may be read for cont
 // chosen notes only).
 const formConventions = PARTIAL_NOTES ? [] : [...(FORM.conventions || []), ...formAgentConventions]
 const formLoc = (l) => (l && l.where === 'footnote' ? `n.${l.note}` : `¶${l && l.para}`)
+// Table-driven checks in citeform (1.6.49): court parentheticals, case names, months.
+const CITATION_FORM_RULES = new Set(['cite-court-paren', 'cite-case-abbrev', 'cite-case-name', 'cite-month-abbrev',
+  'cite-statute', 'cite-constitution', 'cite-subdivision', 'cite-history', 'cite-judge'])
 const formAll = [
   ...FORM_FINDINGS.map((f) => ({
     location: formLoc(f.location), find: f.find, problem: f.problem, fix: f.fix,
-    kind: f.rule === 'cite-short-form' ? 'short-form' : 'typeface',
+    kind: f.rule === 'cite-short-form' ? 'short-form' : CITATION_FORM_RULES.has(f.rule) ? 'citation' : 'typeface',
   })),
   ...formAgentFindings.map((f) => ({
     location: f.location, find: f.find, problem: f.problem, fix: f.fix,
     kind: 'typeface', rule: f.rule,
   })),
 ]
-log(`form: ${formAll.length} findings (${formAll.filter((f) => f.kind === 'short-form').length} short-form, ${formAll.filter((f) => f.kind === 'typeface').length} typeface), ${formConventions.length} conventions`)
+log(`form: ${formAll.length} findings (${formAll.filter((f) => f.kind === 'short-form').length} short-form, ${formAll.filter((f) => f.kind === 'citation').length} citation, ${formAll.filter((f) => f.kind === 'typeface').length} typeface), ${formConventions.length} conventions`)
 
 // ===========================================================================
 // Phase 5 — REPORT (session model; assembles the graded report)
@@ -2833,6 +2836,7 @@ const counts = {
   supraBreaks: SUPRA_PROBLEMS.length,
   formShortForm: formAll.filter((f) => f.kind === 'short-form').length,
   formTypeface: formAll.filter((f) => f.kind === 'typeface').length,
+  formCitation: formAll.filter((f) => f.kind === 'citation').length,
   ledgerInstances: LEDGER.length,
   ledger: ledgerCounts,
   secondaryChecked: secondaryExistence.length,
@@ -3440,13 +3444,21 @@ ${LEDGER.filter((x) => x.d === 'unresolved-xref').map(ledgerLine).join('\n') || 
 === CITATION FORM (own section, AFTER the substance sections) ===
 These are Bluebook FORM problems decided from the draft alone — no source was consulted and
 none was needed. Give them their own "Citation form" section near the END of the report,
-split into "Short forms" and "Typeface", one line each: location — \`verbatim find string\` —
-problem — fix. Open the section with one sentence stating the governing rules so the authors
-can check the calls: a case may be short-cited if it was cited in full in the same footnote
-or one of the preceding FIVE footnotes (R. 10.9); a secondary source takes "Author, supra
-note N" from its second appearance onward, with no distance limit (R. 4.2); and in law
-review footnotes case names are ROMAN in full citations standing in a citation clause but
-ITALIC in textual sentences and short forms (R. 2.1(a)). Do NOT promote these into "Needs
+split into "Short forms", "Citations" (kind "citation": court-and-date parentheticals, case
+names, months) and "Typeface", one line each: location — \`verbatim find string\` — problem —
+fix. Open the section with one sentence stating the governing rules so the authors can check
+the calls: a case may be short-cited if it was cited in full in the same footnote or one of
+the preceding FIVE footnotes (R. 10.9); a secondary source takes "Author, supra note N" from
+its second appearance onward, with no distance limit (R. 4.2); in law review footnotes case
+names are ROMAN in full citations standing in a citation clause but ITALIC in textual
+sentences and short forms (R. 2.1(a)). If there are "citation" items, add one more sentence:
+they apply the 22nd edition's tables — case names in citation clauses abbreviate the words in
+T6 and T10 (R. 10.2.2) while textual sentences keep them in full; the court-and-date
+parenthetical names the court as R. 10.4 and T7 give it; months in citation dates follow T12
+(September is "Sep."); statutes follow R. 12 and the code forms T1 gives each jurisdiction
+(name, and the publisher in the year parenthetical where T1 names one); constitutions,
+pages, notes and sections follow R. 11, R. 3.2, R. 3.3 and T16 ("n.12", no "et seq."); history
+phrases follow T8; judges in parentheticals follow R. 9 and T11. Do NOT promote these into "Needs
 your attention" — they are tidy-up, not substance${FORM_FMT_OK ? '' : '. NOTE: no formatting layer was available for this draft (plain-text input), so typeface was NOT checked — say so in one clause'}.
 ${JSON.stringify(formAll, null, 1)}
 

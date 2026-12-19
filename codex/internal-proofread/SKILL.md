@@ -49,6 +49,12 @@ candidates, or automatic replacements: normalized review text loses the evidence
 Clean drafts produce no item; Markdown/text record a limitation. Headers and
 footers are outside this check's coverage.
 
+Table-driven mechanical citation-form results live in
+`document.json → formatting.citation_form_findings` and
+`formatting.citation_form_conventions`. `build_report.py` reports them under
+Citation form, decided from the draft alone. If the table check is skipped, the
+report says so plainly.
+
 - Preserve the original draft. Keep all snapshots, packets, ledgers, audits, and intermediate reports inside the hidden run directory.
 - Never move, rename, delete, quarantine, or reorganize any artifact outside the current run directory unless the user expressly asks. Treat files and hidden run directories created by other tools or earlier workflows as out of scope.
 - By default, place the run under `<draft-parent>/.codex-proofread/runs/`; never create a visible `proofread-runs`, `AI Memos/proofread-runs`, packet, ledger, verifier, diagnostic, or temporary file in the user's workspace.

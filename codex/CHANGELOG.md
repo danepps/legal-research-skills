@@ -1,5 +1,11 @@
 # Codex plugin changes
 
+## 1.7.17 — 2026-12-18
+
+Companion to Claude plugin 1.6.49, with better coverage of Bluebook rules.
+
+- Cite Check and Internal Proofread check the form of court parentheticals, case names, months, statutes, constitutions, page/note/section references, subsequent-history phrases, and judge citations from the Bluebook's tables.
+
 ## 1.7.16 — 2026-12-13
 
 Companion to Claude plugin 1.6.46. Text only; no script changed.

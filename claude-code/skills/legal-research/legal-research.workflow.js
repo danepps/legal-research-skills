@@ -252,6 +252,11 @@ const BLUEBOOK = `CITATION FORMAT (Bluebook, lightweight):
 - Cases: *Brown v. Bd. of Educ.*, 347 U.S. 483, 495 (1954); add the deciding court for
   non-SCOTUS cases, e.g. (9th Cir. 2018), (S.D.N.Y. 2020).
 - Articles: Author, *Title*, Vol. Journal Abbrev. FirstPage, Pincite (Year).
+- Statutes: 42 U.S.C. § 1983 (a federal code cite needs no year). A state code takes the form the
+  Bluebook's table T1.3 gives that state, which no one remembers reliably: run
+  ${PY} "${SKILLS}/legal-research/citeform.py" t1 "<state>" statutes and use its form (code
+  name, then the publisher, if the form names one, and year in parentheses), e.g.
+  Cal. Penal Code § 187 (West 2020), N.Y. Penal Law § 125.25 (McKinney 2024).
 - Always give a pinpoint cite for any specific proposition or quotation.`
 // The link rule (1.6.44, T22) goes only to the passes that write the memo's text: the Draft, the
 // call-in when it weaves in gap-fill finds, and Finalize. A reading agent writes no memo text; it

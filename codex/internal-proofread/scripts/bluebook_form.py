@@ -1,0 +1,1189 @@
+#!/usr/bin/env python3
+"""Table-driven citation-form checks shared independently by each Codex skill.
+
+Only scripts read the adjacent JSON tables. Everything here is decidable from the
+draft alone and uses only the Python standard library.
+"""
+import json
+import os
+import re
+
+def _ctx(text, start, end, pad=45):
+    s = max(0, start - pad)
+    e = min(len(text), end + pad)
+    frag = text[s:e]
+    if s > 0:
+        frag = "…" + frag
+    if e < len(text):
+        frag = frag + "…"
+    return frag
+
+_PARTY_WORD = (r"(?:[A-Z&][\w.'’\-]*|,\s+(?:Inc|LLC|Co|Corp|Ltd|N\.A|L\.P)\.?|"
+               r"of|for|ex|rel\.|"
+               # "the" only inside a party name, never the prose "the Court"
+               r"the(?!\s+(?:Court|Justices?|Constitution|Congress|Government|"
+               r"Chief|Framers|Founders|majority|dissent)\b))")
+CASE_NAME_FMT = re.compile(
+    r"\b([A-Z][\w.'’\-]*(?:\s*%s){0,7}\s+v\.\s+[A-Z][\w.'’\-]*(?:\s*%s){0,7})"
+    % (_PARTY_WORD, _PARTY_WORD))
+FULL_CITE_TAIL = re.compile(r"^,\s+\d{1,4}\s+[A-Z]")
+# Signals the case-name regex can swallow, and the clause openers that mark a
+# name as starting a CITATION clause rather than sitting inside a sentence.
+_LEAD_SIGNAL = re.compile(
+    r"^(?:But\s+)?(?:See|Cf\.|Compare|Accord|Contra|E\.g\.|see|cf\.)"
+    r"(?:\s+(?:also|generally|e\.g\.,))*[\s,]+")
+# A citation clause opener sitting immediately before the name: a bare signal
+# ("See, e.g.,"), an explanatory phrase ("(quoting"), or the ";/and" that strings
+# one cite onto the next inside a citation sentence.
+_PURE_SIGNAL_TAIL = re.compile(
+    r"(?:^|[.;)]\s|\A)\s*(?:(?:But|but)\s+)?"
+    r"(?:See|see|Cf\.|cf\.|Compare|compare|Accord|accord|Contra|contra|E\.g\.|"
+    r"quoting|citing|with)"
+    r"(?:\s+(?:also|generally))?(?:,\s*e\.g\.)?,?\s*(?:and\s+)?$")
+_CITE_STRING_TAIL = re.compile(
+    r"(?:(?:\)[;,]?|;)\s*(?:and|with|see\s+also)?|\b(?:quoting|citing))\s*$")
+# More citation-clause openers (added 2026-12-02, after a report told an author to
+# italicize full cites that these patterns had filed as textual sentences):
+#   * a quotation the cite supports: “… destroy.” McCulloch v. Maryland, …
+#   * a lowercase signal set off by a comma inside a sentence: "…, see X v. Y"
+#   * an explanatory parenthetical's -ing verb: "(discussing X v. Y", "(relying on X v. Y"
+#   * subsequent history: "aff'd, X v. Y", "rev'd sub nom. X v. Y"
+_QUOTE_END_TAIL = re.compile(r"[.?!][”\"’']+\s*$")
+_COMMA_SIGNAL_TAIL = re.compile(
+    r",\s+(?:but\s+)?(?:see|cf\.|accord|contra|compare)"
+    r"(?:\s+(?:also|generally))?(?:,\s*e\.g\.)?,?\s*$")
+_PAREN_VERB_TAIL = re.compile(r"\(\s*[a-z]+ing(?:\s+(?:on|upon|to|in))?\s*$")
+_HISTORY_TAIL = re.compile(
+    r"\b(?:aff'd|aff’d|rev'd|rev’d|vacated|cert\.\s+(?:denied|granted|dismissed)|"
+    r"overruled\s+by|abrogated\s+by|superseded\s+by|modified|remanded)"
+    r"(?:\s+(?:in\s+part|on\s+other\s+grounds))*(?:\s+sub\s+nom\.)?,?\s*$")
+# Prose words the case-name regex swallows because they are capitalized at the
+# start of a sentence: "In Knowlton v. Moore, 178 U.S. 41 (1900), the Court held"
+# is a TEXTUAL sentence, not a citation clause headed by a party named "In".
+_PROSE_LEAD = re.compile(
+    r"^(?:In|Under|After|Before|Like|Unlike|Since|Following|As|When|While|"
+    r"Although|Though|Because|Both|Even|Until|Applying|Per)\s+(?=[A-Z])")
+# Court-document citations ("Brief for the United States at 46, Moore v. …",
+# "Transcript of Oral Argument, Moore v. …"): the typeface conventions there are
+# their own tangle (R. 10.8.3), so this pass stays out of them entirely.
+_COURT_DOC = re.compile(
+    r"\b(Brief|Br\.|Petition|Pet\.|Transcript|Tr\.|Motion|Reply|Response|"
+    r"Complaint|Record|Oral Argument|Amicus)\b")
+
+
+def classify_case_name(text, start, end):
+    """('full'|'short'|'textual'|None, name_start) for a case name at
+    [start, end). A name inside a TEXTUAL sentence is italicized even when its
+    full citation follows inline (R. 2.1(a)) — the distinction that made eight
+    of nine first-pass findings on the calibration draft false positives."""
+    lead = _LEAD_SIGNAL.match(text[start:end])
+    ns = start + lead.end() if lead else start
+    prose = _PROSE_LEAD.match(text[ns:end])
+    if prose:
+        return ("textual" if ns + prose.end() < end else None), ns + prose.end()
+    if ns >= end:
+        return None, start
+    pre = text[:ns].rstrip()
+    clause = re.split(r"(?<![A-Z])[.;]\s", text[max(0, ns - 240):ns])[-1]
+    if _COURT_DOC.search(clause):
+        return None, ns
+    if (not pre or pre[-1] in ".;:("
+            or _PURE_SIGNAL_TAIL.search(pre[-40:])
+            or _CITE_STRING_TAIL.search(pre[-24:])
+            or _QUOTE_END_TAIL.search(pre[-6:])
+            or _COMMA_SIGNAL_TAIL.search(pre[-40:])
+            or _PAREN_VERB_TAIL.search(pre[-24:])
+            or _HISTORY_TAIL.search(pre[-60:])):
+        # starts its own citation clause
+        return ("full" if FULL_CITE_TAIL.match(text[end:end + 30]) else "short"), ns
+    return "textual", ns
+
+_TABLES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bluebook_tables.json")
+_TABLES = None
+
+
+def bluebook_tables():
+    global _TABLES
+    if _TABLES is None:
+        with open(_TABLES_FILE, encoding="utf-8") as f:
+            _TABLES = json.load(f)
+    return _TABLES
+
+
+_ROW_NOTE = re.compile(r"\s*\(([^()]*)\)\s*$")
+_ROW_BRACKET = re.compile(r"\[([^\]]*)\]")
+
+
+def _bracket_forms(text):
+    """'Administrat[or, rix]' -> ['Administrat', 'Administrator', 'Administratrix'];
+    'Penn State [Dickinson]' -> ['Penn State', 'Penn State Dickinson']. The bare
+    stem comes first; it is harmless when it is not a word."""
+    m = _ROW_BRACKET.search(text)
+    if not m:
+        return [text]
+    opts = [o.strip() for o in m.group(1).split(",")]
+    head, tail = text[:m.start()], text[m.end():]
+    return [" ".join((head + tail).split())] + [" ".join((head + o + tail).split()) for o in opts]
+
+
+def expand_row(entry, abbr):
+    """One table row -> [(word or phrase, abbreviation, note)]. Bracketed
+    alternatives are expanded, and paired with the abbreviation's own brackets
+    when it has as many ('Administrat[or, rix]' / 'Adm’[r, x]'); 'Review,
+    Revista' gives two words; a trailing '(note)' is returned as the note, and
+    '(or Year Book)' becomes an alternative spelling."""
+    note = ""
+    m = _ROW_NOTE.search(entry)
+    if m:
+        note, entry = m.group(1), entry[:m.start()]
+    extra = []
+    if note.startswith("or "):
+        extra, note = [note[3:]], ""
+    if "[" not in entry and ", " in entry and all(" " not in p for p in entry.split(", ")):
+        words = entry.split(", ")
+    else:
+        words = [entry]
+    out = []
+    for w in words + extra:
+        forms, aforms = _bracket_forms(w), _bracket_forms(abbr)
+        if len(aforms) == len(forms):
+            out += [(f, a, note) for f, a in zip(forms, aforms)]
+        elif len(aforms) == 1:
+            out += [(f, abbr, note) for f in forms]
+        else:                              # unequal brackets: pair the bare forms only
+            out.append((forms[0], aforms[0], note))
+    return out
+
+
+_MAPS = {}
+
+
+def _maps():
+    """Lookup maps, built once: lowercased word or phrase -> abbreviation."""
+    if _MAPS:
+        return _MAPS
+    t = bluebook_tables()
+    t6, t6_first_word = {}, {}
+    for entry, abbr in t["T6"]["rows"]:
+        for word, a, note in expand_row(entry, abbr):
+            if note == "first word":
+                t6_first_word[word.lower()] = a
+            else:
+                t6[word.lower()] = a
+    # The table prints "Practi[cal, ce, titioner]"; the stem plus "titioner" is
+    # not a word, and the entry plainly means "Practitioner".
+    t6.setdefault("practitioner", "Prac.")
+    geo = t["T10.1"]
+    states = {n.lower(): a for n, a in geo["states"]}
+    cities = {n.lower(): a for n, a in geo["cities"]}
+    terr = {n.lower(): a for n, a in geo["territories"]}
+    t10 = dict(cities)
+    t10.update(terr)
+    t10.update(states)                      # "New York" is the state (N.Y.), not the city
+    t13, t13_only = {}, {}
+    for entry, abbr in t["T13"]["rows"]:
+        for word, a, note in expand_row(entry, abbr):
+            if note:                         # "California (California Law Review only)"
+                t13_only[note.replace(" only", "").lower()] = (word, a)
+            else:
+                t13[word.lower()] = a
+    t7 = {}
+    for entry, abbr in t["T7"]["rows"]:
+        if "<" in abbr:
+            continue
+        for word, a, note in expand_row(entry, abbr):
+            t7.setdefault(word.lower(), {})[note] = a
+    months = {n.lower(): a for n, a in t["T12"]["rows"]}
+    _MAPS.update(t6=t6, t6_first_word=t6_first_word, t10=t10, states=states,
+                 state_abbrs={a for a in states.values()}, cities=cities, territories=terr,
+                 t13=t13, t13_only=t13_only, t7=t7, months=months)
+    return _MAPS
+
+
+def _plural_abbr(abbr):
+    """T6: plurals add "s" unless the table says otherwise. 'Ass’n' -> 'Ass’ns',
+    'Bd.' -> 'Bds.'. None for a dotted initialism such as 'R.R.'."""
+    if abbr.count(".") > 1 or not abbr[-1:].isalpha() and not abbr.endswith("."):
+        return None
+    return abbr[:-1] + "s." if abbr.endswith(".") else abbr + "s"
+
+
+def _word_abbr(word, table):
+    """Abbreviation for one bare word from `table`, trying the plural rule."""
+    low = word.lower()
+    if low in table:
+        return table[low]
+    if low.endswith("s") and low[:-1] in table:
+        return _plural_abbr(table[low[:-1]])
+    return None
+
+
+# ---- R. 6.1(a) spacing ---------------------------------------------------------
+_SINGLE_CAP = re.compile(r"^(?:[A-Z]\.|\d+(?:d|th|st|nd|rd)?)$")
+
+
+def close_up(tokens, entity=()):
+    """Join abbreviation tokens with R. 6.1(a) spacing: adjacent single capitals
+    (and numerals/ordinals) are closed up, anything longer is set off by a space.
+    Indexes in `entity` are institutional names (T13) in a periodical title, set
+    off from neighbouring single capitals by a space ('B.C. L. Rev.')."""
+    out = ""
+    for i, tok in enumerate(tokens):
+        if i and not (_SINGLE_CAP.match(tok) and _SINGLE_CAP.match(tokens[i - 1])
+                      and i not in entity and i - 1 not in entity):
+            out += " "
+        out += tok
+    return out
+
+
+# ---- periodical titles (R. 16, T6, T10, T13) -----------------------------------
+_PERIODICAL_DROP = {"a", "at", "in", "of", "the"}
+
+
+def abbreviate_periodical(title):
+    """The Bluebook abbreviation of an English-language periodical title.
+    T13 institutional names first (longest match), then T10 places and T6 words,
+    word by word; a word in none of the tables stays in full. 'a', 'at', 'in',
+    'of' and 'the' are dropped ('on' is kept), commas are dropped, words after a
+    colon are left out, 'University' is 'U.', and a title left with one word is
+    not abbreviated. The journal's own preferred form may differ (T13)."""
+    m = _maps()
+    title = " ".join(title.split(":")[0].replace(",", "").split())
+    special = m["t13_only"].get(title.lower())    # "California Law Review" -> "Calif. L. Rev."
+    words = title.split()
+    kept = [w for w in words if w.lower() not in _PERIODICAL_DROP]
+    if len(kept) <= 1:
+        return " ".join(kept)
+    tokens, entity, i = [], set(), 0
+    while i < len(words):
+        w = words[i]
+        hit = None
+        for n in range(min(12, len(words) - i), 0, -1):
+            phrase = " ".join(words[i:i + n]).lower()
+            if phrase in m["t13"]:
+                hit = (n, m["t13"][phrase], True)
+                break
+            if special and n == 1 and phrase == special[0].lower():
+                hit = (1, special[1], True)
+                break
+            if phrase in m["t10"] and (n > 1 or w[:1].isupper()):
+                hit = (n, m["t10"][phrase], True)
+                break
+            if n > 1 and phrase in m["t6"]:
+                hit = (n, m["t6"][phrase], False)
+                break
+        if hit:
+            n, abbr, is_entity = hit
+            if is_entity:
+                entity.add(len(tokens))
+            tokens.append(abbr)
+            i += n
+            continue
+        low = w.lower()
+        if low in _PERIODICAL_DROP:
+            i += 1
+            continue
+        if low == "university":                   # part of the institution's name
+            entity.add(len(tokens))
+            tokens.append("U.")
+        elif low == "law" and not tokens:
+            tokens.append("Law")
+        else:
+            tokens.append(_word_abbr(w, m["t6"]) or w)
+        i += 1
+    return close_up(tokens, entity)
+
+
+# ---- court-and-date parentheticals (R. 10.4) -----------------------------------
+_REPORTERS = {
+    "scotus": {"U.S.", "S.Ct.", "L.Ed.", "L.Ed.2d"},
+    "fed_app": {"F.", "F.2d", "F.3d", "F.4th", "F.App'x", "F.Appx", "Fed.Appx", "Fed.App'x"},
+    "fed_trial": {"F.Supp.", "F.Supp.2d", "F.Supp.3d", "F.R.D.", "B.R."},
+    "regional": {"A.", "A.2d", "A.3d", "N.E.", "N.E.2d", "N.E.3d", "N.W.", "N.W.2d",
+                 "P.", "P.2d", "P.3d", "S.E.", "S.E.2d", "S.W.", "S.W.2d", "S.W.3d",
+                 "So.", "So.2d", "So.3d", "Cal.Rptr.", "Cal.Rptr.2d", "Cal.Rptr.3d",
+                 "N.Y.S.", "N.Y.S.2d", "N.Y.S.3d"},
+}
+_CP_CITE = re.compile(
+    r"(?<![\w.§])(?P<vol>\d{1,4})\s+"
+    r"(?P<rep>[A-Z][A-Za-z.’']*(?:\s?(?:[A-Z][A-Za-z.’']*|\d(?:d|th)))*?)\s+"
+    r"(?P<page>\d{1,5}|_{2,})"
+    r"(?P<pins>(?:,\s*(?:at\s+)?\d[\d–—\-]*(?:\s*(?:&\s*)?nn?\.\s*\d+(?:[–—\-]\d+)?)?)*)"
+    r"\s*\((?P<paren>[^()]{1,90})\)")
+_CP_DATE = re.compile(
+    r"(?:(?P<md>(?:[A-Z][a-z]{2,8}\.?)\s+\d{1,2},\s+))?(?P<year>1[6-9]\d\d|20\d\d)\s*$")
+_ORDINAL_WORDS = {"first": "1st", "second": "2d", "third": "3d", "fourth": "4th", "fifth": "5th",
+                  "sixth": "6th", "seventh": "7th", "eighth": "8th", "ninth": "9th",
+                  "tenth": "10th", "eleventh": "11th"}
+_COURT_WORDS = re.compile(
+    r"\b(Court|Courts|Circuit|District|Appeals|Appeal|Appellate|Superior|Supreme|Division|"
+    r"Bankruptcy|Chancery|Criminal|Civil|Claims|Commonwealth|Municipal|Family|Probate|"
+    r"Juvenile|Judicial|Southern|Northern|Eastern|Western|Central|Middle)\b")
+# State abbreviations people write that T10 does not use.
+_STATE_VARIANTS = {"Calif.": "Cal.", "Penn.": "Pa.", "Penna.": "Pa.", "Wisc.": "Wis.",
+                   "Nebr.": "Neb.", "Ore.": "Or.", "Oreg.": "Or.", "Kans.": "Kan.",
+                   "Fl.": "Fla.", "Tenn": "Tenn.", "N.Mex.": "N.M.", "N.Dak.": "N.D.",
+                   "S.Dak.": "S.D.", "W.Va.": "W. Va.", "Mass": "Mass.",
+                   "Conn": "Conn.", "Cal": "Cal.", "Tex": "Tex.", "Ill": "Ill.", "Mich": "Mich.",
+                   "Minn": "Minn.", "Fla": "Fla.", "Ariz": "Ariz.", "Colo": "Colo.",
+                   "Okla": "Okla.", "Wis": "Wis.", "Ind": "Ind.", "Wyo": "Wyo."}
+_HIGHEST_SUP = re.compile(
+    r"^(?P<st>.+?)\s+(?:Sup\.\s*(?:Jud\.\s*)?Ct\.(?:\s*(?:of\s+)?(?:App\.|Err\.))?|"
+    r"Supreme\s+(?:Judicial\s+)?Court(?:\s+of\s+(?:Appeals|Errors))?)$")
+
+
+def _rep_key(rep):
+    return re.sub(r"\s+", "", rep).replace("’", "'")
+
+
+def _rep_kind(rep):
+    k = _rep_key(rep)
+    for kind, names in _REPORTERS.items():
+        if k in names:
+            return kind
+    m = re.match(r"^(.*?)(2d|3d|4th|5th)?$", k)
+    states = {_rep_key(a) for a in _maps()["state_abbrs"]}
+    if m.group(1) in states:
+        return "state_official"
+    if m.group(1).endswith("App.") and m.group(1)[:-4] in states:
+        return "state_app"
+    return None
+
+
+def _respace_court(court):
+    """R. 6.1(a) inside a court designation: close up runs of single capitals
+    ('S.D. N.Y.' -> 'S.D.N.Y.'), but keep a two-part state abbreviation whole
+    ('N.D. W. Va.'), and open a single capital that touches a longer
+    abbreviation ('D.Mass.' -> 'D. Mass.')."""
+    fixed = re.sub(r"(?<![A-Za-z.])((?:[A-Z]\.)+)\s+((?:[A-Z]\.)+)(?![A-Za-z])(?!\s+[A-Z][a-z]+\.)",
+                   lambda x: x.group(0) if len(x.group(1)) >= 6 and len(x.group(2)) >= 6
+                   else x.group(1) + x.group(2), court)
+    fixed = re.sub(r"(?<![A-Za-z.])((?:[A-Z]\.)+)(?=[A-Z][a-z]+\.)", r"\1 ", fixed)
+    return fixed
+
+
+def _abbrev_court(court):
+    """Best-effort T7/T10 abbreviation of a spelled-out court designation."""
+    m = _maps()
+    s = re.sub(r"\b(%s)\s+Circuit\b" % "|".join(_ORDINAL_WORDS),
+               lambda x: _ORDINAL_WORDS[x.group(1).lower()] + " Cir.", court, flags=re.I)
+    s = re.sub(r"\b(\d+(?:st|nd|rd|th|d))\s+Circuit\b", r"\1 Cir.", s)
+    s = re.sub(r"(Cir\.)\s+Court\s+of\s+Appeals\b", r"\1", s)
+    for name in sorted(m["states"], key=len, reverse=True):
+        s = re.sub(r"\b%s\b" % re.escape(name), m["states"][name], s, flags=re.I)
+    has_state = any(a in s for a in m["state_abbrs"])
+    for phrase in sorted(m["t7"], key=len, reverse=True):
+        variants = m["t7"][phrase]
+        if len(phrase.split()) < 2 and phrase not in ("court", "division", "commission"):
+            continue
+        pat = re.compile(r"\b%s\b" % re.escape(phrase), re.I)
+        if not pat.search(s):
+            continue
+        pick = (variants.get("state") or variants.get("other")) if has_state else \
+            (variants.get("federal") or variants.get(""))
+        pick = pick or variants.get("") or next(iter(variants.values()))
+        s = pat.sub(pick, s)
+    s = re.sub(r"\b((?:[A-Z]\.)?D\.)\s+of\s+", r"\1 ", s)   # "S.D. of N.Y." -> "S.D. N.Y."
+    return " ".join(s.split())
+
+
+def court_paren_issues(text, m, parallel):
+    """Problems with one citation's court-and-date parenthetical. Returns
+    (problems, corrected paren or None, fix advice)."""
+    paren = m.group("paren")
+    d = _CP_DATE.search(paren)
+    if not d:
+        return [], None, ""
+    court = paren[:d.start()].strip().rstrip(",").strip()
+    date = paren[d.start():].strip()
+    if re.search(r"\b[a-z]{3,}\b", court):           # "decided", "table", "mem." ...
+        return [], None, ""
+    kind = _rep_kind(m.group("rep"))
+    maps = _maps()
+    problems, new = [], court
+    advice = ""
+    if kind == "scotus" and court:
+        problems.append("a Supreme Court cite in %s takes only the year; the court is not named (R. 10.4(a))"
+                        % m.group("rep"))
+        new = ""
+    if not court and not parallel:
+        if kind == "fed_app":
+            problems.append("no court: a court of appeals decision needs its circuit (R. 10.4(a))")
+            advice = "add the circuit, e.g. (9th Cir. %s)" % d.group("year")
+        elif kind == "fed_trial":
+            problems.append("no court: a district or bankruptcy court decision needs its district (R. 10.4(a))")
+            advice = "add the court, e.g. (S.D.N.Y. %s) or (Bankr. D. Del. %s)" % (d.group("year"), d.group("year"))
+        elif kind == "regional":
+            problems.append("no court: %s does not say which state or court decided the case (R. 10.4(b))"
+                            % m.group("rep"))
+            advice = "add the state, and the court unless it is the state's highest, e.g. (Mich. %s) or (Cal. Ct. App. %s)" % (
+                d.group("year"), d.group("year"))
+    if kind == "state_official" and court and _rep_key(court) == _rep_key(
+            re.sub(r"\s?(?:2d|3d|4th|5th)$", "", m.group("rep"))):
+        problems.append("the reporter %s already names the state and its highest court, so the parenthetical gives only the year (R. 10.4(b))"
+                        % m.group("rep"))
+        new = ""
+    if kind == "state_app" and court and re.fullmatch(
+            r"(?:%s\s+)?(?:App\.\s*Ct\.|Ct\.\s*App\.|App\.)" % re.escape(m.group("rep").split(" App")[0]),
+            court):
+        problems.append("the reporter %s already names the court, so the parenthetical gives only the year (R. 10.4(b))"
+                        % m.group("rep"))
+        new = ""
+    if new:
+        o = re.search(r"\b(\d*[23])(nd|rd)\b", new)
+        if o:
+            problems.append("ordinal %r: the Bluebook writes 2d and 3d (R. 6.2(b))" % (o.group(0)))
+            new = re.sub(r"\b(\d*[23])(?:nd|rd)\b", r"\1d", new)
+        ca = re.search(r"\bC\.?\s?A\.?\s?(\d{1,2})\b|\bCA(\d{1,2})\b", new)
+        if ca:
+            n = int(ca.group(1) or ca.group(2))
+            ordn = {1: "1st", 2: "2d", 3: "3d"}.get(n, "%dth" % n)
+            problems.append("%r: courts of appeals are cited as %s Cir. (R. 10.4(a))" % (ca.group(0), ordn))
+            new = new.replace(ca.group(0), "%s Cir." % ordn)
+        for bad, good in _STATE_VARIANTS.items():
+            if re.search(r"(?<![\w.])%s(?![\w.])" % re.escape(bad), new):
+                problems.append("%r is not the T10 abbreviation; use %s" % (bad, good))
+                new = re.sub(r"(?<![\w.])%s(?![\w.])" % re.escape(bad), good, new)
+        for name, abbr in sorted(maps["states"].items(), key=lambda x: -len(x[0])):
+            if name.title() != abbr and re.search(r"\b%s\b" % re.escape(name.title()), new):
+                problems.append("state name in full; T10 abbreviates %s as %s" % (name.title(), abbr))
+                new = re.sub(r"\b%s\b" % re.escape(name.title()), abbr, new)
+        if _COURT_WORDS.search(new):
+            problems.append("court name spelled out; T7 abbreviates court names (Court -> Ct., Circuit -> Cir., District -> D. for a federal district)")
+            new = _abbrev_court(new)
+        hs = _HIGHEST_SUP.match(new)
+        if hs and hs.group("st").strip() in maps["state_abbrs"] and hs.group("st").strip() != "N.Y.":
+            problems.append("a state's highest court is not named in the parenthetical, only the state (R. 10.4(b)); in New York alone the Supreme Court is a trial court")
+            new = hs.group("st").strip()
+        spaced = _respace_court(new)
+        if spaced != new:
+            problems.append("spacing: adjacent single capitals are closed up and set off from longer abbreviations (R. 6.1(a))")
+            new = spaced
+    if not problems:
+        return [], None, ""
+    corrected = "(%s)" % " ".join(x for x in (new, date) if x)
+    if _COURT_WORDS.search(new):
+        corrected = None
+    return problems, corrected, advice
+
+
+def court_paren_lint(text, loc):
+    out = []
+    for m in _CP_CITE.finditer(text):
+        pre = text[:m.start()]
+        parallel = bool(re.search(r"\d[\d–—\-]*\)?,\s*$", pre))
+        problems, corrected, advice = court_paren_issues(text, m, parallel)
+        if not problems:
+            continue
+        fix = advice or ("write the parenthetical as %s" % corrected if corrected
+                         else "abbreviate the court per T7 and T10")
+        out.append({"rule": "cite-court-paren", "location": loc,
+                    "find": _ctx(text, m.start(), m.end()), "exact": m.group(0),
+                    "problem": "court/date parenthetical: " + "; ".join(problems),
+                    "fix": fix, "severity": "likely"})
+    return out
+
+
+# ---- months in citation dates (T12) --------------------------------------------
+_MONTH_DATE = re.compile(
+    r"\b(January|February|March|April|August|September|October|November|December|Sept\.?)"
+    r"\s+(\d{1,2}),\s+(\d{4})")
+
+
+def month_lint(text, loc):
+    """A month written out (or as 'Sept.') in a citation date: inside a
+    parenthetical such as '(last visited …)' or a court-and-date parenthetical, or
+    a periodical date followed by ', at <page>'. Dates in prose are left alone."""
+    out = []
+    months = _maps()["months"]
+    for m in _MONTH_DATE.finditer(text):
+        before = text[:m.start()]
+        open_paren = before.rfind("(")
+        in_paren = open_paren > before.rfind(")")
+        if in_paren and re.search(r"[“\"]", text[open_paren:m.start()]):
+            continue                                  # a quotation inside a parenthetical
+        at_page = re.match(r",\s+at\s+[A-Z]?\d", text[m.end():])
+        if not (in_paren or at_page):
+            continue
+        word = m.group(1)
+        abbr = "Sep." if word.startswith("Sept") else months[word.lower()]
+        out.append({"rule": "cite-month-abbrev", "location": loc,
+                    "find": _ctx(text, m.start(), m.end()), "exact": m.group(0),
+                    "problem": "month in a citation date: T12 (22nd ed.) abbreviates %s as %s"
+                               % (word, abbr),
+                    "fix": "write %s %s, %s" % (abbr, m.group(2), m.group(3)),
+                    "severity": "likely"})
+    return out
+
+
+# ---- case names (R. 10.2) ------------------------------------------------------
+_GEO_PARTY = re.compile(
+    r"^(?:(?:City|County|Town|Township|Village|Borough|Parish|State|Commonwealth|People|"
+    r"Territory|Government|Mayor)\s+(?:and\s+[A-Z]\w+\s+)?of\b|"
+    r".*\b(?:County|City|Parish|Township|Borough|Republic|Kingdom|Emirates)\b|.*\bFederation$)")
+_CONNECTORS = {"of", "for", "the", "ex", "rel.", "on", "in", "at", "de", "la", "du", "von", "van"}
+_CITE_CLAUSE_END = re.compile(
+    r"^\s*(?:$|[.;]|,\s*(?:aff|rev|cert\.|vacated|modified|overruled|abrogated|superseded|"
+    r"reh|withdrawn|\d)|\s*\()")
+_FULL_CITE_AFTER = re.compile(
+    r"^,\s+\d{1,4}\s+[A-Z][^()]{0,40}?(?:\s*\([^()]{1,30}\))?\s+(?:\d{1,5}|_{2,})[^()]{0,40}?\([^()]*\b\d{4}\)")
+
+
+def _skip_parens(s):
+    """Drop leading parentheticals (one level of nesting) from s."""
+    while True:
+        m = re.match(r"^\s*\((?:[^()]|\([^()]*\))*\)", s)
+        if not m:
+            return s
+        s = s[m.end():]
+
+
+def _city_only(key):
+    """A T10.1 city that is not also a state. R. 10.2.2 would abbreviate it, but
+    the rules' own examples in R. 10.6.1 and R. 10.7.1 spell a listed city out in
+    a party's name, so the check leaves cities alone."""
+    m = _maps()
+    return key in m["cities"] and key not in m["states"]
+
+
+def _party_abbrevs(party):
+    """[(original, abbreviation)] for the T6/T10 words left in full in one party
+    name. Silent on a party that is a geographic unit as a whole (R. 10.2.2:
+    'South Dakota v. Dole', 'Fritz v. County of Los Angeles', 'United States')
+    and on a one-word party, which is almost always a surname ('West v. Atkins',
+    'English v. Gen. Elec. Co.')."""
+    m = _maps()
+    bare = party.strip().strip(",")
+    low = bare.lower()
+    if low in m["t10"] or low in ("united states", "united states of america", "america") \
+            or _GEO_PARTY.match(bare):
+        return []
+    words = bare.split()
+    if len(words) < 2:
+        return []
+    out, i = [], 0
+    while i < len(words):
+        w = words[i]
+        core = w.rstrip(",")
+        if not core or core.endswith(".") or "’" in core or "'" in core or core.isupper() \
+                or not core[0].isalpha() or "-" in core:
+            i += 1
+            continue
+        if core.lower() in _CONNECTORS:
+            i += 1
+            continue
+        hit = None
+        for n in (4, 3, 2):
+            if i + n > len(words):
+                continue
+            phrase = " ".join(x.rstrip(",") for x in words[i:i + n])
+            key = phrase.lower()
+            if key in m["t10"] and phrase[0].isupper() and not _city_only(key):
+                hit = (n, phrase, m["t10"][key])
+                break
+            if key in m["t6"]:
+                hit = (n, phrase, m["t6"][key])
+                break
+        if hit is None:
+            if core == "and":
+                hit = (1, core, "&")
+            elif i == 0 and core.lower() in m["t6_first_word"]:
+                hit = None
+            elif core[0].isupper():
+                a = (_word_abbr(core, m["t10"]) if core.lower() in m["t10"] and not _city_only(core.lower())
+                     else _word_abbr(core, m["t6"]))
+                if a and a != core:
+                    hit = (1, core, a)
+        if hit:
+            n, phrase, abbr = hit
+            if abbr != phrase:
+                out.append((phrase, abbr))
+            i += n
+        else:
+            i += 1
+    return out
+
+
+def _split_parties(name):
+    name = re.sub(r"^(?:In re|Ex parte)\s+", "", name.strip())
+    parties = []
+    for side in re.split(r"\s+v\.\s+", name):
+        parties += re.split(r"\s+ex rel\.\s+", side)
+    return parties
+
+
+def case_name_abbrev_lint(text, loc):
+    """Case names in FULL citations standing in a citation clause of a footnote:
+    words T6 or T10 abbreviate, left in full (R. 10.2.2). Deliberately narrow,
+    because a textual sentence keeps its case names in full (R. 10.2.1(c)): the
+    name must open a citation clause (classify_case_name says 'full'), and the
+    citation must END its clause — a period, a semicolon, subsequent history, a
+    parenthetical or another cite after it — so 'Brown v. Board of Education,
+    347 U.S. 483 (1954), held …' (a textual sentence) is never flagged."""
+    out = []
+    for m in CASE_NAME_FMT.finditer(text):
+        kind, ns = classify_case_name(text, m.start(1), m.end(1))
+        if kind != "full":
+            continue
+        tail = text[m.end(1):]
+        fc = _FULL_CITE_AFTER.match(tail)
+        if not fc or not _CITE_CLAUSE_END.match(_skip_parens(tail[fc.end():])):
+            continue
+        name = text[ns:m.end(1)]
+        hits = []
+        for party in _split_parties(name):
+            hits += _party_abbrevs(party)
+        if not hits:
+            continue
+        fixed = name
+        for phrase, abbr in hits:
+            fixed = re.sub(r"(?<![\w.])%s(?![\w’'])" % re.escape(phrase), abbr, fixed, count=1)
+        out.append({"rule": "cite-case-abbrev", "location": loc,
+                    "find": _ctx(text, ns, m.end(1)), "exact": name,
+                    "problem": "case name in a citation clause not abbreviated (R. 10.2.2; T6, T10): "
+                               + ", ".join("%s → %s" % h for h in hits),
+                    "fix": "cite as %s" % fixed, "severity": "likely"})
+    return out
+
+
+_STATE_NAME_ALT = None
+
+
+def _state_name_alt():
+    global _STATE_NAME_ALT
+    if _STATE_NAME_ALT is None:
+        names = sorted((n.title() for n in _maps()["states"]), key=len, reverse=True)
+        _STATE_NAME_ALT = "|".join(re.escape(n) for n in names)
+    return _STATE_NAME_ALT
+
+
+def case_name_rules_lint(text, loc):
+    """R. 10.2.1 rules a pattern can decide, in text and citations alike:
+    'et al.' in a case name (10.2.1(a)); 'State of', 'Commonwealth of', 'People
+    of' before a state's name (10.2.1(f)); 'of America' after 'United States'
+    (10.2.1(f))."""
+    out = []
+    party = r"[A-Z][\w.&'’\-]*(?:\s+(?:[A-Z][\w.&'’\-]*|of|the|&))*"
+    for m in re.finditer(r"(?<![\w.])(%s),?\s+et\s+al\.,?\s+v\.\s+[A-Z]" % party, text):
+        out.append(_case_rule(text, loc, m.start(), m.end(), m.group(0),
+                              "'et al.' in a case name: only the first party on each side is named (R. 10.2.1(a))",
+                              "drop 'et al.'"))
+    for m in re.finditer(r"\bv\.\s+(%s),?\s+et\s+al\.(?=,?\s+\d|,?\s+\(|[.;])" % party, text):
+        out.append(_case_rule(text, loc, m.start(), m.end(), m.group(0),
+                              "'et al.' in a case name: only the first party on each side is named (R. 10.2.1(a))",
+                              "drop 'et al.'"))
+    st = _state_name_alt()
+    gov = r"(?:State|Commonwealth|People)\s+of\s+(?:the\s+State\s+of\s+)?(?:%s)" % st
+    for m in re.finditer(r"\bv\.\s+(%s)\b|(?<![Oo]f the )(?<![Oo]f )\b(%s)(?=\s+v\.\s)" % (gov, gov), text):
+        g = m.group(1) or m.group(2)
+        start = m.start(1) if m.group(1) else m.start(2)
+        state = re.sub(r"^.*\bof\s+", "", g)
+        out.append(_case_rule(text, loc, start, start + len(g), g,
+                              "%r in a case name: omit 'State of', 'Commonwealth of' and 'People of' (R. 10.2.1(f))" % g,
+                              "write %s, or only %s when citing a decision of that state's own courts"
+                              % (state, g.split()[0])))
+    for m in re.finditer(r"\bv\.\s+(United States of America)\b|\b(United States of America)(?=\s+v\.\s)", text):
+        g = m.group(1) or m.group(2)
+        start = m.start(1) if m.group(1) else m.start(2)
+        out.append(_case_rule(text, loc, start, start + len(g), g,
+                              "'of America' after 'United States' is omitted in a case name (R. 10.2.1(f))",
+                              "write United States"))
+    return out
+
+
+def _case_rule(text, loc, a, b, exact, problem, fix):
+    return {"rule": "cite-case-name", "location": loc, "find": _ctx(text, a, b),
+            "exact": exact, "problem": problem, "fix": fix, "severity": "likely"}
+
+
+def citation_form_lint(text, loc, in_footnote=True):
+    """Every table-driven check over one passage. Court parentheticals and the
+    R. 10.2.1 case-name rules run everywhere; month and case-name abbreviation
+    checks only in footnotes, where the citations are."""
+    out = court_paren_lint(text, loc) + case_name_rules_lint(text, loc)
+    out += (federal_statute_lint(text, loc) + constitution_lint(text, loc) + subdivision_lint(text, loc)
+            + history_phrase_lint(text, loc) + judge_paren_lint(text, loc))
+    if in_footnote:
+        out += (month_lint(text, loc) + case_name_abbrev_lint(text, loc) + state_statute_lint(text, loc)
+                + _restatement_subject(text, loc))
+    return out
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_T1_FILE = os.path.join(_HERE, "bluebook_t1.json")
+_T1_CODES_FILE = os.path.join(_HERE, "bluebook_t1_codes.json")
+_T1 = None
+_T1_CODES = None
+_T1_CACHE = {}
+
+def bluebook_t1_codes():
+    global _T1_CODES
+    if _T1_CODES is None:
+        with open(_T1_CODES_FILE, encoding="utf-8") as f:
+            _T1_CODES = json.load(f)
+    return _T1_CODES
+
+def _state_codes():
+    """{state abbreviation: {code name: set of publishers}} from T1.3 (and the
+    territories in T1.4). '' in the set means the form takes no publisher."""
+    if "codes" not in _T1_CACHE:
+        _T1_CACHE["codes"] = {st: {n: set(p) for n, p in names.items()}
+                              for st, names in bluebook_t1_codes()["codes"].items()}
+    return _T1_CACHE["codes"]
+
+def _subject_names():
+    """{state: {full subject name (lower case): abbreviation}} for the subject-code
+    states, to turn 'Cal. Business and Professions Code' into 'Cal. Bus. & Prof. Code'."""
+    return bluebook_t1_codes()["subjects"]
+
+_STATE_CITE = None
+
+
+def _statute_state_variants():
+    """Misspelled state abbreviations a code citation may open with: the court
+    check's list ('Calif.', 'Penn.', 'W.Va.') and every one-word abbreviation
+    without its period ('Ky', 'Mo'). -> {variant: T10 form}."""
+    out = {k: v for k, v in _STATE_VARIANTS.items() if v in _state_codes()}
+    for st in _state_codes():
+        if re.fullmatch(r"[A-Z][a-z]+\.", st):
+            out.setdefault(st[:-1], st)
+    return out
+
+
+def _state_cite_re():
+    global _STATE_CITE
+    if _STATE_CITE is None:
+        abbrs = sorted(list(_state_codes()) + list(_statute_state_variants()), key=len, reverse=True)
+        _STATE_CITE = re.compile(
+            r"(?<![\w.’'])(?P<st>" + "|".join(re.escape(a) for a in abbrs) + r")"
+            r"(?P<rest>(?:,?\s+(?:[A-Z][\w’'.&/-]*|&|and|of|the))*?)"
+            r",?\s+(?P<sym>§§?|¶|tit\.|ch\.|art\.|\d+/)")
+    return _STATE_CITE
+
+
+_NOT_A_CODE = re.compile(r"\b(?:Const|R|Regs?|Admin|Ct|Op|Att[’']y|Exec|Order|Acts?|Laws?\s+\d|Sess|Legis|"
+                         r"Reg|Bd|Comm[’']n|Dep[’']t|Rptr|App|Super|Dist|Cnty|Mun|Gen\.\s+Assemb)\.?(?:\s|$)")
+
+
+def _year_paren(text, pos):
+    """The parenthetical after a code section ('§ 187(a) (West 2020)'), or None
+    when the citation ends without one. Returns (publisher, start, end)."""
+    m = re.match(r"(?:§§?\s*)?[\w.:/–—-]+(?:\([\w.]+\))*(?:,\s*[\w.:–—-]+(?:\([\w.]+\))*)*"
+                 r"(?:\s+(?:&|and|to)\s+[\w.:–—-]+)?"
+                 r"(?:\s+(?:note|app\.|at|§§?)(?:\s+[\w.:–—-]+)?)*\s*(\(([^()]*)\))?", text[pos:])
+    if not m or not m.group(1):
+        return None
+    inner = m.group(2)
+    if not re.search(r"\b1[6-9]\d\d|\b20\d\d|Supp\.", inner):
+        return None
+    pub = re.sub(r"\b(?:Supp\.?|Cum\.|Repl\.|Vol\.|\d{4}(?:[–-]\d{2,4})?|&|through|Westlaw|Lexis)\b.*$", "", inner)
+    return pub.strip(" ,"), pos + m.start(1), pos + m.end(1)
+
+
+def state_statute_lint(text, loc):
+    """A state code cited in a form T1.3 does not give: a code name it does not
+    list ('Cal. Pen. Code', 'N.Y. Penal Code', 'Tex. Penal Code' without Ann.),
+    or a year parenthetical that leaves out a publisher every form of that code
+    names, or names one when no form does (R. 12.3.1(d)). A missing year is
+    reported too (R. 12.3.2)."""
+    codes, subjects = _state_codes(), _subject_names()
+    out = []
+    variants = _statute_state_variants()
+    for m in _state_cite_re().finditer(text):
+        st = m.group("st")
+        name = " ".join((st + " " + m.group("rest")).split()).rstrip(",")
+        if st in variants and st not in codes:
+            if name == st or not re.search(r"\b(?:Code|Stat|Laws?|C\.P\.L\.R|Codified)\b", name) \
+                    or _NOT_A_CODE.search(name[len(st):] + " "):
+                continue
+            st2 = variants[st]
+            fixed = st2 + name[len(st):]
+            out.append({"rule": "cite-statute", "location": loc,
+                        "find": _ctx(text, m.start(), m.end("rest")), "exact": name,
+                        "problem": "the state is abbreviated %s in a code citation (T1.3, T10)" % st2,
+                        "fix": "write %s" % (fixed if fixed in codes[st2] else
+                                             (_suggest_code(st2, fixed, codes[st2], _subject_names().get(st2, {}))
+                                              or fixed)),
+                        "severity": "likely"})
+            continue
+        if name == st or not re.search(r"\b(?:Code|Stat|Laws?|C\.P\.L\.R|Codified)\b", name):
+            continue
+        if _NOT_A_CODE.search(name[len(st):] + " "):
+            continue
+        before = text[max(0, m.start() - 40):m.start()]
+        # Not a code citation: session laws (a year before the state, 'Laws ch.'),
+        # a city's code (the city before the state, R. 12.9.2), or a section named
+        # inside '(to be codified at …)' (R. 12.4(f)).
+        if re.search(r"\b(?:1[6-9]\d\d|20\d\d)\s+$", before) or re.search(r"codified\s+at\s+$", before) \
+                or (before.endswith(", ") and text[m.end("st"):m.end("st") + 1] == ","):
+            continue
+        allowed = codes[st]
+        if name not in allowed and name not in _ALSO_ACCEPTED:
+            fix = _suggest_code(st, name, allowed, subjects.get(st, {}))
+            forms = sorted(allowed)
+            out.append({"rule": "cite-statute", "location": loc,
+                        "find": _ctx(text, m.start(), m.end("rest")), "exact": name,
+                        "problem": "'%s' is not a code name T1.3 gives for %s" % (name, st),
+                        "fix": ("write %s" % fix) if fix else
+                               ("T1.3 forms: " + "; ".join(forms[:6]) + ("; …" if len(forms) > 6 else "")),
+                        "severity": "likely"})
+            continue
+        pubs = allowed.get(name) or _ALSO_ACCEPTED[name]
+        pos = m.start("sym")
+        lead = re.match(r"(?:(?:tit|ch|art)\.\s*[\w.:-]+(?:,\s*|\s+(?=app\.|§)))+", text[pos:])
+        yp = _year_paren(text, pos + (lead.end() if lead else 0))
+        if yp is None:
+            if not re.search(r"\bnote\b|\bId\.|\bid\.", text[max(0, m.start() - 6):m.start()]):
+                need = sorted(p for p in pubs if p)
+                out.append({"rule": "cite-statute", "location": loc,
+                            "find": _ctx(text, m.start(), m.end()), "exact": name,
+                            "problem": "a state code citation gives the code's year (R. 12.3.2)"
+                                       + ("" if "" in pubs else ", and for %s the publisher (R. 12.3.1(d))" % name),
+                            "fix": "add (%s<year>) after the section" %
+                                   ("" if "" in pubs else (" or ".join(need) + " ")),
+                            "severity": "likely"})
+            continue
+        pub, a, b = yp
+        if re.search(r"\bthrough\b", text[a:b]) and pub not in pubs:
+            pass                             # a database's currency note (R. 12.5(a))
+        elif pub and "" in pubs and len(pubs) == 1:
+            out.append({"rule": "cite-statute", "location": loc, "find": _ctx(text, a, b),
+                        "exact": text[a:b],
+                        "problem": "%s is the official code; T1.3 gives it no publisher (R. 12.3.1(d))" % name,
+                        "fix": "drop '%s' from the parenthetical (or, for the annotated code, use its T1.3 name)" % pub,
+                        "severity": "likely"})
+        elif not pub and "" not in pubs:
+            out.append({"rule": "cite-statute", "location": loc, "find": _ctx(text, a, b),
+                        "exact": text[a:b],
+                        "problem": "%s is a privately published code: T1.3 puts the publisher in the year "
+                                   "parenthetical (R. 12.3.1(d))" % name,
+                        "fix": "write (%s <year>)" % " or ".join(sorted(pubs)),
+                        "severity": "likely"})
+    return out
+
+
+# Forms the rules' own examples use though T1.3 now gives another (R. 12.1 cites a
+# Pennsylvania statute as 'Pa. Stat. Ann.'; T1.3 gives 'Pa. Stat. and Cons. Stat. Ann.').
+_ALSO_ACCEPTED = {"Pa. Stat. Ann.": {"West"}}
+
+
+def _suggest_code(st, name, allowed, subjects):
+    import difflib
+    body = name[len(st):].strip()
+    # 'Cal. Business and Professions Code' -> subject abbreviation
+    for tail in (" Code Ann.", " Code", " Law"):
+        if body.endswith(tail):
+            full = body[:-len(tail)].strip(" ,").lower().replace("&", "and")
+            if full in subjects:
+                for cand in (st + " " + subjects[full] + tail, st + " " + subjects[full] + " Code",
+                             st + " " + subjects[full] + " Code Ann.", st + " " + subjects[full] + " Law"):
+                    if cand in allowed:
+                        return cand
+    for cand in (name.replace(" Ann.", ""), name + " Ann.", name.replace(" Code", " Law"),
+                 name.replace(" Law", " Code"), name.replace(" Code", " Code Ann.")):
+        if cand != name and cand in allowed:
+            return cand
+    close = difflib.get_close_matches(name, list(allowed), n=1, cutoff=0.82)
+    return close[0] if close else None
+
+
+# ---- federal statutes, rules, restatements (R. 12, T1.1) --------------------------
+_FED_STATUTE = [
+    (re.compile(r"\b\d+\s+(USC|U\.S\.C(?!\.)|U\.S\. Code)(?=\s|,|§)"),
+     "the United States Code is abbreviated U.S.C. (T1.1)", lambda m: "write U.S.C."),
+    (re.compile(r"\b\d+\s+U\.S\.C\.[AS]?\.?\s+(?=\d)"),
+     "a U.S.C. citation needs the section symbol (R. 12.3, R. 6.2(c))", lambda m: "write § before the section number"),
+    (re.compile(r"\bU\.S\.C\.[AS]?\.?\s+([Ss]ec(?:tion|s?\.)|[Ss]ections)\s+(?=\d)"),
+     "in a citation the section is the symbol, not the word (R. 6.2(c))", lambda m: "write § (§§ for several)"),
+    (re.compile(r"\bU\.S\.C\.A\.\s+§§?\s*[\w.()–-]+(?:,\s*[\w.()–-]+)*\s+\(((?:Supp\.\s+)?\d{4}[^()]*)\)"),
+     "U.S.C.A. is West's code: the publisher goes in the parenthetical (R. 12.3.1(d))",
+     lambda m: "write (West %s)" % m.group(1)),
+    (re.compile(r"\bU\.S\.C\.S\.\s+§§?\s*[\w.()–-]+(?:,\s*[\w.()–-]+)*\s+\(((?:Supp\.\s+)?\d{4}[^()]*)\)"),
+     "U.S.C.S. is LexisNexis's code: the publisher goes in the parenthetical (R. 12.3.1(d))",
+     lambda m: "write (LexisNexis %s)" % m.group(1)),
+    (re.compile(r"\bU\.S\.C\.\s+§§?\s*[\w.()–-]+(?:,\s*[\w.()–-]+)*\s+\((West|LexisNexis)\b"),
+     "U.S.C. is the official code: a publisher belongs only with U.S.C.A. (West) or U.S.C.S. (LexisNexis)",
+     lambda m: "cite U.S.C. with no publisher, or write U.S.C.A. / U.S.C.S."),
+    (re.compile(r"\b(?:Pub\.\s?L\.|P\.\s?L\.|Public Law)\s+(?!No\.)(\d{2,3}-\d+)"),
+     "a public law is cited 'Pub. L. No.' (R. 12.4, T1.1)", lambda m: "write Pub. L. No. %s" % m.group(1)),
+    (re.compile(r"\bPub\.\s?L\.\s?No\.\s?(\d{2,3})\s?[–—]\s?(\d+)"),
+     "public law numbers take a hyphen (Pub. L. No. 91-190)", lambda m: "write Pub. L. No. %s-%s" % m.groups()),
+    (re.compile(r"\bIRC\s+§"), "the Internal Revenue Code is I.R.C. (R. 12.9.1)", lambda m: "write I.R.C. §"),
+    (re.compile(r"\b(FRCP|F\.R\.C\.P\.|Fed\.\s?R\.\s?Civ\.\s?Proc\.|Fed\.R\.Civ\.P\.)(?=\s*\d)"),
+     "the civil rules are Fed. R. Civ. P. (R. 12.9.3)", lambda m: "write Fed. R. Civ. P."),
+    (re.compile(r"\b(FRCrP|F\.R\.Cr(?:im)?\.P\.|Fed\.\s?R\.\s?Crim\.\s?Proc\.|Fed\.R\.Crim\.P\.)(?=\s*\d)"),
+     "the criminal rules are Fed. R. Crim. P. (R. 12.9.3)", lambda m: "write Fed. R. Crim. P."),
+    (re.compile(r"\b(FRAP|F\.R\.A\.P\.|Fed\.\s?R\.\s?App\.\s?Proc\.|Fed\.R\.App\.P\.)(?=\s*\d)"),
+     "the appellate rules are Fed. R. App. P. (R. 12.9.3)", lambda m: "write Fed. R. App. P."),
+    (re.compile(r"\b(FRE|F\.R\.E\.|Fed\.\s?R\.\s?Evidence|Fed\.R\.Evid\.)(?=\s*\d)"),
+     "the evidence rules are Fed. R. Evid. (R. 12.9.3)", lambda m: "write Fed. R. Evid."),
+    (re.compile(r"\((Am\.\s?L(?:aw)?\.\s?Inst\.|American Law Institute|ALI)(?=[ ,]+(?:\d{4}|Tentative|Proposed|Council|Discussion|Preliminary))"),
+     "the 22nd edition gives the American Law Institute as A.L.I. (R. 12.9.4)", lambda m: "write (A.L.I."),
+    (re.compile(r"\bRestatement\s+(First|Second|Third|Fourth)\s+(?=of\b|\()"),
+     "the series goes in parentheses: Restatement (Second) of … (R. 12.9.4)",
+     lambda m: "write Restatement (%s)" % m.group(1)),
+    (re.compile(r"\b((?:Restatement\s+\((?:First|Second|Third|Fourth)\)\s+of\s+[^§()]{2,60}?|Model Penal Code|"
+                r"Model Rules of Pro(?:fessional|\.)\s+Conduct\s+r\.)\s*§?\s*[\w.-]+"
+                r"(?:\s+(?:cmt\.|illus\.|note|reporter[’']s note)\s*[\w.]*)*\s+)\(((?:\d{4}))\)"),
+     "a restatement or model code names its author in the year parenthetical (R. 12.9.4)",
+     lambda m: "write (A.L.I. %s)" % m.group(2) if not m.group(1).startswith("Model Rules")
+     else "write (A.B.A. %s)" % m.group(2)),
+    (re.compile(r"\bU\.S\.S\.G\.\s+§"),
+     "law review form for the Guidelines is U.S. Sent’g Guidelines Manual (R. 12.9.4)",
+     lambda m: "write U.S. Sent’g Guidelines Manual § … (U.S. Sent’g Comm’n <year>)"),
+]
+
+
+def _restatement_subject(text, loc):
+    """'Restatement (Second) of Contracts' -> 'Conts.': R. 12.9.4 abbreviates the
+    title's words by T6."""
+    out = []
+    t6 = _maps()["t6"]
+    for m in re.finditer(r"\bRestatement\s+\((?:First|Second|Third|Fourth)\)\s+of\s+([A-Z][A-Za-z ,&’']+?)(?=\s*(?:§|:|\(|$|,\s*§))", text):
+        words = m.group(1).split()
+        new = [(_word_abbr(w, t6) if w[0].isupper() and _word_abbr(w, t6) else w) for w in words]
+        new = ["L." if w in ("Law", "Laws") else w for w in new]
+        if new != words:
+            out.append({"rule": "cite-statute", "location": loc,
+                        "find": _ctx(text, m.start(1), m.end(1)), "exact": m.group(1),
+                        "problem": "a restatement's title is abbreviated by T6 (R. 12.9.4)",
+                        "fix": "write %s" % " ".join(new), "severity": "likely"})
+    return out
+
+
+def federal_statute_lint(text, loc):
+    out = []
+    for pat, problem, fix in _FED_STATUTE:
+        for m in pat.finditer(text):
+            out.append({"rule": "cite-statute", "location": loc,
+                        "find": _ctx(text, m.start(), m.end()), "exact": m.group(0),
+                        "problem": problem, "fix": fix(m), "severity": "likely"})
+    return out
+
+
+# ---- constitutions (R. 11, T16) -------------------------------------------------
+_ROMAN = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI", 7: "VII", 8: "VIII", 9: "IX",
+          10: "X", 11: "XI", 12: "XII", 13: "XIII", 14: "XIV", 15: "XV", 16: "XVI", 17: "XVII",
+          18: "XVIII", 19: "XIX", 20: "XX", 21: "XXI", 22: "XXII", 23: "XXIII", 24: "XXIV",
+          25: "XXV", 26: "XXVI", 27: "XXVII"}
+_CONST = re.compile(r"\b(?P<who>U\.S\.|US|[A-Z][a-z]+\.(?:\s[A-Z][a-z]*\.)?)\s?(?P<c>Const\.|Constitution)"
+                    r"(?P<comma>,?)\s+(?P<part>[Aa]rts\.|[Aa]mends\.|Art(?:icle|\.)?|art(?:icle)?\.?|Amend(?:ment|\.)?|amend(?:ment)?\.?|"
+                    r"[Pp]mbl\.|[Pp]reamble)\s*(?P<num>[IVXLC]+\b|\d+)?"
+                    r"(?P<tail>(?:,?\s*(?:§|[Ss]ec(?:tion|\.)?|Sec)\s*\d+[a-z]?)?(?:,\s*(?:cl\.|Cl\.|[Cc]lause)\s*\d+)?)")
+
+
+def constitution_lint(text, loc):
+    """U.S. Const. art. I, § 8, cl. 3 / U.S. Const. amend. XIV, § 1: lower-case
+    'art.', 'amend.' and 'cl.' (T16), the section symbol, no comma after
+    'Const.', and Roman numerals for the federal articles and amendments."""
+    out = []
+    for m in _CONST.finditer(text):
+        who, part, num, tail = m.group("who"), m.group("part"), m.group("num"), m.group("tail")
+        federal = who in ("U.S.", "US")
+        kind = "amend." if part.lower().startswith("amend") else (
+            "pmbl." if part.lower().startswith(("pmbl", "pream")) else "art.")
+        if part.lower() in ("arts.", "amends."):
+            kind = part.lower()
+        new_num = num
+        if federal and num and num.isdigit() and int(num) in _ROMAN:
+            new_num = _ROMAN[int(num)]
+        new_tail = re.sub(r"^,?\s*(?:§|[Ss]ec(?:tion|\.)?|Sec)\s*(?=\d)", ", § ", tail)
+        new_tail = re.sub(r"(?:Cl\.|[Cc]lause)\s*(?=\d)", "cl. ", new_tail)
+        new = ("U.S." if federal else who) + " Const. " + kind + (" " + new_num if new_num else "") + new_tail
+        if new != m.group(0) and not (m.group("c") == "Constitution" and not federal and m.group("comma")):
+            if m.group("c") == "Constitution" and not re.search(r"(?:^|[;.]\s*|\b(?:See|see|Cf\.|cf\.|also|e\.g\.,|generally|compare|Compare))\s*$",
+                                                                    text[max(0, m.start() - 25):m.start()]):
+                continue                     # 'the U.S. Constitution, Article I' in prose
+            out.append({"rule": "cite-constitution", "location": loc,
+                        "find": _ctx(text, m.start(), m.end()), "exact": m.group(0),
+                        "problem": "constitution citation form (R. 11; T16 'art.', 'amend.', 'cl.'; § in citations)",
+                        "fix": "write %s" % new, "severity": "likely"})
+    return out
+
+
+# ---- pages, footnotes, sections (R. 3.2, R. 3.3, T16) ------------------------------
+_SUBDIV = [
+    (re.compile(r"(?<=\d)\s+(nn?)\.\s+(?=\d)"),
+     "no space between 'n.' and the footnote number (R. 3.2(b))", lambda m: "write %s." % m.group(1) + "N"),
+    (re.compile(r"(?<=\d)\s+(?:fn|FN|Fn)\.?\s*(\d+)"),
+     "a footnote is cited 'n.' (R. 3.2(b), T16)", lambda m: "write n.%s" % m.group(1)),
+    (re.compile(r"(?<=\d)\s+(?:footnote|note)\s+(\d+)(?=[\s,.;)])"),
+     "in a citation a footnote is 'n.' (R. 3.2(b), T16)", lambda m: "write n.%s" % m.group(1)),
+    (re.compile(r"(?:,|\bId\.|\bid\.)\s+at\s+pp?\.\s*(?=\d)"),
+     "page numbers take no 'p.' or 'pp.' after 'at' (R. 3.2(a))", lambda m: "write at N"),
+    (re.compile(r"(?:\b[Ii]d\.|,)\s+at\s+(?:§§?|¶¶?)"),
+     "no 'at' before a section or paragraph symbol (R. 3.3)", lambda m: "drop 'at'"),
+    (re.compile(r"§§?\s*[\w.:()-]+\s+et\s+seq(?:\.(?!,)|(?![.,]))"),
+     "the 22nd edition gives inclusive sections, not 'et seq.' (R. 3.3(b))",
+     lambda m: "cite the sections inclusively (§§ N–M)"),
+    (re.compile(r"(?<!§)§\s+(\d+[a-z]?)\s?[–—]\s?(\d+[a-z]?)\b"),
+     "several sections take two symbols (R. 3.3(b))", lambda m: "write §§ %s–%s" % m.groups()),
+]
+_DOUBLE_ONE = re.compile(r"§§\s+(?=([\w.:-]+(?:\([\w.]+\))*))\1(?=\s*(?:\(|\.\s|\.$|;|$))(?!\s*(?:–|—|-|,|to\b|and\b|&))")
+
+
+def subdivision_lint(text, loc):
+    out = []
+    for pat, problem, fix in _SUBDIV:
+        for m in pat.finditer(text):
+            out.append({"rule": "cite-subdivision", "location": loc,
+                        "find": _ctx(text, m.start(), m.end()), "exact": m.group(0).strip(),
+                        "problem": problem, "fix": fix(m), "severity": "likely"})
+    for m in _DOUBLE_ONE.finditer(text):
+        if re.search(r"[–—,]|\bto\b", m.group(1)):
+            continue
+        out.append({"rule": "cite-subdivision", "location": loc,
+                    "find": _ctx(text, m.start(), m.end()), "exact": m.group(0),
+                    "problem": "one section takes one symbol (R. 3.3(b))",
+                    "fix": "write § %s" % m.group(1), "severity": "likely"})
+    return out
+
+
+# ---- subsequent history phrases (T8, R. 10.7) --------------------------------------
+_APOS = "[’']"
+_T8_SPELLED = [
+    (r"affirmed", "aff’d,"), (r"reversed", "rev’d,"), (r"affirming", "aff’g"), (r"reversing", "rev’g"),
+    (r"certiorari denied", "cert. denied,"), (r"cert\.\s+den\.|cert\s+den(?:ied|\.)?", "cert. denied,"),
+    (r"certiorari granted", "cert. granted,"), (r"cert granted", "cert. granted,"),
+    (r"rehearing denied", "reh’g denied,"), (r"rehearing granted", "reh’g granted,"),
+    (r"reh" + _APOS + r"g den\.", "reh’g denied,"),
+    (r"aff" + _APOS + r"d in part,? rev" + _APOS + r"d in part", None),
+]
+_T8_TAKES_COMMA = None
+
+
+def _t8():
+    global _T8_TAKES_COMMA
+    if _T8_TAKES_COMMA is None:
+        rows = bluebook_tables()["T8"]["rows"]
+        comma, bare = [], []
+        for r in rows:
+            body = r.rstrip(",")
+            alt = re.match(r"^(.*?)(\S+) \[(\w+)\]$", body)   # 'reh’g granted [denied]'
+            forms = ([alt.group(1) + alt.group(2), alt.group(1) + alt.group(3)] if alt
+                     else _bracket_forms(body))
+            for form in forms:
+                (comma if r.endswith(",") else bare).append(form.strip())
+        _T8_TAKES_COMMA = (comma, bare)
+    return _T8_TAKES_COMMA
+
+
+def _t8_re(phrase):
+    return re.escape(phrase).replace("’", _APOS).replace(r"\ ", r"\s+")
+
+
+def history_phrase_lint(text, loc):
+    """Prior and subsequent history after a case citation, by T8: phrases spelled
+    out ('affirmed,' for 'aff’d,'), a comma missing after a phrase that takes
+    one ('cert. denied 510 U.S.'), or one added after a phrase that takes a
+    direct object ('rev’g, 100 F.3d')."""
+    out = []
+    after_cite = r"(?<=\))\s*,\s+"
+    for pat, form in _T8_SPELLED:
+        if form is None:
+            continue
+        for m in re.finditer(after_cite + r"(" + pat + r")(?=,|\s+(?:\d|sub\s+nom\.|on\b|[A-Z]))", text):
+            out.append({"rule": "cite-history", "location": loc,
+                        "find": _ctx(text, m.start(1), m.end(1)), "exact": m.group(1),
+                        "problem": "subsequent history uses T8's phrases (R. 10.7)",
+                        "fix": "write %s" % form, "severity": "likely"})
+    comma, bare = _t8()
+    for phrase in sorted(comma, key=len, reverse=True):
+        for m in re.finditer(r"(?<=[\s,])(" + _t8_re(phrase) + r")\s+(?=\d+\s+[A-Z])", text):
+            longer = [p for p in comma + bare if len(p) > len(phrase) and
+                      re.match(_t8_re(p), text[m.start(1):])]
+            if longer:
+                continue
+            out.append({"rule": "cite-history", "location": loc,
+                        "find": _ctx(text, m.start(1), m.end()), "exact": m.group(1),
+                        "problem": "'%s' is followed by a comma (T8)" % phrase,
+                        "fix": "write %s," % phrase, "severity": "likely"})
+    for phrase in bare:
+        for m in re.finditer(r"(?<=[\s,])(" + _t8_re(phrase) + r"),\s", text):
+            out.append({"rule": "cite-history", "location": loc,
+                        "find": _ctx(text, m.start(1), m.end()), "exact": m.group(0).strip(),
+                        "problem": "'%s' takes a direct object, so no comma follows it (T8)" % phrase,
+                        "fix": "write %s" % phrase, "severity": "likely"})
+    return out
+
+
+# ---- judges in parentheticals (R. 9, T11) ----------------------------------------
+_OPINION = r"(dissenting|concurring|in\s+chambers|statement\s+respecting|respecting)"
+_NAME = r"([A-Z][a-zA-Z’'-]+(?:\s+[A-Z][a-zA-Z’'-]+)?)"
+_JUDGE_PAREN = [
+    (re.compile(r"\((Chief\s+Justice|Chief\s+Judge|Justice|Judge|C\.J\.|J\.)\s+" + _NAME + r",?\s+" + _OPINION),
+     lambda m: "(%s, %s, %s" % (m.group(2), "C.J." if m.group(1).startswith(("Chief", "C.J")) else "J.",
+                               m.group(3))),
+    (re.compile(r"\((Justices|Judges)\s+" + _NAME + r"\s+(?:and|&)\s+" + _NAME + r",?\s+" + _OPINION),
+     lambda m: "(%s & %s, JJ., %s" % (m.group(2), m.group(3), m.group(4))),
+    (re.compile(r"\(" + _NAME + r",?\s+(J|C\.\s?J|CJ|JJ)\.?,?\s+" + _OPINION),
+     lambda m: "(%s, %s, %s" % (m.group(1), {"CJ": "C.J.", "C. J": "C.J.", "C.J": "C.J."}.get(m.group(2), m.group(2) + "."),
+                               m.group(3))),
+    (re.compile(r"\(" + _NAME + r"\s+and\s+" + _NAME + r",\s+JJ\.,\s+" + _OPINION),
+     lambda m: "(%s & %s, JJ., %s" % (m.group(1), m.group(2), m.group(3))),
+]
+
+
+def judge_paren_lint(text, loc):
+    out, seen = [], set()
+    for pat, fix in _JUDGE_PAREN:
+        for m in pat.finditer(text):
+            want = fix(m)
+            if m.group(0) == want or m.start() in seen:
+                continue
+            seen.add(m.start())
+            out.append({"rule": "cite-judge", "location": loc,
+                        "find": _ctx(text, m.start(), m.end()), "exact": m.group(0),
+                        "problem": "a judge in a parenthetical is 'Name, J.,' (R. 9(a), T11)",
+                        "fix": "write %s" % want, "severity": "likely"})
+    return out
+
+
+_ROLLUP_MIN = 8
+
+
+def citation_form_rollup(findings, listed=12):
+    """A draft that never abbreviates case names in citations would get one
+    finding per citation. Past _ROLLUP_MIN of one kind, keep the first `listed`
+    as findings and say the rest in ONE convention row: the fix is a pass over
+    the citations, not a list to work through. Returns (findings, conventions)."""
+    conventions, kept = [], []
+    by_rule = {}
+    for f in findings:
+        by_rule.setdefault(f["rule"], []).append(f)
+    labels = {"cite-case-abbrev": "case names in citation clauses left unabbreviated (R. 10.2.2; T6, T10)",
+              "cite-court-paren": "court/date parentheticals (R. 10.4)",
+              "cite-month-abbrev": "months written out in citation dates (T12)",
+              "cite-case-name": "case-name form (R. 10.2.1)",
+              "cite-statute": "statute, rule and restatement citations (R. 12; T1)",
+              "cite-constitution": "constitution citations (R. 11; T16)",
+              "cite-subdivision": "pages, notes and sections in citations (R. 3.2, R. 3.3; T16)",
+              "cite-history": "subsequent-history phrases (R. 10.7; T8)",
+              "cite-judge": "judges named in parentheticals (R. 9; T11)"}
+    for f in findings:
+        group = by_rule[f["rule"]]
+        if len(group) < _ROLLUP_MIN or group.index(f) < listed:
+            kept.append(f)
+    for rule, group in by_rule.items():
+        if len(group) >= _ROLLUP_MIN:
+            conventions.append({
+                "citation_form": True,
+                "issue": labels.get(rule, rule),
+                "dominant": "%d instances" % len(group),
+                "minority": "the first %d are listed as findings; the rest follow the same pattern"
+                            % min(listed, len(group)),
+                "recommendation": "this looks like a draft-wide practice rather than a slip: fix it in one pass over the citations (or keep it, if the journal's house style differs)"})
+    return kept, conventions
+
+
+def citation_form_lint_doc(notes, paras=(), cap=200, stats=None):
+    """citation_form_lint over a document. `notes` is {number: text}; `paras`
+    is [(id, text)] of body paragraphs. Returns (findings, conventions)."""
+    found = []
+    for num in sorted(notes):
+        found += citation_form_lint(notes[num], {"where": "footnote", "note": num}, True)
+    for pid, text in paras:
+        found += citation_form_lint(text, {"where": "body", "para": pid}, False)
+    if stats is not None:
+        stats["truncated"] = len(found) > cap
+    return citation_form_rollup(found[:cap])
+

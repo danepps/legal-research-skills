@@ -223,6 +223,13 @@ their normalized text cannot re-check the spaces. Clean drafts produce no item;
 disclose `extraction.limitations`, including the skipped check for Markdown/text
 and its body/table/footnote scope for Word drafts.
 
+Extraction also puts table-driven mechanical findings in
+`form_checks.citation_form_findings` and repeated patterns in
+`form_checks.citation_form_conventions`. Report them under Citation form from the
+draft alone; they do not need source verification or model audit. If
+`form_checks.citation_form.status` is `skipped`, say plainly that the check could
+not run and give its limitation.
+
 Write the canonical report to `<run-dir>/report.md`. Put genuine findings first; do not put cleared suspicions, near-findings, or internal deliberation in “Needs your attention.” Then include the history/treatment advisory, complete footnote ledger and limitations. State the existence-only share of citation instances using the exact summary sentence in the ledger reference; count instances, not unique sources.
 
 When support is enabled, run `prepare_support_units.py RUN_DIR --refresh-counts`

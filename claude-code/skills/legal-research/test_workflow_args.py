@@ -141,7 +141,7 @@ for bad, why in (("C:\\Users\\me\\scratch", "a Windows path with backslashes"), 
 print("pythonCommand: python3 by default; python or py -3 where setup reports it (WIN3)")
 import re  # noqa: E402
 WF_SRC = WORKFLOW.read_text(encoding="utf-8")
-check('python3 "' not in WF_SRC and WF_SRC.count('${PY} "${') == 15 and WF_SRC.count("' + PY + ' \"' +") == 2,
+check('python3 "' not in WF_SRC and WF_SRC.count('${PY} "${') == 16 and WF_SRC.count("' + PY + ' \"' +") == 2,
       "every script line in the prompts starts with the one constant")
 for bad, why in (("python3.12", "a versioned name"), ("py", "py without -3"), ("PYTHON", "another case"), (" python", "a leading space"),
                  ("python; rm x", "a second command"), ("/usr/bin/python3", "a path"), ("", "an empty string"), (3, "a number")):

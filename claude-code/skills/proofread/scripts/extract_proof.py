@@ -71,6 +71,15 @@ from citeform import (                                       # noqa: E402
     short_form_lint, typeface_lint, case_name_typeface,
     symbol_space_state, symbol_space_hits, symbol_space_convention,
 )
+try:                                                         # added 2026-12-18
+    from citeform import citation_form_lint, citation_form_rollup   # noqa: E402
+except ImportError:                                          # an older citeform
+    citation_form_lint = citation_form_rollup = None
+# Rules of citeform's table-driven checks (court parentheticals, case names, months,
+# statutes and constitutions, pages/notes/sections, history phrases, judges).
+CITATION_FORM_RULES = ("cite-court-paren", "cite-case-abbrev", "cite-case-name",
+                       "cite-month-abbrev", "cite-statute", "cite-constitution",
+                       "cite-subdivision", "cite-history", "cite-judge")
 
 # Per-agent passage size. Proofreading recall degrades as the passage grows —
 # a proofer skims what it should crawl. ~1800 words (body + attached footnotes)
@@ -1024,6 +1033,8 @@ def main(argv):
         lint += lint_text(p["text"], loc)
         lint += non_note_refs(p["text"], loc)
         part_refs += collect_part_refs(p["text"], loc)
+        if citation_form_lint:
+            lint += citation_form_lint(p["text"], loc, False)
     for num in sorted(notes):
         loc = {"where": "footnote", "note": num}
         lint += lint_text(notes[num], loc)
@@ -1033,6 +1044,8 @@ def main(argv):
         lint += terminal_punct_finding(notes[num], loc)
         lint += pincite_lint(notes[num], loc)
         lint += us_volume_year_lint(notes[num], loc)
+        if citation_form_lint:
+            lint += citation_form_lint(notes[num], loc, True)
     lint += caption_consistency(notes)
     lint += supra_name_lint(notes)
     lint += missing_year_lint(notes)
@@ -1054,7 +1067,10 @@ def main(argv):
         lint += lint_text(text, loc)
         lint += endnote_ref_findings(text, loc, record['order'], endnotes)
         part_refs += collect_part_refs(text, loc)
-        for check in (cite_mechanics_lint, terminal_punct_finding, pincite_lint, us_volume_year_lint):
+        checks = [cite_mechanics_lint, terminal_punct_finding, pincite_lint, us_volume_year_lint]
+        if citation_form_lint:
+            checks.append(citation_form_lint)
+        for check in checks:
             rows = check(text, loc)
             for row in rows:
                 row['problem'] = row['problem'].replace('footnote', 'endnote')
@@ -1094,6 +1110,14 @@ def main(argv):
         symbol_spacing, row = symbol_space_convention(located)
         if row:
             fmt_conventions.append(row)
+    # A draft-wide practice (every case name in citations left in full, say) is one
+    # convention row plus the first few findings, not a finding per citation.
+    if citation_form_rollup:
+        table_rows = [f for f in lint if f["rule"] in CITATION_FORM_RULES]
+        kept, table_conventions = citation_form_rollup(table_rows)
+        kept_ids = {id(f) for f in kept}
+        lint = [f for f in lint if f["rule"] not in CITATION_FORM_RULES or id(f) in kept_ids]
+        fmt_conventions += table_conventions
     # page-range dash style: flag hyphen ranges only when en-dash clearly
     # dominates the draft's own footnotes (a convention, not an absolute)
     lint += range_lint(notes)
@@ -1310,7 +1334,9 @@ def main(argv):
         "short_form_findings": sum(1 for f in lint if f["rule"] == "cite-short-form"),
         "formatting_available": bool(fmt_ok),
         "typeface_findings": sum(1 for f in lint if f["rule"].startswith("fmt-")),
-        "typeface_conventions": sum(1 for c in fmt_conventions if c.get("issue") != "space after § and ¶"),
+        "citation_form_findings": sum(1 for f in lint if f["rule"] in CITATION_FORM_RULES),
+        "typeface_conventions": sum(1 for c in fmt_conventions if c.get("issue") != "space after § and ¶"
+                                    and not c.get("citation_form")),
         **({"symbols_with_ordinary_space": symbol_spacing["ordinary"],
             "symbols_with_ordinary_space_in_fields": symbol_spacing["ordinary_in_fields"]}
            if symbol_spacing else {}),
