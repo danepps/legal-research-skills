@@ -13,19 +13,36 @@ In the agent prompts, a file search names the Grep tool (in the default tool set
 keeps grep through Bash only as the fallback where there is no Grep tool (macOS and Linux leave it
 out by default); excerpts are read with the Read tool, not sed.
 Where PowerShell must be told something different, the skill says it once, beside the Python
-note: type curl.exe for curl (Windows PowerShell 5.1 has a curl alias for Invoke-WebRequest), and
-put an argument that carries words from a draft, a source or the user in single quotes with each
-single quotation mark doubled (in double quotes PowerShell expands $ and the backtick and ends the
-argument at a curly double quotation mark).
+note: type curl.exe for curl (Windows PowerShell 5.1 has a curl alias for Invoke-WebRequest).
+
+Words from a draft, a source or the user (a quotation, a title, a case name, search terms, a
+description, the memo's header and footer blocks) never go on a command line (WIN9, 2026-12-18).
+In double quotes PowerShell expands $ and the backtick and ends the argument at a curly double
+quotation mark; Windows PowerShell 5.1 also drops straight double quotation marks from any
+argument (CI run 50428210042: 'say "hi" now' arrived as 'say hi now'), which no quoting fixes.
+So the skill says once that such words are written to a file with the Write tool, and each
+script that takes them has a file option: --title-file (md2docx.py; citeform.py journal-abbr),
+--header-file and --footer-file (save_memo.py), --match-file (zotero_servers.py), --grep-file
+(library_inventory.py), --name-file (cl_case_tools.py), and verify_quotes.py's existing --json.
+WIN8's rule (single quotes, quotation marks doubled) is gone and must not come back.
 
 Two parts:
 - a static check of every command line in claude-code/skills/**/*.md and of the command lines and
   tool instructions in the *.workflow.js agent prompts, so a later edit cannot bring a construct
-  back (the check is itself tested on lines it must refuse and lines it must pass);
+  back (the check is itself tested on lines it must refuse and lines it must pass). For the
+  scripts above it refuses the command-line form of the free text: --header, --footer, --match,
+  --grep, --name, find's NAME argument, md2docx's third argument, journal-abbr's titles, and a
+  quotation after verify_quotes.py's source file. What it cannot see: a command written in prose
+  outside a code span or fence; a script not in that list; free text inside a path (a file name
+  made from a title); whether the agent really writes the file; and in a workflow, command text
+  built by JavaScript other than ${PY} templates and ' + PY + ' concatenations.
 - representative command lines, copied from the skill files, run in each PowerShell found here
-  (pwsh, powershell) in a folder whose name has a space and an em dash. A PowerShell that is not
-  found is skipped with a message, unless SHELL_TEST_REQUIRE names it (comma-separated); the
-  Windows CI job sets it.
+  (pwsh, powershell) in a folder whose name has a space and an em dash. Among them, the three
+  file options the skills use most (save_memo.py's header and footer, md2docx.py's title,
+  citeform.py's journal title) are given a file written by Python holding straight and curly
+  quotation marks, $, a backtick, %, a backslash, & and non-Latin text, and the script's output
+  must hold that text exactly. A PowerShell that is not found is skipped with a message, unless
+  SHELL_TEST_REQUIRE names it (comma-separated); the Windows CI job sets it.
 No network, no credentials.
 """
 import json
@@ -64,12 +81,59 @@ ALLOWED = {
 NOT_IN_POWERSHELL = {"grep", "sed", "awk", "cp", "mv", "rm", "mkdir", "cat", "ls", "chmod", "open", "export",
                      "source", "cd", "date", "shasum", "echo", "test", "which", "command", "find", "head", "tail",
                      "wc", "xargs", "tee", "touch"}
-# Placeholders for words from a draft, a source or the user: in PowerShell these go in single quotes.
-FREE_TEXT = ("<Title>", "<terms>", "<description>", "<Topic/Date/By block>", "<Production details block>",
-             "<quote>", "<the quote>")
+# Placeholders for words from a draft, a source or the user: never a whole argument (WIN9).
+FREE_TEXT = ("<Title>", "<title>", "<terms>", "<description>", "<Topic/Date/By block>",
+             "<Production details block>", "<quote>", "<the quote>", "<case name>", "<case name as cited>",
+             "<name>", "<full journal name>")
 PYTHON_NOTE = re.compile(r"python3`?\s+does not start\s+Python", re.S)
 SHELL_NOTE = re.compile(r"runs\s+unchanged\s+in\s+Bash,\s+zsh\s+and\s+PowerShell")
+# WIN9's rule, said once in a SKILL.md whose commands use a file option; and WIN8's rule, which
+# it replaces and which must not come back (it cannot help Windows PowerShell 5.1).
+FILE_RULE = re.compile(r"never\s+go\s+on\s+a\s+command\s+line.{0,400}?Write\s+tool", re.S)
 FREE_TEXT_NOTE = re.compile(r"single\s+quotes\s+instead\s+of\s+double.{0,200}?typed\s+twice", re.S)
+FILE_OPTION = re.compile(r"(^|\s)--(title|header|footer|match|grep|name)-file(\s|$)")
+# The scripts that take free text in a file, and the forms of it they refuse on the command line.
+FILE_SCRIPTS = ("save_memo.py", "zotero_servers.py", "library_inventory.py", "cl_case_tools.py",
+                "md2docx.py", "citeform.py", "verify_quotes.py")
+
+
+def arg_tokens(cmd):
+    """The words of a command line: a double- or single-quoted string, a <placeholder> (which may
+    hold spaces) or a run of other characters; [ and ] around optional parts are dropped."""
+    toks = re.findall(r'"[^"]*"|\'[^\']*\'|<[^<>]*>|[^\s"\'<]+', cmd)
+    return [t.strip("[]") for t in toks if t.strip("[]")]
+
+
+def free_text_args(cmd):
+    """The free text a command line puts on the command line where its script takes it in a file
+    (WIN9): a list of what is wrong, empty when nothing is."""
+    found = []
+    toks = arg_tokens(cmd)
+    at = next((i for i, t in enumerate(toks) for s in FILE_SCRIPTS if t.strip('"\'').endswith("/" + s) or t == s), None)
+    if at is None:
+        return found
+    script = next(s for s in FILE_SCRIPTS if toks[at].strip('"\'').endswith(s))
+    rest = toks[at + 1:]
+    bad_options = {"save_memo.py": ("--header", "--footer"), "zotero_servers.py": ("--match",),
+                   "library_inventory.py": ("--grep",), "cl_case_tools.py": ("--name",)}.get(script, ())
+    for opt in bad_options:
+        if opt in rest:
+            found.append("%s %s on the command line (use %s-file)" % (script, opt, opt))
+    if script == "cl_case_tools.py" and rest[:1] == ["find"] and rest[1:2] != ["--name-file"]:
+        found.append("cl_case_tools.py find with the case name as an argument (use --name-file)")
+    if script == "citeform.py" and rest[:1] == ["journal-abbr"] and rest[1:2] != ["--title-file"]:
+        found.append("citeform.py journal-abbr with the title as an argument (use --title-file)")
+    if script == "md2docx.py":
+        positional = 0
+        for t in rest:
+            if t.startswith("--"):
+                break
+            positional += 1
+        if positional > 2:
+            found.append("md2docx.py with the title as its third argument (use --title-file)")
+    if script == "verify_quotes.py" and len(rest) > 1 and (rest[1][:1] in "\"'<" or rest[1] in FREE_TEXT):
+        found.append("verify_quotes.py with a quotation as an argument (use --json)")
+    return found
 
 
 def md_command_lines(path):
@@ -138,6 +202,10 @@ def problems(cmd):
     word = COMMAND_WORD.match(cmd)
     if word and word.group(1) in NOT_IN_POWERSHELL:
         found.append("%s is not a PowerShell command" % word.group(1))
+    found += free_text_args(cmd)
+    whole = [t for t in arg_tokens(cmd) if t.strip('"\'') in FREE_TEXT]
+    if whole:
+        found.append("words from a draft, a source or the user as an argument (write them to a file): " + " ".join(whole))
     return found
 
 
@@ -165,9 +233,12 @@ for md in md_files:
         check("%s: says its commands run unchanged in Bash, zsh and PowerShell" % rel, SHELL_NOTE.search(text) is not None)
     if any(c.startswith("curl ") for _, c in cmds if c not in ALLOWED):
         check("%s: says once to type curl.exe in PowerShell" % rel, "`curl.exe`" in text)
-    if any(p in c for _, c in cmds for p in FREE_TEXT):
-        check("%s: says once how PowerShell takes an argument of free text (single quotes, quotation marks doubled)" % rel,
-              FREE_TEXT_NOTE.search(text) is not None)
+    skill_cmds = [c for p in md.parent.rglob("*.md") for _, c in md_command_lines(p)]
+    if any(FILE_OPTION.search(c) for c in skill_cmds):
+        check("%s: says once that words from a draft, a source or the user go in a file written with the Write tool"
+              % rel, FILE_RULE.search(text) is not None)
+    check("%s: does not bring back WIN8's single-quote rule for free text (Windows PowerShell 5.1 drops "
+          "straight double quotation marks however it is quoted)" % rel, FREE_TEXT_NOTE.search(text) is None)
 print("ok   %d command lines read in %d Markdown files" % (total, len(md_files)))
 check("the static check finds command lines to read", total > 50, total)
 
@@ -177,12 +248,33 @@ for bad_line in ('python3 "x.py" "a" \\', 'python3 "x.py" --at "$(date -u)"', "p
                  'python3 "x.py" 2>/dev/null', 'python3 "$HOME/x.py"', "LANG=C python3 x.py",
                  "python3 x.py 'it'\\''s'", "python3 x.py ~/a.pdf", "python3 x.py --keys K1,K2",
                  'date "+%Y-%m-%d %H:%M %Z"', "cp -n a b", "grep -n x y", "sed -n 1,5p f",
-                 'curl -sL -A "Mozilla/5.0" -o <file> <url>', "uv run <this skill's directory>/crop_pdf.py <file.pdf>"):
+                 'curl -sL -A "Mozilla/5.0" -o <file> <url>', "uv run <this skill's directory>/crop_pdf.py <file.pdf>",
+                 # WIN9: free text on the command line where the script takes it in a file.
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/save_memo.py" "<o>" "<d>/<Title>.md" --header "<Topic/Date/By block>"',
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/save_memo.py" "<o>" "<d>.md" --header-file "<scratch>/h.txt" --footer "Production details"',
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py" "<report>.md" "<report>.docx" "<Title>"',
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py" memo.md memo.docx "Venue for Claims"',
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py" --match "<description>" --project "<p>"',
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/library_inventory.py" --group <ID> --grep "<terms>"',
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/citeform.py" journal-abbr "<full journal name>"',
+                 'python3 citeform.py journal-abbr "Yale Law Journal"',
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/cl_case_tools.py" find "<case name>" --cite "<cite>"',
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/cl_case_tools.py" citing "<cite>" --name "<case name>"',
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/verify_quotes.py" "<scratch>/src.txt" "<quote>"',
+                 "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/verify_quotes.py\" \"<scratch>/src.txt\" '<the quote>'",
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/x.py" "<the quote>"'):
     check("the static check refuses: %s" % bad_line, bool(problems(bad_line)))
 for good_line in ('python3 "${CLAUDE_PLUGIN_ROOT}/skills/x.py" "<scratch>/a b.json" --out "<scratch>/c.json"',
                   'python3 "x.py" --keys "K1,K2,K3"', 'python3 "x.py" --item <KEY> --url "<PDF URL>"',
                   'python3 "x.py" --group <ID>   # or --user', 'python3 "x.py" "a > b | c && d"',
-                  'python3 "x.py" --first-page <N> [--folder "<f>" ...]'):
+                  'python3 "x.py" --first-page <N> [--folder "<f>" ...]',
+                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/save_memo.py" "<o>" "<d>/<Title>.md" --header-file "<scratch>/h.txt" --footer-file "<scratch>/f.txt"',
+                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/md2docx.py" memo.md memo.docx --title-file "<scratch>/t.txt"',
+                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/cl_case_tools.py" find --name-file "<scratch>/n.txt" --cite "<cite>"',
+                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/cl_case_tools.py" citing "<cite>" --limit 15',
+                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/citeform.py" t1 "<state>" statutes',
+                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/verify_quotes.py" "<scratch>/src.txt" --json "<scratch>/q.json"',
+                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/verify_quotes.py" "<scratch>/src.txt" --page <N>'):
     check("the static check passes: %s" % good_line, not problems(good_line), problems(good_line))
 
 
@@ -204,11 +296,47 @@ def without_js_substitutions(line):
     return "".join(out)
 
 
+def script_constants(src):
+    """A workflow's script-path constants, const NAME = `${SKILLS}/<path>`: {NAME: '/skills/<path>'}."""
+    return {m.group(1): "/skills/" + m.group(2)
+            for m in re.finditer(r"^const ([A-Z_]+) = `\$\{SKILLS\}/([^`]+)`", src, re.M)}
+
+
+def workflow_free_text(line, consts):
+    """free_text_args for each command in one line of a workflow prompt. A concatenation
+    ' + NAME + ' is read as ${NAME}; each command runs from a ${PY} to the next; a script-path
+    constant is replaced by its path and every other ${...} by X."""
+    s = re.sub(r"'\s*\+\s*([A-Za-z_]\w*(?:\([^()]*\))?)\s*\+\s*'", r"${\1}", line)
+    found = []
+    for seg in s.split("${PY}")[1:]:
+        for name, path in consts.items():
+            seg = seg.replace("${%s}" % name, path)
+        found += free_text_args("python3 " + without_js_substitutions(seg))
+    return found
+
+
+# The workflow check itself, on lines it must refuse and lines it must pass.
+_C = {"CL_TOOLS": "/skills/legal-research/cl_case_tools.py", "VERIFY_QUOTES": "/skills/cite-check/scripts/verify_quotes.py"}
+for bad_line in ('  ${PY} "${CL_TOOLS}" find "<case name>" --cite "<cite>" first:',
+                 '     ${PY} "${CL_TOOLS}" history "<cite>" --name "<case name>" --year <decision year>',
+                 '--out ${srcFile(ch, \'<index>\')}, then ${PY} "${VERIFY_QUOTES}" ${srcFile(ch, \'<index>\')} "<quote>"',
+                 "' --out ' + srcFile(ch, '<index>') + ', then ' + PY + ' \"' + VERIFY_QUOTES + '\" ' + srcFile(ch, '<index>') + ' \"<quote>\" ' + QUOTE_ARG + ').'"):
+    check("the workflow check refuses: %s" % bad_line.strip()[:90], bool(workflow_free_text(bad_line, _C)))
+for good_line in ('  ${PY} "${CL_TOOLS}" find --name-file ${nameFile(ch, \'<index>\')} --cite "<cite>" first:',
+                  '  ${PY} "${VERIFY_QUOTES}" ${refuteFile(c, k)} --json ${refuteQuoteFile(c, k)}',
+                  "', and run ' + PY + ' \"' + VERIFY_QUOTES + '\" ' + srcFile(ch, '<index>') + ' --json ' + quoteFile(ch, '<index>') + ').'",
+                  '  ${PY} "${VERIFY_QUOTES}" ${scratch(b.tag, \'-src-<slug>.txt\')} --page <pincite> [--first-page <N>]'):
+    check("the workflow check passes: %s" % good_line.strip()[:90], not workflow_free_text(good_line, _C),
+          workflow_free_text(good_line, _C))
+
 workflows = sorted(HERE.rglob("*.workflow.js"))
+free_text_hits = []
 check("the four workflows are read", len(workflows) == 4, [w.name for w in workflows])
 for wf in workflows:
     rel = wf.relative_to(PLUGIN).as_posix()
-    lines = wf.read_text(encoding="utf-8").splitlines()
+    wf_src = wf.read_text(encoding="utf-8")
+    lines = wf_src.splitlines()
+    consts = script_constants(wf_src)
     prompt_lines = [(n, ln) for n, ln in enumerate(lines, 1) if not ln.lstrip().startswith("//")]
     for n, ln in prompt_lines:
         for m in re.finditer(r"select:([A-Za-z,]+)", ln):
@@ -231,10 +359,17 @@ for wf in workflows:
                                          ("line continuation", r"\\$")) if re.search(rx, outside)]
             if bad:
                 check("%s:%d: %s" % (rel, n, ln.strip()[:100]), False, "; ".join(bad))
-        if re.search(r'"<(the )?quote>"', ln):
-            near = " ".join(l for _, l in prompt_lines[[k for k, (m, _) in enumerate(prompt_lines) if m == n][0]:][:2])
-            check("%s:%d: a quotation passed as an argument comes with the PowerShell quoting note" % (rel, n),
-                  "QUOTE_ARG" in near, ln.strip())
+        if re.search(r"[\"']<(the )?quote>[\"']", ln) or "QUOTE_ARG" in ln:
+            check("%s:%d: no quotation passed as a command-line argument (WIN9: write it to a JSON file, "
+                  "verify_quotes.py --json)" % (rel, n), False, ln.strip())
+        for bad in workflow_free_text(ln, consts):
+            check("%s:%d: %s" % (rel, n, bad), False, ln.strip()[:160])
+            free_text_hits.append((rel, n))
+        if "--name-file" in ln:
+            at = [k for k, (m, _) in enumerate(prompt_lines) if m == n][0]
+            near = " ".join(l for _, l in prompt_lines[max(0, at - 40):at + 1])
+            check("%s:%d: a --name-file comes after the instruction to write the name with the Write tool" % (rel, n),
+                  "NAME_FILE" in near or "Write tool" in near, ln.strip())
     text = "\n".join(ln for _, ln in prompt_lines)
     # A grep command is the fallback where there is no Grep tool (macOS and Linux leave it out by
     # default); Windows, where the shell may be PowerShell, has the Grep tool. So a grep command
@@ -263,7 +398,35 @@ LINES = {
     "now_local": skill_line("cite-check", lambda c: c.endswith('/file_tools.py" now --local')),
     "copy_new": skill_line("proofread", lambda c: '/file_tools.py" copy-new ' in c),
     "keys": skill_line("build-library", lambda c: "--keys" in c),
+    "save_memo": skill_line("legal-research", lambda c: "/save_memo.py" in c),
+    "md2docx": skill_line("proofread", lambda c: "/md2docx.py" in c),
+    "journal_abbr": skill_line("build-library", lambda c: "journal-abbr" in c),
 }
+
+# WIN9: words written to a file by Python (as the Write tool writes them) and passed by path.
+# Straight and curly double and single quotation marks, $ (with a digit, and as $env:), a backtick
+# (also before n, PowerShell's line-break escape), %, backslashes, &, a line break where the
+# script allows one, and Greek, Arabic and CJK text.
+FILE_HEADER = ("Topic: The \"clear statement\" rule \u2014 \u201cplain\u201d \u2018text\u2019, it's $1.50 a `tick`, "
+               "100% C:\\Users\\me & co\nDate: 2026-12-18\nBy: Claude \u2014 \u65e5\u672c\u8a9e "
+               "\u0395\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ac \u0627\u0644\u0639\u0631\u0628\u064a\u0629")
+FILE_FOOTER = ("Production details: run \"a&b\" $env:PATH `n %PATH% \\\\server\\share \u201cdone\u201d "
+               "\u2018it\u2019s\u2019 \u4e2d\u6587")
+FILE_TITLE = ("Section 1983 and the \"Clear Statement\" Rule \u2014 \u201cplain\u201d $5 `x` 100% a\\b & "
+              "it's \u2018so\u2019 \u4e2d\u6587 \u0395\u03bb\u03bb\u03ac\u03b4\u03b1")
+FILE_JOURNAL = "The \"Green Bag\" Journal of Law & Public Policy \u2014 $1 `x` 100% a\\b \u2018q\u2019 \u0395\u03bb\u03bb\u03ac\u03b4\u03b1"
+sys.path.insert(0, str(HERE / "legal-research"))
+import citeform  # noqa: E402  (to compute what each script must print for that text)
+import md2docx  # noqa: E402
+import save_memo  # noqa: E402
+
+
+def first_difference(want, got):
+    """Where got first differs from want, for a log that must be read without the machine."""
+    if got is None:
+        return "nothing was read"
+    i = next((k for k in range(min(len(want), len(got))) if want[k] != got[k]), min(len(want), len(got)))
+    return "first difference at character %d: wanted %r, got %r" % (i, want[max(0, i - 30):i + 30], got[max(0, i - 30):i + 30])
 
 SHELLS = []
 for name in ("pwsh", "powershell"):
@@ -333,19 +496,79 @@ for shell, exe in SHELLS:
             check(tag + ": build-library's --keys \"K1,K2,K3\" line passes one argument",
                   rc == 0 and argv_of(out) == ["--keys", "K1,K2,K3"], (line, rc, out, err[-300:]))
 
-        # 3. Free text in single quotes, each single quotation mark doubled, as the skills say.
+        # 3. Why the skills put free text in a file (WIN9), as facts about this PowerShell. WIN8's
+        #    rule (single quotes, each single quotation mark doubled) carries text without a straight
+        #    double quotation mark intact...
         rc, out, err = run('python3 "%s" %s' % (argv_py, ps_single(FREE)))
-        check(tag + ": free text in single quotes (quotation marks doubled) reaches Python as written",
-              rc == 0 and argv_of(out) == [FREE], (rc, out, err[-300:]))
-        # And the reason for the rule: in double quotes the same text does not arrive intact.
+        check(tag + ": free text with no straight double quotation mark, in single quotes (quotation marks doubled), "
+              "reaches Python as written", rc == 0 and argv_of(out) == [FREE], (rc, out, err[-300:]))
+        # ... in double quotes the same text does not arrive intact ...
         rc, out, err = run('python3 "%s" "%s"' % (argv_py, FREE))
-        check(tag + ": the same text in double quotes does not (why the skills give the rule)",
+        check(tag + ": the same text in double quotes does not (one reason free text goes in a file)",
               argv_of(out) != [FREE], (rc, out, err[-300:]))
-        # Recorded, not checked: a straight double quotation mark inside a single-quoted argument.
-        # Windows PowerShell 5.1 passes arguments to programs the legacy way and is expected to
-        # lose it; the hand-back note covers what that means.
+        # ... and a straight double quotation mark inside single quotes is recorded, not checked:
+        # Windows PowerShell 5.1 drops it (CI run 50428210042: 'say "hi" now' arrived as 'say hi
+        # now'); pwsh in the same run kept it. That is the case no quoting rule can fix.
         rc, out, err = run('python3 "%s" %s' % (argv_py, ps_single('say "hi" now')))
         print("info %s: a straight double quotation mark inside single quotes arrives as %r" % (tag, argv_of(out)))
+
+        # 3a. WIN9: the same kind of words in a file, written by Python as the Write tool writes them,
+        #     passed by path with the file options the skill lines use. Each script must have
+        #     received the text exactly, straight double quotation marks included.
+        #     The header file has a byte-order mark and a final \r\n, the title file a final \n,
+        #     the footer and journal files none: all three are read the same way.
+        (work / "memo-header.txt").write_bytes(b"\xef\xbb\xbf" + FILE_HEADER.encode("utf-8") + b"\r\n")
+        (work / "memo-footer.txt").write_bytes(FILE_FOOTER.encode("utf-8"))
+        (work / "report-title.txt").write_bytes(FILE_TITLE.encode("utf-8") + b"\n")
+        (work / "journal.txt").write_bytes(FILE_JOURNAL.encode("utf-8"))
+        if LINES["save_memo"]:
+            memo = "# Venue\n\nBody with \u201ccurly\u201d text.\n"
+            (work / "run output.json").write_bytes(json.dumps({"result": {"memo": memo}}).encode("utf-8"))
+            dest = work / "Memo \u2014 saved.md"
+            cmd = (LINES["save_memo"].replace("<output-file>", (work / "run output.json").as_posix())
+                   .replace("<working dir>/<Title>.md", dest.as_posix()).replace("<scratch>", scratch))
+            rc, out, err = run(cmd)
+            want = save_memo.with_header_footer(memo, FILE_HEADER, FILE_FOOTER)[0]
+            got = dest.read_text(encoding="utf-8") if dest.is_file() else None
+            check(tag + ": save_memo.py --header-file/--footer-file: the saved memo holds both blocks exactly "
+                  "(straight and curly quotation marks, $, backtick, %, backslash, &, line breaks, non-Latin)",
+                  rc == 0 and got == want, (cmd, rc, out[-300:], err[-300:], first_difference(want, got)))
+        if LINES["md2docx"]:
+            report = work / "report.md"
+            report.write_bytes("# Report\n\nOne line.\n".encode("utf-8"))
+            docx = work / "report \u2014 copy.docx"
+            cmd = (LINES["md2docx"].replace("<report>.md", report.as_posix())
+                   .replace("<report>.docx", docx.as_posix()).replace("<scratch>", scratch))
+            rc, out, err = run(cmd)
+            want = md2docx.build("# Report\n\nOne line.\n", FILE_TITLE)
+            got = None
+            if docx.is_file():
+                import zipfile
+                with zipfile.ZipFile(str(docx)) as z:
+                    got = z.read("word/document.xml").decode("utf-8")
+            check(tag + ": md2docx.py --title-file: the document's title is the file's text exactly",
+                  rc == 0 and got == want and '"Clear Statement"' in got,
+                  (cmd, rc, out[-300:], err[-300:], first_difference(want, got)))
+        if LINES["journal_abbr"]:
+            # This one is read from standard output, which holds non-Latin text. In case PowerShell
+            # passes a program's output through its console code page, the console is set to UTF-8
+            # first: what is checked is what the script received, not the console's code page.
+            cmd = LINES["journal_abbr"].replace("<scratch>", scratch)
+            rc, out, err = run("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); " + cmd)
+            want = citeform.abbreviate_periodical(FILE_JOURNAL)
+            got = out.rstrip("\r\n")
+            check(tag + ": citeform.py journal-abbr --title-file: abbreviates the file's text exactly",
+                  rc == 0 and got == want, (cmd, rc, out[-300:], err[-300:], first_difference(want, got)))
+        # And a file option given with its command-line form is refused with a plain message.
+        if LINES["md2docx"]:
+            cmd = (LINES["md2docx"].replace("<report>.md", (work / "report.md").as_posix())
+                   .replace("<report>.docx", (work / "both.docx").as_posix()).replace("<scratch>", scratch)
+                   + ' "A title"')
+            rc, out, err = run(cmd)
+            said = re.sub(r"\s+", " ", out + " " + err)   # Windows PowerShell may wrap a program's error text
+            check(tag + ": md2docx.py refuses the title given both ways, saying so",
+                  rc != 0 and "were both given" in said and not (work / "both.docx").exists(),
+                  (cmd, rc, out[-200:], err[-300:]))
 
         # 4. The snapshot step (cite-check, proofread) into the folder with a space and an em dash.
         draft = tmp / "My Draft \u2014 v2.md"

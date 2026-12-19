@@ -12,6 +12,8 @@ Usage:
     python3 zotero_servers.py                      # JSON list of registered libraries
     python3 zotero_servers.py --text               # one line per library
     python3 zotero_servers.py --match "<text>"     # resolve a description: {"match": ..., "candidates": [...]}
+    python3 zotero_servers.py --match-file FILE    # the same, the description read from a UTF-8 file (WIN9;
+                                                   # what the skills use); not with --match
     options: --timeout N (seconds per group lookup, default 5); --no-network (server names only);
              --project DIR (whose .mcp.json and local-scope servers count; default the current directory)
 
@@ -172,13 +174,28 @@ def main(argv: list[str]) -> int:
         except IndexError:
             print("--project needs a directory", file=sys.stderr)
             return 2
-    libs = libraries(network=network, timeout=timeout, project=project)
+    text = text_file = None
     if "--match" in argv:
         try:
             text = argv[argv.index("--match") + 1]
         except IndexError:
             print("--match needs the typed text", file=sys.stderr)
             return 2
+    if "--match-file" in argv:
+        try:
+            text_file = argv[argv.index("--match-file") + 1]
+        except IndexError:
+            print("--match-file needs a file name", file=sys.stderr)
+            return 2
+    if text is not None or text_file is not None:
+        from utf8_stdio import text_argument  # imported here so that importing this module needs no path set-up
+        try:
+            text = text_argument(text, text_file, "--match", "--match-file")
+        except (OSError, ValueError) as e:
+            print(str(e), file=sys.stderr)
+            return 2
+    libs = libraries(network=network, timeout=timeout, project=project)
+    if text is not None:
         print(json.dumps(match(text, libs), ensure_ascii=False))
         return 0
     if "--text" in argv:

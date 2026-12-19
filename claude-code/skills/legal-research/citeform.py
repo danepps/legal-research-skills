@@ -2123,7 +2123,26 @@ def citation_form_lint_doc(notes, paras=(), cap=200, stats=None):
 
 def _main(argv):
     if len(argv) >= 2 and argv[0] == "journal-abbr":
-        for title in argv[1:]:
+        titles = argv[1:]
+        if "--title-file" in titles:
+            # WIN9: the titles in a UTF-8 file, one per line, written with the Write tool so that
+            # no shell changes them; not together with titles given as arguments.
+            import sys
+            from utf8_stdio import text_argument
+            i = titles.index("--title-file")
+            rest = titles[:i] + titles[i + 2:]
+            if i + 1 >= len(titles):
+                print("--title-file needs a file name", file=sys.stderr)
+                return 2
+            try:
+                titles = text_argument(rest or None, titles[i + 1], "a title as an argument", "--title-file", lines=True)
+            except (OSError, ValueError) as e:
+                print(str(e), file=sys.stderr)
+                return 2
+            if not titles:
+                print("--title-file holds no title (one title per line)", file=sys.stderr)
+                return 2
+        for title in titles:
             print(abbreviate_periodical(title))
         return 0
     if len(argv) >= 2 and argv[0] == "t1":
@@ -2141,6 +2160,7 @@ def _main(argv):
             print("\n".join(page["forms"]) or "(no statutory-compilation forms)")
         return 0
     print('usage: citeform.py journal-abbr "<periodical title>" ...\n'
+          '       citeform.py journal-abbr --title-file FILE   (one title per line, UTF-8)\n'
           '       citeform.py t1 "<state, territory, federal or agencies>" [statutes|courts|session|admin]')
     return 2
 
