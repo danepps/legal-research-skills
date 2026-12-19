@@ -602,6 +602,15 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    try:
+        from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    except ImportError:
+        # This file also runs alone: INSTALL.md has Codex download setup.py by itself, with no
+        # utf8_stdio.py beside it. The same thing, written out here, so that copy still starts.
+        def use_utf8():
+            for stream, errors in ((sys.stdin, "strict"), (sys.stdout, "strict"), (sys.stderr, "backslashreplace")):
+                encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")
+                if encoding != "utf8" and hasattr(stream, "reconfigure"):
+                    stream.reconfigure(encoding="utf-8", errors=errors)
     use_utf8()
     sys.exit(main(sys.argv[1:]))
