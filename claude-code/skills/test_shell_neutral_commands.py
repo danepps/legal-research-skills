@@ -26,6 +26,13 @@ script that takes them has a file option: --title-file (md2docx.py; citeform.py 
 (library_inventory.py), --name-file (cl_case_tools.py), and verify_quotes.py's existing --json.
 WIN8's rule (single quotes, quotation marks doubled) is gone and must not come back.
 
+A path that holds the draft's own name (the draft, and the redline and the citation ledger named
+after it) goes in a file too (C5, 2026-12-19): a `$` or a backtick in a file name is changed in
+double quotes as free text is, by PowerShell and (the `$`) by bash. file_tools.py snapshot takes
+--src-file, copy-new --dst-file, citation_ledger.py --out-file; the static check refuses a
+<draftPath>, <draftName> or <draft's directory> placeholder in a command line, and the PowerShell
+part runs those three lines on a draft named with `$5` and a backtick.
+
 Two parts:
 - a static check of every command line in claude-code/skills/**/*.md and of the command lines and
   tool instructions in the *.workflow.js agent prompts, so a later edit cannot bring a construct
@@ -91,7 +98,9 @@ SHELL_NOTE = re.compile(r"runs\s+unchanged\s+in\s+Bash,\s+zsh\s+and\s+PowerShell
 # it replaces and which must not come back (it cannot help Windows PowerShell 5.1).
 FILE_RULE = re.compile(r"never\s+go\s+on\s+a\s+command\s+line.{0,400}?Write\s+tool", re.S)
 FREE_TEXT_NOTE = re.compile(r"single\s+quotes\s+instead\s+of\s+double.{0,200}?typed\s+twice", re.S)
-FILE_OPTION = re.compile(r"(^|\s)--(title|header|footer|match|grep|name)-file(\s|$)")
+FILE_OPTION = re.compile(r"(^|\s)--(title|header|footer|match|grep|name|src|dst|out)-file(\s|$)")
+# Placeholders for a path that holds the draft's own name: never on a command line (C5).
+DRAFT_PATH = ("<draftPath>", "<draftName>", "<draft's directory>")
 # The scripts that take free text in a file, and the forms of it they refuse on the command line.
 FILE_SCRIPTS = ("save_memo.py", "zotero_servers.py", "library_inventory.py", "cl_case_tools.py",
                 "md2docx.py", "citeform.py", "verify_quotes.py")
@@ -206,6 +215,10 @@ def problems(cmd):
     whole = [t for t in arg_tokens(cmd) if t.strip('"\'') in FREE_TEXT]
     if whole:
         found.append("words from a draft, a source or the user as an argument (write them to a file): " + " ".join(whole))
+    draft = [t for t in arg_tokens(cmd) if any(d in t for d in DRAFT_PATH)]
+    if draft:
+        found.append("a path holding the draft's own name on the command line (write it to a file: --src-file, "
+                     "--dst-file, --out-file): " + " ".join(draft))
     return found
 
 
@@ -262,7 +275,11 @@ for bad_line in ('python3 "x.py" "a" \\', 'python3 "x.py" --at "$(date -u)"', "p
                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/cl_case_tools.py" citing "<cite>" --name "<case name>"',
                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/verify_quotes.py" "<scratch>/src.txt" "<quote>"',
                  "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/verify_quotes.py\" \"<scratch>/src.txt\" '<the quote>'",
-                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/x.py" "<the quote>"'):
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/x.py" "<the quote>"',
+                 # C5: a path holding the draft's own name on the command line.
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" snapshot "<draftPath>" "<scratch>/snapshot.docx"',
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" copy-new "<scratch>/redline.docx" "<draft\'s directory>/<draftName> \u2014 Proofread redline.docx"',
+                 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py" --render "<scratch>/l.json" --out "<draft\'s directory>/<draftName> \u2014 Citation Ledger (Claude).md"'):
     check("the static check refuses: %s" % bad_line, bool(problems(bad_line)))
 for good_line in ('python3 "${CLAUDE_PLUGIN_ROOT}/skills/x.py" "<scratch>/a b.json" --out "<scratch>/c.json"',
                   'python3 "x.py" --keys "K1,K2,K3"', 'python3 "x.py" --item <KEY> --url "<PDF URL>"',
@@ -274,7 +291,10 @@ for good_line in ('python3 "${CLAUDE_PLUGIN_ROOT}/skills/x.py" "<scratch>/a b.js
                   'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/cl_case_tools.py" citing "<cite>" --limit 15',
                   'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/citeform.py" t1 "<state>" statutes',
                   'python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/verify_quotes.py" "<scratch>/src.txt" --json "<scratch>/q.json"',
-                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/verify_quotes.py" "<scratch>/src.txt" --page <N>'):
+                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/verify_quotes.py" "<scratch>/src.txt" --page <N>',
+                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" snapshot --src-file "<scratch>/draft-path.txt" "<scratch>/snapshot.docx"',
+                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" copy-new "<scratch>/redline.docx" --dst-file "<scratch>/redline-path.txt"',
+                  'python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py" --render "<scratch>/l.json" --out-file "<scratch>/ledger-path.txt"'):
     check("the static check passes: %s" % good_line, not problems(good_line), problems(good_line))
 
 
@@ -394,6 +414,7 @@ LINES = {
     "snapshot": skill_line("cite-check", lambda c: '/file_tools.py" snapshot ' in c),
     "extract": skill_line("cite-check", lambda c: "/extract_cites.py" in c),
     "ledger": skill_line("cite-check", lambda c: "/citation_ledger.py" in c and "--compact --out" in c),
+    "ledger_render": skill_line("cite-check", lambda c: "/citation_ledger.py" in c and "--render" in c),
     "now": skill_line("proofread", lambda c: c.endswith('/file_tools.py" now')),
     "now_local": skill_line("cite-check", lambda c: c.endswith('/file_tools.py" now --local')),
     "copy_new": skill_line("proofread", lambda c: '/file_tools.py" copy-new ' in c),
@@ -570,18 +591,27 @@ for shell, exe in SHELLS:
                   rc != 0 and "were both given" in said and not (work / "both.docx").exists(),
                   (cmd, rc, out[-200:], err[-300:]))
 
-        # 4. The snapshot step (cite-check, proofread) into the folder with a space and an em dash.
-        draft = tmp / "My Draft \u2014 v2.md"
+        # 4. The snapshot step (cite-check, proofread) into the folder with a space and an em dash,
+        #    from a draft whose own name holds $5 and a backtick before n (C5). Its path goes in a
+        #    file written by Python (with a byte-order mark and a final \r\n, as an editor may).
+        draft = tmp / "My Draft $5 `n \u2014 v2.md"
         draft.write_text("The Court held so.[^1]\n\n[^1]: Brown v. Board of Educ., 347 U.S. 483, 495 (1954).\n",
                          encoding="utf-8")
+        (work / "draft-path.txt").write_bytes(b"\xef\xbb\xbf" + draft.as_posix().encode("utf-8") + b"\r\n")
         snap = work / "snapshot.md"
         if LINES["snapshot"]:
-            rc, out, err = run(LINES["snapshot"].replace("<draftPath>", draft.as_posix())
-                               .replace("<scratch>/snapshot.docx", snap.as_posix()))
+            rc, out, err = run(LINES["snapshot"].replace("<scratch>/snapshot.docx", snap.as_posix())
+                               .replace("<scratch>", scratch))
             info = argv_of(out) or {}
-            check(tag + ": cite-check's snapshot line copies the draft and write-protects the copy",
+            check(tag + ": cite-check's snapshot line copies a draft named with $5 and a backtick (path in a file) "
+                  "and write-protects the copy",
                   rc == 0 and snap.is_file() and snap.read_bytes() == draft.read_bytes()
                   and isinstance(info, dict) and info.get("read_only") is True, (rc, out, err[-300:]))
+            # Why the path goes in a file, as a fact about this PowerShell: the same path in double
+            # quotation marks does not reach the script as written.
+            rc, out, err = run('python3 "%s" "%s"' % (argv_py, draft.as_posix()))
+            check(tag + ": that draft's path in double quotes does not arrive as written (why it goes in a file)",
+                  argv_of(out) != [draft.as_posix()], (rc, out, err[-300:]))
 
         # 5. Extraction, then the ledger written with the script's own --out (UTF-8), not a redirect.
         if LINES["extract"] and LINES["ledger"] and snap.is_file():
@@ -596,6 +626,18 @@ for shell, exe in SHELLS:
             check(tag + ": extract_cites.py, then citation_ledger.py --compact --out, write UTF-8 JSON",
                   rc == 0 and rc2 == 0 and data is not None and data["instances"][0]["case"] == "347 U.S. 483",
                   (rc, rc2, err[-300:], err2[-300:]))
+            # The companion ledger, named after the draft ($5 and a backtick), its path in a file (C5).
+            if LINES["ledger_render"] and data is not None:
+                (work / "ledger_final.json").write_bytes((work / "ledger_args.json").read_bytes())
+                ledger_md = tmp / "My Draft $5 `n \u2014 Citation Ledger (Claude).md"
+                (work / "ledger-path.txt").write_bytes(ledger_md.as_posix().encode("utf-8") + b"\n")
+                rc, out, err = run(LINES["ledger_render"].replace("<scratch>", scratch))
+                want = subprocess.run([sys.executable, "-B", str(HERE / "cite-check" / "scripts" / "citation_ledger.py"),
+                                       "--render", (work / "ledger_final.json").as_posix(), "--extract",
+                                       (work / "extract.json").as_posix()], capture_output=True).stdout.replace(b"\r\n", b"\n")
+                got = ledger_md.read_bytes() if ledger_md.is_file() else None
+                check(tag + ": citation_ledger.py --render --out-file writes the ledger under the draft's name ($5, backtick)",
+                      rc == 0 and got == want and b"347 U.S. 483" in want, (rc, out[-200:], err[-300:]))
 
         # 6. The time lines: UTC for the redline (proofread), local time for a report's Date line.
         if LINES["now"]:
@@ -610,11 +652,11 @@ for shell, exe in SHELLS:
         # 7. copy-new to a name with an em dash, and its refusal to replace that file.
         if LINES["copy_new"]:
             (work / "redline.docx").write_bytes(b"PK stand-in")
-            cmd = (LINES["copy_new"].replace("<scratch>", scratch).replace("<draft's directory>", tmp.as_posix())
-                   .replace("<draftName>", "My Draft"))
-            dest = tmp / "My Draft \u2014 Proofread redline.docx"
+            dest = tmp / "My Draft $5 `n \u2014 Proofread redline.docx"
+            (work / "redline-path.txt").write_bytes(dest.as_posix().encode("utf-8"))
+            cmd = LINES["copy_new"].replace("<scratch>", scratch)
             rc, out, err = run(cmd)
-            check(tag + ": proofread's copy-new line writes the redline under its em-dash name",
+            check(tag + ": proofread's copy-new line writes the redline under its name ($5, backtick, em dash; path in a file)",
                   rc == 0 and dest.is_file() and dest.read_bytes() == b"PK stand-in", (rc, out, err[-200:]))
             rc, out, err = run(cmd)
             check(tag + ": run again, copy-new leaves the file and says exists", rc == 1 and '"exists"' in out,

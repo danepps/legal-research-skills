@@ -25,7 +25,10 @@ write them with the Write tool, exactly and nothing else, to a file in the sessi
 below do (`--title-file`, `--match-file`). On a command line a shell changes such words:
 PowerShell expands `$` and the backtick inside double quotes and ends an argument at a curly
 double quotation mark, and Windows PowerShell 5.1 drops straight double quotation marks from an
-argument. Paths, ids, URLs and citations stay on the command line, in double quotes.
+argument. Paths, ids, URLs and citations stay on the command line, in double quotes, except a
+path that holds the draft's own name (the draft, and files named after it): a `$` or a backtick
+in a file name is changed there too, so write that path the same way to a file and pass it with
+`--src-file`, `--dst-file` or `--out-file`, as the commands below do.
 
 It reuses the **legal-research** skill's machinery (`check_cite.py`, `fetch_page.py`, the
 CourtListener token, the budget-degradation ladder) and its house rules (open-web only, never verify
@@ -345,10 +348,11 @@ now on and leaves the old file alone.)
 A live OneDrive/Word co-authored file can change between extraction and delivery, which would
 make the report describe bytes that were never checked. Copy the draft once, write-protect the
 copy, hash it, and run everything downstream off the snapshot. The original path is used here
-and nowhere else — never in Workflow args or an agent prompt.
+and nowhere else — never in Workflow args or an agent prompt. Write the draft's path, exactly
+and nothing else, with the Write tool to `<scratch>/draft-path.txt`, then run
 
 ```
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" snapshot "<draftPath>" "<scratch>/snapshot.docx"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" snapshot --src-file "<scratch>/draft-path.txt" "<scratch>/snapshot.docx"
 ```
 
 It copies the draft, write-protects the copy and prints one line of JSON: record its `sha256`,
@@ -861,8 +865,10 @@ support, findings, spend, … }`.
   (the same object, with `snapshotSha256` and `date`; overwrite the previous one — the diff has
   already been taken).
 - Write the **companion ledger** next to it: save the result's `ledger` array to
-  `<scratch>/ledger_final.json`, then
-  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py" --render "<scratch>/ledger_final.json" --extract "<scratch>/extract.json" --out "<draft's directory>/<draftName> — Citation Ledger (Claude).md"`
+  `<scratch>/ledger_final.json`, write the ledger's path,
+  `<draft's directory>/<draftName> — Citation Ledger (Claude).md`, with the Write tool to
+  `<scratch>/ledger-path.txt`, then
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/scripts/citation_ledger.py" --render "<scratch>/ledger_final.json" --extract "<scratch>/extract.json" --out-file "<scratch>/ledger-path.txt"`
   — one row per citation instance (note, kind, signal, disposition, cite text, and — from
   `--extract` — the body sentence the note hangs on, so an `existence-only` row can be checked by
   eye). This is the audit trail behind section J; `counts.ledger` has the totals for the TL;DR.

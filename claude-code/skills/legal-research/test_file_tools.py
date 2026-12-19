@@ -130,6 +130,44 @@ try:
     check("copy-new: never replaces an existing file, and says so",
           rc == 1 and json.loads(out) == {"exists": dest} and open(dest, "rb").read() == b"the user's own file", (rc, out))
 
+    # ---- a path that holds the draft's own name, read from a file (C5) ---------------------
+    # A shell changes $5 and `n in a path inside double quotation marks; the path goes in a file.
+    # The path file is read as utf8_stdio.read_text_file reads one: a byte-order mark at the start
+    # and one final \r\n or \n are dropped.
+    odd = os.path.join(TMP, "My Article $5 `n \u2014 draft.docx")
+    with open(odd, "wb") as f:
+        f.write(body)
+    path_file = os.path.join(TMP, "draft-path.txt")
+    with open(path_file, "wb") as f:
+        f.write(b"\xef\xbb\xbf" + odd.encode("utf-8") + b"\r\n")
+    snap2 = os.path.join(TMP, "scratch", "snapshot-2.docx")
+    rc, out, err = tool("snapshot", "--src-file", path_file, snap2)
+    check("snapshot --src-file: copies the draft whose path the file holds ($5, backtick, em dash)",
+          rc == 0 and json.loads(out).get("snapshot") == snap2 and open(snap2, "rb").read() == body
+          and json.loads(out).get("sha256") == hashlib.sha256(body).hexdigest(), (rc, out, err))
+    rc, out, err = tool("snapshot", "--src-file", path_file, snap2)
+    check("snapshot --src-file: an existing snapshot is still refused", rc == 1 and "already exists" in err, (rc, err))
+    for name, content in (("an empty path file", b""), ("a path file with two lines", odd.encode("utf-8") + b"\nx\n")):
+        bad = os.path.join(TMP, "bad-path.txt")
+        with open(bad, "wb") as f:
+            f.write(content)
+        rc, out, err = tool("snapshot", "--src-file", bad, os.path.join(TMP, "scratch", "never.docx"))
+        check("snapshot --src-file: %s is refused (exit 2), nothing copied" % name,
+              rc == 2 and "one path, on one line" in err and not os.path.exists(os.path.join(TMP, "scratch", "never.docx")),
+              (rc, err))
+    rc, out, err = tool("snapshot", "--src-file", os.path.join(TMP, "no such file.txt"), os.path.join(TMP, "scratch", "never.docx"))
+    check("snapshot --src-file: a missing path file is refused (exit 2) and named", rc == 2 and "no such file.txt" in err, (rc, err))
+    odd_dest = os.path.join(TMP, "My Article $5 `n \u2014 Proofread redline.docx")
+    dst_file = os.path.join(TMP, "redline-path.txt")
+    with open(dst_file, "wb") as f:
+        f.write(odd_dest.encode("utf-8"))
+    rc, out, err = tool("copy-new", draft, "--dst-file", dst_file)
+    check("copy-new --dst-file: copies to the path the file holds ($5, backtick, em dash)",
+          rc == 0 and json.loads(out) == {"copied": odd_dest} and open(odd_dest, "rb").read() == body, (rc, out, err))
+    rc, out, err = tool("copy-new", draft, "--dst-file", dst_file)
+    check("copy-new --dst-file: never replaces an existing file, and says so",
+          rc == 1 and json.loads(out) == {"exists": odd_dest}, (rc, out))
+
     # ---- scratch (C5: a scratchDir that exists on every system; /tmp is C:\tmp on Windows) ---
     # The system's temporary folder is set through the variables tempfile reads (TMPDIR, TEMP,
     # TMP, on every system) to a folder whose name has a space and an em dash.
