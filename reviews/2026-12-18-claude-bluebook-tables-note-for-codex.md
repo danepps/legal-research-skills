@@ -49,3 +49,9 @@ Written by Claude on branch `bluebook-tables-2026-12-18`. Only `claude-code/` ch
 
 - `bluebook_tables.json` and `bluebook_t1_codes.json`, plus the table section of `citeform.py` from `bluebook_tables()` to the end, as a stand-alone module in each Codex skill that reads citations, with `test_citeform_bluebook_tables.py`. The module needs only `json`, `os` and `re`; `case_name_abbrev_lint` also uses `CASE_NAME_FMT` and `classify_case_name` (with their helper patterns) from `citeform.py`.
 - `extract_cites.py` and the internal-proofread extractor call `citation_form_lint` per footnote and `citation_form_rollup` once, and their reports list the four rule ids as citation form.
+
+## Done in Codex 1.7.17
+
+- Added identical standalone citation-form modules and table data beside Cite Check and Internal Proofread.
+- Wired body and note checks into both extractors, with one draft-wide roll-up and a disclosed skip when table data cannot be read.
+- Added Citation form reporting, skill guidance, parity enforcement, and offline coverage for every rule id, the model-citation regression set, extractor wiring, and missing-data handling.

@@ -173,6 +173,40 @@ def section(
     return lines
 
 
+def citation_form_section(formatting: dict, block_by_id: dict[str, dict]) -> list[str]:
+    """Render deterministic citation-form results without model dispositions."""
+    summary = formatting.get("citation_form", {})
+    if not summary and not formatting.get("citation_form_findings") \
+            and not formatting.get("citation_form_conventions"):
+        return []
+    lines = ["## Citation form", ""]
+    if summary.get("status") == "skipped":
+        return lines + ["Could not run this check: " + str(summary.get("limitation", "table data was unavailable.")), ""]
+    findings = formatting.get("citation_form_findings", [])
+    conventions = formatting.get("citation_form_conventions", [])
+    if not findings and not conventions:
+        return lines + ["No mechanical citation-form findings.", ""]
+    for row in findings:
+        location = row.get("location", {})
+        block = block_by_id.get(str(location.get("block_id")), {}) if isinstance(location, dict) else {}
+        where = block.get("location_label") or block.get("story") or "Draft"
+        lines.extend([
+            "- **%s — citation form** (`%s`)" % (str(where).title(), row.get("rule")),
+            "  - Draft: “%s”" % row.get("exact", row.get("find", "")),
+            "  - Suggested action: %s" % row.get("fix", "Review the citation form."),
+            "  - Basis: %s" % row.get("problem", "Mechanical citation-form check."),
+            "",
+        ])
+    for row in conventions:
+        lines.extend([
+            "- **Draft-wide citation form — %s**" % row.get("issue", "citation convention"),
+            "  - %s" % row.get("dominant", "Repeated pattern"),
+            "  - Suggested action: %s" % row.get("recommendation", "Review in one pass."),
+            "",
+        ])
+    return lines
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=Path)
@@ -247,6 +281,7 @@ def main() -> int:
     lines += section("Author queries", groups["query"], raw_to_display, block_by_id, searchable_texts, note_parent_by_id)
     lines += section("Pre-publication checks", groups["prepublication"], raw_to_display, block_by_id, searchable_texts, note_parent_by_id)
     lines += section("Style consistency (optional)", groups["style"], raw_to_display, block_by_id, searchable_texts, note_parent_by_id)
+    lines += citation_form_section(document.get('formatting', {}), block_by_id)
     spacing_note = symbol_spacing_report(document.get('formatting', {}))
     if spacing_note:
         lines.extend(["## Document-wide typography", "", spacing_note, ""])
