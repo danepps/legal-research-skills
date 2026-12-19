@@ -37,7 +37,7 @@ If that line is not recognized, the Claude Code version is older; the two-line f
 python3 -c "import glob, os, sys; p = sorted(glob.glob(os.path.expanduser('~/.claude/plugins/cache/*/legal-research/*/skills/setup/setup.py')), key=os.path.getmtime); sys.stdout.buffer.write((p[-1] if p else 'not found').encode('utf-8'))"
 ```
 
-It prints the path of the most recently modified copy (older versions can linger in the cache). If it prints `not found`, the install did not finish, or the plugins folder was moved with the `CLAUDE_CODE_PLUGIN_CACHE_DIR` setting; then look for `legal-research/*/skills/setup/setup.py` under that folder with your file search tool.
+It prints the path of the most recently modified copy (older versions can linger in the cache). If it prints `not found`, the install did not finish, or the plugins folder was moved with the `CLAUDE_CODE_PLUGIN_CACHE_DIR` setting; then look for `legal-research/*/skills/setup/setup.py` under that folder with your file search tool. Do the same if the path it prints looks garbled or does not open, which can happen on Windows when the home folder's name has a letter outside plain English and the shell decodes the line's output in another code page.
 
 Then read the `SKILL.md` beside it and follow it from step 1 to the end, using that path wherever it says `${CLAUDE_PLUGIN_ROOT}/skills/setup/setup.py`. It covers Python, the CourtListener token, web access, dynamic workflows, optional own source copies (Zotero and/or a PDF folder), and automatic updates (optional).
 
