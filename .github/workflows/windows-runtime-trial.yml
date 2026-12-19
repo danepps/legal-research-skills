@@ -1,0 +1,189 @@
+name: windows-runtime-trial
+
+# A trial, not part of the release checks: the programs a Windows app would carry (Python in
+# two forms, poppler's pdftotext and pdfinfo, uv), laid out as an app would carry them and
+# tested against the skills. See trials/windows-runtime/RESULTS.md.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [cloud/2026-12-19-windows-runtime-trial]
+    paths:
+      - trials/windows-runtime/**
+      - .github/workflows/windows-runtime-trial.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-runtime-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: helper
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\dl
+          key: runtime-downloads-${{ hashFiles('trials/windows-runtime/pins.json') }}
+      - name: Download, check and lay out the carried folders
+        shell: pwsh
+        run: |
+          $res = Join-Path $env:RUNNER_TEMP 'results\prepare'
+          New-Item -ItemType Directory -Force -Path $res | Out-Null
+          python trials/windows-runtime/tools/fetch.py --pins trials/windows-runtime/pins.json --cache (Join-Path $env:RUNNER_TEMP 'dl') --out (Join-Path $env:RUNNER_TEMP 'carried') --report (Join-Path $res 'fetch.json')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Content (Join-Path $res 'fetch.json')
+      # The embeddable package: which 3.12 releases have one, what python.org's release page
+      # lists for it, and whether python.org's Sigstore bundle verifies the downloaded file.
+      - name: Check the embeddable package against python.org's own records
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $res = Join-Path $env:RUNNER_TEMP 'results\prepare'
+          $pins = Get-Content trials/windows-runtime/pins.json -Raw -Encoding utf8 | ConvertFrom-Json
+          $e = $pins.python_embed
+          $lines = @()
+          foreach ($n in 10..16) {
+            $u = "https://www.python.org/ftp/python/3.12.$n/python-3.12.$n-embed-amd64.zip"
+            try { $r = Invoke-WebRequest -Method Head -Uri $u -UseBasicParsing; $lines += "3.12.$n embeddable: HTTP $($r.StatusCode), $($r.Headers['Content-Length']) bytes" }
+            catch { $lines += "3.12.$n embeddable: $($_.Exception.Response.StatusCode.value__) $($_.Exception.Message)" }
+          }
+          $page = Join-Path $env:RUNNER_TEMP 'release-page.html'
+          Invoke-WebRequest -Uri $e.release_page -OutFile $page -UseBasicParsing
+          python trials/windows-runtime/tools/fetch.py python-org-row $page $e.file (Join-Path $res 'embed-release-page-row.json')
+          $zip = Join-Path $env:RUNNER_TEMP "dl\$($e.file)"
+          $bundle = Join-Path $env:RUNNER_TEMP 'embed.sigstore'
+          Invoke-WebRequest -Uri $e.sigstore_bundle -OutFile $bundle -UseBasicParsing
+          python -m pip install --quiet sigstore
+          $v = (python -m sigstore verify identity --bundle $bundle --cert-identity $e.sigstore_identity --cert-oidc-issuer $e.sigstore_issuer $zip 2>&1) -join "`n"
+          $lines += "sigstore verify (identity $($e.sigstore_identity), issuer $($e.sigstore_issuer)): exit $LASTEXITCODE`n$v"
+          $lines += "python-build-standalone SHA256SUMS line: " + ([Text.Encoding]::UTF8.GetString((Invoke-WebRequest -Uri 'https://github.com/astral-sh/python-build-standalone/releases/download/20261201/SHA256SUMS' -UseBasicParsing).Content) -split "`n" | Where-Object { $_ -like "*$($pins.python_pbs.file)" })
+          $lines += "uv .sha256 file: " + [Text.Encoding]::UTF8.GetString((Invoke-WebRequest -Uri ($pins.uv.url + '.sha256') -UseBasicParsing).Content)
+          $lines | Set-Content -Path (Join-Path $res 'embed-check.txt') -Encoding utf8
+          $lines | Write-Host
+          Get-Content (Join-Path $res 'embed-release-page-row.json')
+      - name: GitHub's recorded digests of the release assets
+        shell: pwsh
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $res = Join-Path $env:RUNNER_TEMP 'results\prepare'
+          $out = @()
+          $out += gh api repos/oschwartz10612/poppler-windows/releases/tags/v26.09.0-0 --jq '.assets[] | "\(.name) \(.size) \(.digest)"'
+          $out += gh api repos/astral-sh/uv/releases/tags/0.13.13 --jq '.assets[] | select(.name == "uv-x86_64-pc-windows-msvc.zip") | "\(.name) \(.size) \(.digest)"'
+          $out += gh api repos/astral-sh/python-build-standalone/releases/tags/20261201 --jq '.assets[] | select(.name | contains("3.12.16+20261201-x86_64-pc-windows-msvc-install_only_stripped")) | "\(.name) \(.size) \(.digest)"'
+          $out | Set-Content -Path (Join-Path $res 'asset-digests.txt') -Encoding utf8
+          $out | Write-Host
+      - uses: actions/upload-artifact@v4
+        with:
+          name: carried
+          path: ${{ runner.temp }}\carried
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-prepare
+          path: ${{ runner.temp }}\results\prepare
+          retention-days: 30
+
+  pdf-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: pdftotext and pdfinfo from Ubuntu, on the sample PDFs
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y -q poppler-utils > /dev/null
+          mkdir -p "$RUNNER_TEMP/results/linux"
+          python trials/windows-runtime/tools/samples.py --repo . --work "$RUNNER_TEMP/pdf" --out "$RUNNER_TEMP/results/linux/pdf-linux.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-linux
+          path: ${{ runner.temp }}/results/linux
+          retention-days: 30
+
+  suite:
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { form: pbs, place: plain, writable: true, extras: true }
+          - { form: pbs-pyc, place: plain, writable: true, extras: false }
+          - { form: embed, place: plain, writable: true, extras: true }
+          - { form: embed-nopth, place: plain, writable: false, extras: false }
+          - { form: embed-nopth, place: noreg, writable: false, extras: false }
+          - { form: pbs, place: odd, writable: false, extras: false }
+          - { form: embed, place: odd, writable: false, extras: false }
+          - { form: pbs, place: long0, writable: false, extras: false }
+          - { form: pbs, place: long1, writable: false, extras: false }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: helper
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: carried
+          path: ${{ runner.temp }}\carried
+      - name: Suite, hooks, PDF tools and uv against the carried Python
+        shell: pwsh
+        run: |
+          $a = @{
+            Form = '${{ matrix.form }}'; Place = '${{ matrix.place }}'
+            Carried = (Join-Path $env:RUNNER_TEMP 'carried'); Repo = $env:GITHUB_WORKSPACE
+            Out = (Join-Path $env:RUNNER_TEMP 'results\${{ matrix.form }}-${{ matrix.place }}')
+            HelperPy = '${{ steps.helper.outputs.python-path }}'
+          }
+          if ('${{ matrix.writable }}' -eq 'true') { $a.Writable = $true }
+          if ('${{ matrix.extras }}' -eq 'true') { $a.Extras = $true }
+          & ./trials/windows-runtime/run-suite.ps1 @a
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.form }}-${{ matrix.place }}
+          path: ${{ runner.temp }}\results
+          retention-days: 30
+
+  report:
+    needs: [prepare, pdf-linux, suite]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: ${{ runner.temp }}/all
+      - name: Summary
+        run: |
+          python trials/windows-runtime/tools/report.py "$RUNNER_TEMP/all" "$RUNNER_TEMP/summary.md" "$RUNNER_TEMP/summary.json"
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: summary
+          path: |
+            ${{ runner.temp }}/summary.md
+            ${{ runner.temp }}/summary.json
+          retention-days: 30
