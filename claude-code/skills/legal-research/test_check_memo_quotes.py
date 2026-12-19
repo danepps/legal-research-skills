@@ -226,7 +226,7 @@ with tempfile.TemporaryDirectory() as d:
     memo.write_text(MEMO, encoding="utf-8")
 
     def run(*extra):
-        p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work"), *extra], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work"), *extra], capture_output=True, text=True, encoding="utf-8")
         try:
             return p.returncode, json.loads(p.stdout)
         except ValueError:
@@ -323,7 +323,7 @@ with tempfile.TemporaryDirectory() as d:
     memo.write_text(MEMO2, encoding="utf-8")
 
     def run2(*extra):
-        p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--workdir", str(d / "work"), *extra], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--workdir", str(d / "work"), *extra], capture_output=True, text=True, encoding="utf-8")
         try:
             return p.returncode, json.loads(p.stdout)
         except ValueError:
@@ -397,7 +397,7 @@ with tempfile.TemporaryDirectory() as d:
     (d / "cases" / "Beta v. Gamma, 90 U.S. 40 (1875).txt").write_text(BETA, encoding="utf-8")
     memo = d / "memo.md"
     memo.write_text(MEMO3, encoding="utf-8")
-    p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work")], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work")], capture_output=True, text=True, encoding="utf-8")
     out = json.loads(p.stdout)
     by_note = {r["citedTo"]: r for r in out["rows"]}
     ok = lambda r: r.get("status") in ("verbatim", "normalized", "altered")
@@ -420,7 +420,7 @@ with tempfile.TemporaryDirectory() as d:
 
     def run3_text(t):
         memo.write_text(t, encoding="utf-8")
-        return json.loads(subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work")], capture_output=True, text=True).stdout)
+        return json.loads(subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work")], capture_output=True, text=True, encoding="utf-8").stdout)
 
     same_with_links("the quoting and hereinafter memo", MEMO3, run3_text)
 
@@ -479,7 +479,7 @@ def _run_case_once(d, memo_text, manifest=None, sources_dir=None, *extra):
         args += ["--manifest", str(d / "manifest.json")]
     if sources_dir is not None:
         args += ["--sources", str(sources_dir)]
-    p = subprocess.run(args + list(extra), capture_output=True, text=True)
+    p = subprocess.run(args + list(extra), capture_output=True, text=True, encoding="utf-8")
     try:
         return json.loads(p.stdout), memo
     except ValueError:

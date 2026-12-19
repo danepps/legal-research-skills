@@ -65,7 +65,7 @@ def run_verify(text_path, items):
         qpath = f.name
     try:
         out = subprocess.run([sys.executable, os.path.join(HERE, "verify_quotes.py"), text_path, "--json", qpath],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, encoding="utf-8")
         if out.returncode not in (0, 1):
             return {}
         return {r.get("id"): r for r in json.loads(out.stdout).get("results", [])}
@@ -144,4 +144,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    use_utf8()
     sys.exit(main(sys.argv[1:]))

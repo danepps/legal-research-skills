@@ -61,7 +61,7 @@ class ReadinessTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn("remains unverified", result.stdout)
             self.assertIn("lacks directly verified source support", result.stdout)
-            (directory / "unresolved.md").write_text("C1 could not be verified; the report discloses this limit.\n")
+            (directory / "unresolved.md").write_text("C1 could not be verified; the report discloses this limit.\n", encoding="utf-8")
             run(RUN_HELPER, "checkpoint", directory, "--event", "limits_disclosed", "--status", "complete_with_limits")
             limited = run(RUN_HELPER, "validate", directory)
             self.assertEqual(limited.returncode, 0, limited.stdout + limited.stderr)
@@ -81,7 +81,7 @@ class ReadinessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = self.initialize(Path(temporary))
             self.complete(directory)
-            (directory / "source-ledger.jsonl").write_text("\n")
+            (directory / "source-ledger.jsonl").write_text("\n", encoding="utf-8")
             result = run(RUN_HELPER, "validate", directory)
             self.assertEqual(result.returncode, 1)
             self.assertIn("references unknown source S1", result.stdout)
@@ -129,7 +129,7 @@ class ReadinessTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
             self.complete(directory)
             for name in ("plan.md", "evidence-table.md"):
-                (directory / name).write_text("Fixture evidence recorded.\n")
+                (directory / name).write_text("Fixture evidence recorded.\n", encoding="utf-8")
             write_json(directory / "cost-report.json", {"tokens": "unavailable"})
             result = run(RUN_HELPER, "validate", directory)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -137,7 +137,7 @@ class ReadinessTests(unittest.TestCase):
             # A legitimately partial packet may omit a claim, but that assignment
             # must not count as completed review at the delivery gate.
             manifest_path = directory / "lane-manifest.json"
-            manifest = json.loads(manifest_path.read_text())
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             verification = next(lane for lane in manifest["lanes"] if lane["lane_id"] == "verify")
             verification.update(status="partial", required=False)
             verification.pop("packet_sha256", None)
@@ -146,7 +146,7 @@ class ReadinessTests(unittest.TestCase):
             result = run(RUN_HELPER, "validate", directory)
             self.assertEqual(result.returncode, 1)
             self.assertIn("material claims lack registered verification lanes", result.stdout)
-            (directory / "unresolved.md").write_text("C1 independent verification remains incomplete.\n")
+            (directory / "unresolved.md").write_text("C1 independent verification remains incomplete.\n", encoding="utf-8")
             run(RUN_HELPER, "checkpoint", directory, "--event", "limits_disclosed", "--status", "complete_with_limits")
             limited = run(RUN_HELPER, "validate", directory)
             self.assertEqual(limited.returncode, 0, limited.stdout + limited.stderr)

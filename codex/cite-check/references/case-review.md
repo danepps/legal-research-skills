@@ -42,7 +42,7 @@ A reporter-lookup miss triggers both a caption search (one distinctive word per
 side in `caseName:`) and a full-text phrase search for the citation string:
 
 ```bash
-python3 <skill-dir>/scripts/check_cite.py 'REPORTER CITATION' --name 'A v. B'
+python3 "<skill-dir>/scripts/check_cite.py" "REPORTER CITATION" --name "A v. B"
 ```
 
 `--name` is for a single citation and must come from the draft. Raw text batch
@@ -59,8 +59,7 @@ pass its explicit `cluster:ID` to the helpers when reporter lookup remains absen
 ## History
 
 ```bash
-python3 <skill-dir>/scripts/case_history.py 'REPORTER CITATION' \
-  --limit 100 --output RUN_DIR/currentness/S1-history.json
+python3 "<skill-dir>/scripts/case_history.py" "REPORTER CITATION" --limit 100 --output "RUN_DIR/currentness/S1-history.json"
 ```
 
 The helper fetches post-decision entries with `docket=<id>` and
@@ -96,8 +95,7 @@ an advisory question with the missing verification step.
 When the companion `legal-research-memo` skill is available:
 
 ```bash
-python3 <legal-research-memo-dir>/scripts/courtlistener_treatment.py 'REPORTER CITATION' \
-  --limit 20 --output RUN_DIR/currentness/S1-treatment.json
+python3 "<legal-research-memo-dir>/scripts/courtlistener_treatment.py" "REPORTER CITATION" --limit 20 --output "RUN_DIR/currentness/S1-treatment.json"
 ```
 
 Otherwise perform and record the equivalent available searches directly: the

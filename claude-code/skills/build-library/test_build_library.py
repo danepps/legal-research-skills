@@ -76,8 +76,9 @@ ap = load("attach_pdf")
 env = {k: v for k, v in os.environ.items() if not k.startswith("ZOTERO_")}
 with tempfile.TemporaryDirectory() as td:
     env["HOME"] = td  # no ~/.claude.json either
+    env["USERPROFILE"] = td  # the home folder on Windows
     p = subprocess.run([sys.executable, os.path.join(HERE, "attach_pdf.py"), "--help"],
-                       env=env, capture_output=True, text=True)
+                       env=env, capture_output=True, text=True, encoding="utf-8")
 check(p.returncode == 0 and "--library" in p.stdout,
       "--help works with no Zotero configuration at all (exit %d)" % p.returncode)
 
@@ -93,7 +94,7 @@ check(lib["type"] == "user" and ap.base_url(lib["type"], lib["id"]).endswith("/u
 
 with tempfile.TemporaryDirectory() as td:
     cj = os.path.join(td, "claude.json")
-    with open(cj, "w") as f:  # the shape setup.py zotero writes
+    with open(cj, "w", encoding="utf-8") as f:  # the shape setup.py zotero writes
         json.dump({"mcpServers": {
             "zotero": {"command": "uvx", "args": ["zotero-mcp"],
                        "env": {"ZOTERO_API_KEY": "cfgkey", "ZOTERO_LIBRARY_ID": "12",

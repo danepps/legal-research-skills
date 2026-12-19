@@ -15,13 +15,15 @@ import os
 import shutil
 import sys
 import tempfile
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "fetch_page.py")
 
 
-def build_pdf(path, n=5):
-    """Minimal valid PDF, one Helvetica text line per page."""
+def build_pdf(path, n=5, line="Page %d of %d text here"):
+    """Minimal valid PDF, one Helvetica text line per page (`line` % (page, n), a PDF
+    string literal in the font's standard encoding)."""
     objs = []
 
     def add(obj):
@@ -30,7 +32,7 @@ def build_pdf(path, n=5):
     font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     contents = []
     for i in range(n):
-        stream = "BT /F1 24 Tf 72 700 Td (Page %d of %d text here) Tj ET" % (i + 1, n)
+        stream = "BT /F1 24 Tf 72 700 Td (%s) Tj ET" % (line % (i + 1, n))
         contents.append(add("<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream)))
     pages_id = len(objs) + n + 1
     page_ids = [add("<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] "
@@ -89,7 +91,7 @@ def run(argv, hide_pdfinfo=False):
 with tempfile.TemporaryDirectory() as td:
     pdf = os.path.join(td, "five.pdf")
     build_pdf(pdf, 5)
-    url = "file://" + pdf
+    url = Path(pdf).as_uri()   # file:///C:/... on Windows, file:///... elsewhere
     outfile = os.path.join(td, "src.txt")
 
     print("complete extraction (caps above the page count)")
@@ -137,8 +139,30 @@ with tempfile.TemporaryDirectory() as td:
     txt = os.path.join(td, "page.html")
     with open(txt, "w", encoding="utf-8") as f:
         f.write("<html><body><p>Plain page text here.</p></body></html>")
-    rc, so, se = run(["file://" + txt, "--out", outfile])
+    rc, so, se = run([Path(txt).as_uri(), "--out", outfile])
     check("HTML --out still reports full text", rc == 0 and "Full text, not truncated" in so)
+
+    # WIN4: pdftotext's output is read as UTF-8 on every platform (on Windows, Python 3.11
+    # to 3.14 would decode it as cp1252 and fail on a right double quotation mark), and the
+    # temporary PDF is a closed file that pdftotext can open there, removed afterwards.
+    print("non-ASCII PDF text and the temporary PDF")
+    sym = os.path.join(td, "symbols.pdf")
+    # StandardEncoding: \247 section sign, \252 and \272 curly double quotation marks
+    build_pdf(sym, 1, line="Page %d of %d says \\247 2 \\252holds\\272")
+    scratch = os.path.join(td, "tmp")
+    os.mkdir(scratch)
+    saved_tempdir = tempfile.tempdir
+    tempfile.tempdir = scratch
+    try:
+        rc, so, se = run([Path(sym).as_uri(), "--out", outfile])
+        rc2, so2, se2 = run([Path(sym).as_uri()])
+    finally:
+        tempfile.tempdir = saved_tempdir
+    body = open(outfile, encoding="utf-8").read()
+    check("--out: the section sign and curly quotation marks survive as UTF-8",
+          rc == 0 and "\u00a7 2 \u201cholds\u201d" in body)
+    check("stdout: the same text, unmangled", rc2 == 0 and "\u00a7 2 \u201cholds\u201d" in so2)
+    check("no temporary PDF left behind", os.listdir(scratch) == [])
 
 print()
 if failures:

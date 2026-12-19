@@ -30,7 +30,7 @@ def check(cond, msg):
 
 
 def run(*argv):
-    p = subprocess.run([sys.executable, str(SCRIPT), *argv], capture_output=True, text=True, timeout=60)
+    p = subprocess.run([sys.executable, str(SCRIPT), *argv], capture_output=True, text=True, encoding="utf-8", timeout=60)
     try:
         out = json.loads(p.stdout)
     except ValueError:

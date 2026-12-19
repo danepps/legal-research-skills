@@ -76,7 +76,7 @@ if not node:
 
 def run(scenario):
     env = dict(os.environ, PR_WORKFLOW=str(WORKFLOW), PR_SCENARIO=scenario)
-    p = subprocess.run([node, "-e", NODE_SCRIPT], capture_output=True, text=True, env=env)
+    p = subprocess.run([node, "-e", NODE_SCRIPT], capture_output=True, text=True, encoding="utf-8", env=env)
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("node failed for scenario %s" % scenario)

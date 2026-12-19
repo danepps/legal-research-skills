@@ -27,7 +27,7 @@ class UpdaterTests(unittest.TestCase):
         self.root.parent.mkdir()
         for path in (self.user_root / "bin/codex", self.user_root / "codex"):
             path.parent.mkdir(exist_ok=True)
-            path.write_text("fake executable")
+            path.write_text("fake executable", encoding="utf-8")
         self.calls = []
         self.scheduled = False
         self.failure = None
@@ -38,6 +38,8 @@ class UpdaterTests(unittest.TestCase):
         patch.object(updater.Path, "home", return_value=self.user_root).start()
         patch.dict(os.environ, {"CODEX_HOME": str(self.root.parent),
                                 "XDG_CONFIG_HOME": str(self.user_root / "config")}).start()
+        if os.name == "nt":  # The simulated Darwin scheduler needs a Unix user ID.
+            patch.object(os, "getuid", return_value=501, create=True).start()
         patch.object(updater.platform, "system", return_value="Darwin").start()
         patch.object(updater, "execute", side_effect=self.execute).start()
 
@@ -137,7 +139,7 @@ class UpdaterTests(unittest.TestCase):
                 config = updater.load_config(root)
                 if system == "Linux":
                     unit = next(data.decode() for path, data in updater.scheduler_files(config).items() if path.suffix == ".service")
-                    self.assertIn('"' + str(root / "auto_update.py") + '"', unit)
+                    self.assertIn('"' + str(root / "auto_update.py").replace("\\", "\\\\") + '"', unit)
                 if system == "Windows":
                     tree = ET.fromstring((root / "task.xml").read_bytes())
                     self.assertEqual(tree.findtext("{*}Principals/{*}Principal/{*}LogonType"), "InteractiveToken")
@@ -218,12 +220,12 @@ class UpdaterTests(unittest.TestCase):
     def test_modified_scheduler_files_are_not_overwritten_or_deleted(self):
         self.enable()
         path = Path(next(iter(updater.load_config(self.root)["files"])))
-        path.write_text("user customizations")
+        path.write_text("user customizations", encoding="utf-8")
         with self.assertRaises(updater.UpdateError):
             self.enable()
         with self.assertRaises(updater.UpdateError):
             updater.disable(self.root)
-        self.assertEqual(path.read_text(), "user customizations")
+        self.assertEqual(path.read_text(encoding="utf-8"), "user customizations")
         self.assertFalse(updater.load_config(self.root)["enabled"])
 
     def test_status_reports_missing_helper_or_scheduler_files(self):

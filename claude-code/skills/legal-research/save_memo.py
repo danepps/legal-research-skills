@@ -82,6 +82,23 @@ def with_header_footer(memo: str, header: str, footer: str):
     return text, replaced
 
 
+# A memo's file name comes from its title (SKILL.md step 5), and a title can hold a character
+# Windows does not allow in a file name, such as ":" or "?" (WIN5, hazard B11). On Windows those are
+# replaced in the last part of the destination; on macOS and Linux, where they are allowed, the name
+# is used as given. The JSON summary's "path" is the file actually written.
+ON_WINDOWS = sys.platform == "win32"
+WINDOWS_FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def windows_safe_name(name: str) -> str:
+    """name with the characters Windows refuses in a file name replaced: ": " reads as " - ", a "?"
+    is dropped, any other is "-"; a trailing space or dot (also refused) is dropped."""
+    stem, dot, ext = name.rpartition(".") if "." in name.lstrip(".") else (name, "", "")
+    stem = re.sub(r"\s*:\s*", " - ", stem).replace("?", "")
+    stem = WINDOWS_FORBIDDEN.sub("-", stem).rstrip(" .") or "memo"
+    return stem + dot + WINDOWS_FORBIDDEN.sub("-", ext)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("output_file", help="the <output-file> path from the workflow's completion notification")
@@ -92,6 +109,8 @@ def main(argv=None) -> int:
 
     src = Path(a.output_file).expanduser()
     dest = Path(a.destination).expanduser()
+    if ON_WINDOWS and windows_safe_name(dest.name) != dest.name:
+        dest = dest.with_name(windows_safe_name(dest.name))
     try:
         raw = src.read_text(encoding="utf-8")
     except OSError as e:
@@ -135,4 +154,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    use_utf8()
     sys.exit(main())

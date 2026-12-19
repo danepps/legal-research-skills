@@ -24,8 +24,8 @@ class SyncTests(unittest.TestCase):
     def run_fixture(self, body, footnote, markdown, extra=()):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);docx=root/'memo.docx';md=root/'memo.md'
-            make_docx(docx,body,footnote);md.write_text(markdown)
-            return subprocess.run([sys.executable,str(SCRIPT),str(docx),'--markdown',str(md),*extra],capture_output=True,text=True)
+            make_docx(docx,body,footnote);md.write_text(markdown, encoding="utf-8")
+            return subprocess.run([sys.executable,str(SCRIPT),str(docx),'--markdown',str(md),*extra],capture_output=True,text=True, encoding="utf-8")
 
     def test_footnotes_are_retained_and_checked(self):
         p=self.run_fixture('Memo Body text.','Critical authority supports this precise proposition.', '# Memo\n\nBody text.[^1]\n\n[^1]: Critical authority supports this precise proposition.\n')

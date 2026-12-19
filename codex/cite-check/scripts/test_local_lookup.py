@@ -43,7 +43,7 @@ class LocalTests(unittest.TestCase):
         config.start(); self.addCleanup(config.stop)
         self.folder = self.root / "sOuRcEs"; self.folder.mkdir()
         self.run = self.root / "run"; self.run.mkdir()
-        self.draft = self.root / "draft.md"; self.draft.write_text("Synthetic draft")
+        self.draft = self.root / "draft.md"; self.draft.write_text("Synthetic draft", encoding="utf-8")
         self.manifest = {"draft_path": str(self.draft), "original_draft_path": str(self.draft),
                          "library_access": {"selection": {"status": "skipped"}}}
         self.sources = [{"source_id": "S1", "source_type": "article", "canonical_citation": CITE,
@@ -52,18 +52,18 @@ class LocalTests(unittest.TestCase):
                        "resolved_source_label": CITE, "draft_citation_text": CITE, "source_type": "article"}]
 
     def file(self, name="copy.md", text=TEXT):
-        path = self.folder / name; path.write_text(text); return path
+        path = self.folder / name; path.write_text(text, encoding="utf-8"); return path
 
     def lookup(self):
         return build_lookup(self.sources, [self.folder], self.run / "cached-sources" / "local")
 
     def save(self):
-        (self.run / "run-manifest.json").write_text(json.dumps(self.manifest))
+        (self.run / "run-manifest.json").write_text(json.dumps(self.manifest), encoding="utf-8")
         for name, rows in (("source-ledger.jsonl", self.sources), ("citation-units.jsonl", self.units)):
-            (self.run / name).write_text("".join(json.dumps(r) + "\n" for r in rows))
+            (self.run / name).write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
     def apply(self, lookup):
-        (self.run / "local-lookup.json").write_text(json.dumps(lookup))
+        (self.run / "local-lookup.json").write_text(json.dumps(lookup), encoding="utf-8")
         apply_lookup(self.run, self.manifest, self.sources, lookup)
 
     def test_clean_match_contract_and_skip_zotero(self):
@@ -105,12 +105,12 @@ class LocalTests(unittest.TestCase):
         self.assertTrue(any("printed pincites" in e for e in validate_local_sources(self.run, self.manifest, self.sources, self.units, verdicts, report)))
         verdicts[0]["status"] = "partial"
         self.assertEqual(validate_local_sources(self.run, self.manifest, self.sources, self.units, verdicts, report), [])
-        items = self.run / "items.json"; items.write_text(json.dumps([{"prepared_unit_id": "P1", "unit_id": "U1", "source_id": "S1", "quote": QUOTE}]))
+        items = self.run / "items.json"; items.write_text(json.dumps([{"prepared_unit_id": "P1", "unit_id": "U1", "source_id": "S1", "quote": QUOTE}]), encoding="utf-8")
         out = self.run / "quotes.jsonl"
         proc = subprocess.run([sys.executable, str(HERE / "verify_quotes.py"), self.sources[0]["source_path"],
-                               "--json", str(items), "--output", str(out)], capture_output=True, text=True)
+                               "--json", str(items), "--output", str(out)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        row = json.loads(out.read_text())
+        row = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual(row["status"], "verbatim")
         self.assertEqual(row["source_sha256"], self.sources[0]["source_sha256"])
 
@@ -159,14 +159,14 @@ class LocalTests(unittest.TestCase):
         self.assertEqual(set(result["sources"]), {"0", "1"})
         self.assertTrue(all(r["matched"] for r in result["sources"].values()))
         self.assertEqual(discover_folders(self.draft)[0], [self.folder])
-        (self.root / "CLAUDE.md").write_text("Source folder: somewhere\n")
+        (self.root / "CLAUDE.md").write_text("Source folder: somewhere\n", encoding="utf-8")
         self.assertEqual(discover_folders(self.draft)[0], [self.root / "somewhere"])
         self.assertEqual(discover_folders(self.draft, folders=[str(self.folder)])[0], [self.folder])
 
     def test_readiness_rejects_changed_files_and_missing_disclosure(self):
         original = self.file(); lookup = self.lookup(); self.apply(lookup)
         self.assertTrue(validate_local_sources(self.run, self.manifest, self.sources, self.units, [], ""))
-        original.write_text("changed")
+        original.write_text("changed", encoding="utf-8")
         errors = validate_local_sources(self.run, self.manifest, self.sources, self.units, [], "\n".join(disclosure_lines(lookup)))
         self.assertTrue(any("original local copy changed" in e for e in errors))
 
@@ -178,7 +178,7 @@ class LocalTests(unittest.TestCase):
 
     def test_cli_and_bundle_carry_local_copy(self):
         self.file(); self.manifest.pop("library_access"); self.save()
-        proc = subprocess.run([sys.executable, str(HERE / "local_lookup.py"), str(self.run), "--apply"], capture_output=True, text=True)
+        proc = subprocess.run([sys.executable, str(HERE / "local_lookup.py"), str(self.run), "--apply"], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         bundle = build_bundle(self.run, "S1")
         self.assertEqual(bundle["sources"][0]["local_copy"]["filename"], "copy.md")

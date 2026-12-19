@@ -68,7 +68,7 @@ if not node:
 
 def run_script(name, *argv):
     return subprocess.run([sys.executable, os.path.join(HERE, name), *argv], check=True,
-                          capture_output=True, text=True).stdout
+                          capture_output=True, text=True, encoding="utf-8").stdout
 
 
 def listed(prompt, heading):
@@ -105,10 +105,10 @@ with tempfile.TemporaryDirectory() as td:
 
     def run(tag, scenario="metadata", **extra):
         path = os.path.join(td, "args-%s.json" % tag)
-        json.dump(dict(args, **extra), open(path, "w"))
+        json.dump(dict(args, **extra), open(path, "w", encoding="utf-8"))
         prompt_out = os.path.join(td, "report-prompt-%s.txt" % tag)
         env = dict(os.environ, REPORT_PROMPT_OUT=prompt_out)
-        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True, env=env)
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True, encoding="utf-8", env=env)
         if p.returncode != 0:
             print(p.stderr[-2000:])
             raise SystemExit("harness failed for %s" % tag)
@@ -226,8 +226,8 @@ with tempfile.TemporaryDirectory() as td:
         check(findings_diff.key_of(prev_item) == findings_diff.key_of(cur_item),
               "7: key_of gives the old 200-character item and the new whole-line item the same key")
         pp, cp = os.path.join(td, "prev7.json"), os.path.join(td, "cur7.json")
-        json.dump({"items": [prev_item]}, open(pp, "w"))
-        json.dump({"items": [cur_item], "coverage": {"partial": False, "metadata": {"all": True}}}, open(cp, "w"))
+        json.dump({"items": [prev_item]}, open(pp, "w", encoding="utf-8"))
+        json.dump({"items": [cur_item], "coverage": {"partial": False, "metadata": {"all": True}}}, open(cp, "w", encoding="utf-8"))
         pm, prev = findings_diff.load(pp)
         cm, cur = findings_diff.load(cp)
         d = findings_diff.diff(prev, cur, pm, cm)
@@ -239,9 +239,9 @@ with tempfile.TemporaryDirectory() as td:
 
     # 8. Items to confirm are not compared.
     pp, cp = os.path.join(td, "prev8.json"), os.path.join(td, "cur8.json")
-    json.dump({"items": [{"kind": "metadata-confirm", "footnote": 3, "label": "[k] confirm: the edition (2d or 3d)"}]}, open(pp, "w"))
+    json.dump({"items": [{"kind": "metadata-confirm", "footnote": 3, "label": "[k] confirm: the edition (2d or 3d)"}]}, open(pp, "w", encoding="utf-8"))
     json.dump({"items": [{"kind": "metadata-confirm", "footnote": 3, "label": "[k] confirm: whether the 3d ed. is the one cited"}],
-               "coverage": {"partial": False, "metadata": {"all": True}}}, open(cp, "w"))
+               "coverage": {"partial": False, "metadata": {"all": True}}}, open(cp, "w", encoding="utf-8"))
     pm, prev = findings_diff.load(pp)
     cm, cur = findings_diff.load(cp)
     d = findings_diff.diff(prev, cur, pm, cm)
@@ -275,8 +275,8 @@ with tempfile.TemporaryDirectory() as td:
     check(mcov.get("all") is True, "10: this whole-draft run still exports metadata.all true (%s)" % mcov.get("all"))
     ex_item = {"kind": "metadata", "pass": "existence", "sourceKey": fed, "label": "[%s] The edition is the 3d. [source: https://x.example]" % fed}
     pp, cp = os.path.join(td, "prev10.json"), os.path.join(td, "cur10.json")
-    json.dump({"items": [ex_item, dict(ex_item, sourceKey=harv, label="[%s] First page 851. [source: https://journal.example/doe]" % harv)]}, open(pp, "w"))
-    json.dump({"items": [], "coverage": rc["coverage"]}, open(cp, "w"))
+    json.dump({"items": [ex_item, dict(ex_item, sourceKey=harv, label="[%s] First page 851. [source: https://journal.example/doe]" % harv)]}, open(pp, "w", encoding="utf-8"))
+    json.dump({"items": [], "coverage": rc["coverage"]}, open(cp, "w", encoding="utf-8"))
     pm, prev = findings_diff.load(pp)
     cm, cur = findings_diff.load(cp)
     d = findings_diff.diff(prev, cur, pm, cm)
@@ -303,8 +303,8 @@ with tempfile.TemporaryDirectory() as td:
     held = dict(pin, footnote=1, sourceKey=v.get("sourceKey"), pin=v.get("pin"), quoteHash=v.get("quoteHash"),
                 label="Pincite 431 is past the opinion's last page. [source: https://reporter.example/mcculloch]")
     pp, cp = os.path.join(td, "prev11.json"), os.path.join(td, "cur11.json")
-    json.dump({"items": [pin, held]}, open(pp, "w"))
-    json.dump({"items": [], "coverage": r["coverage"]}, open(cp, "w"))
+    json.dump({"items": [pin, held]}, open(pp, "w", encoding="utf-8"))
+    json.dump({"items": [], "coverage": r["coverage"]}, open(cp, "w", encoding="utf-8"))
     pm, prev = findings_diff.load(pp)
     cm, cur = findings_diff.load(cp)
     d = findings_diff.diff(prev, cur, pm, cm)
@@ -348,9 +348,9 @@ with tempfile.TemporaryDirectory() as td:
         custom = {"resolutions": {str(uid[n]): {"footnote": n, "quote": q[n][0], "source": ARBOR_CITE, "pincite": q[n][1]} for n in q},
                   "verdicts": {str(uid[n]): v for n, v in (verdicts or {}).items()}, "metadataFindings": list(lines)}
         path = os.path.join(td, "args-%s.json" % tag)
-        json.dump(base, open(path, "w"))
+        json.dump(base, open(path, "w", encoding="utf-8"))
         env = dict(os.environ, REPORT_PROMPT_OUT=os.path.join(td, "rp-%s.txt" % tag), HARNESS_CUSTOM=json.dumps(custom))
-        p = subprocess.run([node, HARNESS, WORKFLOW, path, "custom"], capture_output=True, text=True, env=env)
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, "custom"], capture_output=True, text=True, encoding="utf-8", env=env)
         if p.returncode != 0:
             print(p.stderr[-2000:])
             raise SystemExit("harness failed for %s" % tag)
@@ -404,8 +404,8 @@ with tempfile.TemporaryDirectory() as td:
            "label": "Pin 105 falls past the end of the article. [source: https://journal.example/arbor]"}
     for name, cov, want in (("the same quotation judged again", a["coverage"], "resolved"), ("only its replacement judged", r2["coverage"], "not_rechecked")):
         pp, cp = os.path.join(td, "p12.json"), os.path.join(td, "c12.json")
-        json.dump({"items": [old]}, open(pp, "w"))
-        json.dump({"items": [], "coverage": cov}, open(cp, "w"))
+        json.dump({"items": [old]}, open(pp, "w", encoding="utf-8"))
+        json.dump({"items": [], "coverage": cov}, open(cp, "w", encoding="utf-8"))
         pm, prev = findings_diff.load(pp)
         cm, cur = findings_diff.load(cp)
         d = findings_diff.diff(prev, cur, pm, cm)
@@ -466,8 +466,8 @@ with tempfile.TemporaryDirectory() as td:
           "quoteHash": by_note[1]["quoteHash"], "label": "The harbor quotation is not at 105. [source: https://journal.example/arbor]"}
     for name, cov, want in (("its pin unverifiable", u["coverage"], "not_rechecked"), ("its pin judged again", a["coverage"], "resolved")):
         pp, cp = os.path.join(td, "p13.json"), os.path.join(td, "c13.json")
-        json.dump({"items": [qi[0] if qi else {}, mi]}, open(pp, "w"))
-        json.dump({"items": [], "coverage": cov}, open(cp, "w"))
+        json.dump({"items": [qi[0] if qi else {}, mi]}, open(pp, "w", encoding="utf-8"))
+        json.dump({"items": [], "coverage": cov}, open(cp, "w", encoding="utf-8"))
         pm, prev = findings_diff.load(pp)
         cm, cur = findings_diff.load(cp)
         d = findings_diff.diff(prev, cur, pm, cm)
@@ -537,8 +537,8 @@ with tempfile.TemporaryDirectory() as td:
                      deep=False, history=False, zotero=False, support=False, sourceHits={"s": hit}, sourceLookupPath="lookup.json", testQuote=LQ,
                      testResolutions=[dict(id=0, footnote=1, quote=LQ, source=LCITE, ledgerKey="s", kind="article", pincite="42")])
         lp = os.path.join(td, "local-%s.json" % eligible)
-        json.dump(largs, open(lp, "w"))
-        lr = subprocess.run([node, os.path.join(HERE, "workflow_quote_harness.mjs"), WORKFLOW, lp, "local-pin-confirmed"], capture_output=True, text=True)
+        json.dump(largs, open(lp, "w", encoding="utf-8"))
+        lr = subprocess.run([node, os.path.join(HERE, "workflow_quote_harness.mjs"), WORKFLOW, lp, "local-pin-confirmed"], capture_output=True, text=True, encoding="utf-8")
         if lr.returncode != 0:
             print(lr.stderr[-2000:])
             raise SystemExit("quote harness failed")
@@ -634,16 +634,16 @@ with tempfile.TemporaryDirectory() as td:
         if footnotes:
             base["footnotes"] = footnotes
         path = os.path.join(td, "args-%s.json" % tag)
-        json.dump(base, open(path, "w"))
+        json.dump(base, open(path, "w", encoding="utf-8"))
         env = dict(os.environ, REPORT_PROMPT_OUT=os.path.join(td, "rp-%s.txt" % tag), HARNESS_CUSTOM=json.dumps({"resolutions": {}, "verdicts": {}}))
-        p = subprocess.run([node, HARNESS, WORKFLOW, path, "custom"], capture_output=True, text=True, env=env)
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, "custom"], capture_output=True, text=True, encoding="utf-8", env=env)
         if p.returncode != 0:
             print(p.stderr[-2000:])
             raise SystemExit("harness failed for %s" % tag)
         r = json.loads(p.stdout.strip().splitlines()[-1])
         raw = open(md, "rb").read()
         fp = os.path.join(td, tag + "-findings.json")
-        json.dump({"items": r["allItems"], "coverage": r["coverage"], "date": tag, "snapshotSha256": __import__("hashlib").sha256(raw).hexdigest()}, open(fp, "w"))
+        json.dump({"items": r["allItems"], "coverage": r["coverage"], "date": tag, "snapshotSha256": __import__("hashlib").sha256(raw).hexdigest()}, open(fp, "w", encoding="utf-8"))
         return r, fp, md
 
     ra, fa, _ = supra_run("supra-a", SUPRA_A, 3)
@@ -660,14 +660,14 @@ with tempfile.TemporaryDirectory() as td:
     fa_ = [i for i in ra["allItems"] if i["kind"] == "form"]
     check([(i.get("location"), i.get("footnote")) for i in fa_] == [("n.3", 3)],
           "6th: a form item carries its note in footnote as well as location (%s)" % [(i.get("location"), i.get("footnote")) for i in fa_])
-    j = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), fa, fb, "--json"], check=True, capture_output=True, text=True).stdout)
+    j = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), fa, fb, "--json"], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
     sup = lambda xs: [(i.get("kind"), i.get("footnote")) for i in xs if i.get("kind") == "supra"]
     check(sup(j["still_open"]) == [("supra", 4)] and not sup(j["resolved"]) and not sup(j["new"]),
           "6th: whole runs: the renumbered supra complaint is still open, not resolved and new (%s)" % j["counts"])
     check(any(a.get("kind") == "form" and a.get("footnote") == 3 and b.get("footnote") == 4 for a, b in j["renumbered"]),
           "6th: whole runs: the form complaint moved n.3 to n.4 is listed as moved")
     rp, fp_, _ = supra_run("supra-b-part", SUPRA_B, 4, footnotes=[1])
-    j = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), fa, fp_, "--json", "--draft", mdb], check=True, capture_output=True, text=True).stdout)
+    j = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), fa, fp_, "--json", "--draft", mdb], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
     check(j["drop_check"]["ran"] and not j["dropped_gone"] and sup(j["not_rechecked"]) == [("supra", 3)],
           "6th: a partial run of the inserted note 1 with --draft: the supra complaint is not rechecked, not dropped (%s, %s)" % (j["counts"], j["drop_check"]))
     form_nr = [i for i in j["not_rechecked"] if i.get("kind") == "form"]

@@ -1575,4 +1575,6 @@ def main():
 
 
 if __name__ == '__main__':
+    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    use_utf8()
     sys.exit(main())

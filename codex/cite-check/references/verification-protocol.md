@@ -262,7 +262,7 @@ author reporting another's view. Name the posture. Honor any disclosed
 X” can be supported by reporting X; cited for X itself, a merely reported view is
 qualified support.
 
-Read the cited page with `verify_quotes.py SOURCE.txt --page 431-32`, adding
+Read the cited page with `python3 "<skill-dir>/scripts/verify_quotes.py" "SOURCE.txt" --page 431-32`, adding
 `--first-page` for form feeds or `--marker-follows` for footers as appropriate.
 Do not infer page placement by eyeballing stars or footers. If no boundaries
 exist, search the text and state that limitation in `locator_read`. For sections,

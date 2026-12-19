@@ -5,6 +5,9 @@ description: Verify legal citations, quotations, pincites, proposition support, 
 
 # Cite Check
 
+If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
+Each command runs unchanged in Bash, zsh and PowerShell on one line. In PowerShell, for text from a draft, source or user, use single quotes instead of double quotes, with each straight or curly single quotation mark typed twice.
+
 Verify a draft against retrieved sources without modifying it. Use deterministic extraction and machine-checked ledgers for structure. Keep draft text, inferred source identity, retrieved evidence, and final judgment in separate fields so a model inference cannot silently become a claim about what the draft says.
 
 ## Non-negotiable rules
@@ -62,14 +65,14 @@ Keep the preview under `<project>/.codex-memo/preflight/<run-id>/` and the new r
 under `<project>/.codex-memo/runs/<run-id>/`:
 
 ```bash
-python3 <skill-dir>/scripts/prepare_run_options.py <draft> --output <hidden-preview-path>
+python3 "<skill-dir>/scripts/prepare_run_options.py" "<draft>" --output "<hidden-preview-path>"
 # Regenerate with resolved choice flags, then initialize only a ready preview:
-python3 <skill-dir>/scripts/init_run.py <draft> --run-dir <hidden-run-dir> --options <hidden-preview-path>
+python3 "<skill-dir>/scripts/init_run.py" "<draft>" --run-dir "<hidden-run-dir>" --options "<hidden-preview-path>"
 ```
 
-The preview supports `--libraries LIBRARIES.json`, `--library ID_OR_DESCRIPTION`,
+The preview supports `--libraries "LIBRARIES.json"`, `--library "ID_OR_DESCRIPTION"`,
 `--no-zotero`, `--footnotes 45-80` (or explicit numbers), `--coverage sample`,
-`--depth standard|deep`, and `--support off|pincited|all`. Its `--defaults` resolves
+`--depth` (standard or deep), and `--support` (off, pincited or all). Its `--defaults` resolves
 unspecified review choices to whole draft, standard, support off; it skips an
 unresolved choice among multiple libraries with a warning. Direct initializer
 flags remain supported for existing automation. In new manifests, `scope: focused`
@@ -124,8 +127,7 @@ one `lookup_citation`. Follow the [case screen fields](references/ledger-fields.
 for draft grounding and unavailable access. Run:
 
 ```bash
-python3 <skill-dir>/scripts/check_cite.py --units-file RUN_DIR/citation-units.jsonl \
-  --output RUN_DIR/case-identity-checks.jsonl
+python3 "<skill-dir>/scripts/check_cite.py" --units-file "RUN_DIR/citation-units.jsonl" --output "RUN_DIR/case-identity-checks.jsonl"
 ```
 
 The script compares captions and years deterministically without changing lookup
@@ -139,7 +141,7 @@ The helper creates a new output file and refuses to overwrite one; preserve
 earlier outputs on retries and reconcile the active ledger without discarding
 unresolved mismatches. A raw text batch alone does not supply draft metadata.
 
-Retrieve the opinion itself for quotes, holdings, propositions, and pins. Before calling a lookup miss unconfirmed, run both caption and quoted citation-string fallbacks with `check_cite.py 'CITATION' --name 'A v. B'`; inspect candidate identities and citing passages, and record all routes tried or unavailable. A citing passage is corroboration, not conclusive identity proof. Use `too_recent_for_free_index` only with a basis for that explanation, never merely because a citation is unfamiliar. Recommend a direct official-record or database spot-check when unresolved.
+Retrieve the opinion itself for quotes, holdings, propositions, and pins. Before calling a lookup miss unconfirmed, run both caption and quoted citation-string fallbacks with `python3 "<skill-dir>/scripts/check_cite.py" "CITATION" --name "A v. B"`; inspect candidate identities and citing passages, and record all routes tried or unavailable. A citing passage is corroboration, not conclusive identity proof. Use `too_recent_for_free_index` only with a basis for that explanation, never merely because a citation is unfamiliar. Recommend a direct official-record or database spot-check when unresolved.
 
 Write one row per unique source to `source-ledger.jsonl` and one row per citation unit to `verdicts.jsonl`. For scholarship, run the [local folder pass](references/run-picker.md#local-copies-and-the-fourth-question) before other retrieval, treating its matches as proposals; for unmatched sources inspect the selected library before the web and compare cited and current versions of manuscripts. Honor a Zotero skip choice; report whether library access was skipped, absent, unassessed or unavailable. For an absent quote, search sibling sources named in the same footnote; use `misattributed` if the passage appears in a different cited source.
 
@@ -157,9 +159,7 @@ attribution unresolved.
 Store each retrieved or extracted full-text source under the hidden run directory, preserving form feeds or explicit page markers when available. For each source bundle, create a JSON array whose rows contain `prepared_unit_id`, `unit_id`, `source_id`, `quote`, and any resolved `pincite`, then run:
 
 ```bash
-python3 <skill-dir>/scripts/verify_quotes.py RUN_DIR/cached-sources/SOURCE.txt \
-  --json RUN_DIR/source-quote-items.json \
-  --output RUN_DIR/quote-checks.jsonl --append
+python3 "<skill-dir>/scripts/verify_quotes.py" "RUN_DIR/cached-sources/SOURCE.txt" --json "RUN_DIR/source-quote-items.json" --output "RUN_DIR/quote-checks.jsonl" --append
 ```
 
 Use `verbatim` and `normalized` as deterministic match evidence. An `altered` result requires a human/model review of whether the marked brackets or ellipses are honest; set `alteration_reviewed: true` only after that review. `not_found` means only that the quote did not match this retrieved file. Matches require whole source tokens: a `not_found` row with the `partial_token_match` warning means the draft wording occurs in the file only inside a longer word or number (“eligible” within “ineligible”; “$400,” within “$400,000”); the `partial_token_match` field shows the source wording, and the difference is a substantive mismatch to report. A match with the `match_abuts_digits` warning has digits directly after it, usually a flattened footnote call; inspect `match_excerpt` to exclude a truncated number or identifier before relying on it. If no source text could be obtained, add an `unavailable` quote-check row with the reason and concrete unlock path. Never convert a fuzzy hint into source text without opening the indicated passage.
@@ -182,8 +182,8 @@ Preserve both comparison clauses, including the normalized `compare with` signal
 A standalone body citation may use its preceding sentence as the complete claim;
 keep that context distinct from an inline citation. Record resolved cross-references and immediate Id. antecedents, and link every
 prepared quotation before building support units. Run
-`scripts/prepare_support_units.py RUN_DIR`. Read in-scope units by source bundle
-using the existing cache and `verify_quotes.py SOURCE.txt --page N`. Apply the
+`python3 "<skill-dir>/scripts/prepare_support_units.py" "RUN_DIR"`. Read in-scope units by source bundle
+using the existing cache and `python3 "<skill-dir>/scripts/verify_quotes.py" "SOURCE.txt" --page N`. Apply the
 protocol's signal-relative judgments, budget ladder and support verdict fields.
 Retain out-of-scope whole works; record every unread unit and reason. Do not trade
 independent audits for support coverage.
@@ -206,7 +206,7 @@ verdict. Follow the exact protocol dispositions.
 
 ### 5a. Recover cached quotations and perform advisory case review
 
-Run `scripts/cache_recovery.py RUN_DIR` under the [cache recovery protocol](references/cache-recovery.md). Inspect hits, reconcile the ordinary quotation/verdict/audit records, and regenerate the recovery artifacts after changes. Matching text alone does not verify identity, attribution, alterations, or pincites.
+Run `python3 "<skill-dir>/scripts/cache_recovery.py" "RUN_DIR"` under the [cache recovery protocol](references/cache-recovery.md). Inspect hits, reconcile the ordinary quotation/verdict/audit records, and regenerate the recovery artifacts after changes. Matching text alone does not verify identity, attribution, alterations, or pincites.
 
 After core quotation verification, requested support and required audits, read [references/case-review.md](references/case-review.md) and perform the advisory history/treatment pass within the remaining budget. Preserve any currentness check needed to substantiate a core finding; do not defer that necessary evidence. Review every lower-court case's history and every case's treatment using the required routes, or record the exact skipped/partial cases, reasons and unlock paths. Reserve capacity for material-hit review, adverse-finding audits and reporting. A skipped pass requires `complete_with_limits`. Regenerate recovery artifacts if case review changes the ledgers.
 
@@ -233,7 +233,7 @@ not run and give its limitation.
 
 Write the canonical report to `<run-dir>/report.md`. Put genuine findings first; do not put cleared suspicions, near-findings, or internal deliberation in “Needs your attention.” Then include the history/treatment advisory, complete footnote ledger and limitations. State the existence-only share of citation instances using the exact summary sentence in the ledger reference; count instances, not unique sources.
 
-When support is enabled, run `prepare_support_units.py RUN_DIR --refresh-counts`
+When support is enabled, run `python3 "<skill-dir>/scripts/prepare_support_units.py" "RUN_DIR" --refresh-counts`
 and place its exact summary after the existence-only sentence. Follow the
 protocol's report section order, adding Proposition support after history and
 treatment. Otherwise say the dedicated pass did not run because it is opt-in.
@@ -242,19 +242,18 @@ Overstatement belongs only under Confirm: possible overstatement, not errors.
 Save `findings.json` beside the hidden `report.md` with:
 
 ```bash
-python3 <skill-dir>/scripts/findings_diff.py --run-dir RUN_DIR --output RUN_DIR/findings.json
+python3 "<skill-dir>/scripts/findings_diff.py" --run-dir "RUN_DIR" --output "RUN_DIR/findings.json"
 ```
 
 Generate it after finalizing the ledgers, manifest counts and completion target. On a re-run, copy the prior findings file into the new hidden run as `previous-findings.json`, record its SHA-256 as manifest `previous_findings_sha256`, and open the report (after title/provenance) with:
 
 ```bash
-python3 <skill-dir>/scripts/findings_diff.py RUN_DIR/previous-findings.json RUN_DIR/findings.json \
-  --draft RUN_DIR/source-snapshot.EXT --output RUN_DIR/findings-diff.md
+python3 "<skill-dir>/scripts/findings_diff.py" "RUN_DIR/previous-findings.json" "RUN_DIR/findings.json" --draft "RUN_DIR/source-snapshot.EXT" --output "RUN_DIR/findings-diff.md"
 ```
 
 The exporter reads the full `supra_refs` list from the run’s extraction.json. Keep every detected reference, including unnamed, broken, unread and non-note uses. In the report include a **Supra references that could not be read** block with each footnote and the rendered context. State when that list was unavailable. A claimed name must identify an author, the beginning of the title, or its declared short title. For a quotation wording complaint, record `sourceText` in its verdict only when you can transcribe the opened source passage and tie it to the affected quotation. Include its reporter lookup key in the citation unit when available.
 
-Both `--draft PATH` and `--draft=PATH` accept the saved snapshot. Resolve a finding only on an affirmative check of its words and source, cite, compared field, read claim or per-cite history/treatment status. A changed quotation needs a whole-run check of at least 20 characters from its source passage. A supra needs a complete reference inventory, a right target for its name and no unpaired current complaint with that name. Pin findings need confirmed judgments for every matching occurrence on a whole run. Form findings require a whole linter pass and visible locating text in the snapshot. This package’s advisory spacing check supplies no whole-linter coverage. Use the actual snapshot extension. Insert that exact block. The comparison lists earlier items whose locating text is gone under Dropped. Its JSON keeps those items separate from not_rechecked. A changed pin needs a confirmed receipt for a quotation unique in both whole drafts. A sibling-source hit supplies no coverage. Keys use source/content/verdict, never footnote numbers or run IDs. An absent finding in an incomplete or focused re-run is **not rechecked**, not automatically resolved. Keep duplicate occurrence locations. If no previous structured file is available, disclose that no reliable automated comparison was possible. The structured files remain hidden under the publication policy; publish only the report unless the user explicitly requests the JSON sidecar, and retain the hidden file for the next run.
+Both `--draft "PATH"` and `--draft="PATH"` accept the saved snapshot. Resolve a finding only on an affirmative check of its words and source, cite, compared field, read claim or per-cite history/treatment status. A changed quotation needs a whole-run check of at least 20 characters from its source passage. A supra needs a complete reference inventory, a right target for its name and no unpaired current complaint with that name. Pin findings need confirmed judgments for every matching occurrence on a whole run. Form findings require a whole linter pass and visible locating text in the snapshot. This package’s advisory spacing check supplies no whole-linter coverage. Use the actual snapshot extension. Insert that exact block. The comparison lists earlier items whose locating text is gone under Dropped. Its JSON keeps those items separate from not_rechecked. A changed pin needs a confirmed receipt for a quotation unique in both whole drafts. A sibling-source hit supplies no coverage. Keys use source/content/verdict, never footnote numbers or run IDs. An absent finding in an incomplete or focused re-run is **not rechecked**, not automatically resolved. Keep duplicate occurrence locations. If no previous structured file is available, disclose that no reliable automated comparison was possible. The structured files remain hidden under the publication policy; publish only the report unless the user explicitly requests the JSON sidecar, and retain the hidden file for the next run.
 
 A whole-draft re-run given the checked draft can also drop a complaint about a quotation’s wording while its citation remains. The quotation pass must have judged every quotation. The Dropped line says the saved words are gone and that the source was not compared with them again. In **Not rechecked**, “not comparable” identifies a quotation finding missing the source passage or a pin finding missing its source key, pin or quotation hash. The [ledger reference](references/ledger-fields.md#comparing-saved-quotation-words) gives the exact wording and coverage checks.
 
@@ -280,16 +279,16 @@ Tokens: <aggregate exact runtime usage or unavailable (runtime did not expose ex
 
 Append the required `Topic:`, local `Date:`, `By: Codex-<exact lead model label>`, and `Production details:` block after all substantive content. Include elapsed time through audit, actual subagent roles (or `subagents: none`), and aggregate runtime usage or `tokens unavailable (runtime did not expose exact usage)`. Preserve the provenance header for the validator. Follow any user-specified publication location or naming policy.
 
-For a requested DOCX, use one direct Pandoc conversion from the canonical Markdown with minimal styling. Pandoc is required only for this optional derivative; if absent, publish the Markdown and disclose that DOCX is unavailable. Then run `scripts/verify_docx_ooxml.py DOCX --markdown MARKDOWN --output <run-dir>/docx-verification.json`, inspect the extracted OOXML text for substantive synchronization, and disclose that pagination and visual layout were not rendered. Never invoke `soffice`, `libreoffice`, `render_docx.py`, the documents skill, or any command/helper/runtime that launches LibreOffice; do not run DOCX-to-PDF-to-image conversion inside or outside the sandbox. A DOCX failure must not block publication of the audited Markdown.
+For a requested DOCX, use one direct Pandoc conversion from the canonical Markdown with minimal styling. Pandoc is required only for this optional derivative; if absent, publish the Markdown and disclose that DOCX is unavailable. Then run `python3 "<skill-dir>/scripts/verify_docx_ooxml.py" "DOCX" --markdown "MARKDOWN" --output "<run-dir>/docx-verification.json"`, inspect the extracted OOXML text for substantive synchronization, and disclose that pagination and visual layout were not rendered. Never invoke `soffice`, `libreoffice`, `render_docx.py`, the documents skill, or any command/helper/runtime that launches LibreOffice; do not run DOCX-to-PDF-to-image conversion inside or outside the sandbox. A DOCX failure must not block publication of the audited Markdown.
 
-The ordinary readiness gate checks the canonical Markdown even when a legacy manifest says `matched_pair` or `docx_only`. To check the optional derivative record afterward, run `validate_run.py <run-dir> --require-ready --require-docx` separately. Do not add `--require-docx` to the Markdown publication gate.
+The ordinary readiness gate checks the canonical Markdown even when a legacy manifest says `matched_pair` or `docx_only`. To check the optional derivative record afterward, run `python3 "<skill-dir>/scripts/validate_run.py" "<run-dir>" --require-ready --require-docx` separately. Do not add `--require-docx` to the Markdown publication gate.
 
 ### 7. Validate readiness
 
 Run:
 
 ```bash
-python3 <skill-dir>/scripts/validate_run.py <run-dir> --require-ready --mark-complete
+python3 "<skill-dir>/scripts/validate_run.py" "<run-dir>" --require-ready --mark-complete
 ```
 
 Before running the gate, set manifest `status` to `ready_for_validation`, set `completion_target` to `complete` or `complete_with_limits`, and synchronize manifest counts including `quote_checks`. Only `--mark-complete` may move it to the final state, and only after every check passes. A `complete_with_limits` report may contain unavailable sources only if every unchecked item and unlock path is enumerated.

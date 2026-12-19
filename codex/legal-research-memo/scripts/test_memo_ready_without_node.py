@@ -18,7 +18,7 @@ def main():
         memo, before = run / "memo.md", run / "before.md"
 
         def command(script, *args, expected=0):
-            proc = subprocess.run([python, "-E", "-s", "-B", HERE / script, *args], cwd=root, env=env, capture_output=True, text=True)
+            proc = subprocess.run([python, "-E", "-s", "-B", HERE / script, *args], cwd=root, env=env, capture_output=True, text=True, encoding="utf-8")
             assert proc.returncode == expected, proc.stdout + proc.stderr
             return proc.stdout
 
@@ -40,7 +40,7 @@ def main():
         manifest, claim = prepare_audit(run, cite, url)
         assert manifest["link_check_version"] == 1
         ledger = run / "source-ledger.jsonl"
-        ledger.write_bytes(ledger.read_bytes().replace(b"\n", b"\r\n"))
+        ledger.write_bytes(ledger.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
         draft = f"# Test Memo\n\n## Analysis\n\n{claim['draft_anchor']} {cite}. See https://unheld.example/rule.\n"
         before.write_text(draft, encoding="utf-8")
         memo.write_text(draft, encoding="utf-8")
@@ -50,7 +50,7 @@ def main():
         assert f"[{cite}]({url})" in finished and "[address removed:" in finished
         memo.write_text(finished, encoding="utf-8")
         receipt_path, = (run / "link-checks").glob("*.json")
-        counts = json.loads(receipt_path.read_text())["counts"]
+        counts = json.loads(receipt_path.read_text(encoding="utf-8"))["counts"]
         assert counts["linksRemoved"] == counts["sourcesLinked"] == 1
         audit_generated_prose()
         print("finish", validate(0).strip())

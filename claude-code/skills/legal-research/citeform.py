@@ -2147,4 +2147,6 @@ def _main(argv):
 
 if __name__ == "__main__":
     import sys
+    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    use_utf8()
     sys.exit(_main(sys.argv[1:]))

@@ -39,7 +39,7 @@ STOP = set("a an the of and or in on at to for by with from my our its it this t
 
 def load_config() -> dict | None:
     try:
-        return json.load(open(os.path.expanduser("~/.claude.json")))
+        return json.load(open(os.path.expanduser("~/.claude.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
@@ -52,7 +52,7 @@ def server_entries(config: dict | None, project: str | None = None) -> dict:
     if project:
         project = os.path.abspath(project)
         try:
-            out.update(json.load(open(os.path.join(project, ".mcp.json"))).get("mcpServers") or {})
+            out.update(json.load(open(os.path.join(project, ".mcp.json"), encoding="utf-8")).get("mcpServers") or {})
         except (OSError, ValueError, AttributeError):
             pass
         out.update((((config or {}).get("projects") or {}).get(project) or {}).get("mcpServers") or {})
@@ -195,5 +195,23 @@ def main(argv: list[str]) -> int:
     return 0
 
 
+def run_with_out(run, argv):
+    """--out FILE (WIN5): what would go to standard output is written to FILE instead, as UTF-8
+    with \\n line ends, so a SKILL file need not redirect it with `>`. On Windows a redirect writes
+    the console code page with Python 3.11-3.14 (UTF-16 in Windows PowerShell 5.1), which the
+    readers of these files refuse. On a Mac the file is byte for byte what `>` wrote."""
+    if "--out" not in argv:
+        return run(argv)
+    i = argv.index("--out")
+    if i + 1 >= len(argv) or not argv[i + 1] or argv[i + 1].startswith("--"):
+        print("--out needs a file name", file=sys.stderr)
+        return 2
+    import contextlib
+    with open(argv[i + 1], "w", encoding="utf-8", newline="\n") as out, contextlib.redirect_stdout(out):
+        return run(argv[:i] + argv[i + 2:])
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    use_utf8()
+    sys.exit(run_with_out(main, sys.argv))

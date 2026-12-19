@@ -64,7 +64,7 @@ class LocalTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(compact(result)["copper"]["file"], "copy.txt")
         import verify_quotes
-        self.assertIn(QUOTE, Path(hit["textPath"]).read_text())
+        self.assertIn(QUOTE, Path(hit["textPath"]).read_text(encoding="utf-8"))
 
     def test_filename_cannot_establish_identity(self):
         self.file("Mina Vale Copper Lanterns and Silent Rivers 2024.txt", "Unrelated Desert Horses\nOscar Reed\nSome different text.")
@@ -109,7 +109,7 @@ class LocalTests(unittest.TestCase):
             {"key": "b", "kind": "book", "cite": "Nora Moss, The Amber Observatory 23 (2025)."},
             {"key": "i", "kind": "internet", "cite": "Nora Moss, The Amber Observatory (2025), https://example.invalid/paper"},
             {"key": "c", "kind": "case", "cite": CITE},
-            {"key": "s", "kind": "statute", "cite": CITE}]))
+            {"key": "s", "kind": "statute", "cite": CITE}]), encoding="utf-8")
         sources = zotero_lookup.load_sources({"cites": [str(cites)]})
         result = run(sources, [self.folder], self.cache)
         self.assertEqual(set(result["sources"]), {"b", "i"})
@@ -140,13 +140,13 @@ class LocalTests(unittest.TestCase):
         result = self.lookup()
         self.assertEqual(result["stats"]["cacheReused"], 1)
         self.assertEqual(cached.stat().st_mtime_ns, before)
-        path.write_text(TEXT + "new words")
+        path.write_text(TEXT + "new words", encoding="utf-8")
         self.assertNotEqual(self.lookup()["sources"]["copper"]["fileSha256"], first["fileSha256"])
 
     def test_folder_discovery_precedence_no_loose_files(self):
-        draft = self.root / "draft.md"; draft.write_text("synthetic")
+        draft = self.root / "draft.md"; draft.write_text("synthetic", encoding="utf-8")
         self.assertEqual(discover_folders(draft)[0], [self.folder])
-        (self.root / "AGENTS.md").write_text("Source folder: explicit\n")
+        (self.root / "AGENTS.md").write_text("Source folder: explicit\n", encoding="utf-8")
         self.assertEqual(discover_folders(draft)[0], [self.root / "explicit"])
         self.assertEqual(discover_folders(draft, folders=[str(self.folder)])[0], [self.folder])
         self.assertEqual(discover_folders(self.folder / "draft.md")[0], [])
@@ -165,23 +165,23 @@ class LocalTests(unittest.TestCase):
     def test_workflow_with_local_hit_and_no_zotero(self):
         self.file(text="Working paper\nCopper Lanterns and Silent Rivers\nMina Vale\n" + QUOTE)
         draft = self.root / "draft.md"
-        draft.write_text('The author writes "' + QUOTE + '".[^1] Again, "' + QUOTE + '".[^2]\n\n[^1]: ' + CITE + '\n[^2]: ' + CITE)
+        draft.write_text('The author writes "' + QUOTE + '".[^1] Again, "' + QUOTE + '".[^2]\n\n[^1]: ' + CITE + '\n[^2]: ' + CITE, encoding="utf-8")
         extract = self.root / "extract.json"
         def script(name, *args):
             return subprocess.run([sys.executable, str(HERE / name), *map(str, args)],
-                                  check=True, capture_output=True, text=True).stdout
+                                  check=True, capture_output=True, text=True, encoding="utf-8").stdout
         script("extract_cites.py", draft, extract)
         units = json.loads(script("prepare_units.py", extract, self.root / "units.json"))
         ledger = json.loads(script("citation_ledger.py", extract, "--compact"))
-        ledger_path = self.root / "ledger.json"; ledger_path.write_text(json.dumps(ledger))
+        ledger_path = self.root / "ledger.json"; ledger_path.write_text(json.dumps(ledger), encoding="utf-8")
         report_path = self.root / "lookup.json"
         script("local_lookup.py", report_path, "--secondary", ledger_path, "--draft", draft,
                "--cache-dir", self.cache)
-        report = json.loads(report_path.read_text())
+        report = json.loads(report_path.read_text(encoding="utf-8"))
         hit_map = json.loads(script("local_lookup.py", report_path, "--compact"))
         key = ledger["secondary"][0]["key"]
         self.assertTrue(json.loads(script("local_lookup.py", report_path, "--get", key))["matched"])
-        data = json.loads(extract.read_text())
+        data = json.loads(extract.read_text(encoding="utf-8"))
         args = {"skillsDir": str(HERE.parents[1]), "extractPath": str(extract), "draftName": "synthetic",
                 "footnoteCount": data["footnote_count"], "unitCount": units["unit_count"], "unitNotes": units["unit_notes"],
                 "caseCites": [], "supraProblems": data["supra_problem_candidates"], "formChecks": data["form_checks"],
@@ -189,16 +189,22 @@ class LocalTests(unittest.TestCase):
                 "deep": False, "history": False, "zotero": False, "support": False,
                 "sourceHits": hit_map, "sourceLookupPath": str(report_path), "sourceLookupSummary": report["stats"],
                 "testQuote": QUOTE, "python": sys.executable, "testId": 1, "unitIds": [1], "footnotes": [2]}
-        args_path = self.root / "args.json"; args_path.write_text(json.dumps(args))
+        args_path = self.root / "args.json"; args_path.write_text(json.dumps(args), encoding="utf-8")
         proc = subprocess.run([shutil.which("node"), str(HERE / "workflow_quote_harness.mjs"),
                                str(HERE.parent / "cite-check.workflow.js"), str(args_path), "local-only"],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         result = json.loads(proc.stdout.splitlines()[-1])
         self.assertTrue(any(a.startswith("zotero-sweep") for a in result["agents"]))
         self.assertFalse(any(a.startswith("exist-secondary") for a in result["agents"]))
         self.assertEqual(result["counts"]["verbatim"], 1)
-        self.assertEqual(result["sweepCommands"], [[str(HERE / "zotero_sweep.py"), str(extract), str(report_path), "--ids", "1"]])
+        # The workflow joins skillsDir and the script's place with '/', so on Windows the command
+        # holds a path such as D:\...\skills/cite-check/scripts/zotero_sweep.py, which Windows
+        # and Python read as the same file; compared as paths.
+        self.assertEqual(len(result["sweepCommands"]), 1)
+        sweep = result["sweepCommands"][0]
+        self.assertEqual([Path(a) for a in sweep[:3]] + sweep[3:],
+                         [HERE / "zotero_sweep.py", extract, report_path, "--ids", "1"])
         prompts = "\n".join(p["prompt"] for p in result["prompts"])
         self.assertIn("LOCAL COPY: copy.txt", prompts)
         self.assertIn("Working-paper/forthcoming/manuscript marker", prompts)

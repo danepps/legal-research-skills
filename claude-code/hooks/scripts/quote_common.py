@@ -1,6 +1,7 @@
 """Shared helpers for the legal-research plugin's quotation hooks.
 
-Both hook scripts run as `python3 -I -B <script>` and add their own directory to
+Both hook scripts run with `-I -B -X utf8` (hooks.json: run_hook.sh under sh, or the same
+probe written in PowerShell where there is no sh) and add their own directory to
 sys.path before importing this module, so no package install is needed.
 """
 import glob
@@ -71,8 +72,15 @@ def disabled_reason():
 
 
 def read_stdin(stream):
+    """The hook input, which Claude Code sends as UTF-8 JSON; {} if it is not JSON.
+
+    Read as bytes and decoded as UTF-8 whatever the console code page: on Windows,
+    Python 3.11 to 3.14 would otherwise decode the pipe as cp1252 and fail on the
+    first right double quotation mark (bytes E2 80 9D), and the check would never run.
+    errors="replace" keeps a stray byte from turning the whole input into {}."""
     try:
-        raw = stream.read()
+        buffer = getattr(stream, "buffer", None)
+        raw = buffer.read().decode("utf-8", errors="replace") if buffer is not None else stream.read()
         return json.loads(raw) if raw.strip() else {}
     except Exception:
         return {}

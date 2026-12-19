@@ -18,7 +18,7 @@ class AuditOutcomeTests(unittest.TestCase):
         self.write('findings.jsonl', [self.finding])
 
     def write(self, name, rows):
-        (self.run / name).write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        (self.run / name).write_text(''.join(json.dumps(row) + '\n' for row in rows), encoding="utf-8")
 
     def validate(self, status, audit_status, **extra):
         disposition = {'finding_id': self.finding['finding_id'], 'status': status, 'rationale': 'Reviewed in context.'}
@@ -41,7 +41,7 @@ class AuditOutcomeTests(unittest.TestCase):
                     self.assertIn('retracted audit', result.stderr)
             result = self.validate('rejected', 'retracted')
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertNotIn(self.finding['finding_id'], (self.run / 'report.md').read_text())
+            self.assertNotIn(self.finding['finding_id'], (self.run / 'report.md').read_text(encoding="utf-8"))
 
     def test_revision_must_reach_the_visible_report(self):
         self.assertNotEqual(self.validate('confirmed', 'revised').returncode, 0)
@@ -50,8 +50,8 @@ class AuditOutcomeTests(unittest.TestCase):
         self.assertNotEqual(self.validate('confirmed', 'revised', final_disposition=final).returncode, 0)
         result = self.validate('confirmed', 'revised', final_disposition=final, disposition=final)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(final['suggestion'], (self.run / 'report.md').read_text())
-        self.assertIn(final['rationale'], (self.run / 'report.md').read_text())
+        self.assertIn(final['suggestion'], (self.run / 'report.md').read_text(encoding="utf-8"))
+        self.assertIn(final['rationale'], (self.run / 'report.md').read_text(encoding="utf-8"))
 
     def test_duplicate_unknown_and_stale_audits_are_rejected(self):
         self.assertEqual(self.validate('confirmed', 'confirmed').returncode, 0)

@@ -103,7 +103,7 @@ except zl.ConfigError as e:
 import tempfile
 with tempfile.TemporaryDirectory() as proj:
     json.dump({"mcpServers": {"zotero-proj": {"env": {"ZOTERO_API_KEY": "k2", "ZOTERO_LIBRARY_ID": "99", "ZOTERO_LIBRARY_TYPE": "group"}}}},
-              open(os.path.join(proj, ".mcp.json"), "w"))
+              open(os.path.join(proj, ".mcp.json"), "w", encoding="utf-8"))
     s = zl.resolve_server("zotero-proj", config=cfg, project=proj)
     check(s["id"] == "99" and s["type"] == "group", "a server in the project's .mcp.json resolves (the dialog lists it)")
     local = dict(cfg, projects={os.path.abspath(proj): {"mcpServers": {"zotero-group": {"env": {"ZOTERO_API_KEY": "k3", "ZOTERO_LIBRARY_ID": "55", "ZOTERO_LIBRARY_TYPE": "group"}}}}})
@@ -144,7 +144,7 @@ def fake_opener(req, timeout=0):
     raise urllib.error.HTTPError(url, 404, "nf", {}, None)
 
 
-zl.pdftotext_file = lambda pdf, txt: (open(txt, "w").write("page one\fpage two\f"), 2)[1]
+zl.pdftotext_file = lambda pdf, txt: (open(txt, "w", encoding="utf-8").write("page one\fpage two\f"), 2)[1]
 sources = [
     {"key": "52 ucla l rev 715", "kind": "article", "cite": "See Rachel E. Barkow, Administering Crime, 52 UCLA L. Rev. 715, 728 (2005)"},
     {"key": "justice abandoned", "kind": "book", "cite": "Rachel Elise Barkow, Justice Abandoned 1 (2025)"},
@@ -160,7 +160,7 @@ with tempfile.TemporaryDirectory() as td:
     check(a["matched"] and a["textSource"] == "pdf" and a["textPages"] == 2 and a["textPath"].endswith("zotero-A1.txt") and a["hasPdf"], "PDF attachment downloaded and extracted (%s)" % {k: a.get(k) for k in ("textSource", "textPages", "hasPdf")})
     check(a["citedFirstPage"] == "715" and a["zoteroUrl"].endswith("/users/1/items/A1"), "cited first page and item URL recorded")
     b = rep["sources"]["justice abandoned"]
-    check(b["matched"] and b["textSource"] == "fulltext-index" and open(b["textPath"]).read().startswith("Justice Abandoned"), "no PDF: the full-text index is used")
+    check(b["matched"] and b["textSource"] == "fulltext-index" and open(b["textPath"], encoding="utf-8").read().startswith("Justice Abandoned"), "no PDF: the full-text index is used")
     n = rep["sources"]["nowhere"]
     check(not n["matched"] and "nowhere" in rep["unmatched"] and isinstance(n.get("candidates"), list), "unmatched source listed with candidates")
     c = zl.compact(rep)
@@ -172,8 +172,8 @@ with tempfile.TemporaryDirectory() as td:
     # load_sources reads the two workflow-arg files and dedupes by key
     la = os.path.join(td, "ledger_args.json")
     sa = os.path.join(td, "support_args.json")
-    json.dump({"instances": [], "secondary": sources}, open(la, "w"))
-    json.dump({"units": [{"key": "52 ucla l rev 715", "k": "article", "src": "dup"}, {"key": "x", "k": "book", "src": "B, T 3 (2001)"}, {"key": "372 u s 335", "k": "case", "src": "Gideon"}]}, open(sa, "w"))
+    json.dump({"instances": [], "secondary": sources}, open(la, "w", encoding="utf-8"))
+    json.dump({"units": [{"key": "52 ucla l rev 715", "k": "article", "src": "dup"}, {"key": "x", "k": "book", "src": "B, T 3 (2001)"}, {"key": "372 u s 335", "k": "case", "src": "Gideon"}]}, open(sa, "w", encoding="utf-8"))
     ls = zl.load_sources({"secondary": [la], "support": [sa]})
     check([s["key"] for s in ls] == ["52 ucla l rev 715", "justice abandoned", "nowhere", "x"], "load_sources: article/book/other only, deduped across files (%s)" % [s["key"] for s in ls])
 
@@ -200,7 +200,7 @@ with tempfile.TemporaryDirectory() as td:
     la = os.path.join(td, "l.json")
     json.dump({"secondary": [{"key": "ms", "kind": "internet", "cite": ms},
                              {"key": "url", "kind": "internet", "cite": "https://example.com/page"},
-                             {"key": "stat", "kind": "statute", "cite": "42 U.S.C. § 1983"}]}, open(la, "w"))
+                             {"key": "stat", "kind": "statute", "cite": "42 U.S.C. § 1983"}]}, open(la, "w", encoding="utf-8"))
     keys = [x["key"] for x in zl.load_sources({"secondary": [la]})]
     check(keys == ["ms"], "load_sources: an internet-kind manuscript with author and title is looked up; a bare URL and a statute are not (%s)" % keys)
 

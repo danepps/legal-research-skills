@@ -30,7 +30,7 @@ def run(arguments: list[str], text: str = SOURCE) -> tuple[int, dict]:
         process = subprocess.run(
             [sys.executable, str(SCRIPT), str(source), *arguments],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8",
             timeout=30,
             check=False,
         )
@@ -114,7 +114,7 @@ def main() -> int:
                 str(output),
             ],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8",
             timeout=30,
             check=False,
         )
@@ -210,7 +210,7 @@ def main() -> int:
         items.write_text(json.dumps(rows), encoding="utf-8")
         process = subprocess.run(
             [sys.executable, str(SCRIPT), str(source_path), "--json", str(items)],
-            capture_output=True, text=True, timeout=30, check=False,
+            capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
         )
         first, second = json.loads(process.stdout)["results"]
         assert first["status"] == "verbatim" and first["occurrences"] == 2
@@ -330,7 +330,7 @@ def main() -> int:
         )
         process = subprocess.run(
             [sys.executable, str(SCRIPT), str(source_path), "--json", str(items)],
-            capture_output=True, text=True, timeout=30, check=False,
+            capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
         )
         report = json.loads(process.stdout)
         first, second = report["results"]

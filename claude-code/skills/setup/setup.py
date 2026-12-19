@@ -4,7 +4,8 @@
 The model runs this so the user never edits a configuration file by hand.
 
     python3 setup.py status
-        Print a JSON report: Python version, whether the CourtListener token is
+        Print a JSON report: Python version, the command that starts Python
+        (python_command: python3, python or py -3), whether the CourtListener token is
         present and actually works, whether WebFetch/WebSearch are pre-allowed,
         whether a Zotero MCP server is configured and uvx is installed, and
         whether git and pdftotext are on the PATH. Read-only.
@@ -146,6 +147,46 @@ def on_path(cmd):
 def python_version():
     v = sys.version_info
     return {"version": f"{v.major}.{v.minor}.{v.micro}", "ok": (v.major, v.minor) >= (3, 11)}
+
+
+# The names a Python may answer to (WIN3). A python.org install on Windows gives `python` and
+# `py`, and the `python3` found there is usually the Microsoft Store alias, a file that exists
+# but does not start Python; so each is started and asked for its version, not looked up on
+# PATH. Same order and rule as hooks/scripts/run_hook.sh.
+PYTHON_COMMANDS = ("python3", "python", "py -3")
+
+
+def probe_python(command):
+    """The version a command reports, as (major, minor, micro), or None if it does not start.
+    command: a name from PYTHON_COMMANDS, or an argument list."""
+    try:
+        p = subprocess.run((command if isinstance(command, list) else command.split()) + ["-I", "-S", "-c",
+                                              "import sys; sys.stdout.write('%d.%d.%d' % sys.version_info[:3])"],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    parts = p.stdout.strip().split(b".")
+    if p.returncode != 0 or len(parts) != 3 or not all(x.isdigit() for x in parts):
+        return None
+    return tuple(int(x) for x in parts)
+
+
+def python_command():
+    """The command the skills should run Python with: the first of PYTHON_COMMANDS that starts
+    and reports 3.11 or later; failing that, the first that reports any Python 3 (ok false);
+    failing that, None."""
+    found = {c: probe_python(c) for c in PYTHON_COMMANDS}
+    fmt = lambda v: "%d.%d.%d" % v if v else None
+    for c, v in found.items():
+        if v and v[:2] >= (3, 11):
+            return {"command": c, "version": fmt(v), "ok": True,
+                    "tried": {k: fmt(x) for k, x in found.items()}}
+    for c, v in found.items():
+        if v and v[0] == 3:
+            return {"command": c, "version": fmt(v), "ok": False,
+                    "tried": {k: fmt(x) for k, x in found.items()}}
+    return {"command": None, "version": None, "ok": False,
+            "tried": {k: fmt(x) for k, x in found.items()}}
 
 
 TOKEN_ENV_VARS = ("COURTLISTENER_API_TOKEN", "COURTLISTENER_TOKEN")
@@ -321,6 +362,7 @@ def cmd_status(_args):
             pass
     report = {
         "python": python_version(),
+        "python_command": python_command(),
         "courtlistener": cl,
         "web_permissions": web_allowed(settings),
         "enableWorkflows": workflows_enabled(settings),
@@ -560,4 +602,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    use_utf8()
     sys.exit(main(sys.argv[1:]))

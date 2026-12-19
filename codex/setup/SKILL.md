@@ -5,6 +5,9 @@ description: Set up, inspect, disable, or troubleshoot optional automatic update
 
 # Legal Research setup
 
+If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
+Each command runs unchanged in Bash, zsh and PowerShell on one line. In PowerShell, for text from a draft, source or user, use single quotes instead of double quotes, with each straight or curly single quotation mark typed twice.
+
 Manage optional daily updates for this Codex plugin. The helper uses the native
 Codex plugin manager and a per-user OS schedule. It does not configure research
 credentials. For CourtListener or Zotero setup, use the relevant research skill's
@@ -15,7 +18,7 @@ Resolve `scripts/auto_update.py` relative to this skill directory and use Python
 raw JSON. Status does not enable updates or create a schedule.
 
 ```sh
-python3 <skill-directory>/scripts/auto_update.py status
+python3 "<skill-directory>/scripts/auto_update.py" status
 ```
 
 For a general setup request, offer automatic updates as optional: checks run
@@ -25,8 +28,8 @@ automatic updates, proceed without asking again. Otherwise wait for opt-in
 before running `enable`. Skipping leaves the research skills usable.
 
 ```sh
-python3 <skill-directory>/scripts/auto_update.py enable
-python3 <skill-directory>/scripts/auto_update.py status
+python3 "<skill-directory>/scripts/auto_update.py" enable
+python3 "<skill-directory>/scripts/auto_update.py" status
 ```
 
 Only report activation when `enabled` and `schedule_registered` are both true
@@ -40,7 +43,7 @@ marketplace. Manual skill copies and local development marketplaces are excluded
 When the user requests an immediate update and automatic updates are enabled:
 
 ```sh
-python3 <skill-directory>/scripts/auto_update.py run --force
+python3 "<skill-directory>/scripts/auto_update.py" run --force
 ```
 
 When automatic updates are off, an immediate update uses the normal commands;
@@ -60,7 +63,7 @@ the installed plugin remain intact. If disabling fails, distinguish the disabled
 updater configuration from a scheduler job that still needs removal.
 
 ```sh
-python3 <skill-directory>/scripts/auto_update.py disable
+python3 "<skill-directory>/scripts/auto_update.py" disable
 ```
 
 The stable helper also lives at `${CODEX_HOME:-~/.codex}/legal-research-updater/auto_update.py`.

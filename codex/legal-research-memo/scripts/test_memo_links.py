@@ -66,61 +66,61 @@ class MemoLinks(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.run = Path(self.tmp.name).resolve()
         self.memo = self.run / "memo.md"
-        (self.run / "manifest.json").write_text(json.dumps({"run_id": "harbor"}))
+        (self.run / "manifest.json").write_text(json.dumps({"run_id": "harbor"}), encoding="utf-8")
         self.ledger = self.run / "source-ledger.jsonl"
-        self.ledger.write_text(json.dumps({"id": "S", "citation": CITE, "location": URL}))
+        self.ledger.write_text(json.dumps({"id": "S", "citation": CITE, "location": URL}), encoding="utf-8")
 
     def cli(self, *args):
         return subprocess.run([sys.executable, str(HERE / "memo_links.py"), args[0], str(self.run), *map(str, args[1:])],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
 
     def finish(self, text):
-        self.memo.write_text("# Harbor\n\n## Analysis\n\n"+text+"\n")
+        self.memo.write_text("# Harbor\n\n## Analysis\n\n"+text+"\n", encoding="utf-8")
         proc = self.cli("finish", self.memo, self.memo)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.memo.write_text(proc.stdout)
+        self.memo.write_text(proc.stdout, encoding="utf-8")
         return proc.stdout
 
     def counts(self, text):
         ref = text.split("Link check reference: ")[-1].split(".")[0]
-        return json.loads((self.run/"link-checks"/(ref+".json")).read_text())["counts"]
+        return json.loads((self.run/"link-checks"/(ref+".json")).read_text(encoding="utf-8"))["counts"]
 
     def test_edit_and_recount(self):
         original = self.finish(CITE + " governs.\n\nSee https://unheld.example/quay--don't rely on it.")
         self.assertIn("--don't rely on it.", original)
         self.assertEqual(self.counts(original)["sourcesLinked"], 1)
         for i in (1, 2):
-            self.memo.write_text(self.memo.read_text().replace("governs.", f"governs. Added {i}.", 1)
-                                 + ("\n## Later section\n\n    Literal text.\n" if i == 1 else ""))
+            self.memo.write_text(self.memo.read_text(encoding='utf-8').replace("governs.", f"governs. Added {i}.", 1)
+                                 + ("\n## Later section\n\n    Literal text.\n" if i == 1 else ""), encoding="utf-8")
             recount = self.cli("recount", self.memo, "--edited")
             self.assertEqual(recount.returncode, 0, recount.stderr)
             self.assertIn("\n    Literal text.", recount.stdout)
             self.assertIn("Added 1.", recount.stdout)
-            self.memo.write_text(recount.stdout)
+            self.memo.write_text(recount.stdout, encoding="utf-8")
             self.assertEqual(self.cli("check", self.memo).returncode, 0)
-        saved = self.memo.read_text()
-        self.memo.write_text(saved.replace("Link check reference:", "My own line.\n\nLink check reference:"))
+        saved = self.memo.read_text(encoding="utf-8")
+        self.memo.write_text(saved.replace("Link check reference:", "My own line.\n\nLink check reference:"), encoding="utf-8")
         self.assertNotEqual(self.cli("recount", self.memo, "--edited").returncode, 0)
-        self.assertIn("My own line.", self.memo.read_text())
-        self.memo.write_text(saved)
-        (self.run / "manifest.json").write_text('{"run_id":"another-run"}')
+        self.assertIn("My own line.", self.memo.read_text(encoding="utf-8"))
+        self.memo.write_text(saved, encoding="utf-8")
+        (self.run / "manifest.json").write_text('{"run_id":"another-run"}', encoding="utf-8")
         self.assertNotEqual(self.cli("recount", self.memo, "--edited").returncode, 0)
 
     def test_fragment_and_visibility_guard(self):
         before = self.run / "before.md"
         text = "See [Alder v. Quay][q].\n\n[q]: "+URL+"\n"
-        before.write_text(text)
+        before.write_text(text, encoding="utf-8")
         for proposed in (text.replace("page=5", "page=22"), text.replace("pdf#", "pdf/#"),
                          text.replace("\n\n", "\n"), text.replace("[q]:", "    [q]:"),
                          text.replace("[Alder v. Quay][q]", "\x60[Alder v. Quay][q]\x60")):
-            self.memo.write_text(proposed)
+            self.memo.write_text(proposed, encoding="utf-8")
             self.assertNotEqual(self.cli("finish", before, self.memo).returncode, 0)
 
     def test_edit_preserves_anchor_words_and_ledger_owns_addresses(self):
         before = self.run / "before.md"
         text = f'<a href="{URL}">Alder</a> governs.\n'
-        before.write_text(text)
-        self.memo.write_text(text.replace("Alder", "Birch"))
+        before.write_text(text, encoding="utf-8")
+        self.memo.write_text(text.replace("Alder", "Birch"), encoding="utf-8")
         self.assertNotEqual(self.cli("finish", before, self.memo).returncode, 0)
         wrong = "https://draft.example/quay"
         final = self.finish(f"[Alder v. Quay]({wrong}), 411 F.3d 40 (2005).")
@@ -131,28 +131,28 @@ class MemoLinks(unittest.TestCase):
         before = self.run / "before.md"
         body = "Small boats use the inlet.[^a] Judges read the statute.[^b]"
         notes = f"\n\n[^a]: [Alder v. Quay]({URL}).\n[^b]: [The record]({URL}).\n"
-        before.write_text(body + notes)
+        before.write_text(body + notes, encoding="utf-8")
         cases = ((body.replace("[^a]", ""), False), (body + "[^a]", False),
                  ("Small boats use the inlet.[^b] Judges read the statute.[^a]", False),
                  ("Judges read the statute.[^b] Small boats use the inlet.[^a]", True),
                  (body + "\n\n> `[^a]`\n\n- `[^b]`", True))
         for candidate, allowed in cases:
             with self.subTest(candidate=candidate):
-                self.memo.write_text(candidate + notes)
+                self.memo.write_text(candidate + notes, encoding="utf-8")
                 changed = self.cli("finish", before, self.memo)
                 self.assertEqual(changed.returncode == 0, allowed, changed.stderr)
 
     def test_pin_edit_keeps_reporter_identity(self):
         before = self.run / "before.md"
         text = f"Alder v. Quay, [411 F.3d 40, 52]({URL}) (2005)."
-        before.write_text(text)
+        before.write_text(text, encoding="utf-8")
         for change, allowed in (("411 F.3d 40, 55", True), ("411 F.3d 41, 52", False),
                                 ("412 F.3d 40, 52", False), ("411 F.4th 40, 52", False)):
-            self.memo.write_text(text.replace("411 F.3d 40, 52", change))
+            self.memo.write_text(text.replace("411 F.3d 40, 52", change), encoding="utf-8")
             self.assertEqual(self.cli("finish", before, self.memo).returncode == 0, allowed)
 
     def test_numeric_origins_keep_the_full_path_and_fragment(self):
-        self.ledger.write_text(json.dumps({"citation": CITE, "location": "http://127.0.0.1/read#5"}))
+        self.ledger.write_text(json.dumps({"citation": CITE, "location": "http://127.0.0.1/read#5"}), encoding="utf-8")
         for dest, linked in (("http://0177.1:80/read#5", 1), ("http://127.1/read#6", 0),
                              ("http://other.1/read#5", 0)):
             memo = self.finish(f"[{CITE}]({dest}).")
@@ -160,23 +160,23 @@ class MemoLinks(unittest.TestCase):
 
     def test_recount_validates_row_even_with_the_saved_block(self):
         self.ledger.write_text("\n".join(map(json.dumps, [
-            {"citation": CITE}, {"citation": "Harbor Report", "location": URL}])))
+            {"citation": CITE}, {"citation": "Harbor Report", "location": URL}])), encoding="utf-8")
         final = self.finish(CITE + " governs. See https://unheld.example/letter.")
         ref = final.split("Link check reference: ")[-1].split(".")[0]
         path = self.run / "link-checks" / (ref + ".json")
-        issued = json.loads(path.read_text())
+        issued = json.loads(path.read_text(encoding="utf-8"))
         for old, new in ((CITE, "A different source"), ("https://unheld.example/letter", URL)):
             with self.subTest(old=old):
                 block = issued["block"].replace(old, new)
                 self.assertNotEqual(block, issued["block"])
-                path.write_text(json.dumps(dict(issued, block=block)))
-                self.memo.write_text(final.replace(issued["block"], block))
+                path.write_text(json.dumps(dict(issued, block=block)), encoding="utf-8")
+                self.memo.write_text(final.replace(issued["block"], block), encoding="utf-8")
                 proc = self.cli("recount", self.memo, "--edited")
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertIn("row does not belong", proc.stderr)
 
     def test_author_date_and_format(self):
-        self.ledger.write_text(json.dumps({"citation": "Lena Arbor, *The Law of Tides* (2001)", "url": URL}))
+        self.ledger.write_text(json.dumps({"citation": "Lena Arbor, *The Law of Tides* (2001)", "url": URL}), encoding="utf-8")
         for author, date, expected in (("L. Arbor", "paperback ed. 2001", 1), ("M. Arbor", "2001", 0),
                                        ("Lena Vale", "2001", 0)):
             text = self.finish(f"{author}, [*The Law of Tides*]({URL}) ({date}).")
@@ -185,7 +185,7 @@ class MemoLinks(unittest.TestCase):
     def test_book_year_must_belong_to_the_citation(self):
         title = "Soundings at the Quay"
         works = [{"citation": f"Mira Reed, *{title}* ({year})", "location": URL+str(year)} for year in (1992, 2003)]
-        self.ledger.write_text("\n".join(map(json.dumps,works)))
+        self.ledger.write_text("\n".join(map(json.dumps,works)), encoding="utf-8")
         for tail in (" (reviewing harbor records from 1992).", " remained influential in 1992."):
             final = self.finish(f"[*{title}*]({works[0]['location']})"+tail)
             self.assertEqual(self.counts(final)["sourcesLinked"], 0)
@@ -211,43 +211,43 @@ class MemoLinks(unittest.TestCase):
         from memo_receipt import compact_json
 
         citation = CITE + " (correspondence of harbor@archive.example)"
-        self.ledger.write_text(json.dumps({"citation": citation}))
+        self.ledger.write_text(json.dumps({"citation": citation}), encoding="utf-8")
         before = self.run / "before.md"
-        before.write_text(citation + ". Write to x@evil.example or see https://absent.example/rule.")
+        before.write_text(citation + ". Write to x@evil.example or see https://absent.example/rule.", encoding="utf-8")
         completed = self.cli("finish", before, before)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.memo.write_text(completed.stdout)
+        self.memo.write_text(completed.stdout, encoding="utf-8")
         path, = (self.run / "link-checks").glob("*.json")
-        issued = json.loads(path.read_text())
+        issued = json.loads(path.read_text(encoding="utf-8"))
         self.assertIn(r"harbor\@archive.example", issued["block"])
         self.assertIn(r"x\@evil.example", issued["block"])
         self.assertIn(issued["block"], completed.stdout)
 
         old = dict(issued, block=issued["block"].replace(r"\@", "@"))
-        path.write_text(compact_json(old))
+        path.write_text(compact_json(old), encoding="utf-8")
         self.assertNotEqual(self.cli("check", self.memo).returncode, 0)
         self.assertEqual(self.cli("finish", before, before).stdout, completed.stdout)
-        self.assertEqual(json.loads(path.read_text()), issued)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), issued)
         self.assertEqual(self.cli("check", self.memo).returncode, 0)
         self.assertEqual(self.cli("recount", self.memo, "--edited").returncode, 0)
-        path.write_text(compact_json(dict(old, originalRemovals=99)))
+        path.write_text(compact_json(dict(old, originalRemovals=99)), encoding="utf-8")
         self.assertNotEqual(self.cli("finish", before, before).returncode, 0)
-        self.assertEqual(json.loads(path.read_text())["originalRemovals"], 99)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["originalRemovals"], 99)
 
     def test_malformed_address_evidence_and_ambiguous_block(self):
-        self.memo.write_text(f"[{CITE}]({URL}).")
-        self.ledger.write_text(json.dumps({"citation": CITE, "urls": URL}))
+        self.memo.write_text(f"[{CITE}]({URL}).", encoding='utf-8')
+        self.ledger.write_text(json.dumps({"citation": CITE, "urls": URL}), encoding="utf-8")
         self.assertNotEqual(self.cli("finish", self.memo, self.memo).returncode, 0)
-        self.ledger.write_text(json.dumps({"citation": CITE, "urls": [URL]}))
-        self.memo.write_text("Link check reference: " + "a"*64 + ".\n")
+        self.ledger.write_text(json.dumps({"citation": CITE, "urls": [URL]}), encoding="utf-8")
+        self.memo.write_text("Link check reference: " + "a"*64 + ".\n", encoding="utf-8")
         self.assertNotEqual(self.cli("finish", self.memo, self.memo).returncode, 0)
         self.assertFalse(list((self.run / "link-checks").glob("*.json")))
 
     def test_long_paragraph_with_unclosed_destinations(self):
         text = "[order](" * 10000
-        self.memo.write_text(text + "\n\nA ruling followed.\n")
+        self.memo.write_text(text + "\n\nA ruling followed.\n", encoding="utf-8")
         proc = subprocess.run([sys.executable, str(HERE / "memo_links.py"), "finish",
-                               self.run, self.memo, self.memo], capture_output=True, text=True, timeout=20)
+                               self.run, self.memo, self.memo], capture_output=True, text=True, encoding="utf-8", timeout=20)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout.count(r"[order\]("), 10000)
         self.assertIn("A ruling followed.", proc.stdout)
@@ -259,7 +259,7 @@ class MemoLinks(unittest.TestCase):
                            f"> ~~~\n> [code]({URL})\n> ~~~\n\n- An item\n\n      [indented]({URL})\n\n"
                            f'<a href="{URL}">anchor</a>\n\n![diagram]({URL})\n\n~~~\nfirst  \n\n    ~~~\nlast\t \n~~~')
         subprocess.run(["pandoc", "--from=gfm", "--preserve-tabs", "--lua-filter", str(HERE / "word_links.lua"), "-t", "docx", "-o", str(word)],
-                       input=text, text=True, capture_output=True, check=True)
+                       input=text, text=True, encoding="utf-8", capture_output=True, check=True)
         with ZipFile(word) as archive:
             root = ET.fromstring(archive.read("word/document.xml"))
             rels = ET.fromstring(archive.read("word/_rels/document.xml.rels"))

@@ -59,7 +59,7 @@ if not node:
 
 def run_script(name, *argv):
     return subprocess.run([sys.executable, os.path.join(HERE, name), *argv], check=True,
-                          capture_output=True, text=True).stdout
+                          capture_output=True, text=True, encoding="utf-8").stdout
 
 
 with tempfile.TemporaryDirectory() as td:
@@ -81,15 +81,15 @@ with tempfile.TemporaryDirectory() as td:
         "support": True, "supportUnits": support["units"], "supportScope": "pincited",
     }
     ap = os.path.join(td, "args.json")
-    json.dump(args, open(ap, "w"))
+    json.dump(args, open(ap, "w", encoding="utf-8"))
 
     def run(scenario, extra=None):
         path = ap
         if extra:
             a2 = dict(args, **extra)
             path = os.path.join(td, "args-%s.json" % scenario)
-            json.dump(a2, open(path, "w"))
-        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True)
+            json.dump(a2, open(path, "w", encoding="utf-8"))
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True, encoding="utf-8")
         if p.returncode != 0:
             print(p.stderr[-2000:])
             raise SystemExit("harness failed for scenario %s" % scenario)
@@ -210,7 +210,7 @@ with tempfile.TemporaryDirectory() as td:
 
     print("Zotero pre-lookup joined to the run (2026-10-27)")
     doe_txt = os.path.join(td, "zotero-DOE1.txt")
-    open(doe_txt, "w").write("page 815\fpage 816\f")
+    open(doe_txt, "w", encoding="utf-8").write("page 815\fpage 816\f")
     hits = {"110 harv l rev 815": {"lib": "zotero", "item": "DOE1", "title": "The Taxing Power Reconsidered", "au": ["Doe"], "year": "1997",
                                    "vol": "110", "pp": "815-870", "text": doe_txt, "pages": 2, "src": "pdf", "first": "815",
                                    "confirm": ["confirm: draft year 1997 vs Zotero record 1998"]}}

@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import html.parser
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -68,19 +69,26 @@ def extract(body: bytes, content_type: str, page_limit: int) -> tuple[str, dict[
     if pdf:
         if not shutil.which("pdftotext"):
             raise ValueError("PDF extraction requires pdftotext; use an authorized HTML copy instead")
-        with tempfile.NamedTemporaryFile(suffix=".pdf") as temporary:
-            temporary.write(body)
-            temporary.flush()
+        # Close the file before Poppler reopens it on Windows.
+        fd, pdf_path = tempfile.mkstemp(suffix=".pdf")
+        try:
+            with os.fdopen(fd, "wb") as temporary:
+                temporary.write(body)
             total = None
             if shutil.which("pdfinfo"):
-                info = subprocess.run(["pdfinfo", temporary.name], capture_output=True, text=True, timeout=EXTRACTION_TIMEOUT)
+                info = subprocess.run(["pdfinfo", "-enc", "UTF-8", pdf_path], capture_output=True, text=True, encoding="utf-8", timeout=EXTRACTION_TIMEOUT)
                 match = re.search(r"^Pages:\s*(\d+)\s*$", info.stdout, re.MULTILINE)
                 if info.returncode == 0 and match:
                     total = int(match.group(1))
             result = subprocess.run(
-                ["pdftotext", "-l", str(page_limit), temporary.name, "-"],
-                capture_output=True, text=True, timeout=EXTRACTION_TIMEOUT,
+                ["pdftotext", "-enc", "UTF-8", "-l", str(page_limit), pdf_path, "-"],
+                capture_output=True, text=True, encoding="utf-8", timeout=EXTRACTION_TIMEOUT,
             )
+        finally:
+            try:
+                os.unlink(pdf_path)
+            except OSError:
+                pass
         if result.returncode:
             raise ValueError(f"PDF extraction failed: {result.stderr[:300]}")
         text = result.stdout
@@ -130,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
         if output:
             # Exclusive creation protects parallel lanes even if both passed
             # the early exists check before either wrote its result.
-            with output.open("x", encoding="utf-8") as handle:
+            with output.open("x", encoding="utf-8", newline="\n") as handle:
                 handle.write(text)
             with record_path.open("x", encoding="utf-8") as handle:
                 json.dump(metadata, handle, ensure_ascii=False, indent=2)
@@ -150,4 +158,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8
+    use_utf8()
     raise SystemExit(main())

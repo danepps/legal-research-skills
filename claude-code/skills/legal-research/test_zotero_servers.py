@@ -77,7 +77,7 @@ print("scopes and unusable servers")
 import tempfile
 with tempfile.TemporaryDirectory() as proj:
     json.dump({"mcpServers": {"zotero-proj": {"env": {"ZOTERO_API_KEY": "k", "ZOTERO_LIBRARY_ID": "99", "ZOTERO_LIBRARY_TYPE": "group"}}}},
-              open(os.path.join(proj, ".mcp.json"), "w"))
+              open(os.path.join(proj, ".mcp.json"), "w", encoding="utf-8"))
     cfg = dict(CFG, projects={os.path.abspath(proj): {"mcpServers": {
         "zotero-desk": {"command": "uvx", "args": ["zotero-mcp"], "env": {"ZOTERO_LOCAL": "true"}}}}})
     names = [r["server"] for r in zs.registered(cfg, project=proj)]

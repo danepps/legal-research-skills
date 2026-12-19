@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +20,24 @@ CODEX = ROOT / 'codex/internal-proofread/scripts'
 W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 REL = 'http://schemas.openxmlformats.org/package/2006/relationships'
+
+
+def golden_subs(source, out):
+    """Placeholders for the run's own paths, each as written and as JSON writes it (a Windows
+    path's backslashes doubled; on macOS and Linux the two forms are the same)."""
+    subs = {}
+    for path, name in ((source, '<SOURCE>'), (out, '<OUT>')):
+        subs[json.dumps(str(path))[1:-1]] = name
+        subs[str(path)] = name
+    return subs
+
+
+def golden_text(text):
+    """On Windows a path under the output folder is written with backslashes (JSON-escaped);
+    the goldens, made on macOS, have forward slashes there."""
+    if os.sep == '\\':
+        text = re.sub(r'<OUT>(?:\\\\[^"\\\s]+)+', lambda m: m.group(0).replace('\\\\', '/'), text)
+    return text
 
 
 def run(text):
@@ -88,7 +107,7 @@ class CoverageTests(unittest.TestCase):
         self.counter = 0
 
     def call(self, script, *args):
-        result = subprocess.run([sys.executable, str(script), *map(str, args)], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, str(script), *map(str, args)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 
@@ -98,16 +117,17 @@ class CoverageTests(unittest.TestCase):
         if suffix == '.docx':
             docx(source, stories, sections, body)
         else:
-            source.write_text('A clean body paragraph.\n')
+            # bytes, so the draft is the goldens' input on every platform (text mode writes CRLF on Windows)
+            source.write_bytes(b'A clean body paragraph.\n')
         out = self.root / f'out-{self.counter}'
         out.mkdir()
         if tree == 'claude':
             self.call(CLAUDE / 'extract_proof.py', source, out)
-            data = json.loads((out / 'proof.json').read_text())
+            data = json.loads((out / 'proof.json').read_text(encoding="utf-8"))
             records = data.get('headers_footers', [])
         else:
             self.call(CODEX / 'extract_draft.py', source, '--output', out / 'document.json')
-            data = json.loads((out / 'document.json').read_text())
+            data = json.loads((out / 'document.json').read_text(encoding="utf-8"))
             records = [b for b in data['blocks'] if b['story'] in ('header', 'footer')]
         return source, out, data, records
 
@@ -133,7 +153,7 @@ class CoverageTests(unittest.TestCase):
                     hits = [f for f in data['lint_findings'] if f['rule'] == 'doubled-word']
                 else:
                     self.call(CODEX / 'lint_draft.py', out / 'document.json', '--findings', out / 'lint.jsonl', '--symbols', out / 'symbols.json')
-                    hits = [json.loads(s) for s in (out / 'lint.jsonl').read_text().splitlines() if 'text.adjacent_duplicate' in s]
+                    hits = [json.loads(s) for s in (out / 'lint.jsonl').read_text(encoding="utf-8").splitlines() if 'text.adjacent_duplicate' in s]
                 self.assertEqual(len(hits), 1)
                 self.assertEqual(hits[0]['location']['occurrences'], records[0]['location']['occurrences'])
 
@@ -147,11 +167,11 @@ class CoverageTests(unittest.TestCase):
         _, out, data, records = self.extract('claude', stories)
         self.assertEqual(sorted(r['text'] for r in records), ['Draft of The Informed Jury', 'Virginia Law Review'])
         self.assertTrue(all('spans' not in r for r in records))
-        chunks = [json.loads(f.read_text()) for f in sorted((out / 'chunks').glob('chunk-*.json'))]
+        chunks = [json.loads(f.read_text(encoding="utf-8")) for f in sorted((out / 'chunks').glob('chunk-*.json'))]
         owned = [r for c in chunks for r in c.get('headers_footers', [])]
         self.assertEqual(len(owned), 2)
         self.assertTrue(all('spans' not in r for r in owned))
-        self.assertIn('The Informed Jury', (out / 'fulltext_fmt.txt').read_text())
+        self.assertIn('The Informed Jury', (out / 'fulltext_fmt.txt').read_text(encoding="utf-8"))
 
     def test_inheritance_unreferenced_parts_and_empty_parts(self):
         for tree in ('claude', 'codex'):
@@ -173,7 +193,7 @@ class CoverageTests(unittest.TestCase):
                     self.assertEqual([r['text'] for r in records], ['Title words', 'more prose.'])
                     self.assertTrue(all(r['location']['where'] == 'header' for r in records))
                     if tree == 'claude':
-                        self.assertNotIn('7', (out / 'fulltext.txt').read_text())
+                        self.assertNotIn('7', (out / 'fulltext.txt').read_text(encoding="utf-8"))
 
     def test_tracked_text_and_field_instructions(self):
         visible = (run('  Good  ') + '<w:ins w:id="80">' + run('new ') + '</w:ins>' +
@@ -196,29 +216,29 @@ class CoverageTests(unittest.TestCase):
                     self.assertNotIn('cite-terminal-punct', rules)
                 else:
                     self.call(CODEX / 'lint_draft.py', out / 'document.json', '--findings', out / 'lint.jsonl', '--symbols', out / 'symbols.json')
-                    rules = {json.loads(s)['rule_id'] for s in (out / 'lint.jsonl').read_text().splitlines()}
+                    rules = {json.loads(s)['rule_id'] for s in (out / 'lint.jsonl').read_text(encoding="utf-8").splitlines()}
                     self.assertTrue({'text.adjacent_duplicate', 'citation.id_double_period', 'delimiter.unbalanced_curly_quote'} <= rules)
                     self.assertNotIn('footnote.missing_terminal_punctuation', rules)
 
     def normalized_outputs(self, tree, result):
         source, out, data, _ = result
-        replacements = {str(source): '<SOURCE>', str(out): '<OUT>', hashlib.sha256(source.read_bytes()).hexdigest(): '<SHA>'}
+        replacements = dict(golden_subs(source, out), **{hashlib.sha256(source.read_bytes()).hexdigest(): '<SHA>'})
         if tree == 'codex':
             replacements[data['extracted_at']] = '<TIME>'
         answer = {}
         for path in sorted(out.rglob('*')):
             if path.is_file():
-                value = path.read_text()
+                value = path.read_text(encoding="utf-8")
                 for old, new in replacements.items():
                     value = value.replace(old, new)
-                answer[str(path.relative_to(out))] = value
+                answer[path.relative_to(out).as_posix()] = golden_text(value)
         return answer
 
     def test_no_stories_matches_release_golden(self):
         # Baseline regenerated at 1.6.15 / Codex 1.7.8: the only differences from the earlier
         # one are formatting.symbol_spacing (Claude), and formatting plus one appended
         # limitation (Codex).
-        expected = json.loads((CODEX / 'fixtures/headers-footers-no-stories.json').read_text())
+        expected = json.loads((CODEX / 'fixtures/headers-footers-no-stories.json').read_text(encoding="utf-8"))
         for tree in ('claude', 'codex'):
             for suffix in ('.docx', '.md'):
                 with self.subTest(tree=tree, suffix=suffix):
@@ -231,8 +251,8 @@ class CoverageTests(unittest.TestCase):
                 rich = self.extract(tree, [('footer', 'f', 'word/footer1.xml', p(run('Author pro') + run('fessor note.')))])
                 self.assertEqual(rich[3][0]['text'], 'Author professor note.')
                 if tree == 'claude':
-                    old = [json.loads(Path(f).read_text()) for f in plain[2]['chunk_files']]
-                    new = [json.loads(Path(f).read_text()) for f in rich[2]['chunk_files']]
+                    old = [json.loads(Path(f).read_text(encoding="utf-8")) for f in plain[2]['chunk_files']]
+                    new = [json.loads(Path(f).read_text(encoding="utf-8")) for f in rich[2]['chunk_files']]
                     self.assertEqual(new[:-1], old)
                     self.assertEqual(new[-1]['headers_footers'][0]['text'], 'Author professor note.')
                 else:
@@ -240,10 +260,10 @@ class CoverageTests(unittest.TestCase):
                     for _, out, _, _ in (plain, rich):
                         self.call(CODEX / 'lint_draft.py', out / 'document.json', '--findings', out / 'lint.jsonl', '--symbols', out / 'symbols.json')
                         self.call(CODEX / 'make_chunks.py', out / 'document.json', '--run-dir', out, '--findings', out / 'lint.jsonl', '--symbols', out / 'symbols.json')
-                        chunks.append([json.loads(s) for s in (out / 'chunks.jsonl').read_text().splitlines()])
+                        chunks.append([json.loads(s) for s in (out / 'chunks.jsonl').read_text(encoding="utf-8").splitlines()])
                     self.assertEqual(chunks[1][0]['core_block_ids'], chunks[0][0]['core_block_ids'])
                     self.assertEqual(len(chunks[1]), len(chunks[0]) + 1)
-                    packet = Path(chunks[1][-1]['packet_path']).read_text()
+                    packet = Path(chunks[1][-1]['packet_path']).read_text(encoding="utf-8")
                     self.assertIn('First-page footer', packet)
                     self.assertIn('Author professor note.', packet)
 
@@ -254,21 +274,21 @@ class CoverageTests(unittest.TestCase):
                         char_end=len(block['text']), heading_path=[])
         finding = dict(finding_id='FHF', location=location, excerpt=block['text'], replacement='Author law professor note.',
                        category='typo', severity='error', impact='low', message='Missing space.', suggestion='Separate law professor.')
-        (out / 'run-manifest.json').write_text(json.dumps(dict(draft_sha256=document['input_sha256'], replacements=True, counts={}, limitations=[])))
+        (out / 'run-manifest.json').write_text(json.dumps(dict(draft_sha256=document['input_sha256'], replacements=True, counts={}, limitations=[])), encoding="utf-8")
         (out / 'agent-results').mkdir()
-        (out / 'agent-results/C1.json').write_text(json.dumps(dict(source_sha256=document['input_sha256'], chunk_id='C1', findings=[finding])))
+        (out / 'agent-results/C1.json').write_text(json.dumps(dict(source_sha256=document['input_sha256'], chunk_id='C1', findings=[finding])), encoding="utf-8")
         self.call(CODEX / 'lint_draft.py', out / 'document.json', '--findings', out / 'static-findings.jsonl', '--symbols', out / 'symbols.json')
         self.call(CODEX / 'merge_findings.py', out)
-        merged = [json.loads(s) for s in (out / 'findings.jsonl').read_text().splitlines()]
+        merged = [json.loads(s) for s in (out / 'findings.jsonl').read_text(encoding="utf-8").splitlines()]
         self.assertEqual(merged[0]['location'], location)
         self.assertEqual(merged[0]['replacement'], finding['replacement'])
-        (out / 'dispositions.jsonl').write_text(json.dumps(dict(finding_id='FHF', status='confirmed')) + '\n')
+        (out / 'dispositions.jsonl').write_text(json.dumps(dict(finding_id='FHF', status='confirmed')) + '\n', encoding="utf-8")
         self.call(CODEX / 'build_report.py', out)
-        report = (out / 'report.md').read_text()
+        report = (out / 'report.md').read_text(encoding="utf-8")
         self.assertIn('First-page footer', report)
         self.assertIn('section 1', report)
         self.assertIn('Author lawprofessor note.', report)
-        final = json.loads((out / 'dispositions.jsonl').read_text())
+        final = json.loads((out / 'dispositions.jsonl').read_text(encoding="utf-8"))
         self.assertEqual(final['replacement'], finding['replacement'])
 
     def redline(self, source, edits, fault=None):
@@ -380,7 +400,7 @@ new AF('args','budget','agent','parallel','phase','log',src)(
   {total:null, spent:()=>0}, agent, async fs=>Promise.all(fs.map(f=>f())), ()=>{}, ()=>{}
 ).then(result=>console.log(JSON.stringify({result,prompts})));
 '''
-        result = subprocess.run([node, '-e', script, str(CLAUDE.parent / 'proofread.workflow.js'), str(out)], capture_output=True, text=True)
+        result = subprocess.run([node, '-e', script, str(CLAUDE.parent / 'proofread.workflow.js'), str(out)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(result.stdout)
         findings = payload['result']['findings']
@@ -430,7 +450,7 @@ new AF('args','budget','agent','parallel','phase','log',src)(
                                 after.writestr(item, before.read(item))
                     out = self.root / f'extract-{kind}-{typ}'
                     self.call(CLAUDE / 'extract_proof.py', source, out)
-                    data = json.loads((out / 'proof.json').read_text())
+                    data = json.loads((out / 'proof.json').read_text(encoding="utf-8"))
                     record = data['headers_footers'][0]
                     _, output, answer = self.redline(source, [dict(id='one', location=record['location_label'],
                         find='lawprofessor', replacement='law professor', kind='change', note='Missing space.')])
@@ -445,9 +465,9 @@ new AF('args','budget','agent','parallel','phase','log',src)(
             [[('header', 'default', 'd'), ('footer', 'first', 'f')]])
         note = dict(block_id='FN9', story='footnote', text='Synthetic footnote phrase.', heading_path=[])
         data['notes'] = [note]
-        (out / 'document.json').write_text(json.dumps(data))
-        (out / 'run-manifest.json').write_text(json.dumps(dict(draft_sha256=data['input_sha256'], counts={}, limitations=[])))
-        (out / 'symbols.json').write_text(json.dumps(dict(display_note_to_block={'1': 'FN9'})))
+        (out / 'document.json').write_text(json.dumps(data), encoding="utf-8")
+        (out / 'run-manifest.json').write_text(json.dumps(dict(draft_sha256=data['input_sha256'], counts={}, limitations=[])), encoding="utf-8")
+        (out / 'symbols.json').write_text(json.dumps(dict(display_note_to_block={'1': 'FN9'})), encoding="utf-8")
         rows = []
         dispositions = []
         for i, block in enumerate(data['blocks'] + data['notes']):
@@ -455,10 +475,10 @@ new AF('args','budget','agent','parallel','phase','log',src)(
                              excerpt=block['text'], category='typo', impact='low'))
             # A fixed first-page finding must precede a confirmed body finding.
             dispositions.append(dict(finding_id=str(i), status='fixed' if block['story'] == 'footer' else 'confirmed'))
-        (out / 'findings.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
-        (out / 'dispositions.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in dispositions))
+        (out / 'findings.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding="utf-8")
+        (out / 'dispositions.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in dispositions), encoding="utf-8")
         self.call(CODEX / 'build_report.py', out)
-        text = (out / 'report.md').read_text()
+        text = (out / 'report.md').read_text(encoding="utf-8")
         positions = [text.index(s) for s in ('First-page footer', '**Body', '**Note 1', 'Default header')]
         self.assertEqual(positions, sorted(positions))
 
@@ -490,7 +510,7 @@ selected, error = candidate_blocks('First-page footer, section 99, paragraph 1, 
 assert not selected and error
 print('Header/footer challenger locations resolved without body fallback.')
 '''
-        result = subprocess.run([sys.executable, '-c', script, str(CODEX), json.dumps(data)], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, '-c', script, str(CODEX), json.dumps(data)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_codex_secondary_packets_keep_story_context_and_reject_forged_location(self):
@@ -522,7 +542,7 @@ except ValueError:
 else:
     raise AssertionError('forged header/footer location accepted')
 '''
-        result = subprocess.run([sys.executable, '-c', script, str(CODEX), json.dumps(data)], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, '-c', script, str(CODEX), json.dumps(data)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_other_page_fields_nested_and_cross_paragraph_fields(self):
@@ -546,7 +566,7 @@ else:
         self.call(CODEX / 'lint_draft.py', out / 'document.json', '--findings', out / 'lint.jsonl', '--symbols', out / 'symbols.json')
         self.call(CODEX / 'make_chunks.py', out / 'document.json', '--run-dir', out, '--findings', out / 'lint.jsonl',
                   '--symbols', out / 'symbols.json', '--min-words', 5, '--target-words', 8, '--max-words', 10)
-        chunks = [json.loads(s) for s in (out / 'chunks.jsonl').read_text().splitlines()]
+        chunks = [json.loads(s) for s in (out / 'chunks.jsonl').read_text(encoding="utf-8").splitlines()]
         for chunk in chunks:
             self.assertTrue(chunk['within_configured_max'] or chunk['size_exception'] == 'single_block_exceeds_max', chunk)
 
@@ -554,16 +574,16 @@ else:
         source = docx(self.root / 'lifecycle.docx', [('footer', 'f', 'word/footer1.xml', p(run('An author note with clean prose.')))])
         out = self.root / 'lifecycle-run'
         self.call(CODEX / 'init_run.py', source, '--run-dir', out, '--replacements')
-        manifest = json.loads((out / 'run-manifest.json').read_text())
+        manifest = json.loads((out / 'run-manifest.json').read_text(encoding="utf-8"))
         def rows(name):
-            return [json.loads(s) for s in (out / name).read_text().splitlines()]
+            return [json.loads(s) for s in (out / name).read_text(encoding="utf-8").splitlines()]
         for chunk in rows('chunks.jsonl'):
             result = dict(chunk_id=chunk['chunk_id'], source_sha256=manifest['draft_sha256'], status='complete',
                           reviewed_block_ids=chunk['core_block_ids'], reviewed_note_ids=chunk['owned_note_ids'], findings=[])
             for suffix in ('', '-audit'):
-                (out / 'agent-results' / (chunk['chunk_id'] + suffix + '.json')).write_text(json.dumps(result))
+                (out / 'agent-results' / (chunk['chunk_id'] + suffix + '.json')).write_text(json.dumps(result), encoding="utf-8")
         for lane in manifest['required_lanes']:
-            (out / 'lane-results' / (lane + '.json')).write_text(json.dumps(dict(lane=lane, source_sha256=manifest['draft_sha256'], status='complete', findings=[])))
+            (out / 'lane-results' / (lane + '.json')).write_text(json.dumps(dict(lane=lane, source_sha256=manifest['draft_sha256'], status='complete', findings=[])), encoding="utf-8")
         self.call(CODEX / 'merge_findings.py', out)
         self.call(CODEX / 'make_recall_packets.py', out)
         packets = rows('recall-packets.jsonl')
@@ -572,24 +592,24 @@ else:
         for packet in packets:
             (out / 'recall-results' / (packet['packet_id'] + '.json')).write_text(json.dumps(dict(
                 packet_id=packet['packet_id'], source_sha256=manifest['draft_sha256'], status='complete',
-                reviewed_block_ids=packet['reviewed_block_ids'], reviewed_note_ids=packet['reviewed_note_ids'], findings=[])))
+                reviewed_block_ids=packet['reviewed_block_ids'], reviewed_note_ids=packet['reviewed_note_ids'], findings=[])), encoding="utf-8")
         self.call(CODEX / 'merge_findings.py', out)
         self.call(CODEX / 'build_report.py', out)
         self.call(CODEX / 'validate_run.py', out, '--require-ready')
         path = out / 'recall-results' / (packets[-1]['packet_id'] + '.json')
-        result = json.loads(path.read_text())
+        result = json.loads(path.read_text(encoding="utf-8"))
         result['reviewed_block_ids'] = []
-        path.write_text(json.dumps(result))
-        failure = subprocess.run([sys.executable, str(CODEX / 'validate_run.py'), str(out), '--require-ready'], capture_output=True, text=True)
+        path.write_text(json.dumps(result), encoding="utf-8")
+        failure = subprocess.run([sys.executable, str(CODEX / 'validate_run.py'), str(out), '--require-ready'], capture_output=True, text=True, encoding="utf-8")
         self.assertNotEqual(failure.returncode, 0)
         self.assertIn('recall result block coverage mismatch', failure.stderr)
 
     def test_claude_extractor_isolated_cli_uses_only_bundled_helpers(self):
         source = docx(self.root / 'isolated.docx', [('footer', 'f', 'word/footer1.xml', p(run('Author prose.')))])
         out = self.root / 'isolated-output'
-        result = subprocess.run([sys.executable, '-I', '-B', str(CLAUDE / 'extract_proof.py'), str(source), str(out)], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, '-I', '-B', str(CLAUDE / 'extract_proof.py'), str(source), str(out)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads((out / 'proof.json').read_text())['headers_footers'][0]['text'], 'Author prose.')
+        self.assertEqual(json.loads((out / 'proof.json').read_text(encoding="utf-8"))['headers_footers'][0]['text'], 'Author prose.')
 
 
 if __name__ == '__main__':

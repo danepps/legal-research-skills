@@ -19,10 +19,10 @@ class DiffTests(unittest.TestCase):
             item = dict(kind="quote", quote=quote, source=source, verdict="quote_mismatch")
             old = {"items": [item], "snapshotSha256": "0" * 64}
             draft = run / "draft.txt"
-            draft.write_text("The crossing closes during floods. " + source)
+            draft.write_text("The crossing closes during floods. " + source, encoding="utf-8")
             manifest = dict(scope="standard", status="complete",
                             draft_sha256=hashlib.sha256(draft.read_bytes()).hexdigest())
-            (run / "run-manifest.json").write_text(json.dumps(manifest))
+            (run / "run-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
             corrected = "The crossing closes during floods"
             row = dict(prepared_unit_id="P", quote=corrected, footnote_number=2)
             unit = dict(unit_id="U", source_id="S", footnote_number=2)
@@ -30,7 +30,7 @@ class DiffTests(unittest.TestCase):
                                  ("source-ledger", dict(source_id="S", canonical_citation=source, status="retrieved")),
                                  ("verdicts", dict(unit_id="U", status="verified", category="verified_quote")),
                                  ("quote-checks", dict(row, unit_id="U", source_id="S", status="verbatim"))):
-                (run / (name + ".jsonl")).write_text(json.dumps(record))
+                (run / (name + ".jsonl")).write_text(json.dumps(record), encoding="utf-8")
             new = f.snapshot(run)
             self.assertIs(new["coverage"]["quote"]["all"], True)
             reading = comparison.read_draft(draft, new, old)
@@ -60,7 +60,7 @@ class DiffTests(unittest.TestCase):
                 prior = dict(previous, items=[item])
                 unproven_change = comparison.read_draft(draft, new, prior)
                 self.assertEqual(len(f.diff(prior, new, unproven_change)["not_rechecked"]), 1)
-            (run / "prepared-units.jsonl").write_text(json.dumps({"prepared_unit_id": "unassessed", "quote": quote}))
+            (run / "prepared-units.jsonl").write_text(json.dumps({"prepared_unit_id": "unassessed", "quote": quote}), encoding="utf-8")
             incomplete = f.snapshot(run)
             self.assertIs(incomplete["coverage"]["quote"]["all"], False)
             self.assertEqual(len(f.diff(old, incomplete, reading)["not_rechecked"]), 1)
@@ -198,14 +198,14 @@ class DiffTests(unittest.TestCase):
             run = Path(tmp).resolve()
             unit = {"unit_id": "U", "source_id": "S", "lookup_citation": "411 F.3d 40", "footnote_number": 4}
             source = {"source_id": "S", "canonical_citation": "https://archive.example/judgment"}
-            (run / "run-manifest.json").write_text(json.dumps({"scope": "standard", "status": "complete", "draft_sha256": "a"}))
+            (run / "run-manifest.json").write_text(json.dumps({"scope": "standard", "status": "complete", "draft_sha256": "a"}), encoding="utf-8")
             for name, row in (("citation-units", unit), ("source-ledger", source),
                               ("quote-checks", {"unit_id": "U", "quote": "The harbor should close"})):
-                (run / (name + ".jsonl")).write_text(json.dumps(row))
+                (run / (name + ".jsonl")).write_text(json.dumps(row), encoding="utf-8")
             passage = "The harbor must close when the tide reaches the gate."
             verdict = {"unit_id": "U", "status": "mismatch", "category": "quote_mismatch",
                        "suggested_action": "Correct the quotation", "sourceText": passage}
-            (run / "verdicts.jsonl").write_text(json.dumps(verdict))
+            (run / "verdicts.jsonl").write_text(json.dumps(verdict), encoding="utf-8")
             old = f.snapshot(run)
             finding, = old["items"]
             self.assertEqual((finding["sourceText"], finding["ledgerKey"]), (passage, "411 F.3d 40"))
@@ -215,7 +215,7 @@ class DiffTests(unittest.TestCase):
             current["coverage"]["quote"]["checked"].clear()
             self.assertEqual(len(f.diff(old, current)["not_rechecked"]), 1)
             verdict["category"] = "pincite_off"
-            (run / "verdicts.jsonl").write_text(json.dumps(verdict))
+            (run / "verdicts.jsonl").write_text(json.dumps(verdict), encoding="utf-8")
             self.assertNotIn("sourceText", f.snapshot(run)["items"][0])
 
     def test_form_requires_visible_evidence_and_complete_reader(self):
@@ -237,7 +237,7 @@ class DiffTests(unittest.TestCase):
             for filename, row in (("run-manifest.json", dict(scope="standard", draft_sha256="abc")),
                                   ("citation-units.jsonl", unit), ("source-ledger.jsonl", dict(source_id="S", canonical_citation="Alder on Tides")),
                                   ("verdicts.jsonl", verdict)):
-                (run/filename).write_text(json.dumps(row))
+                (run/filename).write_text(json.dumps(row), encoding="utf-8")
             (run/"quote-checks.jsonl").touch()
             self.assertEqual(f.snapshot(run)["items"][0]["kind"], "metadata-confirm")
             item = dict(unit, prepared_unit_id="P", quote="The bell rings twice")
@@ -290,12 +290,12 @@ class DiffTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             draft = root / "snapshot.md"
-            draft.write_text("The quiet har&#98;or still sleeps.")
+            draft.write_text("The quiet har&#98;or still sleeps.", encoding="utf-8")
             rows = [{"kind": "form", "find": s, "label": s, "footnote": 6}
                     for s in ("The quiet harbor still sleeps", "Moss grows across the abandoned quay")]
             prev, cur = root / "before.json", root / "after.json"
-            prev.write_text(json.dumps({"items": rows, "snapshotSha256": "0"*64}))
-            cur.write_text(json.dumps({"items": [], "snapshotSha256": hashlib.sha256(draft.read_bytes()).hexdigest()}))
+            prev.write_text(json.dumps({"items": rows, "snapshotSha256": "0"*64}), encoding="utf-8")
+            cur.write_text(json.dumps({"items": [], "snapshotSha256": hashlib.sha256(draft.read_bytes()).hexdigest()}), encoding="utf-8")
             args = [sys.executable, f.__file__, str(prev), str(cur), "--draft="+str(draft)]
             changes = json.loads(subprocess.check_output(args + ["--json"]))
             self.assertTrue(changes["drop_check"]["ran"])
@@ -347,17 +347,17 @@ class DiffTests(unittest.TestCase):
     def test_snapshot_preserves_all_quotes_independent_of_check_order(self):
         with tempfile.TemporaryDirectory() as temp:
             run = Path(temp)
-            (run / 'run-manifest.json').write_text(json.dumps({'draft_sha256': 'abc', 'scope': 'standard', 'completion_target': 'complete'}))
+            (run / 'run-manifest.json').write_text(json.dumps({'draft_sha256': 'abc', 'scope': 'standard', 'completion_target': 'complete'}), encoding="utf-8")
             for name, rows in {
                 'citation-units': [{'unit_id': 'U1', 'source_id': 'S1', 'footnote_number': 1}],
                 'source-ledger': [{'source_id': 'S1', 'canonical_citation': 'Smith'}],
                 'verdicts': [{'unit_id': 'U1', 'status': 'mismatch', 'category': 'quote_mismatch', 'suggested_action': 'Fix'}],
                 'quote-checks': [{'unit_id': 'U1', 'quote': 'First quote'}, {'unit_id': 'U1', 'quote': 'Second quote'}],
             }.items():
-                (run / (name + '.jsonl')).write_text(''.join(json.dumps(r) + '\n' for r in rows))
+                (run / (name + '.jsonl')).write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding="utf-8")
             first = f.snapshot(run)
             path = run / 'quote-checks.jsonl'
-            path.write_text('\n'.join(reversed(path.read_text().splitlines())) + '\n')
+            path.write_text('\n'.join(reversed(path.read_text(encoding="utf-8").splitlines())) + '\n', encoding="utf-8")
             second = f.snapshot(run)
             self.assertEqual(first['items'][0]['key'], second['items'][0]['key'])
             self.assertEqual(first["items"][0]["quotes"], ["First quote", "Second quote"])

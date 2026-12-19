@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 PROJECT_FILE = "CLAUDE.md"
@@ -273,7 +274,7 @@ def materialize(plan, *, remember=False):
     target.write_text(text, encoding="utf-8")
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("draft", type=Path)
     parser.add_argument("--project", type=Path)
@@ -285,7 +286,7 @@ def main():
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--remember", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         libs = json.loads(args.libraries.read_text(encoding="utf-8")) if args.libraries else None
         plan = plan_sources(args.draft, project=args.project, folders=args.folder, libraries=libs,
@@ -300,5 +301,22 @@ def main():
     return 0
 
 
+def run_with_out(run, argv):
+    """Write stdout to --out FILE as UTF-8 with LF line endings."""
+    if "--out" not in argv:
+        return run(argv)
+    i = argv.index("--out")
+    if i + 1 >= len(argv) or not argv[i + 1] or argv[i + 1].startswith("--"):
+        print("--out needs a file name", file=sys.stderr)
+        return 2
+    import contextlib
+    with open(argv[i + 1], "w", encoding="utf-8", newline="\n") as out, contextlib.redirect_stdout(out):
+        return run(argv[:i] + argv[i + 2:])
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    for stream, errors in ((sys.stdin, "strict"), (sys.stdout, "strict"), (sys.stderr, "backslashreplace")):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")
+        if encoding != "utf8" and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors=errors)
+    raise SystemExit(run_with_out(main, sys.argv[1:]))

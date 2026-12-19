@@ -18,6 +18,11 @@ everything it was written against still stands:
   * the verifier is shown the replacement it is asked to check;
   * with the `replacements` argument off (the default), no prompt or schema mentions a
     replacement and none is returned.
+  * the revised-find check hands its agent, for each find string, a Grep-tool pattern that
+    matches that string literally (WIN8: Windows, where the shell may be PowerShell, has the Grep
+    tool; grep -F through Bash stays the fallback for macOS and Linux, which leave it out); the
+    stand-in agent answers by running the pattern as a regular expression, over a find string
+    full of regular-expression characters.
 Skipped without node.
 """
 from __future__ import annotations
@@ -32,6 +37,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 WORKFLOW = HERE.parent / "proofread.workflow.js"
 
+# A revised find string with every regular-expression character in it, and the snapshot text the
+# stand-in revised-find agent searches (it holds that string, not the refused one).
+REVISED_FIND = "kiwi lemon [l]onger (anchor) $1.50 + a*b? {2} x|y ^z \\d \u201cq\u201d \u00a7 3"
+SNAPSHOT = "other text; " + REVISED_FIND + " more text"
+
 # name -> (severity, category, replacement or None, verdict fields)
 CASES = {
     "kept": ("error", "typo", "apple banana corrected", {"verdict": "confirmed"}),
@@ -39,7 +49,7 @@ CASES = {
     "withdrawn": ("error", "typo", "elder figs corrected", {"verdict": "revised", "revised_replacement": ""}),
     "fixchanged": ("error", "typo", "grape hazel corrected", {"verdict": "revised", "revised_fix": "a different fix"}),
     "sevchanged": ("error", "typo", "indigo juniper corrected", {"verdict": "revised", "revised_severity": "likely"}),
-    "findrevised": ("error", "typo", "kiwi lemon corrected", {"verdict": "revised", "revised_find": "kiwi lemon longer anchor"}),
+    "findrevised": ("error", "typo", "kiwi lemon corrected", {"verdict": "revised", "revised_find": REVISED_FIND}),
     "findrefused": ("error", "typo", "mango nectar corrected", {"verdict": "revised", "revised_find": "mango nectar absent anchor", "revised_replacement": "mango nectar absent fixed"}),
     "query": ("query", "quote-integrity", "olive papaya corrected", {"verdict": "confirmed"}),
     "same": ("error", "typo", None, {"verdict": "confirmed"}),  # replacement == find, set below
@@ -76,6 +86,7 @@ const FINDINGS = JSON.parse(process.env.PR_FINDINGS);
 const VERDICTS = JSON.parse(process.env.PR_VERDICTS);
 const run = new AF('args', 'budget', 'agent', 'parallel', 'phase', 'log', src);
 const shown = [];
+const patterns = [];
 async function agent(prompt, opts) {
   const L = opts.label || '';
   if (L.startsWith('consistency')) return { findings: [], conventions: [] };
@@ -89,7 +100,16 @@ async function agent(prompt, opts) {
   }
   if (L === 'revised-find-check') {
     const items = JSON.parse(prompt.slice(prompt.indexOf('[', prompt.lastIndexOf('ITEMS:')), prompt.lastIndexOf(']') + 1));
-    return { results: items.map((it) => ({ id: it.id, present: !it.find.includes('absent') })) };
+    // Answer as the Grep tool would: the pattern as a regular expression over the snapshot. Also
+    // record whether the pattern matches its own find string and nothing else of the same shape.
+    return { results: items.map((it) => {
+      const re = new RegExp(it.pattern, 'u');
+      const m = it.find.match(re);
+      const mutated = it.find.replace(/[.*+?(){}|$\[\]^\\]/g, 'x');
+      patterns.push({ find: it.find, literal: !!m && m[0] === it.find && m.index === 0,
+                      strict: mutated === it.find || !re.test(mutated) });
+      return { id: it.id, present: re.test(process.env.PR_SNAPSHOT) };
+    }) };
   }
   if (L === 'report') return '# Proofread';
   throw new Error('unstubbed ' + L);
@@ -102,7 +122,8 @@ const agentRecording = async (prompt, opts) => { prompts.push(prompt); schemas.p
 run({ outDir: '/x', draftName: 'd', chunkFiles: ['/x/c0.json'], lintFindings: [], counts: { paragraphs: 300, footnotes: 0, words: 1000 }, headings: [],
       replacements: process.env.PR_REPLACEMENTS === '1' },
     budget, agentRecording, parallel, () => {}, () => {}).then((out) => {
-  console.log(JSON.stringify({ findings: out.findings, counts: out.counts, exitState: out.exitState, shown,
+  console.log(JSON.stringify({ findings: out.findings, counts: out.counts, exitState: out.exitState, shown, patterns,
+    grepPrompt: prompts.filter((p) => p.includes('replacement Cmd+F anchors')).join('\n'),
     mentions: prompts.concat(schemas).filter((p) => /"replacement"|revised_replacement/.test(p)).length }));
 });
 """
@@ -126,8 +147,9 @@ if not node:
 
 def run(replacements, raised):
     env = dict(os.environ, PR_WORKFLOW=str(WORKFLOW), PR_FINDINGS=json.dumps(raised), PR_VERDICTS=json.dumps(verdicts),
+               PR_SNAPSHOT=SNAPSHOT,
                PR_REPLACEMENTS="1" if replacements else "0")
-    p = subprocess.run([node, "-e", NODE_SCRIPT], capture_output=True, text=True, env=env)
+    p = subprocess.run([node, "-e", NODE_SCRIPT], capture_output=True, text=True, encoding="utf-8", env=env)
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("node failed")
@@ -164,7 +186,7 @@ check(got("verifierfix").get("replacement") == "cherry dates right", "the verifi
 check("replacement" not in got("withdrawn"), "an empty revised_replacement withdraws it")
 check("replacement" not in got("fixchanged") and got("fixchanged")["fix"] == "a different fix", "a revised fix without a new replacement drops it")
 check("replacement" not in got("sevchanged") and got("sevchanged")["severity"] == "likely", "a revised severity drops it")
-check("replacement" not in got("findrevised") and got("findrevised")["find"] == "kiwi lemon longer anchor", "a revised find string without a new replacement drops it")
+check("replacement" not in got("findrevised") and got("findrevised")["find"] == REVISED_FIND, "a revised find string without a new replacement drops it")
 check("replacement" not in got("findrefused") and got("findrefused")["find"] == FINDS["findrefused"], "a refused revised find string keeps the original find and drops the replacement written for the revised one")
 check(got("problemonly").get("replacement") == "ugli vanilla corrected", "a revision to the diagnosis alone keeps it")
 
@@ -173,6 +195,14 @@ check("replacement" not in got("query"), "an author query has none")
 check("replacement" not in got("typeface"), "a typeface finding has none")
 check("replacement" not in got("same"), "a replacement equal to the find string is dropped")
 check("replacement" not in got("none"), "a finding raised without one has no key")
+
+print("the revised-find check offers the Grep tool a literal pattern (WIN8), grep -F as the fallback")
+pats = {p["find"]: p for p in r["patterns"]}
+check(set(pats) == {REVISED_FIND, "mango nectar absent anchor"}, "each revised find string is checked (%r)" % sorted(pats))
+check(all(p["literal"] for p in pats.values()), "each pattern matches its find string literally, metacharacters and all")
+check(all(p["strict"] for p in pats.values()), "and does not match the same string with the metacharacters changed")
+check("If you have the Grep tool" in r["grepPrompt"] and "grep -F -c --" in r["grepPrompt"],
+      "the agent is told to use the Grep tool where it has one, and grep -F through Bash where it does not")
 
 print("the verifier sees what it is asked to check")
 shown = {f["find"]: f for f in r["shown"]}

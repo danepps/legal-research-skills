@@ -43,13 +43,13 @@ check("support-confirm (overstated) is a different kind from support", fd.key_of
 tmp = tempfile.mkdtemp()
 prev = os.path.join(tmp, "prev.json")
 cur = os.path.join(tmp, "cur.json")
-json.dump({"snapshotSha256": "a" * 64, "date": "2026-10-01", "items": [q1, q2, f1, e1]}, open(prev, "w"))
+json.dump({"snapshotSha256": "a" * 64, "date": "2026-10-01", "items": [q1, q2, f1, e1]}, open(prev, "w", encoding="utf-8"))
 # 1.6.38: an absent finding resolves only with the current run's coverage; a whole-draft run
 # that completed every pass exports all:true for each kind.
 WHOLE = {k: {"all": True} for k in ("quote", "form", "existence", "case-metadata", "secondary", "supra", "metadata")}
 # (seventh review: `all` alone resolves nothing; the existence pass lists the cite it checked)
 json.dump({"snapshotSha256": "b" * 64, "date": "2026-10-19", "items": [q1_renum, f1, h1],
-           "coverage": dict(WHOLE, existence={"all": True, "checked": ["03 U.S. 95"]}, partial=False, footnotes=None)}, open(cur, "w"))
+           "coverage": dict(WHOLE, existence={"all": True, "checked": ["03 U.S. 95"]}, partial=False, footnotes=None)}, open(cur, "w", encoding="utf-8"))
 pm, p = fd.load(prev)
 cm, c = fd.load(cur)
 d = fd.diff(p, c, pm, cm)
@@ -217,11 +217,11 @@ check("the key is the same for metadata-confirm on the same source", fd.key_of(d
 
 def run_files(prev_items, cur_items, coverage=None):
     pp, cp = os.path.join(tmp, "prev_m.json"), os.path.join(tmp, "cur_m.json")
-    json.dump({"date": "2026-12-10", "items": prev_items}, open(pp, "w"))
+    json.dump({"date": "2026-12-10", "items": prev_items}, open(pp, "w", encoding="utf-8"))
     cur_obj = {"date": "2026-12-11", "items": cur_items}
     if coverage is not None:
         cur_obj["coverage"] = coverage
-    json.dump(cur_obj, open(cp, "w"))
+    json.dump(cur_obj, open(cp, "w", encoding="utf-8"))
     pm_, p_ = fd.load(pp)
     conf = {}
     cm_, c_ = fd.load(cp, conf)
@@ -248,7 +248,7 @@ still_block = md5.split("### Still open", 1)[1].split("###", 1)[0]
 check("5: the rendered block lists it under Still open", "[metadata-confirm]" in still_block and "0 new, 1 still open, 0 resolved" in md5)
 import subprocess  # noqa: E402
 cli = subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), os.path.join(tmp, "prev_m.json"), os.path.join(tmp, "cur_m.json"), "--json"],
-                     capture_output=True, text=True)
+                     capture_output=True, text=True, encoding="utf-8")
 check("5: main passes the current file's items to confirm to diff (%s)" % cli.stdout[:120],
       cli.returncode == 0 and json.loads(cli.stdout)["counts"] == {"new": 0, "still_open": 1, "resolved": 0, "not_rechecked": 0, "renumbered": 0})
 _, _, d6 = run_files([], [dict(M2, kind="metadata-confirm")], PART_M)
@@ -369,11 +369,11 @@ _, _, dd4 = run_files([EX, EX2], [EX2], PART_EX)
 check("dup: one fixed, one reported again, the source compared again: the reported one still open, the fixed one resolved",
       [i["label"] for i in dd4["still_open"]] == [EX2["label"]] and [i["label"] for i in dd4["resolved"]] == [EX["label"]] and not dd4["not_rechecked"])
 cli2 = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), os.path.join(tmp, "prev_m.json"), os.path.join(tmp, "cur_m.json"), "--json"],
-                                 capture_output=True, text=True).stdout)
+                                 capture_output=True, text=True, encoding="utf-8").stdout)
 check("dup: --json lists and counts every item (%s)" % cli2["counts"], cli2["counts"]["still_open"] == 1 and len(cli2["still_open"]) == 1)
 run_files([EX, EX2], [], PART_M)
 cli3 = json.loads(subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), os.path.join(tmp, "prev_m.json"), os.path.join(tmp, "cur_m.json"), "--json"],
-                                 capture_output=True, text=True).stdout)
+                                 capture_output=True, text=True, encoding="utf-8").stdout)
 check("dup: --json counts both not-rechecked findings (%s)" % cli3["counts"], cli3["counts"]["not_rechecked"] == 2 and len(cli3["not_rechecked"]) == 2)
 # what the app does: strip `key` from the not-rechecked items and carry them forward into the
 # next file, here twice over; on re-load each is counted once
@@ -809,13 +809,13 @@ def drop_files(prev_items, cur_items, draft, coverage=PARTIAL_D, name="draft.md"
     pobj = {"date": "2026-12-01", "items": prev_items}
     if prev_sha:
         pobj["snapshotSha256"] = prev_sha
-    json.dump(pobj, open(pp, "w"))
+    json.dump(pobj, open(pp, "w", encoding="utf-8"))
     cobj = {"date": "2026-12-11", "items": cur_items, "coverage": coverage}
     if support is not None:
         cobj["support"] = support
     if cur_sha != "":
         cobj["snapshotSha256"] = sha(data) if cur_sha is None else cur_sha
-    json.dump(cobj, open(cp, "w"))
+    json.dump(cobj, open(cp, "w", encoding="utf-8"))
     return pp, cp, dp
 
 
@@ -1009,7 +1009,7 @@ check("conservation: an earlier item listed twice still raises with the drop che
 pp, cp, dp = drop_files(ALL7, [], DEL_CITE)
 OLD_KEYS = ["counts", "new", "still_open", "resolved", "not_rechecked", "renumbered"]
 OLD_COUNTS = ["new", "still_open", "resolved", "not_rechecked", "renumbered"]
-run_cli = lambda *a: subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), *a], capture_output=True, text=True)
+run_cli = lambda *a: subprocess.run([sys.executable, os.path.join(HERE, "findings_diff.py"), *a], capture_output=True, text=True, encoding="utf-8")
 j0 = run_cli(pp, cp, "--json")
 check("cli: without --draft the JSON keys are exactly as before", j0.returncode == 0 and list(json.loads(j0.stdout)) == OLD_KEYS
       and list(json.loads(j0.stdout)["counts"]) == OLD_COUNTS and len(json.loads(j0.stdout)["not_rechecked"]) == 7)
@@ -1050,14 +1050,14 @@ def run_cov(prev_items, cur_items, cur_cov, prev_cov=None, draft=None):
     pobj = {"date": "2026-12-11", "items": prev_items, "snapshotSha256": "0" * 64}
     if prev_cov is not None:
         pobj["coverage"] = prev_cov
-    json.dump(pobj, open(pp, "w"))
+    json.dump(pobj, open(pp, "w", encoding="utf-8"))
     cobj = {"date": "2026-12-12", "items": cur_items, "coverage": cur_cov}
     dr = None
     if draft is not None:
         dp = os.path.join(tmp, "draft_4.md")
         open(dp, "wb").write(draft.encode("utf-8"))
         cobj["snapshotSha256"] = sha(draft.encode("utf-8"))
-    json.dump(cobj, open(cp, "w"))
+    json.dump(cobj, open(cp, "w", encoding="utf-8"))
     pm_, p_ = fd.load(pp)
     conf = {}
     cm_, c_ = fd.load(cp, conf)
@@ -1242,7 +1242,7 @@ check("4th/8: paired by the rule: still open, not dropped (%s)" % cnt(d8p), len(
 import time  # noqa: E402
 many = [dict(PINM, pin=str(1000 + i), label="Pin %d past the end." % i) for i in range(4000)]
 mp = os.path.join(tmp, "many.json")
-json.dump({"items": many + many[:10]}, open(mp, "w"))
+json.dump({"items": many + many[:10]}, open(mp, "w", encoding="utf-8"))
 t0 = time.time()
 _, mg = fd.load(mp)
 el = time.time() - t0
@@ -1797,12 +1797,12 @@ check("three not rechecked, two not comparable: the count says 2 and only their 
 # unchanged. The app carries gen 2's --json not_rechecked list (key removed, carriedFrom added) into
 # the previous file for the gen 3 comparison (CiteCheckFindings.withCarried).
 FDP = os.path.join(HERE, "findings_diff.py")
-G = lambda name, obj: (json.dump(obj, open(os.path.join(tmp, name), "w")), os.path.join(tmp, name))[1]
+G = lambda name, obj: (json.dump(obj, open(os.path.join(tmp, name), "w", encoding="utf-8")), os.path.join(tmp, name))[1]
 
 
 def cli_runs(a, b, *extra):
-    j = json.loads(subprocess.run([sys.executable, "-I", "-B", FDP, a, b, "--json", *extra], check=True, capture_output=True, text=True).stdout)
-    m = subprocess.run([sys.executable, "-I", "-B", FDP, a, b, *extra], check=True, capture_output=True, text=True).stdout
+    j = json.loads(subprocess.run([sys.executable, "-I", "-B", FDP, a, b, "--json", *extra], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
+    m = subprocess.run([sys.executable, "-I", "-B", FDP, a, b, *extra], check=True, capture_output=True, text=True, encoding="utf-8").stdout
     return j, m
 
 
@@ -1812,7 +1812,9 @@ DR1 = 'Vale wrote that "%s."[^1]\n\n[^1]: %s, 104 (2010).\n' % (RIVER_BAD, VALE7
 DR2 = 'Vale wrote that "%s."[^1]\n\n[^1]: %s, 104 (2010).\n' % (RIVER, VALE7)
 DR3 = DR2 + "\n"
 for n_, t_ in (("g1.md", DR1), ("g2.md", DR2), ("g3.md", DR3)):
-    open(os.path.join(tmp, n_), "w", encoding="utf-8").write(t_)
+    # bytes, so the file is the text snapshotSha256 is taken of (text mode writes CRLF on Windows)
+    with open(os.path.join(tmp, n_), "wb") as f_:
+        f_.write(t_.encode("utf-8"))
 g1 = G("g1.json", {"snapshotSha256": sha(DR1.encode()), "date": "gen1", "items": [LEG_Q]})
 g2 = G("g2.json", {"snapshotSha256": sha(DR2.encode()), "date": "gen2", "items": [], "coverage": COV3})
 g3 = G("g3.json", {"snapshotSha256": sha(DR3.encode()), "date": "gen3", "items": [], "coverage": COV3})

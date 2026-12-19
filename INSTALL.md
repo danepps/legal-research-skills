@@ -9,10 +9,10 @@ Run the steps in order. Skip anything already done and say so in a few words. Ke
 With shell commands, check:
 
 - Which assistant you are (Claude Code or Codex) and the operating system. On Windows under Claude Code, plugins do not work in a WSL environment; if that is where you are, ask the person to choose a non-WSL **Local** environment and start again.
-- Whether `git` and `python3` are on the PATH, and the Python version (3.11 or newer is needed).
+- Whether `git` is on the PATH, and which command starts Python, with its version (3.11 or newer is needed). Try `python3`, then `python`, then `py -3`, and keep the first that starts and reports 3.11 or newer: on Windows Python is usually `python` or `py`, and a `python3` there is often only a shortcut to the Microsoft Store that does not start Python. Use that command wherever this page says `python3`.
 - Whether the `claude` or `codex` command is on the PATH. The desktop apps do not always put it there.
 
-If `git` or `python3` is missing on a Mac, run `xcode-select --install` and tell the person to click **Install** in the dialog that appears and to tell you when it finishes (a few minutes). On Windows, ask them to install [Git for Windows](https://git-scm.com/download/win) and Python from python.org (ticking the option that adds Python to PATH), then restart the app. If Python is older than 3.11, point them to the current installer at python.org. Do not use `sudo` or administrator privileges.
+If `git` or `python3` is missing on a Mac, run `xcode-select --install` and tell the person to click **Install** in the dialog that appears and to tell you when it finishes (a few minutes). On Windows, ask them to install [Git for Windows](https://git-scm.com/download/win) and Python 3.15 or later from python.org (ticking the option that adds python.exe to PATH; from 3.15 Python uses UTF-8 by default on Windows too, which keeps characters such as §, curly quotation marks and dashes intact in the scripts' output), then quit the app fully and open it again (closing the window is not enough). After that install the command is `python` or `py -3`, not `python3`; do not ask them to install Python again because `python3` still fails. If Python is older than 3.11, point them to the current installer at python.org. Do not use `sudo` or administrator privileges.
 
 ## 2. Claude Code
 
@@ -66,7 +66,7 @@ Run `python3 <that file> status`. If `courtlistener.works` is true, move on. Oth
 2. Open https://www.courtlistener.com/profile/api-token/ and copy the long string shown there.
 3. Paste it into this chat.
 
-Then run `python3 <that file> courtlistener "<token>"`. It tests the token with a live lookup before saving it to `~/.config/courtlistener/token`, readable only by the person. On HTTP 401, ask them to copy it again. If the output says `"effective": false`, an environment variable holds a different token; tell them which one. Do not echo the token back. Tell them once that the pasted copy also sits in this conversation's history and that they can generate a new token on the same page at any time. Do not run the helper's `allow-web`, `enable-workflows`, `auto-update`, or `zotero` commands under Codex; they configure Claude Code.
+Then run `python3 <that file> courtlistener "<token>"`. It tests the token with a live lookup before saving it to `~/.config/courtlistener/token` in the person's home folder (on a Mac or Linux readable only by them; on Windows protected by the home folder's own permissions, which by default keep out other accounts on the computer except administrators). On HTTP 401, ask them to copy it again. If the output says `"effective": false`, an environment variable holds a different token; tell them which one. Do not echo the token back. Tell them once that the pasted copy also sits in this conversation's history and that they can generate a new token on the same page at any time. Do not run the helper's `allow-web`, `enable-workflows`, `auto-update`, or `zotero` commands under Codex; they configure Claude Code.
 
 **Your own copies of sources (optional).** Ask whether they keep sources in
 Zotero, a folder of PDFs, both, or neither. Neither is normal; only

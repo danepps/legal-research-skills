@@ -50,6 +50,10 @@ HERE = Path(__file__).resolve().parent
 WORKFLOW = HERE.parent / "find-cite.workflow.js"
 HARNESS = HERE / "workflow_harness.mjs"
 sys.dont_write_bytecode = True  # leave no __pycache__ beside these scripts or the hooks
+# Some check messages carry characters outside the Windows ANSI code page (cp1252), which
+# Python 3.11 to 3.14 uses for a pipe there: print this test's own lines as UTF-8.
+if (sys.stdout.encoding or "").lower().replace("-", "") != "utf8":
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 sys.path.insert(0, str(HERE))
 from quote_receipt import quote_hash  # noqa: E402
 
@@ -82,7 +86,7 @@ def run(plan):
     json.dump(plan, f)
     f.close()
     try:
-        p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "@" + f.name], capture_output=True, text=True)
+        p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "@" + f.name], capture_output=True, text=True, encoding="utf-8")
     finally:
         os.unlink(f.name)
     if p.returncode != 0:
@@ -1029,12 +1033,12 @@ PANDOC = shutil.which("pandoc")
 
 
 def pandoc_ast(md):
-    p = subprocess.run([PANDOC, "-f", "gfm", "-t", "json"], input=md, capture_output=True, text=True)
+    p = subprocess.run([PANDOC, "-f", "gfm", "-t", "json"], input=md, capture_output=True, text=True, encoding="utf-8")
     return json.loads(p.stdout)
 
 
 def pandoc_text(md):
-    return subprocess.run([PANDOC, "-f", "gfm", "-t", "plain", "--wrap=none"], input=md, capture_output=True, text=True).stdout.strip()
+    return subprocess.run([PANDOC, "-f", "gfm", "-t", "plain", "--wrap=none"], input=md, capture_output=True, text=True, encoding="utf-8").stdout.strip()
 
 
 # 2: an address is replaced by the placeholder, and only the address; the words after it stay
@@ -2278,8 +2282,12 @@ def scratch_run(**kw):
 
 
 p = scratch_run()["verifyPrompt"]
-check("--out /tmp/fc-t1-c1-src.txt" in p and "cat > /tmp/fc-t1-c1-q.txt <<" in p and "--source /tmp/fc-t1-c1-src.txt" in p,
+check("--out /tmp/fc-t1-c1-src.txt" in p and "as the file\n  /tmp/fc-t1-c1-q.txt\n" in p and "--source /tmp/fc-t1-c1-src.txt" in p,
       "with no scratchDir the paths are the /tmp ones, unquoted, as before")
+# WIN5: the quotation file is written with the Write tool; no shell heredoc is left in the prompt.
+check("save it with the Write tool" in p and "<<" not in p and "FC_QUOTE_END" not in p and "cat >" not in p
+      and "path without its double quotes" not in p,
+      "the quotation file is written with the Write tool, not a heredoc")
 check("TEMPORARY FILES:" in p and "\n  /tmp/fc-t1-c1-\n" in p and "Do not cd to another folder." in p and "double quotes around it" not in p,
       "the verifier is told where any other file it saves must go")
 p = scratch_run(scratchDir="/runs/r1/work/.tmp/")["verifyPrompt"]
@@ -2287,7 +2295,7 @@ check("--out /runs/r1/work/.tmp/fc-t1-c1-src.txt" in p and "/tmp/fc-" not in p.r
       "a plain scratchDir replaces /tmp in every path, unquoted (a trailing slash is dropped)")
 p = scratch_run(scratchDir="/Users/a b/Dan's Project/.dubitante/runs/r1/work/.tmp")["verifyPrompt"]
 Q = '"/Users/a b/Dan\'s Project/.dubitante/runs/r1/work/.tmp/fc-t1-c1'
-check('--out %s-src.txt"' % Q in p and 'cat > %s-q.txt" <<' % Q in p and '--quote-file %s-q.txt" --source %s-src.txt" --url' % (Q, Q) in p
+check('--out %s-src.txt"' % Q in p and 'as the file (the path without its double quotes)\n  %s-q.txt"\n' % Q in p and '--quote-file %s-q.txt" --source %s-src.txt" --url' % (Q, Q) in p
       and '--page <N>' in p and '%s-src.txt" --page <N>' % Q in p, "a scratchDir with a space is double-quoted whole, suffix included")
 check('\n  %s-"\n' % Q in p and "keep the double quotes around it" in p, "and the rule says to keep the quotes")
 check(len(re.findall(r"(?<![\"\w.])/Users/a b", p)) == 0, "no unquoted copy of that path is left in the prompt")
@@ -2304,6 +2312,24 @@ for bad, why in (("C:\\Users\\me\\scratch", "a Windows path with backslashes"), 
                  ("C:/", "a drive alone"), ("C:/a/$HOME/b", "a Windows path with a dollar sign")):
     check(refused(run({"args": args(scratchDir=bad)}), "scratchDir must be the absolute path of a folder", "forward slashes, as in C:/Users/me/scratch"),
           "refused, saying how to write a Windows path: " + why)
+
+# ---------------------------------------------------------------------------------------
+print("pythonCommand: python3 by default; python or py -3 where setup reports it (WIN3)")
+PY_LINE = re.compile(r'(py -3|python3|python) "[^"\n]*\.py"')
+WF_SRC = (HERE.parent / "find-cite.workflow.js").read_text(encoding="utf-8")
+check('python3 "' not in WF_SRC and WF_SRC.count('${PY} "${') == 11, "every script line in the prompts starts with the one constant")
+base = scratch_run()["verifyPrompt"]
+n = len(PY_LINE.findall(base))
+check(n >= 5 and set(PY_LINE.findall(base)) == {"python3"}, "with no pythonCommand every script line starts python3, as before (%d lines)" % n)
+check(scratch_run(pythonCommand="python3")["verifyPrompt"] == base, "pythonCommand python3 gives the same prompt, byte for byte")
+for cmd in ("python", "py -3"):
+    p = scratch_run(pythonCommand=cmd)["verifyPrompt"]
+    check(PY_LINE.findall(p) == [cmd] * n and p.replace('%s "' % cmd, 'python3 "') == base,
+          "pythonCommand %s replaces python3 on every script line and changes nothing else" % cmd)
+for bad, why in (("python3.12", "a versioned name"), ("py", "py without -3"), ("PYTHON", "another case"), (" python", "a leading space"),
+                 ("python; rm x", "a second command"), ("/usr/bin/python3", "a path"), ("", "an empty string"), (3, "a number")):
+    check(refused(run({"args": args(pythonCommand=bad)}), "pythonCommand must be one of python3, python, py -3"),
+          "refused before any agent starts: " + why)
 
 # ---------------------------------------------------------------------------------------
 print("breadth: across prefers cases from another line over followers of the canonical one (1.6.34)")

@@ -34,6 +34,20 @@ def mode(path):
     return stat.S_IMODE(os.stat(path).st_mode)
 
 
+# Windows has no POSIX permission bits: os.chmod there only sets or clears the read-only
+# flag, and st_mode reads back 0o666 or 0o444. On Windows a mode check only confirms
+# that the file exists; on macOS and Linux it is checked in full.
+POSIX_MODES = os.name != "nt"
+
+
+def check_mode(name, path, want):
+    if POSIX_MODES:
+        check(name, bool(path) and mode(path) == want)
+    else:
+        check(name + " [Windows: file exists; mode not checked, no POSIX permission bits]",
+              bool(path) and os.path.exists(path))
+
+
 def run_cmd(fn, args):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -74,56 +88,57 @@ NO_ENV = {"COURTLISTENER_API_TOKEN": None, "COURTLISTENER_TOKEN": None}
 try:
     # ---- CLAUDE-05: atomic replace keeps restrictive modes ------------------------------
     p = os.path.join(tmp, "existing600.json")
-    with open(p, "w") as f:
+    with open(p, "w", encoding="utf-8") as f:
         json.dump({"a": 1}, f)
     os.chmod(p, 0o600)
     backup = setup.write_json(p, {"a": 2, "secret": "dummy"})
-    check("existing 0600 file stays 0600 after write_json", mode(p) == 0o600)
-    check("content replaced", json.load(open(p)) == {"a": 2, "secret": "dummy"})
-    check("backup of a 0600 file is 0600", backup and mode(backup) == 0o600)
+    check_mode("existing 0600 file stays 0600 after write_json", p, 0o600)
+    check("content replaced", json.load(open(p, encoding="utf-8")) == {"a": 2, "secret": "dummy"})
+    check_mode("backup of a 0600 file is 0600", backup, 0o600)
     check("no temp file left behind", not [n for n in os.listdir(tmp) if ".tmp-" in n])
 
     p = os.path.join(tmp, "existing644.json")
-    with open(p, "w") as f:
+    with open(p, "w", encoding="utf-8") as f:
         json.dump({"mcpServers": {}}, f)
     os.chmod(p, 0o644)
     setup.write_json(p, {"mcpServers": {}})
-    check("existing 0644 non-credential file keeps 0644", mode(p) == 0o644)
+    check_mode("existing 0644 non-credential file keeps 0644", p, 0o644)
     backup = setup.write_json(p, {"mcpServers": {"z": {"env": {"ZOTERO_API_KEY": "dummy"}}}}, private=True)
-    check("existing 0644 file is tightened to 0600 when written as private", mode(p) == 0o600)
-    check("backup of a file written as private is 0600", backup and mode(backup) == 0o600)
+    check_mode("existing 0644 file is tightened to 0600 when written as private", p, 0o600)
+    check_mode("backup of a file written as private is 0600", backup, 0o600)
 
     p = os.path.join(tmp, "new_private.json")
     setup.write_json(p, {"key": "dummy"}, private=True)
-    check("newly created credential file is 0600", mode(p) == 0o600)
+    check_mode("newly created credential file is 0600", p, 0o600)
 
     p = os.path.join(tmp, "new_plain.json")
     setup.write_json(p, {"x": 1})
-    check("newly created non-credential file gets the umask default (0644)", mode(p) == 0o644)
+    check_mode("newly created non-credential file gets the umask default (0644)", p, 0o644)
 
     # the zotero command writes the MCP config as a credential file
     with env(**NO_ENV):
         rc, out = run_cmd(setup.cmd_zotero, ["--key", "dummy-zotero-key", "--library-id", "123"])
     check("zotero: ok", rc == 0 and out.get("ok") is True)
-    check("zotero: new ~/.claude.json carrying the key is 0600", mode(setup.CLAUDE_JSON) == 0o600)
-    check("zotero: key stored", json.load(open(setup.CLAUDE_JSON))["mcpServers"]["zotero"]["env"]["ZOTERO_API_KEY"] == "dummy-zotero-key")
+    check_mode("zotero: new ~/.claude.json carrying the key is 0600", setup.CLAUDE_JSON, 0o600)
+    check("zotero: key stored", json.load(open(setup.CLAUDE_JSON, encoding="utf-8"))["mcpServers"]["zotero"]["env"]["ZOTERO_API_KEY"] == "dummy-zotero-key")
     os.chmod(setup.CLAUDE_JSON, 0o644)
     with env(**NO_ENV):
         rc, out = run_cmd(setup.cmd_zotero, ["--key", "dummy-zotero-key-2", "--library-id", "123", "--replace"])
-    check("zotero: existing 0644 ~/.claude.json is tightened to 0600 on rewrite", rc == 0 and mode(setup.CLAUDE_JSON) == 0o600)
+    check("zotero: rewrite with --replace exits 0", rc == 0)
+    check_mode("zotero: existing 0644 ~/.claude.json is tightened to 0600 on rewrite", setup.CLAUDE_JSON, 0o600)
 
     # the courtlistener command saves the token file 0600
     with env(**NO_ENV):
         rc, out = run_cmd(setup.cmd_courtlistener, ["dummy-new-token"])
     check("courtlistener: saved, works, exit 0", rc == 0 and out.get("saved") and out.get("works"))
-    check("courtlistener: token file is 0600", mode(setup.TOKEN_FILE) == 0o600)
-    check("courtlistener: token file holds the token", open(setup.TOKEN_FILE).read() == "dummy-new-token\n")
+    check_mode("courtlistener: token file is 0600", setup.TOKEN_FILE, 0o600)
+    check("courtlistener: token file holds the token", open(setup.TOKEN_FILE, encoding="utf-8").read() == "dummy-new-token\n")
     check("courtlistener: no env var, so the file is effective and there is no warning",
           out.get("effective") is True and out.get("effective_source") == setup.TOKEN_FILE and "warning" not in out)
     os.chmod(setup.TOKEN_FILE, 0o644)
     with env(**NO_ENV):
         run_cmd(setup.cmd_courtlistener, ["dummy-new-token"])
-    check("courtlistener: a loosened token file is tightened back to 0600", mode(setup.TOKEN_FILE) == 0o600)
+    check_mode("courtlistener: a loosened token file is tightened back to 0600", setup.TOKEN_FILE, 0o600)
 
     # ---- CLAUDE-12: an environment token overrides the file just saved ------------------
     with env(COURTLISTENER_API_TOKEN="dummy-old-env-token", COURTLISTENER_TOKEN=None):
@@ -135,7 +150,7 @@ try:
     check("override: warning names the variable and the shell profile / settings env block",
           "COURTLISTENER_API_TOKEN" in out.get("warning", "")
           and "shell profile" in out.get("warning", "") and setup.SETTINGS in out.get("warning", ""))
-    check("override: file still holds the new token", open(setup.TOKEN_FILE).read() == "dummy-new-token\n")
+    check("override: file still holds the new token", open(setup.TOKEN_FILE, encoding="utf-8").read() == "dummy-new-token\n")
 
     with env(COURTLISTENER_API_TOKEN=None, COURTLISTENER_TOKEN="dummy-old-env-token"):
         rc, out = run_cmd(setup.cmd_courtlistener, ["dummy-new-token"])
@@ -143,7 +158,7 @@ try:
           "COURTLISTENER_TOKEN" in out.get("warning", "") and "COURTLISTENER_API_TOKEN" not in out.get("warning", ""))
 
     os.makedirs(os.path.dirname(setup.SETTINGS), exist_ok=True)
-    with open(setup.SETTINGS, "w") as f:
+    with open(setup.SETTINGS, "w", encoding="utf-8") as f:
         json.dump({"env": {"COURTLISTENER_API_TOKEN": "dummy-old-env-token"}}, f)
     with env(COURTLISTENER_API_TOKEN="dummy-old-env-token", COURTLISTENER_TOKEN=None):
         rc, out = run_cmd(setup.cmd_courtlistener, ["dummy-new-token"])
@@ -151,7 +166,7 @@ try:
           out.get("warning", "").startswith("the environment variable COURTLISTENER_API_TOKEN")
           and f'"env" block of {setup.SETTINGS}' in out["warning"] and "shell profile" not in out["warning"])
     check("override: settings.json was not rewritten",
-          json.load(open(setup.SETTINGS)) == {"env": {"COURTLISTENER_API_TOKEN": "dummy-old-env-token"}}
+          json.load(open(setup.SETTINGS, encoding="utf-8")) == {"env": {"COURTLISTENER_API_TOKEN": "dummy-old-env-token"}}
           and not [n for n in os.listdir(os.path.dirname(setup.SETTINGS)) if ".bak-" in n])
 
     with env(COURTLISTENER_API_TOKEN="dummy-new-token", COURTLISTENER_TOKEN=None):
@@ -172,7 +187,7 @@ try:
 
     def write(path, data):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f)
 
     def backups():
@@ -193,7 +208,7 @@ try:
     check("auto-update: on refuses when the marketplace is not registered",
           rc == 1 and out.get("ok") is False and "not registered" in out.get("next_step", "") and out.get("changed") is False)
     check("auto-update: refusal leaves settings.json untouched",
-          json.load(open(setup.SETTINGS)) == {"permissions": {"allow": ["WebFetch"]}} and not backups())
+          json.load(open(setup.SETTINGS, encoding="utf-8")) == {"permissions": {"allow": ["WebFetch"]}} and not backups())
     check("auto-update: bad argument exits 2", setup.cmd_auto_update(["sideways"]) == 2)
 
     # 2. registry knows the marketplace, settings do not: default is off; "on" creates the entry
@@ -210,7 +225,7 @@ try:
           au["plugin"] == {"installed": True, "version": "1.3.0", "scope": "user"})
     with env(**QUIET):
         rc, out = run_cmd(setup.cmd_auto_update, ["on"])
-    s = json.load(open(setup.SETTINGS))
+    s = json.load(open(setup.SETTINGS, encoding="utf-8"))
     check("auto-update: on writes autoUpdate true on a settings entry built from the registry's source",
           rc == 0 and out["changed"] is True and out.get("entry_created_from") == setup.KNOWN_MARKETPLACES
           and s["extraKnownMarketplaces"]["danepps"] == {"source": GH, "autoUpdate": True})
@@ -227,7 +242,7 @@ try:
     # 3. off writes an explicit false and keeps the entry's source; status agrees
     with env(**QUIET):
         rc, out = run_cmd(setup.cmd_auto_update, ["off"])
-    s = json.load(open(setup.SETTINGS))
+    s = json.load(open(setup.SETTINGS, encoding="utf-8"))
     check("auto-update: off writes autoUpdate false and keeps the source",
           rc == 0 and out["changed"] is True and s["extraKnownMarketplaces"]["danepps"] == {"source": GH, "autoUpdate": False})
     with env(**QUIET):
@@ -247,7 +262,7 @@ try:
         rc, out = run_cmd(setup.cmd_auto_update, ["on"])
     check("auto-update: on over a registry-enabled marketplace stays on and never toggles it off",
           rc == 0 and out["auto_update"]["effective"] == "on"
-          and json.load(open(setup.SETTINGS))["extraKnownMarketplaces"]["danepps"]["autoUpdate"] is True)
+          and json.load(open(setup.SETTINGS, encoding="utf-8"))["extraKnownMarketplaces"]["danepps"]["autoUpdate"] is True)
 
     # 5. an existing settings entry with a custom source keeps that source
     custom = {"source": "git", "url": "https://git.example.edu/mirror/legal-research-skills.git"}
@@ -255,7 +270,7 @@ try:
     with env(**QUIET):
         rc, out = run_cmd(setup.cmd_auto_update, ["on"])
     check("auto-update: an existing entry's custom source is preserved",
-          json.load(open(setup.SETTINGS))["extraKnownMarketplaces"]["danepps"] == {"source": custom, "autoUpdate": True}
+          json.load(open(setup.SETTINGS, encoding="utf-8"))["extraKnownMarketplaces"]["danepps"] == {"source": custom, "autoUpdate": True}
           and "entry_created_from" not in out)
 
     # 6. the global kill switches: effective off, named in blocked_by, with a warning from "on"
@@ -290,13 +305,13 @@ try:
           rc == 0 and "not recorded as installed" in out.get("warning_plugin", ""))
 
     # 8. an unreadable settings.json: status lists the error, on refuses without writing
-    with open(setup.SETTINGS, "w") as f:
+    with open(setup.SETTINGS, "w", encoding="utf-8") as f:
         f.write("{not json")
     with env(**QUIET):
         rc, out = run_cmd(setup.cmd_auto_update, ["on"])
     check("auto-update: a corrupt settings.json is refused with a next step, file untouched",
           rc == 1 and out["ok"] is False and setup.SETTINGS in out.get("next_step", "")
-          and open(setup.SETTINGS).read() == "{not json")
+          and open(setup.SETTINGS, encoding="utf-8").read() == "{not json")
 finally:
     os.umask(old_umask)
     shutil.rmtree(tmp, ignore_errors=True)

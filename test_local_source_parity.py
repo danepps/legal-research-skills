@@ -12,12 +12,12 @@ class ParityTests(unittest.TestCase):
         a=root/'claude-code/skills/cite-check/scripts';b=root/'codex/cite-check/scripts'
         a.mkdir(parents=True);b.mkdir(parents=True)
         for name in ('local_sources.py','source_options.py'):
-            (a/name).write_text('PROJECT_FILE = "CLAUDE.md"\nVALUE = 1\n')
-            (b/name).write_text('PROJECT_FILE = "AGENTS.md"\nVALUE = 1\n')
+            (a/name).write_text('PROJECT_FILE = "CLAUDE.md"\nVALUE = 1\n', encoding="utf-8")
+            (b/name).write_text('PROJECT_FILE = "AGENTS.md"\nVALUE = 1\n', encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(run_tests.check_local_source_parity(root),[])
             for name in ('local_sources.py','source_options.py'):
-                (b/name).write_text('PROJECT_FILE = "AGENTS.md"\nVALUE = 2\n')
+                (b/name).write_text('PROJECT_FILE = "AGENTS.md"\nVALUE = 2\n', encoding="utf-8")
                 self.assertTrue(any(name in e for e in run_tests.check_local_source_parity(root)))
-                (b/name).write_text('PROJECT_FILE = "AGENTS.md"\nVALUE = 1\n')
+                (b/name).write_text('PROJECT_FILE = "AGENTS.md"\nVALUE = 1\n', encoding="utf-8")
 if __name__=='__main__':unittest.main()

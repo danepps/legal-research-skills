@@ -49,7 +49,7 @@ def convert(md, title=""):
     with tempfile.TemporaryDirectory() as d:
         src, out = Path(d) / "in.md", Path(d) / "out.docx"
         src.write_text(md, encoding="utf-8")
-        p = subprocess.run([sys.executable, str(HERE / "md2docx.py"), str(src), str(out), title], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, str(HERE / "md2docx.py"), str(src), str(out), title], capture_output=True, text=True, encoding="utf-8")
         if p.returncode != 0:
             return None, None, p.stderr
         with zipfile.ZipFile(out) as z:
@@ -203,7 +203,7 @@ def pandoc_links(md):
                 out.append(x["c"][2][0])
             for v in x.values():
                 walk(v)
-    walk(json.loads(subprocess.run([PANDOC, "-f", "gfm", "-t", "json"], input=md, capture_output=True, text=True).stdout)["blocks"])
+    walk(json.loads(subprocess.run([PANDOC, "-f", "gfm", "-t", "json"], input=md, capture_output=True, text=True, encoding="utf-8").stdout)["blocks"])
     return out
 
 
@@ -360,7 +360,7 @@ def pandoc_code(md):
                 out.append(x["c"][1])
             for v in x.values():
                 walk(v)
-    walk(json.loads(subprocess.run([PANDOC, "-f", "gfm", "-t", "json"], input=md, capture_output=True, text=True).stdout)["blocks"])
+    walk(json.loads(subprocess.run([PANDOC, "-f", "gfm", "-t", "json"], input=md, capture_output=True, text=True, encoding="utf-8").stdout)["blocks"])
     return out
 
 

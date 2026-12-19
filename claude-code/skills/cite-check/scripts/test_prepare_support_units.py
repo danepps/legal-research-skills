@@ -51,10 +51,10 @@ with tempfile.TemporaryDirectory() as td:
     L = cl.build_ledger(data)
     units = psu.build_units(data)
     out = subprocess.run([sys.executable, os.path.join(HERE, "prepare_support_units.py"), ex, "--compact"],
-                         check=True, capture_output=True, text=True)
+                         check=True, capture_output=True, text=True, encoding="utf-8")
     compact = json.loads(out.stdout)["units"]
     fnout = subprocess.run([sys.executable, os.path.join(HERE, "prepare_support_units.py"), ex, "--footnotes", "2-3"],
-                           check=True, capture_output=True, text=True)
+                           check=True, capture_output=True, text=True, encoding="utf-8")
     picked = json.loads(fnout.stdout)["unit_ids"]
 
 inst = L["instances"]

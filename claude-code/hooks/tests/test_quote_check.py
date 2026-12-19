@@ -33,7 +33,7 @@ SKILL_ON = [{"type": "assistant", "message": {"content": [
 
 def write_jsonl(path, entries):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         for e in entries:
             f.write(json.dumps(e) + "\n")
 
@@ -45,7 +45,9 @@ def run(entries, last, retry=False, session="t", skill=True, subagents=None, env
     "@TMP@" in entries and file texts stands for the temp dir."""
     tmp = tempfile.mkdtemp()
     main = os.path.join(tmp, "sess.jsonl")
-    fix = lambda e: json.loads(json.dumps(e).replace("@TMP@", tmp))
+    # Inside a JSON string the temp dir goes in JSON-escaped: a Windows path's backslashes
+    # would otherwise be read as escapes.
+    fix = lambda e: json.loads(json.dumps(e).replace("@TMP@", json.dumps(tmp)[1:-1]))
     write_jsonl(main, [fix(e) for e in (SKILL_ON if skill else []) + entries])
     for rel, sub in (subagents or {}).items():
         write_jsonl(os.path.join(tmp, "sess", "subagents", rel), sub)
@@ -60,7 +62,7 @@ def run(entries, last, retry=False, session="t", skill=True, subagents=None, env
     full_env = dict(CLEAN_ENV)
     full_env.update(env or {})
     p = subprocess.run([sys.executable, "-I", script], input=json.dumps(inp),
-                       capture_output=True, text=True, env=full_env)
+                       capture_output=True, text=True, encoding="utf-8", env=full_env)
     shutil.rmtree(tmp, ignore_errors=True)
     try:
         return json.loads(p.stdout) if p.stdout.strip() else {}, p.stderr
@@ -189,6 +191,36 @@ memo_i = f'# Memo\n\n"{INVENTED}"\n'
 out, _ = run(prompt("write it") + write_call(NF + "/memo.md", memo_i) + note, "Memo written.")
 check("a <task-notification> does not start a new turn (memo before it still checked)",
       out.get("decision") == "block" and "[memo.md]" in out.get("reason", ""))
+
+# ---- the hook input is read as UTF-8 bytes, whatever the console code page (WIN2) ------
+# Claude Code sends the hook JSON as UTF-8. Python 3.11 to 3.14 on Windows decodes a pipe
+# as cp1252, where byte 0x9D (in a right double quotation mark) is undefined: the old
+# reader returned {} and the check never ran. The cp1252 case imitates that on any OS.
+CP1252_STDIN = ("import io, runpy, sys; "
+                "sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding='cp1252'); "
+                "runpy.run_path(sys.argv[1], run_name='__main__')")
+
+
+def run_raw_utf8(entries, last, cp1252_stdin):
+    tmp = tempfile.mkdtemp()
+    main = os.path.join(tmp, "sess.jsonl")
+    write_jsonl(main, SKILL_ON + entries)
+    data = json.dumps({"transcript_path": main, "session_id": "t", "stop_hook_active": False,
+                       "last_assistant_message": last}, ensure_ascii=False).encode("utf-8")
+    argv = [sys.executable, "-I", "-c", CP1252_STDIN, STOP] if cp1252_stdin else [sys.executable, "-I", STOP]
+    p = subprocess.run(argv, input=data, capture_output=True, env=CLEAN_ENV)
+    shutil.rmtree(tmp, ignore_errors=True)
+    text = p.stdout.decode("utf-8", errors="replace")
+    return json.loads(text) if text.strip() else {}
+
+
+CURLY_BAD = "He said \u201cthis quotation is not in the corpus anywhere at all.\u201d"
+CURLY_OK = "The statute says \u201cpursuant to a delegation of authority from the Commissioner.\u201d"
+for cp, label in ((False, "raw UTF-8 input"), (True, "raw UTF-8 input on a cp1252 stdin")):
+    check(f"{label}: a curly-quoted invented quotation is still blocked",
+          run_raw_utf8(tool_pair("Bash", STATUTE), CURLY_BAD, cp).get("decision") == "block")
+    check(f"{label}: a curly-quoted verbatim quotation passes",
+          run_raw_utf8(tool_pair("Bash", STATUTE), CURLY_OK, cp) == {})
 
 # ---- the skill gate -------------------------------------------------------------------
 out, _ = run(tool_pair("Bash", "x"), BAD, skill=False)
@@ -670,11 +702,16 @@ check("summary note silent when no skill is active", out == {})
 # ---- the hook commands -----------------------------------------------------------------
 # -I ignores PYTHONDONTWRITEBYTECODE, so each command must carry -B itself: a host that
 # ships its own Python inside a signed bundle must not have bytecode written into it (1.6.30).
+# Since WIN3 the commands run hooks/scripts/run_hook.sh under sh, which picks the interpreter
+# and starts it with -I -B -X utf8; since WIN7 the same line carries a PowerShell part for
+# Windows without Git Bash. tests/test_hook_launcher.py checks both parts and runs them.
 with open(os.path.join(HERE, "..", "hooks.json"), encoding="utf-8") as f:
     commands = [h["command"] for groups in json.load(f)["hooks"].values()
                 for group in groups for h in group["hooks"]]
-check("every hook command runs Python with -I and -B",
-      len(commands) == 2 and all(c.startswith("python3 -I -B ") for c in commands))
+check("every hook command runs its script through run_hook.sh (Python with -I -B -X utf8)",
+      len(commands) == 2 and all(
+          c.startswith('set hook "\\" <#"; exec sh "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/run_hook.sh" ')
+          and " -I -B -X utf8 $s;exit $LASTEXITCODE" in c for c in commands))
 
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)

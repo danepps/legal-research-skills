@@ -5,7 +5,8 @@ import json
 import tempfile
 import unittest
 from copy import deepcopy
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import sys
 
 import make_chunks
 import make_recall_packets
@@ -35,17 +36,17 @@ def packet_texts(root, enabled=False):
     make_chunks.write_chunk_packet(root / 'chunk.md', chunk, [block], [], [], [note], [finding], 'HASH', **options)
     make_chunks.write_lane_packets(root, [chunk, chunk], [block], [note], symbols, 'HASH', **options)
     make_recall_packets.write_packet(root / 'recall.md', 'RB0001', 'body', [block], 'HASH',
-                                    ['B000001'], [], [], Path('/RUN/recall-results/RB0001.json'), **options)
+                                    ['B000001'], [], [], PurePosixPath('/RUN/recall-results/RB0001.json'), **options)
     rejection = make_rejection_packets.render_packet('RP0001', 'HASH', [(finding, {'block': block}, True)],
-                                                     Path('/RUN/rejection-results/RP0001.jsonl'), {}, **options)
-    texts = {str(path.relative_to(root)): path.read_text() for path in sorted(root.rglob('*.md'))}
+                                                     PurePosixPath('/RUN/rejection-results/RP0001.jsonl'), {}, **options)
+    texts = {path.relative_to(root).as_posix(): path.read_text(encoding="utf-8") for path in sorted(root.rglob('*.md'))}
     texts['rejection.md'] = rejection
     return texts
 
 
 class PacketCompatibilityTests(unittest.TestCase):
     def test_default_packets_match_pre_feature_bytes(self):
-        expected = json.loads((SCRIPTS / 'fixtures/replacements-off.json').read_text())
+        expected = json.loads((SCRIPTS / 'fixtures/replacements-off.json').read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as directory:
             actual = packet_texts(Path(directory))
         self.assertEqual(actual, expected['packets'])
@@ -70,7 +71,9 @@ class PacketCompatibilityTests(unittest.TestCase):
         manifest = read_json(fixture.run / 'run-manifest.json')
         self.assertIs(manifest['replacements'], False)
         schema = (fixture.run / 'references/finding-schema.md').read_bytes()
-        expected = json.loads((SCRIPTS / 'fixtures/replacements-off.json').read_text())
+        expected = json.loads((SCRIPTS / 'fixtures/replacements-off.json').read_text(encoding="utf-8"))
+        if sys.platform == "win32":
+            schema = schema.replace(b"\r\n", b"\n")
         self.assertEqual(hashlib.sha256(schema).hexdigest(), expected['schema_sha256'])
         manifest.pop('replacements')
         write_json(fixture.run / 'run-manifest.json', manifest)
@@ -126,7 +129,7 @@ class ReplacementLifecycleTests(unittest.TestCase):
 
     def test_option_and_confirmed_final_record(self):
         self.assertIs(self.manifest['replacements'], True)
-        self.assertIn('optional string `replacement`', (self.run / 'references/finding-schema.md').read_text())
+        self.assertIn('optional string `replacement`', (self.run / 'references/finding-schema.md').read_text(encoding="utf-8"))
         self.disposition()
         final = self.final()
         self.assertEqual(final['replacement'], self.finding['replacement'])
@@ -200,7 +203,7 @@ class ReplacementLifecycleTests(unittest.TestCase):
         self.call('merge_findings.py')
         self.assertEqual(self.final(), final)
         self.call('validate_run.py', '--require-ready')
-        self.assertIn('- Confirmed or fixed errors: 1', (self.run / 'report.md').read_text())
+        self.assertIn('- Confirmed or fixed errors: 1', (self.run / 'report.md').read_text(encoding="utf-8"))
 
         # A stale/unmerged ledger must not bypass the same rule at readiness.
         write_jsonl(self.run / 'findings.jsonl', [bind(self.finding, True, self.blocks), bind(other, True, self.blocks)])
@@ -251,8 +254,8 @@ class ReplacementLifecycleTests(unittest.TestCase):
         final = self.final()
         self.assertEqual(final['status'], 'likely')
         self.assertEqual(final['replacement'], self.finding['replacement'])
-        self.assertIn('- Likely errors: 1', (self.run / 'report.md').read_text())
-        self.assertIn('- Confirmed or fixed errors: 0', (self.run / 'report.md').read_text())
+        self.assertIn('- Likely errors: 1', (self.run / 'report.md').read_text(encoding="utf-8"))
+        self.assertIn('- Confirmed or fixed errors: 0', (self.run / 'report.md').read_text(encoding="utf-8"))
         self.assertIn('high-impact finding lacks verifier audit',
                       self.call('validate_run.py', '--require-ready', ok=False).stderr)
         write_jsonl(self.run / 'verifier-audit.jsonl', [{
@@ -450,7 +453,7 @@ class ReplacementLifecycleTests(unittest.TestCase):
         self.raise_findings([row])
         write_jsonl(self.run / 'dispositions.jsonl', [{'finding_id': 'EXACT1', 'status': 'rejected', 'rationale': 'Provisional.'}])
         self.call('make_rejection_packets.py')
-        packet = (self.run / 'rejection-packets/RP0001.md').read_text()
+        packet = (self.run / 'rejection-packets/RP0001.md').read_text(encoding="utf-8")
         self.assertIn(self.finding['replacement'], packet)
         self.assertIn('revised_replacement', packet)
         write_jsonl(self.run / 'verifier-audit.jsonl', [{'finding_id': 'EXACT1',
@@ -488,13 +491,13 @@ class ReplacementLifecycleTests(unittest.TestCase):
         write_jsonl(self.run / 'findings.jsonl', [finding])
         write_jsonl(self.run / 'dispositions.jsonl', [{'finding_id': 'EXACT1', 'status': 'rejected', 'rationale': 'False positive.'}])
         self.call('make_rejection_packets.py')
-        self.assertNotIn('"replacement"', (self.run / 'rejection-packets/RP0001.md').read_text())
+        self.assertNotIn('"replacement"', (self.run / 'rejection-packets/RP0001.md').read_text(encoding="utf-8"))
         write_jsonl(self.run / 'rejection-results/RP0001.jsonl', [{
             'finding_id': 'EXACT1', 'source_sha256': self.manifest['draft_sha256'],
             'rejection_status': 'confirmed_rejection', 'rationale': 'False positive.',
             'replacement': 42, 'revised_replacement': [], 'extra': {'replacement': False}}])
         self.call('merge_rejection_audit.py')
-        self.assertNotIn('replacement', (self.run / 'rejection-audit.jsonl').read_text())
+        self.assertNotIn('replacement', (self.run / 'rejection-audit.jsonl').read_text(encoding="utf-8"))
         self.assertNotIn('replacement', self.final())
 
 

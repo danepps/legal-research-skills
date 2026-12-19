@@ -99,9 +99,9 @@ class UsageTests(unittest.TestCase):
         path = self.log(events=[event('2026-10-27T10:00:00Z', 1000, 800, 100)])
         out = self.root / 'usage.json'
         proc = subprocess.run([sys.executable, str(HERE/'usage_report.py'), '--session', str(path),
-                               '--output', str(out)], capture_output=True, text=True)
+                               '--output', str(out)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(json.loads(out.read_text())['tokens']['total_tokens'], 1100)
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8"))['tokens']['total_tokens'], 1100)
 
     def test_window_subsets_are_validated_after_subtraction(self):
         path = self.log(events=[event('2026-10-27T10:00:00Z', 1000, 0, 100),
@@ -189,14 +189,14 @@ class BundleTests(unittest.TestCase):
         ledger = self.root/'source-ledger.jsonl'
         before = ledger.read_bytes()
         proc = subprocess.run([sys.executable, str(HERE/'prepare_source_bundle.py'), str(self.root), 'S1',
-                               '--output', str(ledger)], capture_output=True, text=True)
+                               '--output', str(ledger)], capture_output=True, text=True, encoding="utf-8")
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(ledger.read_bytes(), before)
         out = self.root/'source-bundles/S1.json'
         proc = subprocess.run([sys.executable, str(HERE/'prepare_source_bundle.py'), str(self.root), 'S1',
-                               '--output', str(out)], capture_output=True, text=True)
+                               '--output', str(out)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(json.loads(out.read_text())['source_id'], 'S1')
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8"))['source_id'], 'S1')
 
 
 if __name__ == '__main__':

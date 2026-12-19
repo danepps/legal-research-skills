@@ -335,7 +335,7 @@ def resolve_server(name: str, config: dict | None = None, environ: dict | None =
         return {"name": "env", "key": key, "id": str(lib), "type": typ}
     if config is None:
         try:
-            config = json.load(open(os.path.expanduser("~/.claude.json")))
+            config = json.load(open(os.path.expanduser("~/.claude.json"), encoding="utf-8"))
         except (OSError, ValueError) as e:
             raise ConfigError(f"cannot read ~/.claude.json: {e}")
     entry = _server_entries(config, project).get(name) or {}
@@ -430,7 +430,7 @@ def pdftotext_file(pdf_path: str, txt_path: str) -> int:
         return 0
     try:
         proc = subprocess.run(["pdftotext", "-l", str(PDF_MAX_PAGES), pdf_path, txt_path],
-                              capture_output=True, text=True, timeout=180)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
     except (OSError, subprocess.TimeoutExpired):
         return 0
     if proc.returncode != 0 or not os.path.exists(txt_path):
@@ -613,10 +613,10 @@ def main(argv: list[str]) -> int:
     out_path = argv[1]
     rest = argv[2:]
     if rest[:1] == ["--compact"]:
-        print(json.dumps(compact(json.load(open(out_path))), ensure_ascii=False))
+        print(json.dumps(compact(json.load(open(out_path, encoding="utf-8"))), ensure_ascii=False))
         return 0
     if rest[:1] == ["--get"]:
-        rep = json.load(open(out_path))
+        rep = json.load(open(out_path, encoding="utf-8"))
         e = rep["sources"].get(rest[1]) if len(rest) > 1 else None
         print(json.dumps(e or {"error": "no such key", "key": rest[1:2]}, ensure_ascii=False, indent=1))
         return 0
@@ -669,4 +669,6 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    use_utf8()
     sys.exit(main(sys.argv))

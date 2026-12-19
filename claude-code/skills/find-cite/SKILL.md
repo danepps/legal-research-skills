@@ -10,6 +10,14 @@ short, ranked list of **2–4 verified authorities** for one proposition, not a 
 request turns out to need real synthesis across many authorities or an answer to an open
 question, say so and offer the full `legal-research` skill instead.
 
+**Python command.** The commands below start with `python3`. Where `python3` does not start
+Python (usual on Windows, where it is often only a shortcut to the Microsoft Store), use the
+command `/legal-research:setup` reports as `python_command` (`python` or `py -3`) in its place,
+in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
+and keep the first that starts. Pass the same command to the workflow as `pythonCommand`
+(see step 3); its agents then use it too. Each command is one line that runs unchanged in
+Bash, zsh and PowerShell (Claude's shell on Windows): run it as written, on one line.
+
 ## Why this runs as a workflow
 
 Until 1.6.11 this skill ran inline and told the session to fetch pages itself. In current
@@ -50,7 +58,7 @@ changes what would be searched for. Sensible defaults beat a round-trip.
 ## 2. Zotero (scholarship only, no question asked)
 Pass `zoteroServer` only when one library is clearly the right one: the project folder's
 `CLAUDE.md` (or `AGENTS.md`) has a `Zotero library:` line naming a server, or
-`python3 ${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py --text --project "<project folder>"`
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/zotero_servers.py" --text --project "<project folder>"`
 lists exactly one usable server. Otherwise leave it out: the agents are then told not to touch
 Zotero, and you say in the delivery that the library was not searched.
 
@@ -73,6 +81,12 @@ Workflow({
 temporary files; left out, it is `/tmp`. Leave it out unless the program that launched this
 session gives you a folder to pass, as one that confines a run to its own folder does. On
 Windows, write it with forward slashes (`C:/Users/me/scratch`): a backslash is refused.
+
+`pythonCommand` (optional, not shown above) is the command the workflow's agents start the
+bundled scripts with; left out, it is `python3`. Pass it only when `python3` does not start
+Python here and another command does (see 'Python command' at the top): exactly `python` or
+`py -3`, the value setup reports as `python_command`. Anything else is refused before any agent
+starts.
 
 Pass `args` as a JSON object, never as a JSON-encoded string, and leave out any optional field
 you have no value for. The workflow checks its arguments before any agent starts: a missing

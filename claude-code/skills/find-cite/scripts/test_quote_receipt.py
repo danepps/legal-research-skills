@@ -50,7 +50,7 @@ def run(tmp, quote, slot):
     with open(q, "w", encoding="utf-8") as fh:
         fh.write(quote + "\n")
     p = subprocess.run([sys.executable, str(SCRIPT), "--id", slot, "--quote-file", q, "--source", src, "--url", "https://example.org/op"],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     line = [l for l in p.stdout.splitlines() if l.startswith("RECEIPT ")]
     return p.returncode, p.stdout, (json.loads(line[-1][8:]) if line else None)
 
@@ -93,12 +93,12 @@ with tempfile.TemporaryDirectory() as tmp:
 
     print("usage errors")
     p = subprocess.run([sys.executable, str(SCRIPT), "--id", "x", "--quote-file", os.path.join(tmp, "missing.txt"), "--source", os.path.join(tmp, "src.txt")],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     check(p.returncode == 2, "a missing quote file exits 2")
     empty = os.path.join(tmp, "empty.txt")
-    open(empty, "w").close()
+    open(empty, "w", encoding="utf-8").close()
     p = subprocess.run([sys.executable, str(SCRIPT), "--id", "x", "--quote-file", empty, "--source", os.path.join(tmp, "src.txt")],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     check(p.returncode == 2, "an empty quote file exits 2")
 
 print("\n%d FAILED" % fails if fails else "\nall passed")

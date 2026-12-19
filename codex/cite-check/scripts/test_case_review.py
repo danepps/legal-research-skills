@@ -13,18 +13,18 @@ HERE = Path(__file__).resolve().parent
 
 
 def write_rows(path, rows):
-    path.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+    path.write_text(''.join(json.dumps(row) + '\n' for row in rows), encoding="utf-8")
 
 
 class ReviewTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        draft = root / 'draft.md'; draft.write_text('A proposition.[^1]\n\n[^1]: Alpha v. Beta, 1 F.3d 2 (2000).\n')
+        draft = root / 'draft.md'; draft.write_text('A proposition.[^1]\n\n[^1]: Alpha v. Beta, 1 F.3d 2 (2000).\n', encoding="utf-8")
         self.run = root / 'run'
-        p = subprocess.run([sys.executable, str(HERE / 'init_run.py'), str(draft), '--run-dir', str(self.run)], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, str(HERE / 'init_run.py'), str(draft), '--run-dir', str(self.run)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.manifest = json.loads((self.run / 'run-manifest.json').read_text())
+        self.manifest = json.loads((self.run / 'run-manifest.json').read_text(encoding="utf-8"))
         self.assertEqual(self.manifest['schema_version'], 6)
         self.manifest.pop('cache_recovery_version', None)  # Pre-recovery compatibility fixture.
         self.manifest.pop('case_identity_version', None)  # Pre-identity-screen compatibility fixture.
@@ -42,20 +42,20 @@ class ReviewTests(unittest.TestCase):
         self.report = "# Cite Check\nCreated by: Codex\nModel: fixture\nGenerated: fixture\nElapsed: fixture\nTokens: unavailable\n\nExistence-only: 1 of 1 citation instances were confirmed to exist but not read for proposition support.\n\n## Needs your attention\nNone\n\n## Subsequent history & treatment\nCase review S1: history=checked; treatment=checked.\n\n## Couldn't check\nNone\n"
 
     def validate(self, *, refresh=True, mark=False):
-        (self.run / 'run-manifest.json').write_text(json.dumps(self.manifest))
+        (self.run / 'run-manifest.json').write_text(json.dumps(self.manifest), encoding="utf-8")
         write_rows(self.run / 'verdicts.jsonl', [self.verdict])
         write_rows(self.run / 'case-review.jsonl', [] if self.review is None else [self.review])
-        (self.run / 'report.md').write_text(self.report)
+        (self.run / 'report.md').write_text(self.report, encoding="utf-8")
         if refresh:
-            (self.run / 'findings.json').write_text(json.dumps(f.snapshot(self.run)))
-        return subprocess.run([sys.executable, str(HERE / 'validate_run.py'), str(self.run), '--require-ready', *(['--mark-complete'] if mark else [])], capture_output=True, text=True)
+            (self.run / 'findings.json').write_text(json.dumps(f.snapshot(self.run)), encoding="utf-8")
+        return subprocess.run([sys.executable, str(HERE / 'validate_run.py'), str(self.run), '--require-ready', *(['--mark-complete'] if mark else [])], capture_output=True, text=True, encoding="utf-8")
 
     def test_ready_and_postcompletion_findings_are_stable(self):
         result = self.validate(mark=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        manifest = json.loads((self.run / 'run-manifest.json').read_text())
+        manifest = json.loads((self.run / 'run-manifest.json').read_text(encoding="utf-8"))
         self.assertEqual(manifest['status'], 'complete')
-        self.assertEqual(json.loads((self.run / 'findings.json').read_text()), f.snapshot(self.run))
+        self.assertEqual(json.loads((self.run / 'findings.json').read_text(encoding="utf-8")), f.snapshot(self.run))
 
     def test_missing_case_or_one_route_rejected(self):
         self.review['treatment']['routes'].pop()
@@ -86,7 +86,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_stale_findings_and_unsupported_support_claim(self):
         self.assertEqual(self.validate().returncode, 0)
-        (self.run / 'findings.json').write_text('{}')
+        (self.run / 'findings.json').write_text('{}', encoding="utf-8")
         self.assertIn('stale', self.validate(refresh=False).stderr)
         self.verdict.update(support_read=True)
         self.assertIn('retrieved full-text', self.validate().stderr)
@@ -110,13 +110,13 @@ class ReviewTests(unittest.TestCase):
         old.write_bytes((self.run / 'findings.json').read_bytes())
         self.manifest['previous_findings_sha256'] = hashlib.sha256(old.read_bytes()).hexdigest()
         self.assertIn('open with the current findings diff', self.validate().stderr)
-        previous = json.loads(old.read_text())
+        previous = json.loads(old.read_text(encoding="utf-8"))
         current = f.snapshot(self.run)
         block = f.render(previous, current, f.diff(previous, current))
         self.report = self.report.replace('## Needs your attention', block + '\n## Needs your attention')
         result = self.validate()
         self.assertEqual(result.returncode, 0, result.stderr)
-        old.write_text('{}')
+        old.write_text('{}', encoding="utf-8")
         self.assertIn('hash differs', self.validate().stderr)
 
 

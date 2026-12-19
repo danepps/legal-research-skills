@@ -66,6 +66,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 WORKFLOW = HERE / "legal-research.workflow.js"
 HARNESS = HERE / "workflow_harness.mjs"
+# Some check messages carry characters outside the Windows ANSI code page (cp1252), which
+# Python 3.11 to 3.14 uses for a pipe there: print this test's own lines as UTF-8.
+if (sys.stdout.encoding or "").lower().replace("-", "") != "utf8":
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 fails = 0
 
@@ -97,7 +101,7 @@ def rendered_links(md, images=False):
     if not PANDOC:
         return []
     from html.parser import HTMLParser
-    p = subprocess.run([PANDOC, "-f", "gfm", "-t", "json"], input=md, capture_output=True, text=True)
+    p = subprocess.run([PANDOC, "-f", "gfm", "-t", "json"], input=md, capture_output=True, text=True, encoding="utf-8")
     ast = json.loads(p.stdout)
     out = []
 
@@ -167,7 +171,7 @@ def unrendered_kept(r):
 
 
 def run(scenario, spent="0", extra=None):
-    p = subprocess.run([node, str(HARNESS), str(WORKFLOW), scenario, spent, json.dumps(extra or {})], capture_output=True, text=True)
+    p = subprocess.run([node, str(HARNESS), str(WORKFLOW), scenario, spent, json.dumps(extra or {})], capture_output=True, text=True, encoding="utf-8")
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("harness failed for scenario %s" % scenario)
@@ -465,7 +469,7 @@ FIXTURES = [
     ("most recent citing opinion in the CourtListener index: 2019-06-12", False),
     ("", False),
 ]
-p = subprocess.run([node, "-e", NEG_JS, str(WORKFLOW), json.dumps([f[0] for f in FIXTURES])], capture_output=True, text=True)
+p = subprocess.run([node, "-e", NEG_JS, str(WORKFLOW), json.dumps([f[0] for f in FIXTURES])], capture_output=True, text=True, encoding="utf-8")
 got = json.loads(p.stdout) if p.returncode == 0 else []
 if p.returncode != 0:
     print(p.stderr[-800:])
@@ -864,7 +868,7 @@ def spec(text, cites, extra=None, **kw):
     d = {"memo": HEAD + text, "cites": cites}
     d.update(kw)
     env = spec_env(d)
-    p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "links-spec", "0", json.dumps(extra or {})], capture_output=True, text=True,
+    p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "links-spec", "0", json.dumps(extra or {})], capture_output=True, text=True, encoding="utf-8",
                        env=env)
     os.unlink(env["LINKS_SPEC_FILE"])
     if p.returncode != 0:
@@ -1233,7 +1237,7 @@ r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n" + MOTION, [C(0)])
 # Third review: the last pass escapes a "]:" whose "[" starts a line, so the line reads the same
 # and can be a definition to no reader; no character is taken out.
 check(r["body"].endswith("\n\nThe clerk entered the ruling:\n[Motion\\]:\nDenied.") and r["counts"]["linksRelative"] == 0 and r["counts"]["linksRemoved"] == 0
-      and (not PANDOC or "[Motion]:" in subprocess.run([PANDOC, "-f", "gfm", "-t", "plain"], input=r["memo"], capture_output=True, text=True).stdout),
+      and (not PANDOC or "[Motion]:" in subprocess.run([PANDOC, "-f", "gfm", "-t", "plain"], input=r["memo"], capture_output=True, text=True, encoding="utf-8").stdout),
       "(3) '[Motion]:' then 'Denied.' inside a paragraph is prose: kept, escaped, and it reads as written (%s)" % ascii(r["body"][-60:]))
 r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n[Motion]:\nDenied.", [C(0)])
 check(r["body"].endswith("\n\n\\[Motion]:\nDenied.") and r["counts"]["linksRelative"] == 0,
@@ -1307,7 +1311,7 @@ def recount(result, memo_text, edited=False):
         out, md = Path(d) / "out.json", Path(d) / "memo.md"
         out.write_text(json.dumps({"result": result}), encoding="utf-8")
         md.write_text(memo_text, encoding="utf-8")
-        p = subprocess.run([node, str(RECOUNT), str(out), str(md)] + (["--edited"] if edited else []), capture_output=True, text=True)
+        p = subprocess.run([node, str(RECOUNT), str(out), str(md)] + (["--edited"] if edited else []), capture_output=True, text=True, encoding="utf-8")
         return p.returncode, (json.loads(p.stdout) if p.returncode == 0 else p.stderr)
 
 
@@ -1404,7 +1408,7 @@ check(nums(r)[:2] == (1, 1), "(3) and § 7(a) on its own address is credited (%s
 r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. Ivy Code § 52 agrees, as does 42 U.S.C. § 1983(a).", [C(0)])
 check(r["counts"]["citationsUnlisted"] == 2, "(3) unlisted section cites are counted: a code's section and a U.S.C. section (%s)" % (nums(r),))
 r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. See [Ruling].\n\n## [Ruling]: Denied.", [C(0)])
-check("See [Ruling]." in r["body"] and "## [Ruling\\]: Denied." in r["body"] and (not PANDOC or "Denied." in subprocess.run([PANDOC, "-f", "gfm", "-t", "plain"], input=r["memo"], capture_output=True, text=True).stdout),
+check("See [Ruling]." in r["body"] and "## [Ruling\\]: Denied." in r["body"] and (not PANDOC or "Denied." in subprocess.run([PANDOC, "-f", "gfm", "-t", "plain"], input=r["memo"], capture_output=True, text=True, encoding="utf-8").stdout),
       "(4) an ATX heading is never read as a definition: its words stay and the prose use stays (%s)" % ascii(r["body"][-50:]))
 r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n|A|\n|---|\n|B|\n[Record\nfile](//harbor.example/brief)", [C(0)])
 check("harbor.example" not in r["body"] and r["counts"]["linksRemoved"] == 1, "(5) a paragraph straight after a table is read as one: its unheld link is taken out (%s)" % ascii(r["body"][-40:]))
@@ -1527,7 +1531,7 @@ for written, kept in (("Read https://port.example/brief—especially the dissent
           "(4.3) %r keeps the words after the address (%s; %s)" % (written[-30:], ascii(r["body"][-60:]), r["links"]["removed"]))
 r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. See https://port.example/brief.[^1]\n\n[^1]: Only the dissent says so.", [C(0)])
 check("See %s.[^1]" % GONE in r["body"] and r["links"]["removed"][0]["url"] == "https://port.example/brief"
-      and (not PANDOC or "Only the dissent says so." in subprocess.run([PANDOC, "-f", "gfm", "-t", "plain"], input=r["memo"], capture_output=True, text=True).stdout),
+      and (not PANDOC or "Only the dissent says so." in subprocess.run([PANDOC, "-f", "gfm", "-t", "plain"], input=r["memo"], capture_output=True, text=True, encoding="utf-8").stdout),
       "(4.3) the period and the footnote reference after an address stay, and the note is referred to again (%s)" % ascii(r["body"][-80:]))
 r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it. Read https://example.org/read/v10—as the court did.", [C(0)])
 check("—as the court did." in r["body"] and "](https://example.org/read/v10)" in r["body"] and r["counts"]["linksRemoved"] == 0,
@@ -1563,7 +1567,7 @@ def timed_spec(text, cites, limit=20, **kw):
     env = spec_env(d)
     t0 = time.time()
     try:
-        p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "links-spec", "0", "{}"], capture_output=True, text=True,
+        p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "links-spec", "0", "{}"], capture_output=True, text=True, encoding="utf-8",
                            env=env, timeout=limit)
     except subprocess.TimeoutExpired:
         return time.time() - t0, None
@@ -1587,7 +1591,7 @@ for label, text in (("200 leading spaces before 'Counsel [Status]: denied.'", "*
 for label, text, want in (("a quotation", "> The clerk entered:\n> [Motion]:\n> Denied.", "> [Motion\\]:\n> Denied."),
                           ("a '2.' that continues a paragraph", "The clerk entered:\n2. [Motion]:\nDenied.", "\n2. [Motion\\]:\nDenied.")):
     r = spec("*Case v1-0*, 100 U.S. 10 (1990), holds it.\n\n" + text, [C(0)])
-    check(r["body"].endswith(want) and (not PANDOC or "[Motion]:" in subprocess.run([PANDOC, "-f", "gfm", "-t", "plain"], input=r["memo"], capture_output=True, text=True).stdout),
+    check(r["body"].endswith(want) and (not PANDOC or "[Motion]:" in subprocess.run([PANDOC, "-f", "gfm", "-t", "plain"], input=r["memo"], capture_output=True, text=True, encoding="utf-8").stdout),
           "(4.6) '[Motion]:' after %s is escaped by the last pass and reads as written (%s)" % (label, ascii(r["body"][-40:])))
 
 print("links (fourth review): recount identity, indentation and history")

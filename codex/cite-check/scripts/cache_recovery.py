@@ -24,7 +24,7 @@ def rows(run, name):
     path = run / name
     if not path.exists():
         return []
-    result = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    result = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     if any(not isinstance(row, dict) for row in result):
         raise ValueError(f"{name}: expected JSON objects")
     return result
@@ -92,7 +92,7 @@ def build_recovery(run):
     errors = resolution_errors(all_units, sources, data["verdicts.jsonl"])
     if errors:
         raise ValueError("; ".join(errors))
-    manifest = json.loads((run / "run-manifest.json").read_text())
+    manifest = json.loads((run / "run-manifest.json").read_text(encoding="utf-8"))
     selection = manifest.get("library_access", {}).get("selection")
     by_id = {u["unit_id"]: u for u in all_units}
     by_source = {s["source_id"]: s for s in sources}
@@ -183,7 +183,7 @@ def validate_recovery(run, report):
     errors = []
     try:
         expected = build_recovery(run)
-        actual = json.loads((run / "cache-recovery.json").read_text())
+        actual = json.loads((run / "cache-recovery.json").read_text(encoding="utf-8"))
         if actual != expected:
             errors.append("cache-recovery.json is stale or inconsistent; regenerate after ledger/cache changes")
         reviews = rows(run, "cache-recovery-reviews.jsonl")
@@ -213,13 +213,15 @@ def main():
     args = parser.parse_args()
     try:
         result = build_recovery(args.run_dir)
-        (args.run_dir / "cache-recovery.json").write_text(json.dumps(result, indent=2) + "\n")
+        (args.run_dir / "cache-recovery.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         lines = coverage_lines(result) + recovery_lines(rows(args.run_dir, "citation-units.jsonl"))
-        (args.run_dir / "cache-recovery.md").write_text("\n".join(lines) + "\n")
+        (args.run_dir / "cache-recovery.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))
     print(f"Recovery checked {len(result['results'])} unresolved quotation rows; verdicts unchanged.")
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8
+    use_utf8()
     main()

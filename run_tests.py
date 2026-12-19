@@ -5,6 +5,10 @@ Runs every test_*.py as its own process (some are unittest modules, some are
 standalone assertion scripts), compiles every Python file, checks every
 relative Markdown link, validates SKILL.md frontmatter and Codex UI
 metadata, and checks the Claude Code plugin manifests. Exits non-zero if anything fails.
+
+--skip-codex leaves out the test programs of the Codex packages (everything under
+codex/ and the root test_codex_*.py files). Only the Windows CI job uses it; the
+other checks, which read the Codex files without running them, still run.
 """
 from __future__ import annotations
 
@@ -35,20 +39,34 @@ def rel(p: Path) -> str:
     return str(p.relative_to(ROOT))
 
 
-def run_test_programs() -> list[str]:
+def is_codex_test(p: Path) -> bool:
+    """A test of the Codex packages: under codex/, or a root test_codex_*.py."""
+    parts = p.relative_to(ROOT).parts
+    return parts[0] == "codex" or (len(parts) == 1 and p.name.startswith("test_codex_"))
+
+
+def run_test_programs(skip_codex: bool = False) -> list[str]:
     failures: list[str] = []
     tests = [p for p in walk((".py",)) if p.name.startswith("test_")]
+    if skip_codex:
+        left_out = [p for p in tests if is_codex_test(p)]
+        tests = [p for p in tests if not is_codex_test(p)]
+        print(f"  --skip-codex: {len(left_out)} Codex test programs left out")
     for test in tests:
         proc = subprocess.run(
             [sys.executable, str(test)],
             cwd=test.parent,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         status = "ok" if proc.returncode == 0 else f"FAILED (exit {proc.returncode})"
         print(f"  {status:22s} {rel(test)}")
         if proc.returncode != 0:
-            tail = (proc.stdout + proc.stderr).strip().splitlines()[-15:]
+            # RUN_TESTS_TAIL_LINES: how much of a failing program's output to show (default 15;
+            # the Windows CI job asks for more, as its logs are the only view of a Windows run)
+            tail = (proc.stdout + proc.stderr).strip().splitlines()[-int(os.environ.get("RUN_TESTS_TAIL_LINES") or 15):]
             failures.append(f"{rel(test)}:\n    " + "\n    ".join(tail))
     print(f"  {len(tests)} test programs, {len(tests) - len(failures)} passed")
     return failures
@@ -264,11 +282,19 @@ def check_bluebook_form_parity(root: Path = ROOT) -> list[str]:
     return failures
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    unknown = [a for a in argv if a != "--skip-codex"]
+    if unknown:
+        print(f"usage: run_tests.py [--skip-codex]  (unknown: {' '.join(unknown)})", file=sys.stderr)
+        return 2
+    skip_codex = "--skip-codex" in argv
+    # Test output can carry any character; print it as UTF-8 wherever stdout is a pipe.
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     print(f"legal-research-skills checks (Python {sys.version.split()[0]})")
     all_failures: list[str] = []
     for title, fn in (
-        ("Test programs", run_test_programs),
+        ("Test programs", lambda: run_test_programs(skip_codex)),
         ("Python compile", compile_python),
         ("Local-source helper parity", check_local_source_parity),
         ("Symbol-spacing detector parity", check_symbol_spacing_parity),

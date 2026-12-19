@@ -26,7 +26,7 @@ class Amendment2Tests(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(dir=SCRATCH))
         self.folder=self.root/'Sources'; self.folder.mkdir()
         self.cache=self.root/'run/cache'
-        self.draft=self.root/'draft.md'; self.draft.write_text('Synthetic.')
+        self.draft=self.root/'draft.md'; self.draft.write_text('Synthetic.', encoding="utf-8")
         p=patch('source_options.default_file', return_value=self.root/'no-default'); p.start(); self.addCleanup(p.stop)
     def test_01_own_title_and_byline(self):
         bad = ['Book Review\n'+TITLE+'\nMina Vale\nReviewed by Nora Moss',
@@ -74,32 +74,32 @@ class Amendment2Tests(unittest.TestCase):
         other=entry(PUBLISHED.replace('Invented continuation.','Different continuation.'))
         self.assertIsNone(ls.match(FIELDS,[published,other])[0])
     def test_15_preview_limits_full_extraction_and_memory_failure(self):
-        path=self.folder/'copy.txt'; path.write_text(PUBLISHED+'\f'+'tail '*1000)
+        path=self.folder/'copy.txt'; path.write_text(PUBLISHED+'\f'+'tail '*1000, encoding="utf-8")
         with patch.object(ls,'MAX_FILE_BYTES',64,create=True):
             self.assertFalse(ls.index_file(path,self.cache)['readable'])
         with patch.object(ls,'digest',side_effect=MemoryError):
             self.assertFalse(ls.index_file(path,self.cache)['readable'])
         preview=ls.index_file(path,self.cache)
         self.assertTrue(preview['readable']); self.assertFalse(preview.get('fullText',True))
-        self.assertNotIn('tail',Path(preview['textPath']).read_text())
+        self.assertNotIn('tail',Path(preview['textPath']).read_text(encoding="utf-8"))
         with patch.object(ls,'MAX_TEXT_BYTES',64,create=True):
             self.assertFalse(ls.index_file(path,self.root/'small-cache',full=True)['readable'])
         with patch.object(ls,'MAX_PAGES',1,create=True):
             self.assertFalse(ls.index_file(path,self.root/'page-cache',full=True)['readable'])
     def test_15_file_count_and_progress(self):
-        for i in range(4): (self.folder/f'{i}.txt').write_text(PUBLISHED)
+        for i in range(4): (self.folder/f'{i}.txt').write_text(PUBLISHED, encoding="utf-8")
         stderr=io.StringIO()
         with patch.object(ls,'MAX_FILES',2,create=True),contextlib.redirect_stderr(stderr):
             rows,errors=ls.index_folders([self.folder],self.cache)
         self.assertEqual(len(rows),2); self.assertTrue(errors); self.assertIn('limit',str(errors)); self.assertTrue(stderr.getvalue())
     def test_16_hidden_run_and_cache_are_skipped(self):
-        run=self.folder/'run'; run.mkdir(); (run/'wrong.txt').write_text(PUBLISHED)
-        hidden=self.folder/'.hidden'; hidden.mkdir(); (hidden/'wrong.txt').write_text(PUBLISHED)
-        (self.folder/'right.txt').write_text(PUBLISHED)
+        run=self.folder/'run'; run.mkdir(); (run/'wrong.txt').write_text(PUBLISHED, encoding="utf-8")
+        hidden=self.folder/'.hidden'; hidden.mkdir(); (hidden/'wrong.txt').write_text(PUBLISHED, encoding="utf-8")
+        (self.folder/'right.txt').write_text(PUBLISHED, encoding="utf-8")
         rows,errors=ls.index_folders([self.folder],run/'cache',exclude=[run])
         self.assertEqual([r['fileName'] for r in rows],['right.txt'])
     def test_17_tilde_paths(self):
-        with patch('pathlib.Path.home',return_value=self.root),patch.dict(os.environ,{'HOME':str(self.root)}):
+        with patch('pathlib.Path.home',return_value=self.root),patch.dict(os.environ,{'HOME':str(self.root),'USERPROFILE':str(self.root)}):
             self.assertEqual(so.discover_folders('~/draft.md',project='~')[0],[self.folder])
             self.assertEqual(so.plan_sources('~/draft.md',project='~',libraries=[])['folder_paths'],[str(self.folder)])
     def test_18_settled_folder_still_asks_library(self):
@@ -108,7 +108,7 @@ class Amendment2Tests(unittest.TestCase):
         answered=so.plan_sources(self.draft,libraries=LIBS,choices=['library:two'])
         self.assertEqual(answered['folder_paths'],[str(self.folder)])
     def test_19_single_select_zero_one_library(self):
-        draft=self.root/'new/draft.md'; draft.parent.mkdir(); draft.write_text('Synthetic')
+        draft=self.root/'new/draft.md'; draft.parent.mkdir(); draft.write_text('Synthetic', encoding="utf-8")
         for libs in [[],LIBS[:1]]:
             q=so.plan_sources(draft,libraries=libs)['question']
             self.assertFalse(q['multiSelect']); self.assertLessEqual(len(q['options']),4)
@@ -118,12 +118,12 @@ class Amendment2Tests(unittest.TestCase):
         self.assertLess(len(q['title']),110); self.assertLess(len(q['save_offer']),140)
         self.assertNotIn('library_list',q)
     def test_21_folder_only_preserves_saved_library(self):
-        draft=self.root/'new/draft.md'; draft.parent.mkdir(); draft.write_text('Synthetic')
+        draft=self.root/'new/draft.md'; draft.parent.mkdir(); draft.write_text('Synthetic', encoding="utf-8")
         project=draft.parent/so.PROJECT_FILE
-        project.write_text('Zotero library: Amber Library → ID two\n')
+        project.write_text('Zotero library: Amber Library → ID two\n', encoding="utf-8")
         plan=so.plan_sources(draft,libraries=LIBS,choices=['folder'])
         self.assertEqual(plan['library_id'],'two'); self.assertFalse(plan['skip_zotero'])
         so.materialize(plan,remember=True)
-        self.assertIn('Zotero library: Amber Library → ID two',project.read_text())
+        self.assertIn('Zotero library: Amber Library → ID two',project.read_text(encoding="utf-8"))
 
 if __name__=='__main__': unittest.main()

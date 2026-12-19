@@ -64,7 +64,7 @@ if not node:
 
 def run(value=None, kind="value"):
     env = dict(os.environ, LR_WORKFLOW=str(WORKFLOW), LR_ARGS=json.dumps({"kind": kind, "value": value}))
-    p = subprocess.run([node, "-e", NODE_SCRIPT], capture_output=True, text=True, env=env)
+    p = subprocess.run([node, "-e", NODE_SCRIPT], capture_output=True, text=True, encoding="utf-8", env=env)
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("node failed")
@@ -109,7 +109,7 @@ HARNESS = HERE / "workflow_harness.mjs"
 
 
 def harness_exit(deep):
-    p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "baseline", "0", json.dumps({"deep": deep})], capture_output=True, text=True)
+    p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "baseline", "0", json.dumps({"deep": deep})], capture_output=True, text=True, encoding="utf-8")
     if p.returncode != 0:
         print(p.stderr[-2000:])
         raise SystemExit("harness failed")
@@ -137,6 +137,41 @@ for bad, why in (("C:\\Users\\me\\scratch", "a Windows path with backslashes"), 
     r = run(dict(GOOD, scratchDir=bad))
     check(refused(r, "scratchDir must be the absolute path of a folder") and "forward slashes, as in C:/Users/me/scratch" in r["message"],
           "refused, saying how to write a Windows path: " + why)
+
+print("pythonCommand: python3 by default; python or py -3 where setup reports it (WIN3)")
+import re  # noqa: E402
+WF_SRC = WORKFLOW.read_text(encoding="utf-8")
+check('python3 "' not in WF_SRC and WF_SRC.count('${PY} "${') == 16 and WF_SRC.count("' + PY + ' \"' +") == 2,
+      "every script line in the prompts starts with the one constant")
+for bad, why in (("python3.12", "a versioned name"), ("py", "py without -3"), ("PYTHON", "another case"), (" python", "a leading space"),
+                 ("python; rm x", "a second command"), ("/usr/bin/python3", "a path"), ("", "an empty string"), (3, "a number")):
+    check(refused(run(dict(GOOD, pythonCommand=bad)), "pythonCommand must be one of python3, python, py -3"),
+          "refused before any agent starts: " + why)
+
+
+def harness_prompts(scenario, extra):
+    env = dict(os.environ, LR_ALL_PROMPTS="1")
+    p = subprocess.run([node, str(HARNESS), str(WORKFLOW), scenario, "0", json.dumps(extra)], capture_output=True, text=True,
+                       encoding="utf-8", env=env)
+    if p.returncode != 0:
+        print(p.stderr[-2000:])
+        raise SystemExit("harness failed")
+    out = json.loads(p.stdout.strip().splitlines()[-1])
+    return out["allPrompts"], out["scriptCommands"]
+
+
+# baseline (lean) and refuted (deep, with the refutation panel) between them reach every agent
+# kind that is handed a script line; priorMemo adds the Scope line that reads the earlier memo.
+for scenario, extra in (("baseline", {}), ("refuted", {"deep": True}), ("baseline", {"priorMemo": "/a/Earlier.md"})):
+    base, cmds = harness_prompts(scenario, extra)
+    check(len(cmds) >= 5 and set(cmds) == {"python3"},
+          "%s %s: with no pythonCommand every script line starts python3, as before (%d lines)" % (scenario, extra, len(cmds)))
+    check(harness_prompts(scenario, dict(extra, pythonCommand="python3"))[0] == base,
+          "%s %s: pythonCommand python3 gives the same prompts, byte for byte" % (scenario, extra))
+    for cmd in ("python", "py -3"):
+        got, got_cmds = harness_prompts(scenario, dict(extra, pythonCommand=cmd))
+        check(got_cmds == [cmd] * len(cmds) and [x.replace('%s "' % cmd, 'python3 "') for x in got] == base,
+              "%s %s: pythonCommand %s replaces python3 on every script line and changes nothing else" % (scenario, extra, cmd))
 
 print("priorMemo (an earlier memo to follow up, 1.6.48)")
 check(passed(run(dict(GOOD, priorMemo="/Users/someone/AI Memos/Earlier Memo on Remedies.md"))), "an absolute path to a .md file, spaces included, is accepted")

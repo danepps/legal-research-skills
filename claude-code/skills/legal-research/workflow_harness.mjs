@@ -455,6 +455,10 @@ try {
     firstPickInDraft: /Case v1-0,/.test(draftPrompt),
     firstPickLine: (draftPrompt.match(/^\[\d+\] Case v1-0,.*$/m) || [''])[0],
     readPromptProbes: /probe_sources\.py/.test(readPrompt),
+    // the command that starts each bundled script in every prompt (WIN3: python3 unless args.pythonCommand)
+    scriptCommands: prompts.flatMap((x) => [...x.prompt.matchAll(/(py -3|python3|python) "[^"\n]*\.py"/g)].map((m) => m[1])),
+    // every prompt in order, only when LR_ALL_PROMPTS is set (the output is large)
+    allPrompts: process.env.LR_ALL_PROMPTS ? prompts.map((x) => x.prompt) : undefined,
     vectorCap: Number(((prompts.find((x) => x.label === 'Scope') || {}).prompt || '').match(/Produce up to (\d+)/)?.[1] || 0),
     triageAsks: ((prompts.find((x) => x.label === 'triage') || {}).prompt || '').match(/choose the\s+(\d+) sources[\s\S]*up to (\d+) BACKUPS/)?.slice(1).map(Number) || null,
     readCitations: prompts.filter((x) => x.label.startsWith('read')).map((x) => x.prompt.match(/SOURCE TO READ: (.+)/)[1]),

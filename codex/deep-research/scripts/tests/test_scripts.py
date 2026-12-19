@@ -17,7 +17,7 @@ DOCX_HELPER = SCRIPTS / "verify_docx_ooxml.py"
 def run(*arguments: object) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, *(str(argument) for argument in arguments)],
-        text=True,
+        text=True, encoding="utf-8",
         capture_output=True,
         check=False,
     )

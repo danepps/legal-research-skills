@@ -24,7 +24,7 @@ EMPTY_FILES = (
 
 
 def run(command: list[str]) -> None:
-    completed = subprocess.run(command, text=True)
+    completed = subprocess.run(command, text=True, encoding="utf-8")
     if completed.returncode:
         raise SystemExit(completed.returncode)
 
@@ -136,4 +136,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    from utf8_stdio import use_utf8
+    use_utf8()
     raise SystemExit(main())

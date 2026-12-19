@@ -83,6 +83,10 @@ def write_data(out, *argv):
     return p.returncode, p.stdout, p.stderr
 
 
+sys.path.insert(0, HERE)
+from workflow_data import printed_path  # noqa: E402
+
+
 def write_module(path, body):
     with open(path, "x", encoding="utf-8") as f:
         f.write("export const meta = { name: 'cite-check-data', description: 'test' }\n" + body + "\n")
@@ -148,7 +152,7 @@ with tempfile.TemporaryDirectory() as td:
         except (ValueError, IndexError):
             printed = {}
     expected_counts = {"ledger": len(ledger_odd["instances"]), "secondaryCites": len(ledger["secondary"]), "supportUnits": len(support["units"])}
-    check(printed.get("dataPath") == os.path.abspath(mod) and printed.get("dataCounts") == expected_counts,
+    check(printed.get("dataPath") == printed_path(os.path.abspath(mod)) and printed.get("dataCounts") == expected_counts,
           "it prints the module's absolute path and the three counts (%s)" % printed)
     if os.path.exists(mod):
         raw = open(mod, "rb").read()
@@ -205,8 +209,9 @@ with tempfile.TemporaryDirectory() as td:
     cases = [
         ("dataPath with an inline ledger", dict(by_module, ledger=ledger["instances"]), None, ["ledger", "not both"]),
         ("dataCounts ledger one more than the module", dict(by_module, dataCounts=counts_plus), None, ["ledger", "dataCounts"]),
-        ("a module that returns a list", dict(base, dataPath=list_mod, dataCounts={"ledger": 2}), None, ["returned a list"]),
-        ("a module with a key extra", dict(base, dataPath=extra_mod, dataCounts=fixture["dataCounts"]), None, ["key extra"]),
+        # each dataPath as workflow_data.py would print it (forward slashes on Windows)
+        ("a module that returns a list", dict(base, dataPath=printed_path(list_mod), dataCounts={"ledger": 2}), None, ["returned a list"]),
+        ("a module with a key extra", dict(base, dataPath=printed_path(extra_mod), dataCounts=fixture["dataCounts"]), None, ["key extra"]),
         ("no workflow() hook", by_module, {"HARNESS_NO_WORKFLOW": "1"}, ["no workflow() hook", "inline"]),
     ]
     for name, args, env, words in cases:
@@ -216,14 +221,18 @@ with tempfile.TemporaryDirectory() as td:
               "%s: refused, naming %s (%s)" % (name, " / ".join(repr(w) for w in words), msg.strip()[:260] or "exit %d, no refusal" % code))
 
     print("4. Windows paths (1.6.47)")
-    sys.path.insert(0, HERE)
-    from workflow_data import printed_path  # noqa: E402
     check(printed_path("C:\\Users\\me\\scratch\\data.workflow.js", "\\") == "C:/Users/me/scratch/data.workflow.js",
           "printed_path writes a Windows path with forward slashes")
     check(printed_path("/home/me/scratch/data.workflow.js", "/") == "/home/me/scratch/data.workflow.js"
           and printed_path("/home/me/odd\\name.workflow.js", "/") == "/home/me/odd\\name.workflow.js",
           "printed_path leaves a POSIX path exactly as it was, a backslash in a name included")
-    check(printed_path(os.path.abspath(mod)) == os.path.abspath(mod), "on this platform (separator %r) the printed path is unchanged" % os.sep)
+    # where the separator is '/' the printed path is the path itself; where it is a backslash
+    # (Windows) it has none left and still names the module
+    here_printed = printed_path(os.path.abspath(mod))
+    check(os.path.exists(mod) and os.path.samefile(here_printed, mod)
+          and (here_printed == os.path.abspath(mod) if os.sep == "/" else "\\" not in here_printed),
+          "on this platform (separator %r) the printed path is %s and names the module (%s)"
+          % (os.sep, "the path itself" if os.sep == "/" else "written with forward slashes", here_printed))
     code, _, err = harness(dict(base, dataPath="C:/Users/me/missing.workflow.js", dataCounts=fixture["dataCounts"]))
     msg = error_line(err)
     check(code != 0 and "could not load dataPath" in msg and "dataPath must be" not in msg,
