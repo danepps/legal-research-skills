@@ -8,6 +8,17 @@
 # -I -B -X utf8, and it replaces this shell (exec): the hook's standard input, standard output and
 # exit status are the script's own, and exit 2 (block) never leads to a second try.
 #
+# On Windows without Git Bash the hook shell is PowerShell, which has no sh (WIN7, 2026-12-18).
+# Each hooks.json command is therefore one line that both shells read, each its own way:
+#   set hook "\" <#"; exec sh ".../run_hook.sh" ".../<script>.py" #>; <PowerShell>
+# sh: `set` only sets $1 (the backslash escapes the quote, so <# is inside the string), `exec sh`
+#   runs this file and never returns, and everything after ` #>` is a comment.
+# PowerShell: `set` only sets the variable $hook to a backslash (a backslash escapes nothing
+#   there), `<#` opens a block comment that hides the sh part up to `#>`, and the PowerShell part
+#   then does what this file does on Windows: the same probe order and rules, then the script with
+#   -I -B -X utf8, standard input and output untouched, and its exit status (exit $LASTEXITCODE).
+# Keep the two parts in step; tests/test_hook_launcher.py runs the real commands in both shells.
+#
 # macOS and Linux: python3, exactly as hooks.json ran it before this launcher, with no probe.
 #
 # Windows (the OS variable Windows sets for every process is Windows_NT): the interpreter is not

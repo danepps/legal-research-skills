@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/run_hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/summary_note.py\"",
+            "command": "set hook \"\\\" <#\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/run_hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/summary_note.py\" #>; $s=\"$env:CLAUDE_PLUGIN_ROOT/hooks/scripts/summary_note.py\";$u=$null;$o=$null;foreach($c in 'python3','python','py'){$r=@();if($c -eq 'py'){$r=@('-3')};$g=@(Get-Command $c -CommandType Application -ErrorAction Ignore);if($g){$x=$g[0].Path;$v=\"$(@()|& $x @r -I -S -c 'import sys;sys.stdout.write(str(sys.version_info[0]*100+sys.version_info[1]))' 2>$null)\";if($v -match '^3\\d\\d\\d?$'){if([int]$v -ge 311){$u=$x;$ur=$r;break};if(!$o){$o=$x;$or=$r}}}};if(!$u){$u=$o;$ur=$or};if(!$u){[Console]::Error.WriteLine('legal-research hook: no working Python 3 found (tried python3, python, py -3); summary_note.py skipped');exit 0};& $u @ur -I -B -X utf8 $s;exit $LASTEXITCODE",
             "timeout": 10
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/run_hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/quote_check.py\"",
+            "command": "set hook \"\\\" <#\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/run_hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/quote_check.py\" #>; $s=\"$env:CLAUDE_PLUGIN_ROOT/hooks/scripts/quote_check.py\";$u=$null;$o=$null;foreach($c in 'python3','python','py'){$r=@();if($c -eq 'py'){$r=@('-3')};$g=@(Get-Command $c -CommandType Application -ErrorAction Ignore);if($g){$x=$g[0].Path;$v=\"$(@()|& $x @r -I -S -c 'import sys;sys.stdout.write(str(sys.version_info[0]*100+sys.version_info[1]))' 2>$null)\";if($v -match '^3\\d\\d\\d?$'){if([int]$v -ge 311){$u=$x;$ur=$r;break};if(!$o){$o=$x;$or=$r}}}};if(!$u){$u=$o;$ur=$or};if(!$u){[Console]::Error.WriteLine('legal-research hook: no working Python 3 found (tried python3, python, py -3); quote_check.py skipped');exit 0};& $u @ur -I -B -X utf8 $s;exit $LASTEXITCODE",
             "timeout": 90
           }
         ]

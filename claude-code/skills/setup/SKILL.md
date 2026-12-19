@@ -16,7 +16,9 @@ a few words, such as CourtListener, already working. Keep the whole exchange sho
 
 The commands below start with `python3`. Where `python3` does not start Python (usual on
 Windows), use the command step 1 found, which the report gives as `python_command.command`
-(`python` or `py -3`), in its place in every command.
+(`python` or `py -3`), in its place in every command. Each command is one line that runs
+unchanged in Bash, zsh and PowerShell (Claude's shell on Windows): run it as written, on one
+line.
 
 ## 1. Take stock
 

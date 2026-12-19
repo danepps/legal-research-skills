@@ -18,7 +18,12 @@ false positives out of the report (the cite-check lesson: no finding ships unvet
 Python (usual on Windows, where it is often only a shortcut to the Microsoft Store), use the
 command `/legal-research:setup` reports as `python_command` (`python` or `py -3`) in its place,
 in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
-and keep the first that starts.
+and keep the first that starts. Each command is one line that runs unchanged in Bash, zsh
+and PowerShell (Claude's shell on Windows): run it as written, on one line. One difference: in
+PowerShell, an argument that carries words from the draft or the user (a title) goes in single
+quotes instead of double, with each single quotation mark in it, straight or curly, typed twice
+(`''`, `’’`); inside double quotes PowerShell expands `$` and the backtick and ends the
+argument at a curly double quotation mark.
 
 DOCX headers and footers are now read, including first-page author notes; generated
 page furniture is excluded. Repeated prose is reviewed once with every section/type
@@ -311,7 +316,7 @@ is what it was before the option existed.
   already starts with its heading and its TL;DR and ends with the snapshot line; add nothing
   above the findings and write no `Topic:` line. After the report, as the last lines of the
   file, set off by a `---` rule, add `Production details:`, then `Date:` and `By:`. `Date` is
-  local time (`date "+%Y-%m-%d %H:%M %Z"` when writing the file); `By` is
+  local time (`python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" now --local` when writing the file); `By` is
   `Claude-<orchestrating session model>` (exact id); `Production details` names the skill, the
   workflow-agent model(s) actually used (read them off the run's per-agent progress entries —
   don't assume the model map), the wall-clock duration, and the token count — from the workflow
@@ -334,11 +339,7 @@ is what it was before the option existed.
   ```
   prints the current UTC time; pass it as `--date`:
   ```
-  python3 "${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/redline_docx.py" \
-    --draft "<scratch>/snapshot.docx" --findings "<workflow output file>" \
-    --output "<scratch>/redline.docx" --result "<scratch>/redline-result.json" \
-    --staging-dir "<scratch>" --author "Claude" --date "<the time it printed>" \
-    --symbol-spaces fix
+  python3 "${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/redline_docx.py" --draft "<scratch>/snapshot.docx" --findings "<workflow output file>" --output "<scratch>/redline.docx" --result "<scratch>/redline-result.json" --staging-dir "<scratch>" --author "Claude" --date "<the time it printed>" --symbol-spaces fix
   python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" copy-new "<scratch>/redline.docx" "<draft's directory>/<draftName> — Proofread redline.docx"
   ```
   `copy-new` never replaces an existing file; if it prints `exists`, add ` 2`, ` 3` to the name. The

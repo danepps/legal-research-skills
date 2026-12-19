@@ -14,7 +14,13 @@ All global authority rules (never invent a cite; flag uncertainty) apply through
 Python (usual on Windows, where it is often only a shortcut to the Microsoft Store), use the
 command `/legal-research:setup` reports as `python_command` (`python` or `py -3`) in its place,
 in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
-and keep the first that starts.
+and keep the first that starts. Each command is one line that runs unchanged in Bash, zsh
+and PowerShell (Claude's shell on Windows): run it as written, on one line. Two differences in
+PowerShell: type `curl.exe` where a command here says `curl` (in Windows PowerShell, `curl`
+names Invoke-WebRequest, which takes other options); and put an argument that carries words
+from a source or the user (search terms) in single quotes instead of double, with each single
+quotation mark in it, straight or curly, typed twice (`''`, `’’`), since inside double quotes
+PowerShell expands `$` and the backtick and ends the argument at a curly double quotation mark.
 
 ## 0. Step zero — read the whole library before you do anything else
 
@@ -23,7 +29,7 @@ library and *read all of it*:
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/library_inventory.py" --group <ID>   # or --user
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/library_inventory.py" --group <ID> --grep <terms>
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/library_inventory.py" --group <ID> --grep "<terms>"
 ```
 
 One line per top-level item: year, PDF-or-not, authors, title, publication, item key. The PDF
@@ -199,7 +205,7 @@ surprise against a second source.
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/check_source.py" --collection <KEY>   # whole collection
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/check_source.py" --keys K1,K2,K3      # just new items
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/check_source.py" --keys "K1,K2,K3"    # just new items
 ```
 
 It resolves each item's ISBN through five independent catalogs (Open Library edition +
@@ -244,8 +250,8 @@ To put the actual PDF on a Zotero item — not merely the citation — use the b
 child → request upload authorization with md5/size → upload bytes → register):
 
 ```
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/attach_pdf.py" --item <KEY> --url  <https://…pdf>  # Tier 1
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/attach_pdf.py" --item <KEY> --file <~/Downloads/x.pdf>  # Tier 3
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/attach_pdf.py" --item <KEY> --url "<https://…pdf>"  # Tier 1
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/build-library/attach_pdf.py" --item <KEY> --file "<full path of the downloaded PDF>"  # Tier 3
 ```
 
 It refuses non-PDF bytes (a bot-wall/login page starts with HTML, not `%PDF-`), so a

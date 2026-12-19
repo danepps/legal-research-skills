@@ -15,7 +15,8 @@ Python (usual on Windows, where it is often only a shortcut to the Microsoft Sto
 command `/legal-research:setup` reports as `python_command` (`python` or `py -3`) in its place,
 in every command. If that report is not at hand, try `python3`, then `python`, then `py -3`,
 and keep the first that starts. Pass the same command to the workflow as `pythonCommand`
-(see step 3); its agents then use it too.
+(see step 3); its agents then use it too. Each command is one line that runs unchanged in
+Bash, zsh and PowerShell (Claude's shell on Windows): run it as written, on one line.
 
 ## Why this runs as a workflow
 

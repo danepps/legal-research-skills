@@ -97,6 +97,21 @@ try:
         check("now: same form and day as date -u +%Y-%m-%dT%H:%M:%SZ", len(d) == len(stamp) and d[:10] == stamp[:10],
               (d, stamp))
 
+    # ---- now --local (WIN8: replaces date "+%Y-%m-%d %H:%M %Z" in the SKILL files) -------
+    rc, out, err = tool("now", "--local")
+    local = out.strip()
+    m = re.fullmatch(r"(\d{4}-\d\d-\d\d \d\d:\d\d) (\S.*)", local)
+    check("now --local: prints the local time and zone as 2026-12-18 09:04 CST", rc == 0 and m is not None
+          and local.isascii(), out)
+    if m:
+        then = datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M")
+        check("now --local: it is the current local time",
+              abs((datetime.datetime.now() - then).total_seconds()) < 120, local)
+    if POSIX and shutil.which("date"):
+        d = subprocess.run(["date", "+%Y-%m-%d %H:%M %Z"], capture_output=True, text=True).stdout.strip()
+        check('now --local: same form, day and zone as date "+%Y-%m-%d %H:%M %Z"',
+              m is not None and d[:10] == local[:10] and d.split()[-1] == local.split()[-1], (d, local))
+
     # ---- copy-new -----------------------------------------------------------------------
     dest = os.path.join(TMP, "My Article \u2014 Proofread redline.docx")
     rc, out, err = tool("copy-new", draft, dest)

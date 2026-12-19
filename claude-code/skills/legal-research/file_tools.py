@@ -14,6 +14,9 @@ Usage:
     python3 file_tools.py now
         Print the current UTC time as 2026-12-18T15:04:05Z (what `date -u +%Y-%m-%dT%H:%M:%SZ`
         printed).
+    python3 file_tools.py now --local
+        Print the local time and time zone as 2026-12-18 09:04 CST (what `date "+%Y-%m-%d %H:%M %Z"`
+        printed; WIN8). Where the zone's name is not plain ASCII, its UTC offset (UTC-06:00).
     python3 file_tools.py copy-new <source> <destination>
         Copy only if <destination> does not exist (what `cp -n` did). Prints one JSON line,
         {"copied": <destination>}; when the destination exists, copies nothing and exits 1 with
@@ -35,6 +38,15 @@ USAGE = __doc__.split("Usage:")[1].split("Output is")[0]
 
 def utc_now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def local_now():
+    now = datetime.datetime.now().astimezone()
+    zone = now.strftime("%Z")
+    if not zone or not zone.isascii():
+        off = now.strftime("%z")
+        zone = "UTC%s:%s" % (off[:3], off[3:5])
+    return now.strftime("%Y-%m-%d %H:%M ") + zone
 
 
 def sha256(path):
@@ -84,6 +96,9 @@ def main(argv):
         return cmd_snapshot(argv[1], argv[2])
     if argv == ["now"]:
         print(utc_now())
+        return 0
+    if argv == ["now", "--local"]:
+        print(local_now())
         return 0
     if argv[:1] == ["copy-new"] and len(argv) == 3:
         return cmd_copy_new(argv[1], argv[2])

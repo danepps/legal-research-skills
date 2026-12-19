@@ -75,7 +75,8 @@ const REPL = flag(A.replacements)
 const PROOF_MODEL = flag(A.fable) ? 'fable' : 'opus'
 // READ-ONLY GATE: every agent runs as the 'Explore' type, which has no
 // Edit/Write/NotebookEdit tools. That is a strong guard, not an absolute one: Explore
-// agents keep the Bash tool (the revised-find check below uses it to grep), so the gate
+// agents keep a shell tool (Bash, or PowerShell on Windows; the revised-find check below uses
+// it to grep where there is no Grep tool), so the gate
 // rests on three things together — no file-editing tools, the ground rule against shell
 // writes, and the fact that the draft's path is never given to any agent (they see only
 // the write-protected scratchpad snapshot's extraction artifacts; SKILL.md forbids
@@ -709,22 +710,34 @@ for (const f of toVerify) {
 }
 // A revised find string replaces the original ONLY after it is validated against the snapshot
 // the same way original find strings are — by presence in the plain text. The verifier already
-// had to locate it in the passage; here one agent greps fulltext.txt for each candidate
-// verbatim, because this script cannot read files itself.
+// had to locate it in the passage; here one agent searches fulltext.txt for each candidate
+// verbatim, because this script cannot read files itself. WIN8: on Windows, where the agent's
+// shell may be PowerShell (no grep), it uses Claude Code's Grep tool, which is in the default
+// tool set there; the pattern goes in a tool argument, so no shell quoting applies. Grep takes a
+// regular expression, so each find string is given with its metacharacters escaped (grepPattern):
+// most as one-character classes ([.] [(]), and \ [ ] ^ with a backslash. macOS and Linux leave
+// the Grep tool out by default (tools reference, 'Glob tool behavior'); there the agent uses the
+// shell grep -F as before.
+const grepPattern = (s) => Array.from(s).map((c) => ('\\[]^'.includes(c) ? '\\' + c
+  : '.*+?(){}|$'.includes(c) ? `[${c}]` : c)).join('')
 let findsRevised = 0
 let findsRevisedRejected = 0
 if (pendingFind.length) {
   const checkAgent = () => agent(
     `You are validating replacement Cmd+F anchors for a proofread report. For EACH item below,
 check whether its "find" string occurs VERBATIM (character for character, case-sensitive) in
-the plain snapshot ${FULLTEXT}. Use the Bash tool with a fixed-string grep —
+the plain snapshot ${FULLTEXT}. If you have the Grep tool (Windows sessions, including PowerShell
+ones, have it), use it once per item, with path ${FULLTEXT}, output_mode "count", case-sensitive
+(no -i), and as pattern the item's "pattern" value exactly as given: it is the find string with
+its regular-expression characters already escaped. If you have no Grep tool (usual on macOS and
+Linux), use the Bash tool with a fixed-string grep of the "find" value —
   grep -F -c -- '<find>' "${FULLTEXT}"
-(escape a single quote inside the string as '\\'' ) — and report present=true only when the
-count is 1 or more. Do not trim, re-punctuate, or "fix" the string; test it exactly as given.
-This is a read-only check: create or modify nothing.
+(escape a single quote inside the string as '\\'' ). Report present=true only when the count is
+1 or more. Do not trim, re-punctuate, or "fix" the string or the pattern; test it exactly as
+given. This is a read-only check: create or modify nothing.
 
 ITEMS:
-${JSON.stringify(pendingFind.map(({ f, nf }) => ({ id: f.id, find: nf })), null, 1)}
+${JSON.stringify(pendingFind.map(({ f, nf }) => ({ id: f.id, find: nf, pattern: grepPattern(nf) })), null, 1)}
 
 Return one result per id.`,
     { label: 'revised-find-check', phase: 'Verify', schema: REVISED_FIND_SCHEMA, ...RO })
