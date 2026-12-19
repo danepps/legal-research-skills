@@ -41,6 +41,7 @@ def parse_suite(log: Path) -> dict:
             tests[m.group(2).strip().replace("\\", "/")] = "ok" if m.group(1) == "ok" else m.group(1)
     # the failure section: "- <rel>:" then indented tail lines
     reasons: dict[str, list[str]] = {}
+    tails: dict[str, list[str]] = {}
     current = None
     for line in lines:
         m = re.match(r"^- (\S.*\.py):$", line)
@@ -52,6 +53,8 @@ def parse_suite(log: Path) -> dict:
             r = REASON.search(line.strip())
             if r and r.group(0) not in reasons[current] and len(reasons[current]) < 4:
                 reasons[current].append(r.group(0)[:220])
+            if line.strip():
+                tails.setdefault(current, []).append(line.strip()[:200])
         elif current and not line.startswith("    "):
             current = None
     summary = [l.strip() for l in lines
@@ -60,7 +63,7 @@ def parse_suite(log: Path) -> dict:
     crashed = "Traceback (most recent call last)" in text and not summary
     failed = sorted(k for k, v in tests.items() if v != "ok")
     return {"ran": True, "programs": len(tests), "passed": len(tests) - len(failed), "failed": failed,
-            "reasons": {k: reasons.get(k, []) for k in failed}, "summary_lines": summary,
+            "reasons": {k: reasons.get(k) or tails.get(k, [])[-3:] for k in failed}, "summary_lines": summary,
             "run_tests_crashed": crashed, "last_lines": lines[-6:] if crashed else []}
 
 
@@ -108,7 +111,7 @@ def main(argv: list[str]) -> int:
         st["suites"] = {k: parse_suite(d / v) for k, v in (st.get("suite_logs") or {}).items()}
         out["jobs"][job] = st
         L += [f"## {job}", "", f"- base path ({st.get('base_len')} characters): `{st.get('base')}`",
-              f"- LongPathsEnabled: {st.get('longpaths')}",
+              f"- LongPathsEnabled: {st.get('longpaths')}; carried folder: {st.get('runtime_size')}",
               f"- python: {(st.get('python_info') or '').strip()[:700]}",
               f"- stdlib modules: {(st.get('imports') or '').strip()[:400]}",
               f"- long path probe: {(st.get('long_path_probe') or '').strip()[:300]}",
@@ -131,8 +134,8 @@ def main(argv: list[str]) -> int:
         for name, step in (st.get("steps") or {}).items():
             if not name.startswith("suite-"):
                 L.append(f"- step {name}: exit {step.get('exit')} ({step.get('seconds')} s)")
-        for name in ("diff-probes.json", "diff-writable.json", "diff-restored.json", "diff-sealed.json",
-                     "diff-skills.json", "diff-after-uv.json"):
+        for name in ("diff-probes.json", "diff-writable.json", "diff-uv-unsealed.json", "diff-restored.json",
+                     "diff-sealed.json", "diff-skills.json", "diff-after-uv.json"):
             s = diff_line(d, name)
             if s:
                 L.append(f"- {s}")
@@ -143,15 +146,18 @@ def main(argv: list[str]) -> int:
                 fails = [l for l in t if l.startswith(("FAIL", "skip"))]
                 L.append(f"- {name}: {sum(1 for l in t if l.startswith('ok '))} ok, {len(fails)} FAIL/skip"
                          + "".join(f"\n  - `{l[:240]}`" for l in fails[:12]))
-        uv = load(d / "uv.json")
-        if uv:
+        for uvname in ("uv-unsealed.json", "uv.json"):
+            uv = load(d / uvname)
+            if not uv:
+                continue
+            L.append(f"- {uvname}:")
             for k, v in uv.items():
                 status_ = v.get("exit", v.get("replied"))
                 txt = (v.get("stdout") or "").strip().splitlines()[-1:] if status_ in (0, True) else \
                       ((v.get("stderr") or v.get("stdout") or "").strip().splitlines()[-3:])
                 extra = f"; pdf changed {v['pdf_changed']}" if "pdf_changed" in v else ""
                 extra += f"; server {v.get('serverInfo')}" if "replied" in v else ""
-                L.append(f"- uv {k}: {status_} ({v.get('seconds')} s){extra}: {' / '.join(x[:200] for x in txt)}")
+                L.append(f"  - uv {k}: {status_} ({v.get('seconds')} s){extra}: {' / '.join(x[:300] for x in txt)}")
         deps = load(d / "deps.json")
         if deps:
             L.append(f"- DLL check: {deps['program_files']} program files, {len(deps['problems'])} problems"

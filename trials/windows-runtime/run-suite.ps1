@@ -2,7 +2,7 @@
 # Called by .github/workflows/windows-runtime-trial.yml; not meant for a user's PC (it renames
 # py.exe in C:\Windows and changes the long-path setting, which only a throwaway machine allows).
 #
-#   pwsh run-suite.ps1 -Form pbs|embed|embed-nopth -Place plain|odd|long0|long1 -Carried <folder>
+#   pwsh run-suite.ps1 -Form pbs|pbs-pyc|embed|embed-nopth -Place plain|noreg|odd|long0|long1 -Carried <folder>
 #                      -Repo <checkout> -Out <results folder> -HelperPy <python.exe> [-Writable] [-Extras]
 #
 # -Writable: run the suite once with the carried folder writable before sealing it.
@@ -40,15 +40,17 @@ switch ($Place) {
   'noreg' { $base = Join-Path $tmp 'app' }
   'odd'   { $base = Join-Path $tmp "Program Files $([char]0x00DC)n$([char]0x00EF)c$([char]0x00F8)d$([char]0x00E9) $([char]0x540D)$([char]0x524D)\App $([char]0x03A9)" }
   default {
+    # exactly 201 characters: the shortest path 'over 200'
     $base = Join-Path $tmp 'deep'
-    while ($base.Length -lt 205) { $base = Join-Path $base 'long-path-segment-0123456789' }
+    while ($base.Length -lt 170) { $base = Join-Path $base 'long-path-segment-0123456789' }
+    $base = Join-Path $base ('x' * (200 - $base.Length))
   }
 }
 $status.base = $base
 $status.base_len = $base.Length
 $rt = Join-Path $base 'runtime'
 $skills = Join-Path $base 'skills'
-$srcForm = if ($Form -eq 'embed-nopth') { 'embed' } else { $Form }
+$srcForm = switch ($Form) { 'embed-nopth' { 'embed' } 'pbs-pyc' { 'pbs' } default { $Form } }
 
 # ---- the long-path setting (read at the start of each process) --------------------------
 $lpKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
@@ -62,6 +64,15 @@ Step 'copy' {
   & $HelperPy (Join-Path $tools 'manifest.py') copy $Repo $skills --skip .git --skip __pycache__
 }
 $py = Join-Path $rt 'python\python.exe'
+# pbs-pyc: the bytecode python-build-standalone ships records its build time, not the
+# sources' time in the archive, so Python takes every file as stale. Here it is made again,
+# as an installer or build step could, in the form Python never checks against the source.
+if ($Form -eq 'pbs-pyc') {
+  Step 'compileall' { & $py -B -m compileall -q -j 0 --invalidation-mode unchecked-hash (Join-Path $rt 'python\Lib') }
+}
+$m0 = Get-ChildItem -LiteralPath $rt -Recurse -File | Measure-Object Length -Sum
+$status.runtime_size = "$($m0.Count) files, $($m0.Sum) bytes"
+Write-Host "carried folder: $($status.runtime_size)"
 # Snapshots of the folder as carried, before any Python runs from it
 & $HelperPy (Join-Path $tools 'manifest.py') snap $rt (Join-Path $Out 'snap-0.json')
 & $HelperPy (Join-Path $tools 'manifest.py') snap $skills (Join-Path $Out 'snap-skills-0.json')
@@ -127,9 +138,15 @@ if ($Writable) {
   $status.suite_logs['writable'] = 'suite-writable.txt'
   & $HelperPy (Join-Path $tools 'manifest.py') snap $rt (Join-Path $Out 'snap-1.json')
   & $HelperPy (Join-Path $tools 'manifest.py') diff (Join-Path $Out 'snap-0.json') (Join-Path $Out 'snap-1.json') (Join-Path $Out 'diff-writable.json')
+  # uv before the folder is sealed, to tell a failure caused by the seal from one that is not
+  $pdfU = Join-Path $tmp "work-$Form-$Place-unsealed-pdf"
+  & $py (Join-Path $tools 'samples.py') --repo $skills --work $pdfU --out (Join-Path $Out 'pdf-unsealed.json') --bin (Join-Path $rt 'poppler\bin') | Out-Null
+  Step 'uv-unsealed' { & $py (Join-Path $tools 'uvcheck.py') --uv (Join-Path $rt 'uv') --python $py --repo $skills --pdf (Join-Path $pdfU 'crop.pdf') --work (Join-Path $tmp "work-$Form-$Place-unsealed-uv") --out (Join-Path $Out 'uv-unsealed.json') }
+  & $HelperPy (Join-Path $tools 'manifest.py') snap $rt (Join-Path $Out 'snap-1u.json')
+  & $HelperPy (Join-Path $tools 'manifest.py') diff (Join-Path $Out 'snap-1.json') (Join-Path $Out 'snap-1u.json') (Join-Path $Out 'diff-uv-unsealed.json')
 }
 # Put the folder back as carried before sealing, so the sealed run starts from the same files.
-foreach ($n in 'diff-probes.json', 'diff-writable.json') {
+foreach ($n in 'diff-probes.json', 'diff-writable.json', 'diff-uv-unsealed.json') {
   $p = Join-Path $Out $n
   if (Test-Path -LiteralPath $p) {
     $d = Get-Content -LiteralPath $p -Raw -Encoding utf8 | ConvertFrom-Json

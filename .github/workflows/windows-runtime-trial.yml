@@ -124,6 +124,7 @@ jobs:
       matrix:
         include:
           - { form: pbs, place: plain, writable: true, extras: true }
+          - { form: pbs-pyc, place: plain, writable: true, extras: false }
           - { form: embed, place: plain, writable: true, extras: true }
           - { form: embed-nopth, place: plain, writable: false, extras: false }
           - { form: embed-nopth, place: noreg, writable: false, extras: false }

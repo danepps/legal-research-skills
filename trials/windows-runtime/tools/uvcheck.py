@@ -48,22 +48,25 @@ def mcp_initialize(cmd, env, cwd, timeout=600) -> dict:
                          stderr=subprocess.PIPE)
     lines: list[bytes] = []
     err: list[bytes] = []
-    threading.Thread(target=lambda: err.extend(iter(p.stderr.readline, b"")), daemon=True).start()
+    errt = threading.Thread(target=lambda: err.extend(iter(p.stderr.readline, b"")), daemon=True)
+    errt.start()
     reader = threading.Thread(target=lambda: lines.append(p.stdout.readline()), daemon=True)
     reader.start()
     p.stdin.write((json.dumps(req) + "\n").encode("utf-8"))
     p.stdin.flush()
     reader.join(timeout)
     reply = lines[0].decode("utf-8", "replace").strip() if lines else ""
+    exited = p.poll()
     p.kill()
     p.wait()
+    errt.join(10)
     try:
         parsed = json.loads(reply)
         ok = parsed.get("id") == 1 and "result" in parsed
         server = parsed.get("result", {}).get("serverInfo")
     except ValueError:
         ok, server = False, None
-    return {"cmd": [str(c) for c in cmd], "replied": ok, "serverInfo": server, "reply": reply[:600],
+    return {"cmd": [str(c) for c in cmd], "replied": ok, "exited_before_reply": exited, "serverInfo": server, "reply": reply[:600],
             "stderr": b"".join(err).decode("utf-8", "replace")[-2500:],
             "seconds": round(time.monotonic() - t, 1)}
 
