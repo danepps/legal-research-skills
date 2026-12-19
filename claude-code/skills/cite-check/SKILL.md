@@ -571,6 +571,7 @@ Workflow({
   scriptPath: "${CLAUDE_PLUGIN_ROOT}/skills/cite-check/cite-check.workflow.js",
   args: {
     skillsDir: "${CLAUDE_PLUGIN_ROOT}/skills",      // where the bundled helper scripts live
+    scratchDir:  "<a folder that exists: see below>",
     extractPath: "<scratch>/extract.json",      // agents read units + full context from here
     draftName:   "<draft filename without extension>",
     footnoteCount: <extract.footnote_count>,
@@ -600,10 +601,13 @@ Workflow({
 })
 ```
 
-`scratchDir` (optional, not shown above) is the folder where the workflow's agents keep their
-temporary files; left out, it is `/tmp`. Leave it out unless the program that launched this
-session gives you a folder to pass, as one that confines a run to its own folder does. On
-Windows, write it with forward slashes (`C:/Users/me/scratch`): a backslash is refused.
+`scratchDir` is the folder where the workflow's agents keep their temporary files. Always pass
+one that exists: the folder the program that launched this session gives you, if it gives one (as
+one that confines a run to its own folder does); otherwise a new folder made by
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" scratch`, which prints
+`{"scratch": "<path>"}`: pass that path, unchanged. Left out, the workflow uses `/tmp`, which on
+Windows is `C:\tmp` and usually does not exist. On Windows, write it with forward slashes
+(`C:/Users/me/scratch`): a backslash is refused.
 
 `pythonCommand` (optional, not shown above) is the command the workflow's agents start the
 bundled scripts with; left out, it is `python3`. Pass it only when `python3` does not start

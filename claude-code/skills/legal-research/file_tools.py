@@ -22,6 +22,11 @@ Usage:
         Copy only if <destination> does not exist (what `cp -n` did). Prints one JSON line,
         {"copied": <destination>}; when the destination exists, copies nothing and exits 1 with
         {"exists": <destination>}, so the caller can choose another name.
+    python3 file_tools.py scratch
+        Make a new, empty folder in the system's temporary folder for a workflow's scratchDir and
+        print one JSON line, {"scratch": <its path>}, written with forward slashes on every system
+        (C:/Users/me/AppData/Local/Temp/legal-research-k2j4x1). The workflows fall back to /tmp
+        when no scratchDir is passed, and on Windows /tmp is C:\\tmp, which usually does not exist.
 
 Output is ASCII JSON (any other character is escaped), so it reads the same in every console.
 Stdlib only.
@@ -33,6 +38,8 @@ import os
 import shutil
 import stat
 import sys
+import tempfile
+from pathlib import Path
 
 USAGE = __doc__.split("Usage:")[1].split("Output is")[0]
 
@@ -97,6 +104,11 @@ def cmd_copy_new(src, dst):
     return 0
 
 
+def cmd_scratch():
+    emit({"scratch": Path(tempfile.mkdtemp(prefix="legal-research-")).as_posix()})
+    return 0
+
+
 def main(argv):
     if argv[:1] == ["snapshot"] and len(argv) == 3:
         return cmd_snapshot(argv[1], argv[2])
@@ -108,6 +120,8 @@ def main(argv):
         return 0
     if argv[:1] == ["copy-new"] and len(argv) == 3:
         return cmd_copy_new(argv[1], argv[2])
+    if argv == ["scratch"]:
+        return cmd_scratch()
     print("usage:" + USAGE, file=sys.stderr)
     return 2
 

@@ -130,6 +130,65 @@ try:
     check("copy-new: never replaces an existing file, and says so",
           rc == 1 and json.loads(out) == {"exists": dest} and open(dest, "rb").read() == b"the user's own file", (rc, out))
 
+    # ---- scratch (C5: a scratchDir that exists on every system; /tmp is C:\tmp on Windows) ---
+    # The system's temporary folder is set through the variables tempfile reads (TMPDIR, TEMP,
+    # TMP, on every system) to a folder whose name has a space and an em dash.
+    temp_root = os.path.join(TMP, "Temp \u2014 me")
+    os.makedirs(temp_root)
+    env = dict(os.environ, TMPDIR=temp_root, TEMP=temp_root, TMP=temp_root)
+
+    def scratch_tool(*args):
+        p = subprocess.run([sys.executable, "-B", TOOL, *args], capture_output=True, env=env)
+        return p.returncode, p.stdout.decode("utf-8"), p.stderr.decode("utf-8", "replace")
+
+    # The workflows' scratchDir rule, as the three workflows write it; checked to be there, so a
+    # change to the rule is seen here.
+    WF_RULE_JS = r"/^(?:[A-Za-z]:)?\/+[^/]/.test("
+    for wf in ("legal-research/legal-research.workflow.js", "cite-check/cite-check.workflow.js",
+               "find-cite/find-cite.workflow.js"):
+        with open(os.path.join(HERE, "..", wf), encoding="utf-8") as f:
+            src = f.read()
+        check("scratch: %s still holds the scratchDir rule this test applies" % wf,
+              WF_RULE_JS in src and r'/["`$\\\n\r]/.test(' in src)
+
+    def workflow_accepts(p):
+        return re.match(r"^(?:[A-Za-z]:)?/+[^/]", p.strip()) is not None and re.search(r'["`$\\\n\r]', p) is None
+
+    rc, out, err = scratch_tool("scratch")
+    got = json.loads(out) if rc == 0 else {}
+    folder = got.get("scratch", "")
+    check("scratch: exit 0, one ASCII JSON line {\"scratch\": <path>}",
+          rc == 0 and out.count("\n") == 1 and out.isascii() and list(got) == ["scratch"], (rc, out, err))
+    check("scratch: the folder exists, is empty and is in the system's temporary folder",
+          bool(folder) and os.path.isdir(folder) and os.listdir(folder) == []
+          and os.path.samefile(os.path.dirname(folder), temp_root), (folder, temp_root))
+    check("scratch: the path is absolute, written with forward slashes, and the workflows accept it",
+          os.path.isabs(folder) and "\\" not in folder and workflow_accepts(folder), folder)
+    rc2, out2, err2 = scratch_tool("scratch")
+    folder2 = json.loads(out2).get("scratch", "") if rc2 == 0 else ""
+    check("scratch: a second call makes another folder", rc2 == 0 and os.path.isdir(folder2) and folder2 != folder,
+          (folder, folder2, err2))
+    rc, out, err = scratch_tool("scratch", "extra")
+    check("scratch: an extra argument is a wrong call (usage, exit 2)", rc == 2 and "usage:" in err, (rc, err[:200]))
+
+    # Each SKILL.md that launches a workflow taking scratchDir tells Claude to always pass one,
+    # and gives this command for when the program that launched the session gives none; the
+    # command line as the skill writes it makes a folder.
+    for skill in ("legal-research", "cite-check", "find-cite"):
+        with open(os.path.join(HERE, "..", skill, "SKILL.md"), encoding="utf-8") as f:
+            text = f.read()
+        flat = re.sub(r"\s+", " ", text)
+        lines = re.findall(r'`(python3 "\$\{CLAUDE_PLUGIN_ROOT\}/skills/legal-research/file_tools\.py" scratch)`', text)
+        check("scratch: %s/SKILL.md says to always pass a scratchDir that exists, and how to make one" % skill,
+              "Always pass one that exists" in flat and len(lines) == 1 and "scratchDir:" in text
+              and "Leave it out unless the program" not in flat, skill)
+        if lines:
+            cmd = lines[0].replace("${CLAUDE_PLUGIN_ROOT}", os.path.dirname(os.path.dirname(HERE)))
+            argv = [sys.executable, "-B"] + [a or b for a, b in re.findall(r'"([^"]*)"|(\S+)', cmd[len("python3 "):])]
+            p = subprocess.run(argv, capture_output=True, env=env)
+            made = json.loads(p.stdout.decode("utf-8")).get("scratch", "") if p.returncode == 0 else ""
+            check("scratch: %s/SKILL.md's command line makes a folder" % skill, os.path.isdir(made), (argv, p.stderr[-300:]))
+
     # ---- usage --------------------------------------------------------------------------
     rc, out, err = tool("snapshot", draft)
     check("a wrong call prints the usage and exits 2", rc == 2 and "usage:" in err and out == "", (rc, err[:200]))
