@@ -166,6 +166,7 @@ Workflow({
   scriptPath: "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/legal-research.workflow.js",
   args: {
     skillsDir: "${CLAUDE_PLUGIN_ROOT}/skills",      // where the bundled helper scripts live
+    scratchDir: "<a folder that exists: see below>",
     question: "<the legal question>",
     mode: "caselaw" | "scholarship" | "both",
     outputStyle: "practitioner" | "academic",
@@ -183,10 +184,13 @@ Workflow({
 })
 ```
 
-`scratchDir` (optional, not shown above) is the folder where the workflow's agents keep their
-temporary files; left out, it is `/tmp`. Leave it out unless the program that launched this
-session gives you a folder to pass, as one that confines a run to its own folder does. On
-Windows, write it with forward slashes (`C:/Users/me/scratch`): a backslash is refused.
+`scratchDir` is the folder where the workflow's agents keep their temporary files. Always pass
+one that exists: the folder the program that launched this session gives you, if it gives one (as
+one that confines a run to its own folder does); otherwise a new folder made by
+`python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" scratch`, which prints
+`{"scratch": "<path>"}`: pass that path, unchanged. Left out, the workflow uses `/tmp`, which on
+Windows is `C:\tmp` and usually does not exist. On Windows, write it with forward slashes
+(`C:/Users/me/scratch`): a backslash is refused.
 
 `pythonCommand` (optional, not shown above) is the command the workflow's agents start the
 bundled scripts with; left out, it is `python3`. Pass it only when `python3` does not start
@@ -554,7 +558,12 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   whose words it does not match. Unapplied edits (above) are applied as written.
   **Recount after a hand edit that adds or removes a citation or a link (second and third reviews
   of 1.6.44).** Run
-  `node "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/recount_links.mjs" "<output-file>" "<working dir>/<Title>.md" --edited`.
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/recount_links.py" "<output-file>" "<working dir>/<Title>.md" --edited`.
+  It starts `recount_links.mjs` with Node.js. Exit status 4 means this machine has no `node`: the
+  recount did not run, and nothing else in the run is affected. Deliver the memo as for exit status
+  2 below (the line under the block), and tell the user once that the links were not recounted
+  after the edit because Node.js is not installed, and that installing it from https://nodejs.org
+  lets the recount run next time.
   `--edited` says the memo is this run's memo changed by hand; without it, a memo whose text
   before the block differs from the memo the run saved is refused, and so is one whose text after
   the block adds to the counts or holds a link the check takes out. It runs the workflow's own link check on the

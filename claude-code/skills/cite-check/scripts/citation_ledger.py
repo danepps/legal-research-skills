@@ -27,6 +27,8 @@ Usage:
     python3 citation_ledger.py --render <ledger_final.json> [--extract <extract.json>]
                                                                   # markdown companion table
                                                                   # (+ body sentence per note)
+    Any form takes --out FILE (write the output to FILE, UTF-8) or --out-file PATHFILE (the same,
+    FILE's path read from PATHFILE: for an output named after the draft, C5).
 
 The workflow (cite-check.workflow.js) joins agent results back onto the ledger with
 the same rules as assign_dispositions() below; that function is the reference
@@ -821,7 +823,30 @@ def run_with_out(run, argv):
     """--out FILE (WIN5): what would go to standard output is written to FILE instead, as UTF-8
     with \\n line ends, so a SKILL file need not redirect it with `>`. On Windows a redirect writes
     the console code page with Python 3.11-3.14 (UTF-16 in Windows PowerShell 5.1), which the
-    readers of these files refuse. On a Mac the file is byte for byte what `>` wrote."""
+    readers of these files refuse. On a Mac the file is byte for byte what `>` wrote.
+
+    --out-file PATHFILE (C5): the same, with FILE's path read from PATHFILE (utf8_stdio's
+    read_text_file), for an output named after the draft: a shell changes a `$` or a backtick in
+    a draft's file name even inside double quotation marks."""
+    if "--out-file" in argv:
+        from utf8_stdio import read_text_file
+        i = argv.index("--out-file")
+        if "--out" in argv:
+            print("--out and --out-file were both given: give the path one way only, preferably in the file",
+                  file=sys.stderr)
+            return 2
+        if i + 1 >= len(argv) or not argv[i + 1] or argv[i + 1].startswith("--"):
+            print("--out-file needs the name of a file that holds the output path", file=sys.stderr)
+            return 2
+        try:
+            path = read_text_file(argv[i + 1])
+        except (OSError, ValueError) as e:
+            print("cannot read the path file %s (%s)" % (argv[i + 1], e), file=sys.stderr)
+            return 2
+        if not path or "\n" in path:
+            print("the path file %s must hold one path, on one line" % argv[i + 1], file=sys.stderr)
+            return 2
+        argv = argv[:i] + ["--out", path] + argv[i + 2:]
     if "--out" not in argv:
         return run(argv)
     i = argv.index("--out")

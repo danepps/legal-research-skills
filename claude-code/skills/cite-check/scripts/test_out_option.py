@@ -99,6 +99,27 @@ try:
 
     r = py(os.path.join(HERE, "citation_ledger.py"), ex, "--compact", "--out")
     check("--out with no file name is refused", r.returncode == 2 and b"--out needs a file name" in r.stderr, r.stderr[-200:])
+
+    # --out-file (C5): the companion ledger is named after the draft, whose name may hold $ or a
+    # backtick, which a shell changes inside double quotation marks; its path goes in a file. The
+    # file holds the path with a byte-order mark and a final \r\n (both dropped).
+    cl = os.path.join(HERE, "citation_ledger.py")
+    via_out = os.path.join(TMP, "via-out.md")
+    r1 = py(cl, "--render", ledger, "--extract", ex, "--out", via_out)
+    named = os.path.join(TMP, "My Draft $5 `n \u2014 Citation Ledger (Claude).md")
+    path_file = os.path.join(TMP, "ledger-path.txt")
+    with open(path_file, "wb") as f:
+        f.write(b"\xef\xbb\xbf" + named.encode("utf-8") + b"\r\n")
+    r2 = py(cl, "--render", ledger, "--extract", ex, "--out-file", path_file)
+    check("citation_ledger.py --render --out-file: writes to the path the file holds ($5, backtick), the same bytes as --out",
+          r1.returncode == 0 and r2.returncode == 0 and r2.stdout == b"" and os.path.isfile(named)
+          and open(named, "rb").read() == open(via_out, "rb").read(), (r2.returncode, r2.stderr[-300:]))
+    r = py(cl, "--render", ledger, "--out", via_out, "--out-file", path_file)
+    check("citation_ledger.py: --out and --out-file together are refused (exit 2), saying so",
+          r.returncode == 2 and b"were both given" in r.stderr, r.stderr[-200:])
+    r = py(cl, "--render", ledger, "--out-file", os.path.join(TMP, "missing.txt"))
+    check("citation_ledger.py: a missing path file is refused (exit 2)", r.returncode == 2 and b"missing.txt" in r.stderr,
+          r.stderr[-200:])
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 

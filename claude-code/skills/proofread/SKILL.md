@@ -26,7 +26,9 @@ file's path with the script's file option, as the commands below do (`--title-fi
 command line a shell changes such words: PowerShell expands `$` and the backtick inside double
 quotes and ends an argument at a curly double quotation mark, and Windows PowerShell 5.1 drops
 straight double quotation marks from an argument. Paths, ids and URLs stay on the command line,
-in double quotes.
+in double quotes, except a path that holds the draft's own name (the draft, and files named after
+it): a `$` or a backtick in a file name is changed there too, so write that path the same way to
+a file and pass it with `--src-file` or `--dst-file`, as the commands below do.
 
 DOCX headers and footers are now read, including first-page author notes; generated
 page furniture is excluded. Repeated prose is reviewed once with every section/type
@@ -214,17 +216,18 @@ footer. A host program that runs this skill states its own choices in its prompt
 Live OneDrive/Word co-authoring changes the file between reads — the smoke-test draft
 gained/lost footnotes across three reads in one morning. Copy the draft to the session
 scratchpad first and run everything off the snapshot; record the snapshot time for the
-report's provenance line.
+report's provenance line. Write the draft's path, exactly and nothing else, with the Write tool
+to `<scratch>/draft-path.txt`, then run
 
 ```
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" snapshot "<draftPath>" "<scratch>/snapshot.docx"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" snapshot --src-file "<scratch>/draft-path.txt" "<scratch>/snapshot.docx"
 ```
 It copies the draft, write-protects the copy and prints one line of JSON. Record its `utc`
 as the snapshot time; the extractor computes the snapshot's SHA-256 (in `proof.json`)
 — both go into the workflow args, and the workflow writes them as the report's last line.
 
 **The draft is read-only to this skill — structurally, not just by convention.** The
-original draft's path goes into the snapshot command above and NOWHERE else: never into Workflow args,
+original draft's path goes into the snapshot step above (its path file and command) and NOWHERE else: never into Workflow args,
 never into an agent prompt. Everything downstream reads only the write-protected snapshot's
 extraction artifacts, and every workflow agent runs as the `Explore` type (no Edit/Write
 tools). `Explore` agents do keep a shell, which the workflow uses to grep the snapshot, so
@@ -343,9 +346,12 @@ is what it was before the option existed.
   prints the current UTC time; pass it as `--date`:
   ```
   python3 "${CLAUDE_PLUGIN_ROOT}/skills/proofread/scripts/redline_docx.py" --draft "<scratch>/snapshot.docx" --findings "<workflow output file>" --output "<scratch>/redline.docx" --result "<scratch>/redline-result.json" --staging-dir "<scratch>" --author "Claude" --date "<the time it printed>" --symbol-spaces fix
-  python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" copy-new "<scratch>/redline.docx" "<draft's directory>/<draftName> — Proofread redline.docx"
+  python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/file_tools.py" copy-new "<scratch>/redline.docx" --dst-file "<scratch>/redline-path.txt"
   ```
-  `copy-new` never replaces an existing file; if it prints `exists`, add ` 2`, ` 3` to the name. The
+  where `<scratch>/redline-path.txt` holds, written with the Write tool before the second line,
+  the redline's path: `<draft's directory>/<draftName> — Proofread redline.docx`.
+  `copy-new` never replaces an existing file; if it prints `exists`, add ` 2`, ` 3` to the name in
+  that file and run the line again. The
   script normally applies a tracked change for a confirmed finding of severity `error` or `likely`
   (a judgment call) that carries a `replacement` (judgment calls since 2026-12-05; before that,
   errors only); other findings become comments, and so does a change that
