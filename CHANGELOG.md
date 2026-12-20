@@ -2,6 +2,33 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.53 (2026-12-19)
+
+What a user will notice, in brief:
+- A program that starts the plugin's scripts in Python's isolated mode (`python3 -I`), or with
+  `-P` or `PYTHONSAFEPATH` set, can run them again. From 1.6.50 to 1.6.52, 24 of the scripts
+  stopped at once with a missing-module error for `utf8_stdio`, the UTF-8 helper beside them.
+  The Dubitante app starts the memo quotation check (`check_memo_quotes.py`) this way, so its
+  quotation check did not run with those versions.
+- Ordinary use inside Claude Code was not affected: the skills start the scripts without `-I`,
+  and Python then finds the helper on its own. Nothing else changes.
+
+Details: in isolated mode Python does not put a script's own folder on `sys.path`. Each script
+whose `__main__` block imports `utf8_stdio` now puts its own folder at the front of `sys.path`
+first (unless it is already there), as `redline_docx.py`, `extract_proof.py` and the hooks
+already did; `local_lookup.py`, which imports its helpers at the top, does it there. What
+`use_utf8` does is unchanged. A new test, `claude-code/skills/test_isolated_mode_imports.py`,
+starts every script that imports a module from its own folder as `python -I -B` and fails on a
+missing-module error or a traceback. Nothing in the Codex skills changes, so their version stays
+at 1.7.19.
+
+What was tested, and what was not: the new test failed for the 24 scripts before the change and
+passes after it, on a Mac under Python 3.12 and 3.9; `run_tests.py` passes there. The memo
+quotation check was run as the app runs it (`-I -B`, with `--append` and `--workdir`) on a
+one-quotation memo with a local source copy, and found the quotation verbatim. `crop_pdf.py` was
+started with a stand-in for pymupdf, which is not installed here. Windows and Linux: see the
+GitHub Actions runs on the pull request.
+
 ## 1.6.52 (2026-12-19)
 
 What a user will notice, in brief:
