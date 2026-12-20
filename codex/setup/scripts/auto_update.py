@@ -453,6 +453,7 @@ def main():
         return 1
 
 
+# The scheduler copies only this script outside the plugin, so utf8_stdio is unavailable.
 if __name__ == "__main__":
     for stream, errors in ((sys.stdin, "strict"), (sys.stdout, "strict"), (sys.stderr, "backslashreplace")):
         encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")

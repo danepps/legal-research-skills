@@ -36,8 +36,10 @@ def default_run_dir(draft: Path) -> Path:
 
 
 def main() -> int:
+    from text_arguments import draft_argument
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("draft", type=Path)
+    draft_argument(parser)
     parser.add_argument(
         "--run-dir", type=Path,
         help="hidden audit directory; defaults to <draft-parent>/.codex-proofread/runs/<unique-run-id>",
@@ -49,6 +51,7 @@ def main() -> int:
     parser.add_argument("--max-words", type=int)
     parser.add_argument("--context-words", type=int, default=120)
     args = parser.parse_args()
+    args.draft = args.draft_file or args.draft
     defaults = {
         "standard": (1200, 1500, 1800),
         "exhaustive": (800, 1000, 1200),

@@ -27,7 +27,7 @@ Before changing phase, record what finished, what remains, the next concrete act
 Use a dedicated hidden, project-local run directory. Default to `<project>/.codex-memo/runs/<run-id>/`; keep all operational artifacts there and publish only the requested completed memo deliverable or deliverables outside it. Initialize it with:
 
 ```bash
-python3 "<skill-dir>/scripts/init_research_run.py" --question-file "QUESTION.txt" --mode doctrinal --effort standard --jurisdiction-file "JURISDICTION.txt" --cutoff YYYY-MM-DD --output-format md --memo-path "../../../topic-short-name-YYYY-MM-DD.md"
+python3 "<skill-dir>/scripts/init_research_run.py" --question-file "<preflight-dir>/QUESTION.txt" --mode doctrinal --effort standard --jurisdiction-file "<preflight-dir>/JURISDICTION.txt" --cutoff YYYY-MM-DD --output-format md --memo-path "../../../topic-short-name-YYYY-MM-DD.md"
 ```
 
 Run the initializer from the project root or pass `--project-dir "PROJECT"`. Omit `RUN_DIR` to use the unique hidden default. Pass an explicit hidden `RUN_DIR` only when resuming an established project convention.
@@ -54,7 +54,7 @@ For a standard or deep scholarly/hybrid run, record an event named `direct_sourc
 For standard and deep runs, declare each planned coverage cell during framing:
 
 ```bash
-python3 "<skill-dir>/scripts/checkpoint_run.py" "RUN_DIR" --phase frame --event-file "EVENT.txt" --coverage-cell issue-property-definition --coverage-cell epoch-1897-1936
+python3 "<skill-dir>/scripts/checkpoint_run.py" "RUN_DIR" --phase frame --event-file "RUN_DIR/EVENT.txt" --coverage-cell issue-property-definition --coverage-cell epoch-1897-1936
 ```
 
 Use short stable IDs. A ready schema-v3-or-newer standard or deep run requires every declared cell to appear in a material claim and in at least one directly verified source.
@@ -77,15 +77,15 @@ Leave the other field empty. Regenerate and re-review the audit after any delive
 Checkpoint after framing, each research lane, verification, synthesis, draft completion, and audit; also checkpoint before a likely context/tool limit or external dependency. Use `scripts/checkpoint_run.py`; the model supplies the phase and event text but never writes a timestamp or rewrites `events.jsonl` or `updated_at` manually. For example:
 
 ```bash
-python3 "<skill-dir>/scripts/checkpoint_run.py" "RUN_DIR" --phase research --event-file "EVENT.txt" --complete-phase frame --next-action-file "NEXT-ACTION.txt"
+python3 "<skill-dir>/scripts/checkpoint_run.py" "RUN_DIR" --phase research --event-file "RUN_DIR/EVENT.txt" --complete-phase frame --next-action-file "RUN_DIR/NEXT-ACTION.txt"
 ```
 
 Use `--detail-file` and repeat `--assumption-file` as needed for additional text. Use the same script to record artifacts, gates, and actual or estimated usage. Label estimates as estimates; when usage is not exposed, leave it `unavailable` rather than inventing numbers.
 
 When a worker fails or returns no usable packet, record the affected coverage as
-`--blocker-file "BLOCKER.txt"` and `--unresolved-file "UNRESOLVED.txt"`; an empty successful search is a
+`--blocker-file "RUN_DIR/BLOCKER.txt"` and `--unresolved-file "RUN_DIR/UNRESOLVED.txt"`; an empty successful search is a
 different outcome. Mark the affected gate blocked until the coverage is recovered.
-After recovery, use `--resolve-blocker-file "RESOLVE-BLOCKER.txt"` and `--resolve-unresolved-file "RESOLVE-UNRESOLVED.txt"`
+After recovery, use `--resolve-blocker-file "RUN_DIR/RESOLVE-BLOCKER.txt"` and `--resolve-unresolved-file "RUN_DIR/RESOLVE-UNRESOLVED.txt"`
 with the exact recorded strings and explain the recovery in the event detail.
 Do not simply mark all gates passed: unresolved issues or blockers prevent
 `complete` and `--require-ready` even when the gates say pass. If a remaining gap
@@ -120,7 +120,7 @@ Before delivery, mark each gate `pass`, `not_applicable`, or `blocked` with a sh
 - `citation_audit`: citations and quotations match the relied-on sources.
 - `limitations_disclosed`: material factual, source, jurisdictional, methodological, and access limits appear in the deliverable.
 
-Put the full assignment (for example, `currentness=Later treatment checked through cutoff`) in `GATE-NOTE.txt`. Set gates through `checkpoint_run.py`, for example `--gate currentness=pass --gate-evidence "currentness=source:S4,artifact:currentness_log" --gate-note-file "GATE-NOTE.txt"`. Run `python3 "<skill-dir>/scripts/validate_research_run.py" "RUN_DIR" --require-ready` before marking the run complete. The validator checks schema consistency, evidence pointers, event chronology, and readiness; the lead remains responsible for substantive legal judgment.
+Put the full assignment (for example, `currentness=Later treatment checked through cutoff`) in `RUN_DIR/GATE-NOTE.txt`. Set gates through `checkpoint_run.py`, for example `--gate currentness=pass --gate-evidence "currentness=source:S4,artifact:currentness_log" --gate-note-file "RUN_DIR/GATE-NOTE.txt"`. Run `python3 "<skill-dir>/scripts/validate_research_run.py" "RUN_DIR" --require-ready` before marking the run complete. The validator checks schema consistency, evidence pointers, event chronology, and readiness; the lead remains responsible for substantive legal judgment.
 
 Before the finishing link check and validation, append the final Topic / Date / By / Production details block required by SKILL.md to the canonical Markdown memo and publish it in the project’s AI Memos folder (unless the user specified otherwise). Record the exact lead model, local generation timestamp, elapsed wall-clock duration, and aggregate runtime-reported tokens across the lead and worker/verifier sessions. Never estimate tokens; if exact usage is unavailable, preserve the field and disclose that the runtime did not expose it. Generate a DOCX only when the user requests it, a downstream workflow requires it, or Word-specific review materially helps. Use one direct Pandoc conversion with the GFM reader and the skill’s word_links.lua filter, then run `scripts/verify_docx_ooxml.py` and inspect the extracted text for synchronization. Never launch LibreOffice or any helper that launches it, and never use DOCX-to-PDF rendering. Do not delay Markdown publication or retry a failed conversion. If a structurally verified DOCX is produced, use identical provenance values in both formats and disclose that visual layout was not rendered.
 

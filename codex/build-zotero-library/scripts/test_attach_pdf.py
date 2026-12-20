@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,6 +17,27 @@ SPEC.loader.exec_module(ATTACH_PDF)
 
 
 class AttachmentFilenameTests(unittest.TestCase):
+    def test_windows_names_on_synced_attachments(self):
+        cases = {"CON": "CON_", "nul.tar": "nul_.tar", "Aux.": "Aux_", "COM¹": "COM¹_",
+                 "LPT1 ": "LPT1_", "<i>PRN</i>": "PRN_", "CON.pdf": "CON_", "COM9.PDF": "COM9_",
+                 "lpt³.pdf": "lpt³_", "CON .pdf": "CON_", "AUX..pdf": "AUX_", "NUL.txt": "NUL_.txt",
+                 "Con: a study": "Con a study", "CONIN$": "CONIN$_", "conout$.txt": "conout$_.txt"}
+        for safe in ("Con law", "COM10", "COM0", "CONSOLE", "NULL", "COM⁴", "Smith - CON"):
+            cases[safe + ".pdf"] = safe
+        for value, expected in cases.items():
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
+                name = ATTACH_PDF.normalize_pdf_filename(value)
+                self.assertEqual(name, expected + ".pdf")
+                self.assertEqual(ATTACH_PDF.attachment_filename({"title": value}, "unused"), name)
+                (Path(tmp) / name).touch()
+                self.assertIn(name, [p.name for p in Path(tmp).iterdir()])
+        self.assertEqual(ATTACH_PDF.attachment_filename({}, "con.pdf"), "con_.pdf")
+        creator = {"creators": [{"creatorType": "author", "lastName": "Con"}]}
+        self.assertEqual(ATTACH_PDF.attachment_filename(creator, ""), "Con_.pdf")
+        name = ATTACH_PDF.normalize_pdf_filename("NUL." + "a" * 300)
+        self.assertTrue(name.startswith("NUL_."))
+        self.assertLessEqual(len(name.encode("utf-8")), ATTACH_PDF.MAX_FILENAME_BYTES)
+
     def test_uses_author_year_and_title(self) -> None:
         item = {
             "itemType": "journalArticle",

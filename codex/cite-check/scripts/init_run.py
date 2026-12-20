@@ -27,8 +27,10 @@ LEDGERS = (
 
 
 def main() -> int:
+    from text_arguments import draft_argument
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("draft", type=Path)
+    draft_argument(parser)
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--scope", choices=("focused", "standard", "deep"))
     parser.add_argument("--options", type=Path, help="resolved prepare_run_options.py preview for this draft")
@@ -42,6 +44,7 @@ def main() -> int:
     parser.add_argument("--min-quote-words", type=int)
     parser.add_argument("--footnotes", nargs="+", help="Focused footnote numbers or inclusive ranges")
     args = parser.parse_args()
+    args.draft = args.draft_file or args.draft
     args.draft = args.draft.expanduser()
     if not args.draft.is_file():
         parser.error(f"draft not found: {args.draft}")

@@ -15,6 +15,20 @@ def read_text_argument(filename):
     return text[:-1] if text.endswith(("\r", "\n")) else text
 
 
+def draft_argument(parser):
+    """Keep the original positional path for callers that pass argv directly."""
+    def read_path(filename):
+        value = read_text_argument(filename)
+        if not value.strip() or "\n" in value or "\r" in value or "\x00" in value:
+            raise argparse.ArgumentTypeError(f"{filename} must hold one path, on one line")
+        return Path(value)
+
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("draft", nargs="?", type=Path)
+    group.add_argument("--draft-file", type=read_path, metavar="FILE",
+                       help="read the draft path from a one-line UTF-8 file")
+
+
 def text_option(parser, flag, *, required=False, **kwargs):
     """Route either spelling to the same destination, including repeated options."""
     group = parser.add_mutually_exclusive_group(required=required)

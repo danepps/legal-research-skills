@@ -220,10 +220,10 @@ def resolved_selection(plan: dict, draft_hash: str) -> dict:
 
 
 def main() -> int:
-    from text_arguments import read_text_argument
+    from text_arguments import draft_argument, read_text_argument
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("draft", type=Path)
+    draft_argument(parser)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--coverage", choices=("all", "sample"))
     parser.add_argument("--depth", choices=("standard", "deep"))
@@ -245,6 +245,7 @@ def main() -> int:
     choice.add_argument("--defaults", action="store_true", help="resolve unspecified choices to whole draft, standard, support off")
     parser.add_argument("--min-quote-words", type=int, default=8)
     args = parser.parse_args()
+    args.draft = args.draft_file or args.draft
     args.draft = args.draft.expanduser()
     try:
         if args.output.resolve() == args.draft.resolve():

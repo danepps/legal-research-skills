@@ -229,6 +229,26 @@ class ResearchRunTests(unittest.TestCase):
             self.assertNotEqual(validated.returncode, 0)
             self.assertIn("required production block", validated.stdout)
 
+    def test_windows_packet_names(self):
+        cases = [(name, None) for name in ("con", "aux", "nul", "prn", "com1", "lpt9")]
+        cases += [("primary", "packets/discovery/" + path)
+                  for path in ("aux.json", "conout$.json", "LPT³/foo.json")]
+        cases += [(name, None) for name in ("contrary", "com10", "console")]
+        for name, output in cases:
+            with self.subTest(name=name, output=output), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                directory = self.initialize(root)
+                lane = dict(lane_id=name, stage="discovery", task="Find sources", role="research_mechanical")
+                if output:
+                    lane["output_path"] = output
+                lanes = self.write_lanes(root, "input.json", [lane])
+                result = run(RUN_HELPER, "lanes-init", directory, "--lanes", lanes)
+                if name in ("contrary", "com10", "console"):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("reserved by Windows", result.stderr + result.stdout)
+
     def test_lane_manifest_enforces_barriers_and_resume_queue(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

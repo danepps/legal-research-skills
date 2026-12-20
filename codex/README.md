@@ -134,6 +134,16 @@ canonical memo format; requested derivatives have their own requirements in the
 relevant skill. For sources behind a login, supply your own authorized copies in that folder;
 scans without readable text are reported as unreadable.
 
+## Windows
+
+Codex can run these commands in [PowerShell](https://learn.chatgpt.com/docs/windows/windows-sandbox). Use Python 3.11 or newer, often started with `python` or `py -3`. You don't need a Unix shell. Skip `install.sh`.
+
+- The ZIP route needs no Git. OpenAI documents [local marketplaces](https://developers.openai.com/plugins/build/plugins#build-your-own-curated-plugin-list), but we haven’t confirmed the exact Windows desktop steps. The GitHub command-line route [runs `git clone`](https://github.com/openai/codex/blob/main/codex-rs/core-plugins/src/marketplace_add/install.rs), so install Git for Windows if `git` is missing.
+- For Build Zotero Library, set `ZOTERO_API_KEY` in your Windows user environment and restart Codex. If you run Codex in [WSL2](https://learn.chatgpt.com/docs/windows/wsl), configure Python and credentials inside Linux.
+- If a deeply nested draft fails to open, try a [shorter path](../WINDOWS.md#if-a-file-path-is-too-long).
+
+We haven’t run these skills inside Codex on a Windows PC. Please [report problems](mailto:epps@wustl.edu) with the step that failed and any error message, leaving out credentials and private material.
+
 ## Updates and removal
 
 **Desktop ZIP installation:** download and extract a fresh ZIP, select its folder

@@ -24,6 +24,17 @@ def write_rows(path, values):
     path.write_text(''.join(json.dumps(row) + '\n' for row in values), encoding="utf-8")
 
 class GateTests(unittest.TestCase):
+    def test_windows_run_ids(self):
+        for value in ("CON", "nul.txt", "LPT1", "run.", "CON-1", "run.nul"):
+            with self.subTest(value=value):
+                result = subprocess.run([sys.executable, str(SCRIPTS / "init_run.py"), "--project-dir",
+                                         str(self.run), "--request", "Books", "--run-id", value],
+                                        capture_output=True, encoding="utf-8")
+                valid = value in ("CON-1", "run.nul")
+                self.assertEqual(result.returncode, 0 if valid else 2, result.stderr)
+                if not valid:
+                    self.assertIn("run id", result.stderr)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
