@@ -159,6 +159,12 @@ def main():
 
 
 if __name__ == "__main__":
+    # python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+    import os
+    import sys
+    _here = os.path.dirname(os.path.realpath(__file__))
+    if _here not in sys.path:
+        sys.path.insert(0, _here)
     from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
     use_utf8()
     main()

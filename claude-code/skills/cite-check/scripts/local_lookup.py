@@ -10,7 +10,14 @@ The report becomes the single lookup for both origins after --merge-zotero.
 """
 import argparse
 import json
+import os
+import sys
 from pathlib import Path
+
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
 
 import zotero_lookup as zotero
 from local_sources import discover_folders, index_folders, match, protect_output, version_evidence, write_json, editions, extract_chosen, public_candidate
@@ -170,5 +177,4 @@ def _main_argv(argv):
 if __name__ == "__main__":
     from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
     use_utf8()
-    import sys  # only the command line needs it
     raise SystemExit(run_with_out(_main_argv, sys.argv[1:]))
