@@ -279,6 +279,61 @@ with tempfile.TemporaryDirectory() as d:
     code, out = run("--append")
     check(code == 2 and text == memo.read_text(encoding="utf-8"), "a second --append is refused and leaves the memo alone")
 
+    # 1.6.54: --append adds its block and leaves every other byte of the memo as it was on disk, on
+    # every system. The Dubitante app accepts the result only if it is the original with one block
+    # inserted where the last b"\n---\n\nProduction details: " began, the block starting with
+    # b"\n## Addendum: quotation check against the sources" and ending with b"\n". Fixtures are
+    # written and read as bytes.
+    print("addendum: the memo's own bytes and line endings")
+    APP_MARK, BLOCK_START = b"\n---\n\nProduction details: ", b"\n## Addendum: quotation check against the sources"
+
+    def app_accepts(orig, new):
+        at, extra = orig.rfind(APP_MARK), len(new) - len(orig)
+        if at < 0 or extra <= 0:
+            return False
+        block = new[at:at + extra]
+        return new[:at] == orig[:at] and new[at + extra:] == orig[at:] and block.startswith(BLOCK_START) and block.endswith(b"\n")
+
+    def rows_of(o):
+        return o.get("rows", [])
+
+    def append_bytes(orig):
+        memo.write_bytes(orig)
+        code_, out_ = run("--append")
+        return code_, out_, memo.read_bytes()
+
+    memo.write_bytes(MEMO.encode("utf-8"))
+    lf_rows = rows_of(run()[1])
+
+    orig = MEMO.encode("utf-8")
+    code, out, new = append_bytes(orig)
+    check(code == 0 and out.get("appended") and b"\r" not in new and app_accepts(orig, new),
+          "an LF memo: the result has no carriage return, and is the original with one block inserted where the app looks for it")
+
+    orig = MEMO.encode("utf-8").replace(b"## 1. Analysis\n", b"## 1. Analysis\r\n", 1)
+    code, out, new = append_bytes(orig)
+    check(code == 0 and out.get("appended") and app_accepts(orig, new) and new.count(b"\r\n") == 1 and b"## 1. Analysis\r\n" in new,
+          "a memo with one CRLF line in its body: the CRLF stays, and the app's rule still holds")
+    check(rows_of(out) == lf_rows, "the same memo with a CRLF line gets the same results as with LF")
+
+    orig = MEMO.encode("utf-8").replace(b"\n", b"\r\n")
+    at = orig.rfind(b"\r\n---\r\n\r\nProduction details: ")
+    code, out, new = append_bytes(orig)
+    tail = orig[at:]
+    added = new[at:len(new) - len(tail)] if new.endswith(tail) else b""
+    check(code == 0 and out.get("appended") and new[:at] == orig[:at] and new.endswith(tail) and added.startswith(BLOCK_START)
+          and added.endswith(b"\n") and b"\r" not in added and new.count(b"\r\n") == orig.count(b"\r\n"),
+          "a memo all in CRLF: the block goes in before the CRLF that ends the line above '---', every original byte is kept, and only the block is in LF")
+    check(rows_of(out) == lf_rows, "the same memo in CRLF gets the same results as in LF")
+
+    orig = MEMO.encode("utf-8")[: MEMO.encode("utf-8").rfind(b"\n---\n")].replace(b"\n", b"\r\n") + b"\r\n"
+    code, out, new = append_bytes(orig)
+    check(code == 0 and out.get("appended") and new.startswith(orig) and new[len(orig):].startswith(b"\n## Addendum")
+          and b"\r" not in new[len(orig):] and new.endswith(b"\n"),
+          "a CRLF memo with no Production details block: the block is added at the end and nothing before it changes")
+    code, out = run("--append")
+    check(code == 2 and memo.read_bytes() == new, "a second --append on it is refused and leaves its bytes alone")
+
 # 2026-11-30, after the first live run: the run's own readers keep the text they read, and the
 # check uses it (so a memorandum or an order with no reporter cite can be checked through the URL
 # in its footnote); a quotation is placed in the opinion it sits in; a renumbered "Supra note N"

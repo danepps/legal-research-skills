@@ -2,6 +2,41 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.54 (2026-12-21)
+
+What a user will notice, in brief:
+- Windows: the Dubitante app keeps the memo quotation check's addendum again. When the check
+  (`check_memo_quotes.py --append`) added its addendum, it wrote the whole memo back in text
+  mode, and on Windows that turned every line ending in the memo into two characters. The app
+  compares the memo before and after byte for byte, so it found every other line changed and
+  threw the addendum away.
+- Any system: a memo that already had some Windows line endings (CRLF) in it keeps them. Before,
+  `--append` changed them to plain line feeds.
+- On a Mac or Linux, with an ordinary memo, the memo comes out exactly as before.
+
+Details: with `--append` the script now reads the memo's bytes, puts the addendum in, and writes
+bytes. Every byte of the memo stays as it was; only the addendum is added, in UTF-8 with plain
+line feeds, on every system. The addendum goes where it went before, just before the last
+'---' line followed by the Production details paragraph, or at the end of a memo without one.
+That place is now also found when the lines around '---' end in CRLF; the addendum then goes in
+before the CRLF that ends the line above '---', so the CRLF is kept whole. The blank lines before
+the addendum are trimmed as before, but only line feeds are trimmed, never a carriage return, so
+no CRLF is broken. The quotations are checked against the same text as before (with every line
+ending read as a line feed), so the results for a memo with CRLF endings do not change, and the
+refusal when the memo already has an addendum and everything the script prints are unchanged.
+New checks in `test_check_memo_quotes.py` write memos as bytes and read the results as bytes:
+an LF memo, a memo with one CRLF line, a memo all in CRLF, and a CRLF memo with no Production
+details block. Nothing in the Codex skills changes, so their version stays at 1.7.19.
+
+What was tested, and what was not: on Linux under Python 3.13, three of the new checks (one
+CRLF line, all CRLF, and CRLF without a Production details block) failed before the change and
+pass after it; the LF check passed before and after, because the old fault shows only on
+Windows. For LF memos, the new way of adding the addendum was compared with the old one on 20,000
+generated memos and gave the same bytes each time. On Linux, `run_tests.py` ran 116 test
+programs and 115 passed; the one that failed, `test_file_tools.py` ('the copy is
+write-protected'), fails the same way without this change, because the test ran as the root user,
+who can write to a read-only file. Nothing was run on Windows or on a Mac.
+
 ## 1.6.53 (2026-12-19)
 
 What a user will notice, in brief:
