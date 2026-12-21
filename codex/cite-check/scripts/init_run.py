@@ -5,10 +5,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
 
 from extract_cites import extract_document, sha256
 from prepare_units import build_prepared_units

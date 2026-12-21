@@ -15,6 +15,11 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
+
 
 # Match the component before the first dot, as in save_memo.py.
 WINDOWS_RESERVED = re.compile("(?:CON(?:IN\\$|OUT\\$)?|PRN|AUX|NUL|(?:COM|LPT)[1-9\u00b9\u00b2\u00b3])[ .]*", re.I)

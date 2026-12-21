@@ -4,13 +4,20 @@
 from __future__ import annotations
 
 import argparse
-from memo_receipt import check_receipt
 import json
+import os
 import re
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
+
+from memo_receipt import check_receipt
 from quantifier_audit import extract_deliverable_text, find_quantifier_hits
 
 VALID_PHASES = {"frame", "research", "verify", "synthesize", "draft", "audit", "deliver"}

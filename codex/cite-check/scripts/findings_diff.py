@@ -11,14 +11,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sys
 import unicodedata
 
-# Isolated Python omits the script directory. Import only this package's helpers.
-if sys.flags.isolated:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
 import findings_comparison as comparison
 from md_render import render_inline
 from quotation_coverage import collect, named_quote, place_of, text_hash

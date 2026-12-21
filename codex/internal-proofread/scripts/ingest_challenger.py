@@ -8,10 +8,16 @@ and never edits the canonical findings ledger or the frozen source snapshot.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import unicodedata
 from pathlib import Path
+
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
 
 from common import file_sha256, normalize_space, read_json, read_jsonl, stable_id, write_json, write_jsonl
 from replacements import without_replacements
