@@ -104,6 +104,7 @@ import argparse
 import bisect
 import datetime
 import html
+import io
 import json
 import os
 import re
@@ -2535,6 +2536,25 @@ def addendum(rows, today):
     return "\n".join(out) + "\n"
 
 
+_PRODUCTION_MARK = re.compile(rb"\r?\n---\r?\n\r?\nProduction details")
+
+
+def append_addendum(raw: bytes, block: str) -> bytes:
+    """The memo's bytes with the addendum put in before its last Production details block, or at
+    the end when it has none. Only the block's bytes are added: it is UTF-8 with LF line endings on
+    every system, and every byte of the memo is kept as it was on disk. The insertion point is the
+    line ending before '---'; a CRLF there counts as one line ending, so the block goes in before
+    its CR. Trailing LF bytes before that point are trimmed and two put back, as before 1.6.54;
+    a CR is never trimmed, so with CRLF endings the trim takes at most the LF of the last CRLF and
+    puts it back. For an LF memo the result is byte for byte what earlier versions wrote on Linux."""
+    data = block.encode("utf-8")
+    found = list(_PRODUCTION_MARK.finditer(raw))
+    if not found:
+        return raw.rstrip(b"\n") + b"\n\n" + data
+    at = found[-1].start()
+    return raw[:at].rstrip(b"\n") + b"\n\n" + data + raw[at:]
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("memo")
@@ -2550,10 +2570,13 @@ def main(argv=None) -> int:
     globals()["VERIFIER"] = Path(a.verifier)
     memo = Path(a.memo).expanduser()
     try:
-        text = memo.read_text(encoding="utf-8")
+        raw = memo.read_bytes()
     except OSError as e:
         print(json.dumps({"ok": False, "error": "cannot read the memo: %s" % e}))
         return 2
+    # The check reads the memo as read_text did (universal newlines: CRLF and lone CR become LF);
+    # --append below works on the raw bytes, so the memo's own line endings are never rewritten.
+    text = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8").read()
     if not Path(a.verifier).exists():
         print(json.dumps({"ok": False, "error": "verify_quotes.py not found at %s (pass --verifier)" % a.verifier}))
         return 2
@@ -2584,10 +2607,7 @@ def main(argv=None) -> int:
 
     appended = False
     if a.append:
-        block = addendum(rows, datetime.date.today().isoformat())
-        at = text.rfind("\n---\n\nProduction details")
-        new = (text[:at].rstrip("\n") + "\n\n" + block + text[at:]) if at >= 0 else (text.rstrip("\n") + "\n\n" + block)
-        memo.write_text(new, encoding="utf-8")
+        memo.write_bytes(append_addendum(raw, addendum(rows, datetime.date.today().isoformat())))
         appended = True
 
     counts = {}
