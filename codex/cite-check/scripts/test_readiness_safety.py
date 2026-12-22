@@ -206,7 +206,7 @@ def main() -> int:
         write_rows(unavailable / "verdicts.jsonl", changed)
         write_rows(unavailable / "source-ledger.jsonl", unavailable_sources)
         validate(unavailable, "omits unchecked item")
-        with (unavailable / "report.md").open("a") as output:
+        with (unavailable / "report.md").open("a", encoding="utf-8") as output:
             output.write("\nU2; S2: Retrieval failed. Supply the full opinion.\n")
         validate(unavailable)
         assert json.loads((unavailable / "run-manifest.json").read_text(encoding="utf-8"))["status"] == "complete_with_limits"

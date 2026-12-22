@@ -6,8 +6,16 @@ Codex citation unit. Unknown prose is retained rather than silently discarded.
 """
 import argparse
 import json
+import os
 import re
+import sys
 from pathlib import Path
+
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
+
 from extract_cites import REPORTER as REPORTER_ANY, CASE_CITE, normalize as _clean
 
 _SIGNAL_AFTER_PERIOD = re.compile(

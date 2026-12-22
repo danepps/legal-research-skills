@@ -54,7 +54,7 @@ class BluebookFormTests(unittest.TestCase):
             output = Path(directory) / "document.json"
             draft.write_text("Text.[^1]\n\n[^1]: 42 USC § 1983.\n", encoding="utf-8")
             run = subprocess.run([sys.executable, str(HERE / "extract_draft.py"), str(draft),
-                                  "--output", str(output)], capture_output=True, text=True)
+                                  "--output", str(output)], capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(run.returncode, 0, run.stderr)
             checks = json.loads(output.read_text(encoding="utf-8"))["formatting"]
         self.assertEqual(checks["citation_form"]["status"], "checked")

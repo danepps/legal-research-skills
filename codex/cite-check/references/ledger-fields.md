@@ -351,7 +351,7 @@ continue to use the existing locating-text check.
 
 ## Opt-in support pass (schema v7)
 
-`python3 "<skill-dir>/scripts/init_run.py" "DRAFT" --support` (optionally add `--support-scope pincited` or `--support-scope all`) writes schema 7 and
+`python3 "<skill-dir>/scripts/init_run.py" --draft-file "<preflight-dir>/draft-path.txt" --run-dir "NEW_RUN_DIR" --support` (optionally add `--support-scope pincited` or `--support-scope all`) writes schema 7 and
 `support_pass: {"enabled": true, "scope": "pincited"}` (or `all`). Without the
 flag, the manifest remains schema 6 with `support_pass: {"enabled": false}`;
 all old completion contracts are preserved. The extra workflow is opt-in, never

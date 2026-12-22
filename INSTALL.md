@@ -12,7 +12,7 @@ With shell commands, check:
 - Whether `git` is on the PATH, and which command starts Python, with its version (3.11 or newer is needed). Try `python3`, then `python`, then `py -3`, and keep the first that starts and reports 3.11 or newer: on Windows Python is usually `python` or `py`, and a `python3` there is often only a shortcut to the Microsoft Store that does not start Python. Use that command wherever this page says `python3`.
 - Whether the `claude` or `codex` command is on the PATH. The desktop apps do not always put it there.
 
-If `git` or `python3` is missing on a Mac, run `xcode-select --install` and tell the person to click **Install** in the dialog that appears and to tell you when it finishes (a few minutes). On Windows, ask them to install [Git for Windows](https://git-scm.com/downloads/win) and Python 3.15 or later (from 3.15 Python uses UTF-8 by default on Windows too, which keeps characters such as §, curly quotation marks and dashes intact in the scripts' output), then quit the app fully and open it again (closing the window is not enough). [WINDOWS.md](WINDOWS.md) gives the person these installations as numbered steps, with what to click; point them to it rather than describing the installers from memory. For Python it leads with the Python install manager, which the Python project now recommends for Windows; the older full installer, with its box that adds python.exe to PATH, is not made for Python 3.16 or later. After the install, try `python3`, `python` and `py -3` again: the command may be `python` or `py -3` rather than `python3`, so do not ask them to install Python again because `python3` still fails. If Python is older than 3.11, point them to the same page. Do not use `sudo` or administrator privileges. Git for Windows is needed there because Claude Code downloads the plugin with `git`.
+If `git` or `python3` is missing on a Mac, run `xcode-select --install` and tell the person to click **Install** in the dialog that appears and to tell you when it finishes (a few minutes). For Codex on Windows, skip Git when using the ZIP route and keep an existing Python 3.11 or newer. For missing tools on Windows, ask them to install [Git for Windows](https://git-scm.com/downloads/win) or Python 3.15 or later as needed (from 3.15 Python uses UTF-8 by default on Windows too, which keeps characters such as §, curly quotation marks and dashes intact in the scripts' output), then quit the app fully and open it again (closing the window is not enough). [WINDOWS.md](WINDOWS.md) gives the person these installations as numbered steps, with what to click; point them to it rather than describing the installers from memory. For Python it leads with the Python install manager, which the Python project now recommends for Windows; the older full installer, with its box that adds python.exe to PATH, is not made for Python 3.16 or later. After the install, try `python3`, `python` and `py -3` again: the command may be `python` or `py -3` rather than `python3`, so do not ask them to install Python again because `python3` still fails. If Python is older than 3.11, point them to the same page. Do not use `sudo` or administrator privileges. Git for Windows is needed there because Claude Code downloads the plugin with `git`.
 
 ## 2. Claude Code
 
@@ -43,30 +43,32 @@ Then read the `SKILL.md` beside it and follow it from step 1 to the end, using t
 
 ## 3. Codex
 
-**Install.** If `codex` is on the PATH and `codex plugin --help` works, run:
+**Install.** On Windows, see the [Codex Windows notes](codex/README.md#windows). If `git` and `codex` are on the PATH and `codex plugin --help` works, run:
 
-```sh
+```text
 codex plugin marketplace add danepps/legal-research-skills
 codex plugin add legal-research@danepps-legal-research-codex
 ```
 
 If the marketplace is already registered, run `codex plugin marketplace upgrade danepps-legal-research-codex` instead of the first line.
 
-If there is no usable `codex` command (common in the desktop app), use the download route instead. Download https://github.com/danepps/legal-research-skills/archive/refs/heads/main.zip and extract it to a stable place that is not a research folder, such as `~/Documents/legal-research-skills-main` (ask before choosing the location if there is any doubt). Then walk the person through the buttons, which you cannot press for them: restart the desktop app, open that `legal-research-skills-main` folder as the project, open **Plugins**, choose **Daniel Epps: Codex Research Skills**, open **Legal Research Skills**, and select install (sometimes shown as **+**). Updates for this route are manual; tell them so.
+If Git is unavailable or there is no usable `codex` command (common in the desktop app), use the download route instead. Download https://github.com/danepps/legal-research-skills/archive/refs/heads/main.zip and extract it to a stable place that is not a research folder, such as `~/Documents/legal-research-skills-main` (ask before choosing the location if there is any doubt). Then walk the person through the buttons, which you cannot press for them: restart the desktop app, open that `legal-research-skills-main` folder as the project, open **Plugins**, choose **Daniel Epps: Codex Research Skills**, open **Legal Research Skills**, and select install (sometimes shown as **+**). Updates for this route are manual; tell them so.
 
-**CourtListener token (required).** Codex's plugin has no credential setup, so use the Claude plugin's standard-library helper, which works for both. Download it to a temporary directory:
+**CourtListener token (required).** Codex's plugin has no credential setup, so use the Claude plugin's standard-library helper, which works for both. Download both files together into a fresh temporary folder. Use the Python command from step 1 in place of `python3` throughout. This line works in Bash, zsh and PowerShell. Codex may need [permission](https://learn.chatgpt.com/docs/agent-approvals-security) to download the files or write to the temporary folder.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/danepps/legal-research-skills/main/claude-code/skills/setup/setup.py -o "${TMPDIR:-/tmp}/lrs-setup.py"
+```text
+python3 -c "import os, sys, tempfile, urllib.request; d = tempfile.mkdtemp(prefix='lrs-setup-'); u = 'https://raw.githubusercontent.com/danepps/legal-research-skills/main/claude-code/skills/setup/'; [urllib.request.urlretrieve(u + n, os.path.join(d, n)) for n in ('setup.py', 'utf8_stdio.py')]; sys.stdout.buffer.write(os.path.join(d, 'setup.py').encode('utf-8'))"
 ```
 
-Run `python3 <that file> status`. If `courtlistener.works` is true, move on. Otherwise explain in two sentences that CourtListener is the free, nonprofit case-law database the skills use to confirm that a cited case exists, and that it needs a free account. Give them these steps and wait:
+Replace `<setup file>` with the printed path, keeping the double quotes. If the path looks garbled, read the output as UTF-8 before continuing. For paths containing a dollar sign or backtick, pass the arguments directly without shell expansion.
+
+Run `python3 "<setup file>" status`. If `courtlistener.works` is true, move on. Otherwise explain in two sentences that CourtListener is the free, nonprofit case-law database the skills use to confirm that a cited case exists, and that it needs a free account. Give them these steps and wait:
 
 1. Open https://www.courtlistener.com/register/ and create a free account (or sign in).
 2. Open https://www.courtlistener.com/profile/api-token/ and copy the long string shown there.
 3. Paste it into this chat.
 
-Then run `python3 <that file> courtlistener "<token>"`. It tests the token with a live lookup before saving it to `~/.config/courtlistener/token` in the person's home folder (on a Mac or Linux readable only by them; on Windows protected by the home folder's own permissions, which by default keep out other accounts on the computer except administrators). On HTTP 401, ask them to copy it again. If the output says `"effective": false`, an environment variable holds a different token; tell them which one. Do not echo the token back. Tell them once that the pasted copy also sits in this conversation's history and that they can generate a new token on the same page at any time. Do not run the helper's `allow-web`, `enable-workflows`, `auto-update`, or `zotero` commands under Codex; they configure Claude Code.
+Then run `python3 "<setup file>" courtlistener "<token>"`. It tests the token with a live lookup before saving it to `~/.config/courtlistener/token` in the person's home folder (on a Mac or Linux readable only by them; on Windows protected by the home folder's own permissions, which by default keep out other accounts on the computer except administrators). On HTTP 401, ask them to copy it again. If the output says `"effective": false`, an environment variable holds a different token; tell them which one. Do not echo the token back. Tell them once that the pasted copy also sits in this conversation's history and that they can generate a new token on the same page at any time. Do not run the helper's `allow-web`, `enable-workflows`, `auto-update`, or `zotero` commands under Codex; they configure Claude Code.
 
 **Your own copies of sources (optional).** Ask whether they keep sources in
 Zotero, a folder of PDFs, both, or neither. Neither is normal; only
@@ -74,8 +76,8 @@ build-zotero-library requires Zotero. For a folder, ask whether all PDFs live
 in one place or with each project. If one place, resolve the existing folder
 from their ordinary description and run the same downloaded helper:
 
-```bash
-python3 <that file> source-folder "<existing folder>"
+```text
+python3 "<setup file>" source-folder "<existing folder>"
 ```
 
 It saves only an absolute path in `~/.config/legal-research/source-folder`,

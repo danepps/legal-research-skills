@@ -18,6 +18,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
+
 BASE = "https://www.courtlistener.com"
 API = BASE + "/api/rest/v4/citation-lookup/"
 TOKEN_FILE = Path("~/.config/courtlistener/token").expanduser()

@@ -6,7 +6,7 @@ description: Verify legal citations, quotations, pincites, proposition support, 
 # Cite Check
 
 If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
-Each command runs unchanged in Bash, zsh and PowerShell on one line. Keep free text from drafts, sources and users off the command line. Use the file-writing tool to save it in hidden scratch space as UTF-8 and pass the quoted path. For plain-text file options, write one value per file. The reader removes an optional BOM and one final CRLF, LF or CR. Keep paths, IDs, URLs and fixed choices on the command line.
+Each command runs unchanged in Bash, zsh and PowerShell on one line. Keep free text from drafts, sources and users off the command line. Use the file-writing tool to save it in hidden scratch space as UTF-8 and pass the quoted path. For plain-text file options, write one value per file. The reader removes an optional BOM and one final CRLF, LF or CR. Create a fresh `<preflight-dir>` at `<project>/.codex-memo/preflight/<run-id>/` for inputs needed before initialization. Once initialized, save new inputs inside the hidden run folder (`RUN_DIR`). Keep the draft and names derived from it off the shell command line. Write its exact absolute path alone on one line in `<preflight-dir>/draft-path.txt` and pass `--draft-file`.
 
 Verify a draft against retrieved sources without modifying it. Use deterministic extraction and machine-checked ledgers for structure. Keep draft text, inferred source identity, retrieved evidence, and final judgment in separate fields so a model inference cannot silently become a claim about what the draft says.
 
@@ -65,12 +65,12 @@ Keep the preview under `<project>/.codex-memo/preflight/<run-id>/` and the new r
 under `<project>/.codex-memo/runs/<run-id>/`:
 
 ```bash
-python3 "<skill-dir>/scripts/prepare_run_options.py" "<draft>" --output "<hidden-preview-path>"
+python3 "<skill-dir>/scripts/prepare_run_options.py" --draft-file "<preflight-dir>/draft-path.txt" --output "<preflight-dir>/PREVIEW.json"
 # Regenerate with resolved choice flags, then initialize only a ready preview:
-python3 "<skill-dir>/scripts/init_run.py" "<draft>" --run-dir "<hidden-run-dir>" --options "<hidden-preview-path>"
+python3 "<skill-dir>/scripts/init_run.py" --draft-file "<preflight-dir>/draft-path.txt" --run-dir "<hidden-run-dir>" --options "<preflight-dir>/PREVIEW.json"
 ```
 
-The preview supports `--libraries "LIBRARIES.json"`, `--library-file "LIBRARY-DESCRIPTION.txt"`,
+The preview supports `--libraries "<preflight-dir>/LIBRARIES.json"`, `--library-file "<preflight-dir>/LIBRARY-DESCRIPTION.txt"`,
 `--no-zotero`, `--footnotes 45-80` (or explicit numbers), `--coverage sample`,
 `--depth` (standard or deep), and `--support` (off, pincited or all). Its `--defaults` resolves
 unspecified review choices to whole draft, standard, support off; it skips an
@@ -279,7 +279,7 @@ Tokens: <aggregate exact runtime usage or unavailable (runtime did not expose ex
 
 Append the required `Topic:`, local `Date:`, `By: Codex-<exact lead model label>`, and `Production details:` block after all substantive content. Include elapsed time through audit, actual subagent roles (or `subagents: none`), and aggregate runtime usage or `tokens unavailable (runtime did not expose exact usage)`. Preserve the provenance header for the validator. Follow any user-specified publication location or naming policy.
 
-For a requested DOCX, use one direct Pandoc conversion from the canonical Markdown with minimal styling. Pandoc is required only for this optional derivative; if absent, publish the Markdown and disclose that DOCX is unavailable. Then run `python3 "<skill-dir>/scripts/verify_docx_ooxml.py" "DOCX" --markdown "MARKDOWN" --output "<run-dir>/docx-verification.json"`, inspect the extracted OOXML text for substantive synchronization, and disclose that pagination and visual layout were not rendered. Never invoke `soffice`, `libreoffice`, `render_docx.py`, the documents skill, or any command/helper/runtime that launches LibreOffice; do not run DOCX-to-PDF-to-image conversion inside or outside the sandbox. A DOCX failure must not block publication of the audited Markdown.
+For a requested DOCX, use one direct Pandoc conversion from the canonical `<run-dir>/report.md` to `<run-dir>/report.docx` with minimal styling. Pandoc is required only for this optional derivative; if absent, publish the Markdown and disclose that DOCX is unavailable. Then run `python3 "<skill-dir>/scripts/verify_docx_ooxml.py" "<run-dir>/report.docx" --markdown "<run-dir>/report.md" --output "<run-dir>/docx-verification.json"`, inspect the extracted OOXML text for substantive synchronization, and disclose that pagination and visual layout were not rendered. Never invoke `soffice`, `libreoffice`, `render_docx.py`, the documents skill, or any command/helper/runtime that launches LibreOffice; do not run DOCX-to-PDF-to-image conversion inside or outside the sandbox. After validation, publish the verified bytes with the file tool under the draft-derived name. A DOCX failure must not block publication of the audited Markdown.
 
 The ordinary readiness gate checks the canonical Markdown even when a legacy manifest says `matched_pair` or `docx_only`. To check the optional derivative record afterward, run `python3 "<skill-dir>/scripts/validate_run.py" "<run-dir>" --require-ready --require-docx` separately. Do not add `--require-docx` to the Markdown publication gate.
 

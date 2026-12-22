@@ -5,13 +5,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
-from build_packet import build_packet
 import sys
 from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
+
+from build_packet import build_packet
 
 
 AUTHORITY_TYPES = {

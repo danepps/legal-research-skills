@@ -6,16 +6,16 @@ description: Build or extend a verified Zotero collection for a research project
 # Build Zotero Library
 
 If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
-Each command runs unchanged in Bash, zsh and PowerShell on one line. Keep free text from drafts, sources and users off the command line. Use the file-writing tool to save it in hidden scratch space as UTF-8 and pass the quoted path. For plain-text file options, write one value per file. The reader removes an optional BOM and one final CRLF, LF or CR. Keep paths, IDs, URLs and fixed choices on the command line.
+Each command runs unchanged in Bash, zsh and PowerShell on one line. Keep free text from drafts, sources and users off the command line. Use the file-writing tool to save it in hidden scratch space as UTF-8 and pass the quoted path. For plain-text file options, write one value per file. The reader removes an optional BOM and one final CRLF, LF or CR. Create a fresh `<preflight-dir>` at `<project-dir>/.codex-zotero/preflight/<run-id>/` for inputs needed before initialization. Once initialized, save new inputs inside the hidden run folder (`<run-dir>`).
 
 Build a useful research collection without inventing sources or leaving uncertain records behind. Treat Zotero writes as a reviewed data pipeline: scope, discover, verify, deduplicate, preview, write, re-fetch, audit.
 
 ## Start a hidden run
 
-Save the user request in `REQUEST.txt` and the target collection name in `COLLECTION-NAME.txt`. Create run state inside the active project:
+Save the user request in `<preflight-dir>/REQUEST.txt` and the target collection name in `<preflight-dir>/COLLECTION-NAME.txt`. Create run state inside the active project:
 
 ```bash
-python3 "<skill-dir>/scripts/init_run.py" --project-dir "<project-dir>" --request-file "REQUEST.txt" --library "user:<id>" --collection-name-file "COLLECTION-NAME.txt"
+python3 "<skill-dir>/scripts/init_run.py" --project-dir "<project-dir>" --request-file "<preflight-dir>/REQUEST.txt" --library "user:<id>" --collection-name-file "<preflight-dir>/COLLECTION-NAME.txt"
 ```
 
 Add `--require-pdfs` whenever the request requires attached full text. Do not omit it merely because authenticated acquisition may be difficult; the validator must keep the run incomplete until every target has a verified PDF or the user accepts a narrower result.
@@ -128,7 +128,7 @@ python3 "<skill-dir>/scripts/attach_pdf.py" --library "user:<id>" --item "<paren
 
 The helper parses PDF structure and page content streams with `pypdf` or `PyPDF2`, rejects malformed or unreadable files, re-fetches Zotero attachment metadata, matches Zotero's MD5, and computes a local SHA-256. It writes `VERIFIED` only after parsing and the parent, content type, and stored hash checks pass. If neither parser is available, the attachment remains unverified; install a parser or disclose the incomplete PDF requirement. This is structural verification, not visual inspection or proof that the PDF contains the intended work.
 
-For each new attachment, the helper fetches the parent item's verified Zotero metadata and stores the PDF as `Creator - Year - Title.pdf`. It uses two creator surnames, switches to `FirstCreator et al.` for three or more, omits unavailable components, removes filesystem-unsafe characters, and limits the UTF-8 filename length. Use `--filename` only when a source needs a distinct descriptive label, such as a supplement; the override is normalized to the same safe PDF rules. Do not preserve opaque download names when parent metadata is available. `--verify-existing` audits an existing filename but does not rename it.
+For each new attachment, the helper fetches the parent item's verified Zotero metadata and stores the PDF as `Creator - Year - Title.pdf`. It uses two creator surnames, switches to `FirstCreator et al.` for three or more, omits unavailable components, removes filesystem-unsafe characters, adds `_` after a Windows device name (for example, `CON_.pdf`) on every platform, and limits the UTF-8 filename length. Use `--filename` only when a source needs a distinct descriptive label, such as a supplement; the override is normalized to the same safe PDF rules. Do not preserve opaque download names when parent metadata is available. `--verify-existing` audits an existing filename but does not rename it.
 
 ## Re-fetch and enforce the gate
 

@@ -11,7 +11,14 @@ from __future__ import annotations
 import argparse
 from datetime import datetime
 import json
+import os
+import sys
 from pathlib import Path
+
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
 
 REQUIRED = ("input_tokens", "output_tokens", "total_tokens")
 OPTIONAL = ("cached_input_tokens", "cache_write_input_tokens", "reasoning_output_tokens")

@@ -22,12 +22,20 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
+
 
 API = "https://api.zotero.org"
 UA = "build-zotero-library-pdf-attach/1.0"
 KEYCHAIN_SERVICE = "codex-zotero-mcp"
 MAX_FILENAME_BYTES = 180
 INVALID_FILENAME_CHARS = re.compile(r'[\x00-\x1f\x7f/\\:*?"<>|]+')
+# Match the component before the first dot, as in save_memo.py.
+WINDOWS_RESERVED = re.compile("(?:CON(?:IN\\$|OUT\\$)?|PRN|AUX|NUL|(?:COM|LPT)[1-9\u00b9\u00b2\u00b3])[ .]*", re.I)
+
 YEAR = re.compile(r"(?<!\d)(1[0-9]{3}|2[0-9]{3})(?!\d)")
 
 
@@ -248,6 +256,10 @@ def normalize_pdf_filename(value: str, max_bytes: int = MAX_FILENAME_BYTES) -> s
     if raw.lower().endswith(".pdf"):
         raw = raw[:-4]
     stem = safe_filename_part(raw) or "attachment"
+    # Zotero may sync this attachment to Windows even when uploaded elsewhere.
+    first, dot, rest = stem.partition(".")
+    if WINDOWS_RESERVED.fullmatch(first):
+        stem = first.rstrip(" ") + "_" + dot + rest
     stem = truncate_utf8(stem, max_bytes - len(".pdf"))
     return f"{stem}.pdf"
 

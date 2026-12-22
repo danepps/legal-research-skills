@@ -10,20 +10,20 @@ This is the host-facing interface for a thin CLI wrapper or Codex terminal comma
 
 ## Deterministic run helper
 
-Use these commands inside the hidden run directory workflow. For the checkpoint example, save `{"tool_calls":1,"sources":1}` as UTF-8 in `USAGE.json`, substituting measured increments. For a custom event, use `--event-file`. Supply any checkpoint reason or event-specific JSON object with `--reason-file` or `--data-file`. Validation also works without `--output`.
+Use these commands inside the hidden run directory workflow. For the checkpoint example, save `{"tool_calls":1,"sources":1}` as UTF-8 in `RUN_DIRECTORY/USAGE.json`, substituting measured increments. For a custom event, use `--event-file`. Supply any checkpoint reason or event-specific JSON object with `--reason-file` or `--data-file`. Validation also works without `--output`.
 
 ```text
-python3 "<skill-dir>/scripts/research_run.py" init "RUN_DIRECTORY" --request "REQUEST.json"
-python3 "<skill-dir>/scripts/research_run.py" lanes-init "RUN_DIRECTORY" --lanes "DISCOVERY-LANES.json"
-python3 "<skill-dir>/scripts/research_run.py" lanes-add "RUN_DIRECTORY" --lanes "READ-OR-VERIFY-LANES.json"
+python3 "<skill-dir>/scripts/research_run.py" init "RUN_DIRECTORY" --request "<preflight-dir>/REQUEST.json"
+python3 "<skill-dir>/scripts/research_run.py" lanes-init "RUN_DIRECTORY" --lanes "RUN_DIRECTORY/DISCOVERY-LANES.json"
+python3 "<skill-dir>/scripts/research_run.py" lanes-add "RUN_DIRECTORY" --lanes "RUN_DIRECTORY/READ-OR-VERIFY-LANES.json"
 python3 "<skill-dir>/scripts/research_run.py" lanes-next "RUN_DIRECTORY"
 python3 "<skill-dir>/scripts/research_run.py" lane-start "RUN_DIRECTORY" LANE_ID
-python3 "<skill-dir>/scripts/research_run.py" lane-followup "RUN_DIRECTORY" LANE_ID --reason-file "REASON.txt" --expected-gain-file "EXPECTED-GAIN.txt"
+python3 "<skill-dir>/scripts/research_run.py" lane-followup "RUN_DIRECTORY" LANE_ID --reason-file "RUN_DIRECTORY/REASON.txt" --expected-gain-file "RUN_DIRECTORY/EXPECTED-GAIN.txt"
 python3 "<skill-dir>/scripts/research_run.py" lane-finish "RUN_DIRECTORY" LANE_ID --status completed --output "packets/STAGE/LANE_ID.json"
-python3 "<skill-dir>/scripts/research_run.py" budget-expand "RUN_DIRECTORY" --new-lane-limit N --reason-file "REASON.txt" --evidence-gain-file "EVIDENCE-GAIN.txt"
-python3 "<skill-dir>/scripts/research_run.py" checkpoint "RUN_DIRECTORY" --event source_added --lane primary --usage-file "USAGE.json"
+python3 "<skill-dir>/scripts/research_run.py" budget-expand "RUN_DIRECTORY" --new-lane-limit N --reason-file "RUN_DIRECTORY/REASON.txt" --evidence-gain-file "RUN_DIRECTORY/EVIDENCE-GAIN.txt"
+python3 "<skill-dir>/scripts/research_run.py" checkpoint "RUN_DIRECTORY" --event source_added --lane primary --usage-file "RUN_DIRECTORY/USAGE.json"
 python3 "<skill-dir>/scripts/research_run.py" resume "RUN_DIRECTORY"
-python3 "<skill-dir>/scripts/research_run.py" validate "RUN_DIRECTORY" --output "VALIDATION.json"
+python3 "<skill-dir>/scripts/research_run.py" validate "RUN_DIRECTORY" --output "RUN_DIRECTORY/VALIDATION.json"
 ```
 
 `init` refuses to overwrite an existing run, injects conservative default budgets, and requires accepted plans for deep runs. `lanes-init` and `lanes-add` validate lane IDs, stages, roles, dependencies, fresh-context settings, packet ownership, stage caps, and the current lane allocation. `lanes-next` returns only dependency-ready lanes from the earliest ready stage. `lane-start` counts every initial worker turn or retry against the fixed interaction ceiling. `lane-followup` authorizes and counts one bounded repair or continuation, with one allowed per lane. `budget-expand` unlocks the single bounded lane expansion only after a productive lane has finished; it cannot raise interaction or follow-up ceilings. `lane-finish` validates and registers completed or partial packets, including any output-character cap, or records a failed or blocked reason. `checkpoint` updates measured non-worker usage; worker turns cannot be entered manually. `validate` also reconciles worker starts and follow-ups with manifest accounting. Retrieval, native subagent calls, source promotion, worker termination, and substantive judgment remain the lead agent's responsibility.

@@ -15,6 +15,14 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
+
+
+# Match the component before the first dot, as in save_memo.py.
+WINDOWS_RESERVED = re.compile("(?:CON(?:IN\\$|OUT\\$)?|PRN|AUX|NUL|(?:COM|LPT)[1-9\u00b9\u00b2\u00b3])[ .]*", re.I)
 
 DEPTHS = {"focused", "standard", "deep"}
 EXIT_STATES = {
@@ -297,6 +305,8 @@ def manifest_validation(
         label = lane_id or str(index)
         if not isinstance(lane_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", lane_id):
             errors.append(f"lane {index} has invalid lane_id")
+        elif WINDOWS_RESERVED.fullmatch(lane_id):
+            errors.append(f"lane {index} lane_id {lane_id} is reserved by Windows")
         elif lane_id in ids:
             errors.append(f"duplicate lane_id {lane_id}")
         else:
@@ -379,6 +389,8 @@ def manifest_validation(
                 or relative.suffix != ".json"
             ):
                 errors.append(f"lane {label} has invalid packet path {output_path}")
+            elif any(WINDOWS_RESERVED.fullmatch(part.partition(".")[0]) for part in relative.parts):
+                errors.append(f"lane {label} packet path {output_path} contains a name reserved by Windows")
             elif output_path in outputs:
                 errors.append(f"duplicate packet path {output_path}")
             else:

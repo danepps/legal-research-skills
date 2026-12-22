@@ -6,7 +6,7 @@ description: Proofread long legal, scholarly, academic, policy, or professional 
 # Internal Proofread
 
 If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
-Each command runs unchanged in Bash, zsh and PowerShell on one line. Keep free text from drafts, sources and users off the command line. Use the file-writing tool to save it in hidden scratch space as UTF-8 and pass the quoted path. For plain-text file options, write one value per file. The reader removes an optional BOM and one final CRLF, LF or CR. Keep paths, IDs, URLs and fixed choices on the command line.
+Each command runs unchanged in Bash, zsh and PowerShell on one line. Keep free text from drafts, sources and users off the command line. Use the file-writing tool to save it in hidden scratch space as UTF-8 and pass the quoted path. For plain-text file options, write one value per file. The reader removes an optional BOM and one final CRLF, LF or CR. Create a fresh `<preflight-dir>` at `<draft-parent>/.codex-proofread/preflight/<run-id>/` for inputs needed before initialization. Once initialized, save new inputs inside the hidden run folder (`<run-dir>`). Keep the draft and names derived from it off the shell command line. Write its exact absolute path alone on one line in `<preflight-dir>/draft-path.txt` and pass `--draft-file`.
 
 Compile the draft into stable text blocks, check its global structure deterministically, distribute owned chunks to bounded readers, and synthesize every candidate through a proof ledger. Preserve the source draft and distinguish genuine errors from stylistic preferences.
 
@@ -81,13 +81,13 @@ Identify the draft and requested output. Ask only when a missing choice would ma
 Create a fresh hidden run directory. Omit `--run-dir` for the standard location. Standard review uses moderately larger packets to control orchestration cost while retaining the mandatory second pass:
 
 ```bash
-python3 "<skill-dir>/scripts/init_run.py" "<draft>"
+python3 "<skill-dir>/scripts/init_run.py" --draft-file "<preflight-dir>/draft-path.txt"
 ```
 
 Use `--review-depth exhaustive` for unusually dense, high-stakes, or expressly exhaustive pre-publication review. It restores the 800–1,200-word primary packet range and smaller recall packets:
 
 ```bash
-python3 "<skill-dir>/scripts/init_run.py" "<draft>" --review-depth exhaustive
+python3 "<skill-dir>/scripts/init_run.py" --draft-file "<preflight-dir>/draft-path.txt" --review-depth exhaustive
 ```
 
 Read the printed `run_dir` from initialization and use it for every later command. Supply `--run-dir` only when an explicit hidden or temporary audit location is required. Never point it at a visible workspace folder.
@@ -104,7 +104,7 @@ Initialization copies the live draft to `source-snapshot.<ext>` and removes its 
 The standard local-review chunk is 1,200–1,800 core words with about 120 context words on each side. Reduce the limits further for unusually dense footnotes or tables:
 
 ```bash
-python3 "<skill-dir>/scripts/init_run.py" "<draft>" --run-dir "<run-dir>" --min-words 500 --target-words 700 --max-words 900 --context-words 100
+python3 "<skill-dir>/scripts/init_run.py" --draft-file "<preflight-dir>/draft-path.txt" --run-dir "<run-dir>" --min-words 500 --target-words 700 --max-words 900 --context-words 100
 ```
 
 Inspect `run-manifest.json`, `document.json`, `symbols.json`, `static-findings.jsonl`, and `chunks.jsonl`. Run basic validation before delegation:
@@ -191,10 +191,10 @@ then come footnotes, endnotes, then other header/footer findings. Keep every occ
 header/footer label; a repeated record with any first-page use sorts with that group.
 Its exact search anchor remains in the header/footer prose, without a body fallback.
 
-After the readiness gate passes, put the exact model label in `MODEL.txt` and actual roles and counts (or `none`) in `SUBAGENTS.txt`. Publish the only visible report with exact provenance values:
+After the readiness gate passes, put the exact model label in `<run-dir>/MODEL.txt` and actual roles and counts (or `none`) in `<run-dir>/SUBAGENTS.txt`. Publish the only visible report with exact provenance values:
 
 ```bash
-python3 "<skill-dir>/scripts/publish_report.py" "<run-dir>" --model-file "MODEL.txt" --tokens "<aggregate-run-token-count>" --subagents-file "SUBAGENTS.txt"
+python3 "<skill-dir>/scripts/publish_report.py" "<run-dir>" --model-file "<run-dir>/MODEL.txt" --tokens "<aggregate-run-token-count>" --subagents-file "<run-dir>/SUBAGENTS.txt"
 ```
 
 The publisher calculates generation time and elapsed wall-clock time, completes the final provenance block, and records the metadata in the hidden manifest. It may replace an existing Codex-authored report of this exact draft, recognizing either the final-block layout or a legacy provenance header. It must preserve any other file at `<draft-stem> — Proofread.md` and fall back to `<draft-stem> — Codex Proofread.md`; an explicit occupied `--output` path is an error unless it identifies a Codex report of this draft. Obtain the model label and aggregate token count from the current Codex run or session accounting. Do not estimate either value. If exact aggregate token accounting is unavailable, replace `--tokens N` with `--tokens-unavailable`. This prints `tokens unavailable (runtime did not expose exact usage)` and records a null count. The final provenance block follows all report content. Accounting limitations never waive the readiness gate.

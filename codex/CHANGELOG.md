@@ -1,5 +1,14 @@
 # Codex plugin changes
 
+## 1.7.20 — 2026-12-21
+
+Companion to Claude plugin 1.6.53.
+
+- Programs that start the Codex scripts with `python3 -I`, `-P` or `PYTHONSAFEPATH` can import the helper modules beside them again. Before this release, 44 of 45 scripts stopped under `-I` and all 45 stopped under `-P`; ordinary use inside Codex was not affected.
+- Cite Check and Internal Proofread now keep draft paths off the shell command line. The affected skills keep text inputs used before initialization in hidden, project-local preflight folders and put later inputs in their hidden run folders.
+- On Windows, the Codex ZIP route no longer requires Git, the setup instructions work in PowerShell with the available Python command, and new memo and Zotero filenames avoid names Windows rejects. We have not run these skills inside Codex on a Windows PC.
+- The offline startup test passed all 45 scripts under both `-I` and `-P` on Python 3.15.3. Windows and Linux were not run for this change.
+
 ## 1.7.19 — 2026-12-18
 
 Companion to Claude plugin 1.6.51.

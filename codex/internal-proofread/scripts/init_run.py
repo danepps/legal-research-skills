@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -12,6 +13,11 @@ import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
 
 from common import SCHEMA_VERSION, read_json, utc_now, write_json
 from replacements import finding_schema
@@ -36,8 +42,10 @@ def default_run_dir(draft: Path) -> Path:
 
 
 def main() -> int:
+    from text_arguments import draft_argument
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("draft", type=Path)
+    draft_argument(parser)
     parser.add_argument(
         "--run-dir", type=Path,
         help="hidden audit directory; defaults to <draft-parent>/.codex-proofread/runs/<unique-run-id>",
@@ -49,6 +57,7 @@ def main() -> int:
     parser.add_argument("--max-words", type=int)
     parser.add_argument("--context-words", type=int, default=120)
     args = parser.parse_args()
+    args.draft = args.draft_file or args.draft
     defaults = {
         "standard": (1200, 1500, 1800),
         "exhaustive": (800, 1000, 1200),

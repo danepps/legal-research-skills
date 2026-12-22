@@ -5,10 +5,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
+
+
+# Match the component before the first dot, as in save_memo.py.
+WINDOWS_RESERVED = re.compile("(?:CON(?:IN\\$|OUT\\$)?|PRN|AUX|NUL|(?:COM|LPT)[1-9\u00b9\u00b2\u00b3])[ .]*", re.I)
 
 def parse_library(value: str) -> dict[str, str]:
     try:
@@ -46,6 +56,11 @@ def main() -> int:
     run_id = args.run_id or f"{now:%Y%m%d-%H%M%S}-{slugify(args.collection_name or args.request)}"
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}", run_id):
         parser.error("run id must contain only letters, digits, dot, underscore, or hyphen")
+
+    if WINDOWS_RESERVED.fullmatch(run_id.partition(".")[0]):
+        parser.error(f"run id {run_id} is reserved by Windows")
+    if run_id.endswith("."):
+        parser.error("run id cannot end in a dot")
 
     run_dir = args.project_dir.expanduser().resolve() / ".codex-zotero" / "runs" / run_id
     run_dir.mkdir(parents=True, exist_ok=False)

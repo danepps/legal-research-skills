@@ -4,11 +4,17 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
+
+# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
 
 from common import SCHEMA_VERSION, file_sha256, normalize_space, utc_now, word_count, write_json
 from header_footer import collect as collect_headers_footers
