@@ -2,7 +2,7 @@
 
 ## 1.7.20 — 2026-12-21
 
-Companion to Claude plugin 1.6.53.
+Companion to Claude plugin 1.6.54.
 
 - Programs that start the Codex scripts with `python3 -I`, `-P` or `PYTHONSAFEPATH` can import the helper modules beside them again. Before this release, 44 of 45 scripts stopped under `-I` and all 45 stopped under `-P`; ordinary use inside Codex was not affected.
 - Cite Check and Internal Proofread now keep draft paths off the shell command line. The affected skills keep text inputs used before initialization in hidden, project-local preflight folders and put later inputs in their hidden run folders.
