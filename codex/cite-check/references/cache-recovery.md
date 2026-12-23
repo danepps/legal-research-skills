@@ -35,8 +35,10 @@ drop units or treat an empty result as success.
 
 ## Search the selected library accurately
 
-Use the selected library and preserve both library ID and item key. Honor skip
-and access limits. Search manuscripts with author/title metadata even when the
+Use the selected library and honor skip and access limits. For each Zotero
+item key, copy the manifest's `library_access.selection.id` exactly into
+`library_id`. A different ID makes recovery mark the source `not_selected`.
+Search manuscripts with author/title metadata even when the
 citation includes an SSRN URL or was classified as an internet source. For
 chapter citations, match chapter title and chapter authors first, then container
 title; distinguish volume editors from authors and allow an et al. citation

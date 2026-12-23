@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from cache_recovery import build_recovery, coverage_lines, source_state, validate_recovery
+from library_options import library_options
 from source_resolution import resolution_errors, recovery_lines
 from verify_quotes import file_sha256
 from prepare_source_bundle import build_bundle
@@ -122,6 +123,19 @@ class RecoveryTests(unittest.TestCase):
     def test_selected_library_does_not_silently_search_another_library(self):
         state = source_state(self.run, self.sources[0], {'status': 'selected', 'id': 'group:2'})
         self.assertEqual(state['status'], 'not_selected')
+
+    def test_recovery_uses_selected_server_id_even_when_item_keys_match(self):
+        access, _ = library_options([{'id': 'zotero', 'name': 'Personal Library', 'status': 'available'}])
+        manifest = {'cache_recovery_version': 1, 'library_access': access}
+        (self.run / 'run-manifest.json').write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
+        packet = build_bundle(self.run, 'S2')
+        self.sources[0].update(library_id='group:1', zotero_item_key='ABCD1234')
+        self.sources[1].update(library_id=packet['library_selection']['id'], zotero_item_key='ABCD1234')
+        self.save()
+
+        _, report = self.artifact()
+        self.assertIn('S2=text_cached (zotero/ABCD1234), searched=verbatim', report)
+        self.assertIn('S1=not_selected (group:1/ABCD1234)', report)
 
     def test_negative_quote_finding_still_gets_cache_recovery(self):
         self.verdicts[0].update(status='mismatch', category='not_found_in_sources_checked')

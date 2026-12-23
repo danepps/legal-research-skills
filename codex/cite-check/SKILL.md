@@ -113,7 +113,7 @@ Use the exact keys in the protocol's [ledger field reference](references/ledger-
 
 ### 4. Retrieve and verify by source bundle
 
-Prefer user-provided sources and the selected scholarly library, then official/primary sources, authoritative reproductions, repositories, and the open web. Use the manifest's library selection consistently across retrieval and worker packets; record the library type/ID with each Zotero item key. Report configured but inaccessible libraries and their remedies before retrieval and in the final limitations. Use current web research for external sources and record direct URLs or local identifiers.
+Prefer user-provided sources and the selected scholarly library, then official/primary sources, authoritative reproductions, repositories, and the open web. Use the manifest's library selection consistently across retrieval and worker packets. For each Zotero item key, copy `library_access.selection.id` exactly into `library_id`. Report configured but inaccessible libraries and their remedies before retrieval and in the final limitations. Use current web research for external sources and record direct URLs or local identifiers.
 
 Before delegating or estimating a long run, read [references/resource-controls.md](references/resource-controls.md).
 Prepare source-specific packets with `scripts/prepare_source_bundle.py`; use a

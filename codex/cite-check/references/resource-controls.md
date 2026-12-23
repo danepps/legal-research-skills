@@ -9,8 +9,10 @@ smaller assignments and fresh contexts, not a universal per-source token price.
 
 The lead resolves the project library and source identities once. Honor the
 manifest's `library_access.selection`, including a decision to skip Zotero.
-Record found library IDs and item keys, cache paths, source hashes, versions and failed retrieval routes in
-`source-ledger.jsonl`. Workers use those records before making new searches;
+In `source-ledger.jsonl`, pair each `zotero_item_key` with the selected ID
+copied exactly from the worker packet's `library_selection.id` into `library_id`.
+Record cache paths, source hashes, versions and failed retrieval routes.
+Workers use those records before making new searches;
 do not repeat the same lookup across multiple libraries without a concrete reason.
 Combine a source's quotes, pins and support units in the same first read. An
 independent audit reuses the file but independently examines the relevant passage.
