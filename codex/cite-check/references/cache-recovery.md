@@ -36,8 +36,12 @@ drop units or treat an empty result as success.
 ## Search the selected library accurately
 
 Use the selected library and honor skip and access limits. For each Zotero
-item key, copy the manifest's `library_access.selection.id` exactly into
-`library_id`. A different ID makes recovery mark the source `not_selected`.
+item key, copy the exact inventory ID of the library that supplied the item
+into `library_id`. Use `library_access.selection.id` (the worker packet's
+`library_selection.id`) only for items from the selected library. When a
+library is selected, recovery marks items from other libraries `not_selected`
+and skips their cached text.
+
 Search manuscripts with author/title metadata even when the
 citation includes an SSRN URL or was classified as an internet source. For
 chapter citations, match chapter title and chapter authors first, then container
@@ -53,13 +57,15 @@ it matches the record and cited work. Cache its extracted UTF-8 text with
 `source_path` and `source_sha256` in the source ledger. Do not put generated
 analysis or metadata in a source-text file.
 
-Record `library_lookup` on a source when retrieval is incomplete: `status` is
-`record_no_attachment`, `record_unreadable`, `not_found`, `unavailable`, or
-`not_assessed`; `evidence` names the selected library, search terms/actions and
-result. Record statuses require `library_id` and `zotero_item_key`. `not_found`
-means only not found in that documented search. No item key by itself establishes
-neither absence nor lack of attachments. Keep network, permission, extraction,
-version and missing-attachment failures distinct in evidence and unlock paths.
+When retrieval is incomplete, record `library_lookup.status`. Use `not_assessed`
+if no assessment was made, `unavailable` for a documented access failure and
+`not_found` only for a documented search that found no item. For every status
+except `not_assessed`, give `library_lookup.evidence` identifying the library
+checked, actions or search terms, and result. Even without a selection ID,
+`record_no_attachment` and `record_unreadable` require both the item's actual
+`library_id` and its `zotero_item_key`. A missing key proves neither absence
+nor lack of attachments. Keep network, permission, extraction, version and
+missing-attachment failures distinct in evidence and unlock paths.
 
 ## Run the cached-text sweep
 

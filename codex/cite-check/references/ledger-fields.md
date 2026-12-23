@@ -58,11 +58,18 @@ Resolve source identity yourself from the complete draft. If a prepared row has
 Record actual retrieval scope. An unavailable source requires `reason` or
 `retrieval_notes`, plus a concrete `unlock_path`.
 
-For a Zotero source, copy the run's frozen `library_access.selection.id`
-(`source_access.library_id` in the source plan) exactly into `library_id`
-alongside `zotero_item_key`. If the selected ID is `zotero`, keep `zotero`.
-When Zotero supplies the inventory directly, IDs usually take the form
-`user:<id>` or `group:<id>`. An item key alone does not identify its library.
+Pair each `zotero_item_key` with the exact inventory ID of the library that
+supplied the item. Copy that library's `id` from `library_access.libraries`
+into `library_id`. For the selected library, this is `library_access.selection.id`
+(`library_selection.id` in the worker packet and `source_access.library_id` in
+the source plan). If the selected ID is `zotero`, keep `zotero` for its items.
+
+Only `selection.status: selected` supplies a selection ID. Resolve `needs_choice`
+before initialization and honor `skipped`. Without a selection ID, retain a
+known item's own inventory ID and key together. If you cannot establish both,
+omit both fields and describe the limitation in `retrieval_notes`. Use
+`record_no_attachment` or `record_unreadable` only with both fields and
+[lookup evidence](cache-recovery.md#search-the-selected-library-accurately).
 
 Local full text uses `source_path` and `source_sha256`. Preserve the supplied
 PDF and record the cached extracted text separately with its pagination basis.

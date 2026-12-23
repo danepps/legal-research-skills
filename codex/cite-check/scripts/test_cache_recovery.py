@@ -124,18 +124,23 @@ class RecoveryTests(unittest.TestCase):
         state = source_state(self.run, self.sources[0], {'status': 'selected', 'id': 'group:2'})
         self.assertEqual(state['status'], 'not_selected')
 
-    def test_recovery_uses_selected_server_id_even_when_item_keys_match(self):
-        access, _ = library_options([{'id': 'zotero', 'name': 'Personal Library', 'status': 'available'}])
+    def test_recovery_distinguishes_inventory_libraries_even_when_item_keys_match(self):
+        other = {'id': 'faculty', 'name': 'Faculty Library', 'status': 'available'}
+        access, _ = library_options([
+            other, {'id': 'zotero', 'name': 'Personal Library', 'status': 'available'},
+        ], library='zotero')
         manifest = {'cache_recovery_version': 1, 'library_access': access}
         (self.run / 'run-manifest.json').write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
         packet = build_bundle(self.run, 'S2')
-        self.sources[0].update(library_id='group:1', zotero_item_key='ABCD1234')
+        self.sources[0].update(library_id=other['id'], zotero_item_key='ABCD1234')
         self.sources[1].update(library_id=packet['library_selection']['id'], zotero_item_key='ABCD1234')
         self.save()
 
-        _, report = self.artifact()
+        result, report = self.artifact()
         self.assertIn('S2=text_cached (zotero/ABCD1234), searched=verbatim', report)
-        self.assertIn('S1=not_selected (group:1/ABCD1234)', report)
+        self.assertIn('S1=not_selected (faculty/ABCD1234)', report)
+        other_attempt = next(a for a in result['results'][0]['attempts'] if a['source_id'] == 'S1')
+        self.assertNotIn('match', other_attempt)
 
     def test_negative_quote_finding_still_gets_cache_recovery(self):
         self.verdicts[0].update(status='mismatch', category='not_found_in_sources_checked')
