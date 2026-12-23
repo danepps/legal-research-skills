@@ -67,8 +67,10 @@ the source plan). If the selected ID is `zotero`, keep `zotero` for its items.
 Resolve `needs_choice` before initialization. Record `library_id` and
 `zotero_item_key` only when `selection.status` is `selected`. If the status is
 `skipped`, `none_available`, or `not_assessed`, or if you cannot establish both
-identifiers, omit both fields, record the limitation in `retrieval_notes`, and
-use neither `record_no_attachment` nor `record_unreadable`. If the manifest
+identifiers, omit both fields and use neither `record_no_attachment` nor
+`record_unreadable`. For a source known to be a Zotero item, note in
+`retrieval_notes` that its identifiers cannot be recorded; a source with no
+Zotero connection needs no note. If the manifest
 lacks `library_access`, workers see `library_selection: null` and the same rule
 applies as for `not_assessed` (no inventory).
 
