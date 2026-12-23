@@ -65,10 +65,12 @@ into `library_id`. For the selected library, this is `library_access.selection.i
 the source plan). If the selected ID is `zotero`, keep `zotero` for its items.
 
 Only `selection.status: selected` supplies a selection ID. Resolve `needs_choice`
-before initialization and honor `skipped`. Without a selection ID, retain a
-known item's own inventory ID and key together. If you cannot establish both,
-omit both fields and describe the limitation in `retrieval_notes`. Use
-`record_no_attachment` or `record_unreadable` only with both fields and
+before initialization and honor `skipped`. With an inventory but no selection
+ID, retain a known item's own inventory ID and key together. If the run has no
+inventory (as when `selection.status` is `not_assessed`) or you cannot establish
+both fields, omit `library_id` and `zotero_item_key`, record the limitation in
+`retrieval_notes`, and do not use `record_no_attachment` or `record_unreadable`.
+Each status also requires
 [lookup evidence](cache-recovery.md#search-the-selected-library-accurately).
 
 Local full text uses `source_path` and `source_sha256`. Preserve the supplied

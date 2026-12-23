@@ -61,11 +61,13 @@ When retrieval is incomplete, record `library_lookup.status`. Use `not_assessed`
 if no assessment was made, `unavailable` for a documented access failure and
 `not_found` only for a documented search that found no item. For every status
 except `not_assessed`, give `library_lookup.evidence` identifying the library
-checked, actions or search terms, and result. Even without a selection ID,
-`record_no_attachment` and `record_unreadable` require both the item's actual
-`library_id` and its `zotero_item_key`. A missing key proves neither absence
-nor lack of attachments. Keep network, permission, extraction, version and
-missing-attachment failures distinct in evidence and unlock paths.
+checked, actions or search terms, and result. When an inventory exists,
+`record_no_attachment` and `record_unreadable` require the item's actual
+`library_id` and `zotero_item_key` even without a selection ID. Without an
+inventory, omit both fields, record the limitation in `retrieval_notes`, and
+use neither status. A missing key proves neither absence nor lack of
+attachments. Keep network, permission, extraction, version and missing-attachment
+failures distinct in evidence and unlock paths.
 
 ## Run the cached-text sweep
 
