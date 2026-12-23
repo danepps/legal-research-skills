@@ -58,8 +58,25 @@ Resolve source identity yourself from the complete draft. If a prepared row has
 Record actual retrieval scope. An unavailable source requires `reason` or
 `retrieval_notes`, plus a concrete `unlock_path`.
 
-For a Zotero source, keep `zotero_item_key` together with `library_id` in
-`user:<id>` or `group:<id>` form; an item key alone does not identify its library.
+Pair each `zotero_item_key` with the exact inventory ID of the library that
+supplied the item. Copy that library's `id` from `library_access.libraries`
+into `library_id`. For the selected library, this is `library_access.selection.id`
+(`library_selection.id` in the worker packet and `source_access.library_id` in
+the source plan). If the selected ID is `zotero`, keep `zotero` for its items.
+
+Resolve `needs_choice` before initialization. Record `library_id` and
+`zotero_item_key` only when `selection.status` is `selected`. If the status is
+`skipped`, `none_available`, or `not_assessed`, or if you cannot establish both
+identifiers, omit both fields, record the limitation in `retrieval_notes`, and
+use neither `record_no_attachment` nor `record_unreadable`. If the manifest
+lacks `library_access`, workers see `library_selection: null` and the same rule
+applies as for `not_assessed` (no inventory).
+
+Every `library_lookup.status` except `not_assessed` requires
+[lookup evidence](cache-recovery.md#search-the-selected-library-accurately)
+in `library_lookup.evidence` identifying the library checked, actions or search
+terms, and result.
+
 Local full text uses `source_path` and `source_sha256`. Preserve the supplied
 PDF and record the cached extracted text separately with its pagination basis.
 
