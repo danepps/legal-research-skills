@@ -64,9 +64,12 @@ except `not_assessed`, give `library_lookup.evidence` identifying the library
 checked, actions or search terms, and result. Record `library_id` and
 `zotero_item_key` only when `selection.status` is `selected`. The statuses
 `record_no_attachment` and `record_unreadable` require both identifiers. If
-`selection.status` is `skipped`, `none_available`, `not_assessed`, or absent,
-omit both fields, record the limitation in `retrieval_notes`, and use neither
-status. A missing key proves neither absence nor lack of
+`selection.status` is `skipped`, `none_available`, or `not_assessed`, or the
+manifest lacks `library_access` (no selection at all; workers see
+`library_selection: null`), omit both fields and use neither status. For a
+source known to be a Zotero item, note in `retrieval_notes` that its
+identifiers cannot be recorded; a source with no Zotero connection needs no
+note. A missing key proves neither absence nor lack of
 attachments. Keep network, permission, extraction, version and missing-attachment
 failures distinct in evidence and unlock paths.
 
