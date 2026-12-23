@@ -9,8 +9,9 @@ smaller assignments and fresh contexts, not a universal per-source token price.
 
 The lead resolves the project library and source identities once. Honor the
 manifest's `library_access.selection`, including a decision to skip Zotero.
-In `source-ledger.jsonl`, pair each `zotero_item_key` with the exact inventory
-ID of the library that supplied the item. Copy that ID into `library_id`.
+In `source-ledger.jsonl`, record `zotero_item_key` only when `selection.status`
+is `selected`. Copy the exact inventory ID of the library that supplied the
+item into `library_id`.
 Use `library_access.selection.id` (the worker packet's `library_selection.id`)
 only for items from the selected library.
 Record cache paths, source hashes, versions and failed retrieval routes.

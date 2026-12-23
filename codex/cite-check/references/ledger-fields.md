@@ -64,14 +64,18 @@ into `library_id`. For the selected library, this is `library_access.selection.i
 (`library_selection.id` in the worker packet and `source_access.library_id` in
 the source plan). If the selected ID is `zotero`, keep `zotero` for its items.
 
-Only `selection.status: selected` supplies a selection ID. Resolve `needs_choice`
-before initialization and honor `skipped`. With an inventory but no selection
-ID, retain a known item's own inventory ID and key together. If the run has no
-inventory (as when `selection.status` is `not_assessed`) or you cannot establish
-both fields, omit `library_id` and `zotero_item_key`, record the limitation in
-`retrieval_notes`, and do not use `record_no_attachment` or `record_unreadable`.
-Each status also requires
-[lookup evidence](cache-recovery.md#search-the-selected-library-accurately).
+Resolve `needs_choice` before initialization. Record `library_id` and
+`zotero_item_key` only when `selection.status` is `selected`. If the status is
+`skipped`, `none_available`, or `not_assessed`, or if you cannot establish both
+identifiers, omit both fields, record the limitation in `retrieval_notes`, and
+use neither `record_no_attachment` nor `record_unreadable`. If the manifest
+lacks `library_access`, workers see `library_selection: null` and the same rule
+applies as for `not_assessed` (no inventory).
+
+Every `library_lookup.status` except `not_assessed` requires
+[lookup evidence](cache-recovery.md#search-the-selected-library-accurately)
+in `library_lookup.evidence` identifying the library checked, actions or search
+terms, and result.
 
 Local full text uses `source_path` and `source_sha256`. Preserve the supplied
 PDF and record the cached extracted text separately with its pagination basis.

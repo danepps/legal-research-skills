@@ -120,6 +120,22 @@ class RecoveryTests(unittest.TestCase):
         result = build_recovery(self.run)
         self.assertTrue(all(a['status'] == 'skipped' and 'match' not in a for a in result['results'][0]['attempts']))
 
+    def test_skip_searches_cached_path_without_zotero_identifiers(self):
+        library = {'id': 'group:1', 'name': 'Faculty Library', 'status': 'available'}
+        access, _ = library_options([library], no_zotero=True)
+        manifest = {'cache_recovery_version': 1, 'library_access': access}
+        (self.run / 'run-manifest.json').write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
+        for source in self.sources:
+            del source['library_id'], source['zotero_item_key']
+        self.save()
+
+        result = build_recovery(self.run)
+        self.assertEqual(result['library_selection']['status'], 'skipped')
+        attempt = next(a for a in result['results'][0]['attempts'] if a['source_id'] == 'S2')
+        self.assertEqual(attempt['status'], 'text_cached')
+        self.assertEqual(Path(attempt['source_path']), (self.run / 'S2.txt').resolve())
+        self.assertEqual(attempt['match']['status'], 'verbatim')
+
     def test_selected_library_does_not_silently_search_another_library(self):
         state = source_state(self.run, self.sources[0], {'status': 'selected', 'id': 'group:2'})
         self.assertEqual(state['status'], 'not_selected')
