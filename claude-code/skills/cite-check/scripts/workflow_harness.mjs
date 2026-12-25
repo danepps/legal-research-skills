@@ -168,7 +168,7 @@ async function agent(prompt, opts) {
       const m = line.match(/^(\S+) "([^"]+)" --fmt "([^"]+)" --items ([0-9a-f]+)$/)
       if (!m) continue
       const run = cp.spawnSync(process.env.AS_SET_PYTHON, [m[2], '--fmt', m[3], '--items', m[4]], { encoding: 'utf8' })
-      results.push(...JSON.parse(run.stdout).results)
+      try { results.push(...(JSON.parse(run.stdout).results || [])) } catch (e) { /* the script refused: no results */ }
     }
     if (scenario === 'as-set-tampered') for (const r of results) if (r.as_set) r.as_set = r.as_set.replace(/<\/i>(.)/, '$1</i>')
     return { results }

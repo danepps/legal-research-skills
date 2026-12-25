@@ -903,6 +903,10 @@ const AS_SET_SCHEMA = {
   },
 }
 const asSetStrip = (s) => String(s).replace(AS_SET_TAG, '')
+// A path from the arguments goes inside double quotes on the command line (review, 2026-12-25):
+// one holding a character a shell would read there ($ or a backtick, a quotation mark, a backslash,
+// % for cmd.exe, a line break) is refused, and the as-set step does not run.
+const asSetSafePath = (p) => typeof p === 'string' && p.trim() !== '' && !/[$`"'\\%\r\n]/.test(p)
 // [[text, props]] with props an array in AS_SET_ORDER; null when the tags do not balance.
 function asSetParse(tagged) {
   const segs = []
@@ -1049,7 +1053,9 @@ function asSetFill(report, shown) {
 // the findings and the report are otherwise as before, so it is logged, not a degradation.
 const asSetMarks = new Map() // mark number -> Markdown rendering
 const typefaceConfirmed = confirmed.filter(TYPEFACE)
-if (FMT_OK && typefaceConfirmed.length) {
+const asSetPathsOk = (A.skillsDir == null || asSetSafePath(A.skillsDir)) && asSetSafePath(FULLTEXT_FMT)
+if (FMT_OK && typefaceConfirmed.length && !asSetPathsOk) log('typeface as set: skipped, a path holds a character a shell would read')
+else if (FMT_OK && typefaceConfirmed.length) {
   const items = typefaceConfirmed.map((f, k) => ({ id: String(k + 1), location: f.location, find: f.find }))
   const cmds = asSetCommands(items, `${PY} "${AS_SET_SCRIPT}" --fmt "${FULLTEXT_FMT}"`)
   const res = cmds.length ? await lane('typeface-as-set', () => agent(asSetPrompt(cmds),

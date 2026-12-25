@@ -78,7 +78,7 @@ async function agent(prompt, opts) {
       seen.command = { py: m[1], script: m[2], fmt: m[3] };
       // the real script, with this Python, on exactly the arguments the workflow wrote
       const out = cp.spawnSync(process.env.PR_PYTHON, [m[2], '--fmt', m[3], '--items', m[4]], { encoding: 'utf8' });
-      results.push(...JSON.parse(out.stdout).results);
+      try { results.push(...(JSON.parse(out.stdout).results || [])); } catch (e) { /* the script refused: no results */ }
     }
     if (MODE === 'tampered') for (const r of results) if (r.as_set) r.as_set = r.as_set.replace('<i>See</i> <i>Smith', '<i>See Smith</i> <i>');
     return { results };
@@ -95,8 +95,8 @@ async function agent(prompt, opts) {
 }
 const budget = { total: null, spent: () => 0, remaining: () => Infinity };
 const parallel = async (fns) => Promise.all(fns.map((f) => f().catch(() => null)));
-run({ outDir: process.env.PR_OUT, draftName: 'd', chunkFiles: ['/x/c0.json'], lintFindings: [],
-      counts: { paragraphs: 3, footnotes: 2, words: 40 }, headings: [], skillsDir: process.env.PR_SKILLS,
+run({ outDir: MODE === 'unsafe-outdir' ? process.env.PR_OUT + '/$(touch pwned)' : process.env.PR_OUT, draftName: 'd', chunkFiles: ['/x/c0.json'], lintFindings: [],
+      counts: { paragraphs: 3, footnotes: 2, words: 40 }, headings: [], skillsDir: MODE === 'unsafe-skills' ? process.env.PR_SKILLS + '/`id`' : process.env.PR_SKILLS,
       formatting: { available: MODE !== 'no-format' } },
     budget, agent, parallel, () => {}, () => {}).then((out) => {
   console.log(JSON.stringify({ report: out.report, findings: out.findings, counts: out.counts, exitState: out.exitState,
@@ -175,6 +175,12 @@ with tempfile.TemporaryDirectory() as td:
     n = run("no-format")
     check(n["asSetAgents"] == 0 and "as set:" not in n["report"] and "CONFIRMED TYPEFACE FINDINGS" not in n["reportPrompt"],
           "no agent runs the script and nothing changes")
+
+    print("a path that a shell would expand (review 2026-12-25)")
+    for mode, what in (("unsafe-outdir", "an outDir holding $(...)"), ("unsafe-skills", "a skillsDir holding a backtick")):
+        u = run(mode)
+        check(u["asSetAgents"] == 0 and "as set:" not in u["report"] and "\u27e6" not in u["report"],
+              "%s: the script is not run and nothing is rendered" % what)
 
     print("the mechanical fallback listing")
     fb = run("report-fails")

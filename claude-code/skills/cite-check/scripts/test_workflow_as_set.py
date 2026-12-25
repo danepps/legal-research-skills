@@ -98,8 +98,8 @@ with tempfile.TemporaryDirectory() as td:
     with open(ap, "w", encoding="utf-8") as f:
         json.dump(args, f)
 
-    def run(scenario):
-        p = subprocess.run([node, HARNESS, WORKFLOW, ap, scenario], capture_output=True, text=True, encoding="utf-8",
+    def run(scenario, path=ap):
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True, encoding="utf-8",
                            env=dict(os.environ, AS_SET_PYTHON=sys.executable))
         if p.returncode != 0:
             print(p.stderr[-2000:])
@@ -138,6 +138,16 @@ with tempfile.TemporaryDirectory() as td:
     a = run("as-set-fails")
     check("as set:" not in a["report"] and "\u27e6" not in a["report"] and a["exitState"] == base_state
           and not any("as set" in d for d in a["degradation"]), "no marks, and the run's state is unchanged")
+
+    print("a path that a shell would expand (review 2026-12-25)")
+    for key, value, what in (("formChecks", dict(form, fulltext_fmt=Path(fmt_path).as_posix() + '"$(touch pwned)"'), "a marked-up copy's path holding a quotation mark and $(...)"),
+                             ("skillsDir", args["skillsDir"] + "/`id`", "a skillsDir holding a backtick")):
+        up = os.path.join(td, "args-unsafe-%s.json" % key)
+        with open(up, "w", encoding="utf-8") as f:
+            json.dump(dict(args, **{key: value}), f)
+        u = run("as-set", up)
+        check(not u["asSetPrompts"] and "as set:" not in u["report"] and "\u27e6" not in u["report"],
+              "%s: the script is not run and nothing is rendered" % what)
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

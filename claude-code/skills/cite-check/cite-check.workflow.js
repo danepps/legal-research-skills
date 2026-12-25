@@ -2872,6 +2872,10 @@ const AS_SET_SCHEMA = {
   },
 }
 const asSetStrip = (s) => String(s).replace(AS_SET_TAG, '')
+// A path from the arguments goes inside double quotes on the command line (review, 2026-12-25):
+// one holding a character a shell would read there ($ or a backtick, a quotation mark, a backslash,
+// % for cmd.exe, a line break) is refused, and the as-set step does not run.
+const asSetSafePath = (p) => typeof p === 'string' && p.trim() !== '' && !/[$`"'\\%\r\n]/.test(p)
 // [[text, props]] with props an array in AS_SET_ORDER; null when the tags do not balance.
 function asSetParse(tagged) {
   const segs = []
@@ -3019,7 +3023,8 @@ function asSetFill(report, shown) {
 const asSetMarks = new Map() // mark number -> Markdown rendering
 const formTypefaceAll = formAll.filter((f) => f.kind === 'typeface')
 if (FORM_FMT_OK && FORM_FMT_PATH && formTypefaceAll.length) {
-  if (tight(RESERVE_REPORT + COST.asSet)) log('typeface as set: skipped, the budget is too tight')
+  if (!((A.skillsDir == null || asSetSafePath(A.skillsDir)) && asSetSafePath(FORM_FMT_PATH))) log('typeface as set: skipped, a path holds a character a shell would read')
+  else if (tight(RESERVE_REPORT + COST.asSet)) log('typeface as set: skipped, the budget is too tight')
   else {
     const items = formTypefaceAll.map((f, k) => ({ id: String(k + 1), location: String(f.location || ''), find: String(f.find || '') }))
     const cmds = asSetCommands(items, `${PY} "${AS_SET_SCRIPT}" --fmt "${FORM_FMT_PATH}"`)
