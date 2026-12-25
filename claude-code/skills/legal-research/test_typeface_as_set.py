@@ -335,6 +335,9 @@ console.log(JSON.stringify(out));
             ["# R\n\n- note 2 `x,y`\n- note 2 again `x,y`\n\n```\nnote 1 `See Smith v. Jones, 1 U.S. 1`\n```\n", [P2, P1]],
             # 8: a longer code span that only contains the find string is not it
             ["# R\n\n## Typeface\n- **note 2** \u2014 `x,y and more` \u2014 p\n- **note 2** \u2014 ``x,y`` \u2014 q\n", [P2]],
+            # 9, 10: a fence closes only on its own character, at least as long (CommonMark; second review)
+            ["# R\n\n````\n```\n- **note 2** \u2014 `x,y` \u2014 inside\n````\n", [P2]],
+            ["# R\n\n~~~\n```\n- **note 2** \u2014 `x,y` \u2014 inside\n~~~~\n\n- **note 1** \u2014 `See Smith v. Jones, 1 U.S. 1` \u2014 after\n", [P2, P1]],
         ]
         with open(os.path.join(td, "in.json"), "w", encoding="utf-8") as f:
             json.dump({"corpus": CORPUS, "items": js_items, "prefix": 'python3 "/x/typeface_as_set.py" --fmt "/x/fulltext_fmt.txt"',
@@ -415,6 +418,9 @@ console.log(JSON.stringify(out));
                   and "- **note 2** \u2014 `x,y` \u2014 as set:" in F[6], "placed once, under Typeface, not in the summary", F[6])
             check(N[7] == 0 and F[7] == fills[7][0], "two candidate lines outside Typeface, or a fenced block: nothing placed", F[7])
             check(N[8] == 0 and F[8] == fills[8][0], "a code span that is not exactly the find string is not used", F[8])
+            check(N[9] == 0 and F[9] == fills[9][0], "a three-backtick line inside a four-backtick fence does not close it (second review)", F[9])
+            check(N[10] == 1 and "`x,y` \u2014 inside" in F[10] and "after" in F[10] and "as set: *See*" in F[10],
+                  "a backtick line does not close a tilde fence; a longer tilde line does", F[10])
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

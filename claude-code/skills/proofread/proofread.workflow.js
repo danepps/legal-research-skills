@@ -1082,15 +1082,23 @@ function asSetHasLabel(line, label) {
 // first rendering.
 function asSetFill(report, placed) {
   const lines = String(report).split('\n')
+  // Fenced blocks as CommonMark reads them (second review, 2026-12-25): a fence opens with three
+  // or more backticks or tildes (a backtick fence's info string holds no backtick) and closes only
+  // on a line of the same character, at least as long, with nothing after it but spaces.
   const inFence = []
-  let fence = false
+  let fence = null // the opening run, e.g. '````'
   let section = ''
   const sectionOf = []
   for (const ln of lines) {
-    const opens = /^ {0,3}(`{3,}|~{3,})/.test(ln)
-    inFence.push(fence || opens)
-    if (opens) fence = !fence
-    if (!fence && /^#{1,6}\s/.test(ln)) section = ln
+    if (fence) {
+      inFence.push(true)
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(ln)
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null
+    } else {
+      const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(ln)
+      if (open && !(open[1][0] === '`' && open[2].includes('`'))) { fence = open[1]; inFence.push(true) } else inFence.push(false)
+      if (!fence && /^#{1,6}\s/.test(ln)) section = ln
+    }
     sectionOf.push(section)
   }
   const AFTER = ' \u2014 as set: '
