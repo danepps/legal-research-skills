@@ -2837,10 +2837,10 @@ log(`form: ${formAll.length} findings (${formAll.filter((f) => f.kind === 'short
 // extractor's marked-up copy (fulltext_fmt.txt), never written by a model. This script cannot
 // read files, so one agent runs that script and copies its JSON back. Each result carries the
 // tagged text, the script's Markdown and a checksum over the finding's id, find string and
-// location, both texts and a per-run nonce; a result is used only when the checksum, the tags,
+// location, both texts and a run tag; a result is used only when the checksum, the tags,
 // the text (without tags it must be the finding's find string exactly) and the Markdown (it must
 // be what this block renders) all check. Anything else shows no 'as set' at all. The checksum is
-// unkeyed and the nonce is on the agent's command line, so an agent set on altering a result
+// unkeyed and the run tag is on the agent's command line, so an agent set on altering a result
 // could recompute it: the rendering is trusted only as far as that one agent copies the script's
 // output faithfully (review, 2026-12-25). It catches retyping and a result copied to another
 // finding or from another run. No model places the rendering either (review, 2026-12-25):
@@ -2951,17 +2951,21 @@ function asSetMarkdown(segs) {
 }
 // FNV-1a (32 bits) over the code points of id, U+0001 and the tagged text: typeface_as_set.py's check.
 // FNV-1a (32 bits) over the fields joined by U+0001; a result's check is
-// asSetCheck(id, find, location, as_set, markdown, nonce), as in typeface_as_set.py.
+// asSetCheck(id, find, location, as_set, markdown, runTag), as in typeface_as_set.py.
 function asSetCheck(...fields) {
   let h = 0x811c9dc5
   for (const ch of fields.map(String).join('\u0001')) h = Math.imul((h ^ ch.codePointAt(0)) >>> 0, 0x01000193) >>> 0
   return h.toString(16).padStart(8, '0')
 }
-// The run's nonce: up to 32 letters, digits, '-' or '_'. Workflow scripts have no Date.now or
-// Math.random (they break resume), so it is the host's runTag when given, else a hash of what the
-// run passes the script. It keeps a result from another run or another batch from checking; it is
-// no secret, since it stands on the command line.
-function asSetNonce(given, ...parts) {
+// The run tag: up to 32 letters, digits, '-' or '_'. Workflow scripts have no Date.now, no
+// Math.random (they break resume) and no run id, so it is the host's runTag when given, else a hash
+// of what the caller passes: proofread folds in snapshotTime and the snapshot's SHA-256, which differ
+// from run to run when the caller passes them; cite-check has nothing that varies by run. It is not
+// a nonce (second review, 2026-12-25): without runTag (or, in proofread, snapshotTime) two runs on the
+// same items and paths get the same tag, so an earlier run's copied output would check. It keeps a
+// result from another batch, another set of items or another draft from checking, and it is no
+// secret, since it stands on the command line.
+function asSetRunTag(given, ...parts) {
   const g = String(given || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32)
   if (g) return g
   let a = 0x811c9dc5
@@ -2982,7 +2986,7 @@ const asSetHex = (s) => Array.from(s).map((ch) => {
   return b.map((x) => x.toString(16).padStart(2, '0')).join('')
 }).join('')
 // One command per batch of items ({id, location, find}); `prefix` is the interpreter, the script
-// and its --nonce; `fmt`, the marked-up copy's path, goes in the hexadecimal with each batch. No
+// and its --run-tag; `fmt`, the marked-up copy's path, goes in the hexadecimal with each batch. No
 // command is longer than AS_SET_CMD_MAX characters; an item too long for a command line of its own
 // is left out (it gets no rendering).
 function asSetCommands(items, prefix, fmt) {
@@ -3009,16 +3013,16 @@ file; run nothing else, and create or modify nothing.
 COMMANDS:
 ${cmds.join('\n')}`
 // {id -> {markdown, tagged}} for the results that check: the checksum (over the item's own id,
-// find string and location, the two texts and the nonce) matches, the tags balance, the text
+// find string and location, the two texts and the run tag) matches, the tags balance, the text
 // without tags is the item's find string exactly, and the script's Markdown is this block's.
-function asSetAccept(items, results, nonce) {
+function asSetAccept(items, results, runTag) {
   const byId = new Map(items.map((it) => [String(it.id), it]))
   const ok = new Map()
   for (const r of results || []) {
     if (!r || r.status !== 'ok' || typeof r.as_set !== 'string' || typeof r.markdown !== 'string' || typeof r.check !== 'string') continue
     const id = String(r.id)
     const it = byId.get(id)
-    if (!it || ok.has(id) || r.check !== asSetCheck(id, it.find, it.location, r.as_set, r.markdown, nonce)) continue
+    if (!it || ok.has(id) || r.check !== asSetCheck(id, it.find, it.location, r.as_set, r.markdown, runTag)) continue
     const segs = asSetParse(r.as_set)
     if (!segs || asSetStrip(r.as_set) !== it.find) continue
     const markdown = asSetMarkdown(segs)
@@ -3138,10 +3142,10 @@ if (FORM_FMT_OK && FORM_FMT_PATH && formTypefaceAll.length) {
   else if (tight(RESERVE_REPORT + COST.asSet)) log('typeface as set: skipped, the budget is too tight')
   else {
     const items = formTypefaceAll.map((f, k) => ({ id: String(k + 1), location: String(f.location || ''), find: String(f.find || '') }))
-    const nonce = asSetNonce(A.runTag, FORM_FMT_PATH, JSON.stringify(items))
-    const cmds = asSetCommands(items, `${PY} "${AS_SET_SCRIPT}" --nonce ${nonce}`, FORM_FMT_PATH)
+    const runTag = asSetRunTag(A.runTag, FORM_FMT_PATH, JSON.stringify(items))
+    const cmds = asSetCommands(items, `${PY} "${AS_SET_SCRIPT}" --run-tag ${runTag}`, FORM_FMT_PATH)
     const res = cmds.length ? await spawn(asSetPrompt(cmds), { label: 'typeface-as-set', schema: AS_SET_SCHEMA, phase: 'Form', model: VERIFY_MODEL, effort: 'low' }) : null
-    const ok = asSetAccept(items, res && Array.isArray(res.results) ? res.results : [], nonce)
+    const ok = asSetAccept(items, res && Array.isArray(res.results) ? res.results : [], runTag)
     formTypefaceAll.forEach((f, k) => {
       const a = ok.get(String(k + 1))
       if (!a) return

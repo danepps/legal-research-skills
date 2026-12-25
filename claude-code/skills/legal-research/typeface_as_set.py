@@ -13,10 +13,10 @@ proofread's extract_proof.py and cite-check's extract_cites.py) and gives it bac
     closed at its end);
   * markdown: the passage rendered for a Markdown report (render_markdown());
   * check: a checksum over the finding's id, find string and location, as_set, markdown and the
-    run's nonce (--nonce), so a workflow that has an agent run this script and copy its output
+    run tag (--run-tag), so a workflow that has an agent run this script and copy its output
     back can tell that the output belongs to that finding in that run and was not retyped.
 
-The check is unkeyed, and the nonce stands on the command line the agent runs, so an agent that
+The check is unkeyed, and the run tag stands on the command line the agent runs, so an agent that
 set out to alter a result could recompute it: the rendering is trusted only as far as the one
 agent that runs the script copies its output faithfully (review, 2026-12-25). What the check does
 catch is an agent that retypes, drops or reorders characters, or copies a result to another
@@ -44,9 +44,9 @@ The workflows carry a JavaScript copy of parse / render / check between the mark
 proofread.workflow.js and cite-check.workflow.js are identical and agree with this module.
 
 Usage:
-    python3 typeface_as_set.py [--nonce <tag>] --items <hex>
-    python3 typeface_as_set.py --fmt <fulltext_fmt.txt> [--nonce <tag>] --items <hex>
-    python3 typeface_as_set.py --fmt <fulltext_fmt.txt> [--nonce <tag>] --items-file <items.json>
+    python3 typeface_as_set.py [--run-tag <tag>] --items <hex>
+    python3 typeface_as_set.py --fmt <fulltext_fmt.txt> [--run-tag <tag>] --items <hex>
+    python3 typeface_as_set.py --fmt <fulltext_fmt.txt> [--run-tag <tag>] --items-file <items.json>
 
 --items is the UTF-8 bytes of a JSON list, written in hexadecimal, so that no character of a
 draft ever stands on a command line (WIN9): [{"id": "1", "location": "n.12", "find": "..."}], or
@@ -54,7 +54,7 @@ draft ever stands on a command line (WIN9): [{"id": "1", "location": "n.12", "fi
 command line either (the workflows do this; second review, 2026-12-25: a Windows path's
 backslashes, or a $ in a folder name, then need no quoting). --fmt and a path in the items are
 not both given.
---nonce is up to 32 letters, digits, '-' or '_' (default empty).
+--run-tag is up to 32 letters, digits, '-' or '_' (default empty).
 Prints {"results": [{"id", "status", "as_set", "markdown", "check"}]} as ASCII JSON (other
 characters as \\u escapes, so nothing invisible, such as a no-break space, is lost when an agent
 copies it); status is 'ok', 'not-found', 'ambiguous', 'unreadable' or 'unrenderable', and only
@@ -267,12 +267,12 @@ def render_markdown(segs):
     return "".join(out)
 
 
-NONCE = re.compile(r"[A-Za-z0-9_-]{0,32}")
+RUN_TAG_RE = re.compile(r"[A-Za-z0-9_-]{0,32}")
 
 
 def check_value(*fields: str) -> str:
     """FNV-1a (32 bits) over the code points of the fields joined by U+0001, as 8 hex digits.
-    A result's check is check_value(id, find, location, as_set, markdown, nonce)."""
+    A result's check is check_value(id, find, location, as_set, markdown, run_tag)."""
     h = 0x811C9DC5
     for ch in "\u0001".join(fields):
         h ^= ord(ch)
@@ -280,7 +280,7 @@ def check_value(*fields: str) -> str:
     return "%08x" % h
 
 
-def run(fmt_text: str, items, nonce: str = ""):
+def run(fmt_text: str, items, run_tag: str = ""):
     lines = fmt_lines(fmt_text)
     results = []
     for it in items:
@@ -294,7 +294,7 @@ def run(fmt_text: str, items, nonce: str = ""):
             else:
                 res["as_set"] = as_set
                 res["markdown"] = md
-                res["check"] = check_value(item_id, find, location, as_set, md, nonce)
+                res["check"] = check_value(item_id, find, location, as_set, md, run_tag)
         results.append(res)
     return {"results": results}
 
@@ -305,10 +305,10 @@ def main(argv=None) -> int:
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--items", help="hex of the UTF-8 bytes of a JSON list of {id, location, find}")
     src.add_argument("--items-file", help="a JSON file holding that list")
-    ap.add_argument("--nonce", default="", help="the run's tag, folded into every check")
+    ap.add_argument("--run-tag", default="", help="the run's tag, folded into every check")
     a = ap.parse_args(argv)
-    if not NONCE.fullmatch(a.nonce):
-        print(json.dumps({"error": "unusable nonce: up to 32 letters, digits, '-' or '_'"}))
+    if not RUN_TAG_RE.fullmatch(a.run_tag):
+        print(json.dumps({"error": "unusable run tag: up to 32 letters, digits, '-' or '_'"}))
         return 2
     try:
         if a.items is not None:
@@ -334,7 +334,7 @@ def main(argv=None) -> int:
     except OSError as e:
         print(json.dumps({"error": "cannot read the marked-up text: %s" % e}))
         return 2
-    print(json.dumps(run(fmt_text, items, a.nonce)))
+    print(json.dumps(run(fmt_text, items, a.run_tag)))
     return 0
 
 

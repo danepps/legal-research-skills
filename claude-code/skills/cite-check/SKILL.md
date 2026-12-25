@@ -103,13 +103,17 @@ draft alone, no source consulted:
   draft sets it (1.6.55): italic letters in italics, italic punctuation as `⟨italic: ,⟩`, small
   capitals as `⟨small caps: …⟩`, Word's All caps setting as `⟨all caps: …⟩`, with a one-line key.
   It comes from `legal-research/typeface_as_set.py` run on `fulltext_fmt.txt` by one agent whose
-  copied output the workflow checks (a checksum over the item, both texts and a per-run nonce;
+  copied output the workflow checks (a checksum over the item, both texts and a run tag;
   the tags; the text against the find string; the script's Markdown against the workflow's own),
   and the workflow, not a model, puts it right after the item's code span on the line naming its
   location; an item whose passage cannot be found, is set two ways in the draft, or does not check
-  gets none. Trust limit: the checksum is unkeyed and the nonce is on the agent's command line, so
-  the rendering is trusted only as far as that one agent copies the script's output faithfully;
-  the checks catch retyping and a result moved to another item or run, not deliberate forgery.
+  gets none. Trust limit: the checksum is unkeyed and the run tag is on the agent's command line,
+  so the rendering is trusted only as far as that one agent copies the script's output
+  faithfully; the checks catch retyping and a result moved to another item, not deliberate
+  forgery. The run tag is not a nonce: a workflow has no run id, clock or randomness, so it is
+  `runTag` when the caller passes one, else a hash of the marked-up copy's path and the items, the
+  same from run to run on the same draft in the same folder; then an earlier run's copied output
+  would check.
 - **Citations, by the Bluebook's tables** (added 2026-12-18; every input type) — from the 22nd
   edition's tables (`legal-research/bluebook_tables.json`), read by the script
   alone: the court-and-date parenthetical (a court of appeals or district cite with no court,

@@ -134,16 +134,20 @@ italics, italic punctuation (which italics cannot show) as `⟨italic: ,⟩`, sm
 the first one. No model writes it: one agent runs
 `legal-research/typeface_as_set.py` on `fulltext_fmt.txt` and copies its output back, and the
 workflow uses a result only when its checksum (over the finding's id, find string and location,
-the tagged text, the script's Markdown and a per-run nonce), its tags, its text (without tags it
+the tagged text, the script's Markdown and a run tag), its tags, its text (without tags it
 must be the find string exactly) and its Markdown (it must be what the workflow itself renders)
 all check. The workflow, not a model, puts each rendering right after the code span holding
 that finding's find string on the line naming its location; if there is no such line, or more
 than one, the finding gets none. A passage the script cannot find on the line its location
 names, that the draft sets two ways, or whose result does not check gets no `as set` at all.
-**Trust limit:** the checksum is unkeyed and the nonce stands on the agent's command line, so an
+**Trust limit:** the checksum is unkeyed and the run tag stands on the agent's command line, so an
 agent bent on altering a result could recompute both. The rendering is trusted only as far as
 that one agent copies the script's output faithfully; the checks catch retyping and a result
-moved to another finding or run, not deliberate forgery.
+moved to another finding, not deliberate forgery. The run tag is not a nonce: a workflow has no
+run id, clock or randomness, so it is `runTag` when the caller passes one, else a hash of
+`snapshotTime`, the snapshot's SHA-256, the marked-up copy's path and the items. Pass
+`snapshotTime` (step 4 does) and it differs from run to run; without it, two runs on the same
+items in the same folder get the same tag, and an earlier run's copied output would check.
 
 **What it is NOT:** citation/quotation verification against real sources (that's
 `/cite-check` — the two compose: proofread the prose, cite-check the authorities), a full

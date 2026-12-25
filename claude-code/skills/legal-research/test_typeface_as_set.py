@@ -211,7 +211,7 @@ with tempfile.TemporaryDirectory() as td:
 
     hexed = json.dumps(items).encode("utf-8").hex()
     NONCE = "run-7f3a"
-    rc, out, err = cli("--fmt", fmt_path, "--nonce", NONCE, "--items", hexed)
+    rc, out, err = cli("--fmt", fmt_path, "--run-tag", NONCE, "--items", hexed)
     check(rc == 0, "runs in isolated mode with --items in hexadecimal", err[-300:])
     res = json.loads(out)["results"] if rc == 0 else []
     check(out.isascii(), "the output is ASCII (other characters as \\u escapes), so nothing invisible is lost in copying")
@@ -222,14 +222,14 @@ with tempfile.TemporaryDirectory() as td:
           "an ok result carries as_set, the Markdown, and a check over id, find, location, both texts and the nonce (review 2026-12-25)")
     check(by.get("3", {}).get("status") == "not-found" and "as_set" not in by.get("3", {}), "a passage not found: status only")
     check(by.get("4", {}).get("status") == "unrenderable" and "as_set" not in by.get("4", {}), "a passage with a label bracket: unrenderable")
-    rc2, out2, _ = cli("--fmt", fmt_path, "--nonce", NONCE, "--items-file", items_path)
+    rc2, out2, _ = cli("--fmt", fmt_path, "--run-tag", NONCE, "--items-file", items_path)
     check(rc2 == 0 and json.loads(out2) == json.loads(out), "--items-file gives the same results")
-    rc3, out3, _ = cli("--fmt", fmt_path, "--nonce", "other-run", "--items", hexed)
+    rc3, out3, _ = cli("--fmt", fmt_path, "--run-tag", "other-run", "--items", hexed)
     check(rc3 == 0 and json.loads(out3)["results"][0]["check"] != by["1"]["check"], "another nonce gives another check")
-    rc6, out6, _ = cli("--fmt", fmt_path, "--nonce", "$(x)", "--items", hexed)
+    rc6, out6, _ = cli("--fmt", fmt_path, "--run-tag", "$(x)", "--items", hexed)
     check(rc6 == 2 and "error" in json.loads(out6), "a nonce outside letters, digits, - and _: exit 2 with a JSON error")
     obj = json.dumps({"fmt": fmt_path, "items": items}).encode("utf-8").hex()
-    rc7, out7, _ = cli("--nonce", NONCE, "--items", obj)
+    rc7, out7, _ = cli("--run-tag", NONCE, "--items", obj)
     check(rc7 == 0 and json.loads(out7) == json.loads(out),
           "the marked-up copy's path can come in the hexadecimal with the items, off the command line (second review)")
     rc8, out8, _ = cli("--fmt", fmt_path, "--items", obj)
@@ -260,19 +260,19 @@ const fs = require('fs');
 const IN = JSON.parse(fs.readFileSync(process.env.AS_SET_IN, 'utf8'));
 const out = {};
 out.corpus = IN.corpus.map((t) => { const s = asSetParse(t); return [s ? asSetMarkdown(s) : null, asSetCheck('7', t, 'n.1', t, 'm', 'z'), asSetStrip(t)]; });
-out.nonces = [asSetNonce('run-1'), asSetNonce('bad $(x) tag'), asSetNonce('', 'a', 'b'), asSetNonce('', 'a', 'c'), asSetNonce(null, 'a', 'b')];
+out.nonces = [asSetRunTag('run-1'), asSetRunTag('bad $(x) tag'), asSetRunTag('', 'a', 'b'), asSetRunTag('', 'a', 'c'), asSetRunTag(null, 'a', 'b')];
 out.unbalanced = ['<i>a', 'a</i>', '<i><i>a</i></i>'].map((t) => asSetParse(t));
 out.key = AS_SET_KEY;
 out.cmds = asSetCommands(IN.items, IN.prefix);
 out.bigCmds = asSetCommands(IN.big, IN.prefix);
-out.fmtCmds = asSetCommands(IN.items, 'python3 "/x/typeface_as_set.py" --nonce n1', 'C:\\Users\\Dan\\$x\\fulltext_fmt.txt');
+out.fmtCmds = asSetCommands(IN.items, 'python3 "/x/typeface_as_set.py" --run-tag n1', 'C:\\Users\\Dan\\$x\\fulltext_fmt.txt');
 out.safe = ['C:/Users/Dan/My Files/skills', "/home/o'neil/100%/skills", 'C:/Users/\u00c9mile/skills', '/a/$x', '/a/`x`', '/a/"x"', '/a/\u201cx\u201d', '/a/\u201ex', '/a/x\ny'].map(asSetSafePath);
 out.oversized = asSetCommands([{ id: '1', location: 'n.1', find: 'x'.repeat(4200) }], IN.prefix);
 out.withOversized = asSetCommands([IN.items[0], { id: '2', location: 'n.1', find: 'x'.repeat(4200) }, IN.items[1]], IN.prefix);
 out.prompt = asSetPrompt(out.cmds);
 out.accepted = Object.fromEntries([...asSetAccept(IN.items, IN.results, IN.nonce)].map(([k, v]) => [k, v]));
 out.recomputed = Object.fromEntries([...asSetAccept(IN.items, IN.recomputed, IN.nonce)].map(([k, v]) => [k, v]));
-out.cmdsNonce = asSetCommands(IN.items, IN.prefix + ' --nonce ' + IN.nonce);
+out.cmdsNonce = asSetCommands(IN.items, IN.prefix + ' --run-tag ' + IN.nonce);
 out.fill = IN.fills.map(([r, placed]) => asSetFill(r, placed));
 console.log(JSON.stringify(out));
 """
@@ -383,7 +383,7 @@ console.log(JSON.stringify(out));
             check([x["id"] for c in js["withOversized"] for x in json.loads(bytes.fromhex(shlex.split(c)[5]).decode("utf-8"))] == ["1", "2"][:1] + [js_items[1]["id"]],
                   "the oversized item is left out and the others are kept")
             fa = shlex.split(js["fmtCmds"][0])
-            check(fa[:4] == ["python3", "/x/typeface_as_set.py", "--nonce", "n1"] and fa[4] == "--items" and len(fa) == 6
+            check(fa[:4] == ["python3", "/x/typeface_as_set.py", "--run-tag", "n1"] and fa[4] == "--items" and len(fa) == 6
                   and json.loads(bytes.fromhex(fa[5]).decode("utf-8")) == {"fmt": "C:\\Users\\Dan\\$x\\fulltext_fmt.txt", "items": js_items}
                   and "Users" not in js["fmtCmds"][0], "the marked-up copy's path goes in the hexadecimal, exactly, not on the command line (second review)")
             check(js["safe"] == [True, True, True, False, False, False, False, False, False],
@@ -392,8 +392,8 @@ console.log(JSON.stringify(out));
                   "the agent prompt names both shells and holds no text of the draft")
             # the real script, run on the command the block wrote, gives results the block accepts
             argv = shlex.split(js["cmdsNonce"][0])
-            check(argv[4:6] == ["--nonce", NONCE] and argv[6] == "--items", "the nonce goes on the command line", argv[:7])
-            real = subprocess.run([sys.executable, str(SCRIPT), "--fmt", fmt_path, "--nonce", NONCE, "--items", argv[7]], capture_output=True, text=True, encoding="utf-8")
+            check(argv[4:6] == ["--run-tag", NONCE] and argv[6] == "--items", "the nonce goes on the command line", argv[:7])
+            real = subprocess.run([sys.executable, str(SCRIPT), "--fmt", fmt_path, "--run-tag", NONCE, "--items", argv[7]], capture_output=True, text=True, encoding="utf-8")
             check(real.returncode == 0, "the script runs on the block's command", real.stderr[-300:])
             if real.returncode == 0:
                 rr = {x["id"]: x for x in json.loads(real.stdout)["results"]}

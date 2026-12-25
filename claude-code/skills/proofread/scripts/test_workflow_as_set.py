@@ -116,7 +116,7 @@ const parallel = async (fns) => Promise.all(fns.map((f) => f().catch(() => null)
 const OUT = { 'unsafe-outdir': process.env.PR_OUT + '/$(touch pwned)', 'backslash-out': process.env.PR_OUT_BS }[MODE] || process.env.PR_OUT;
 const SKD = { 'unsafe-skills': process.env.PR_SKILLS + '/`id`', 'curly-skills': process.env.PR_SKILLS + '/\u201cx\u201d',
   'windows-skills': 'C:\\Users\\Dan\\.claude\\skills' }[MODE] || process.env.PR_SKILLS;
-run({ outDir: OUT, draftName: 'd', chunkFiles: ['/x/c0.json'], lintFindings: [],
+run({ ...(MODE.startsWith('snap-') ? { snapshotTime: '2026-12-25T10:0' + MODE.slice(-1) } : {}), outDir: OUT, draftName: 'd', chunkFiles: ['/x/c0.json'], lintFindings: [],
       counts: { paragraphs: 3, footnotes: 2, words: 40 }, headings: [], skillsDir: SKD,
       formatting: { available: MODE !== 'no-format' } },
     budget, agent, parallel, () => {}, () => {}).then((out) => {
@@ -244,6 +244,13 @@ with tempfile.TemporaryDirectory() as td:
     up = run("unplaced")
     check("as set:" not in up["report"] and up["counts"].get("typefaceAsSet") == 0 and up["counts"].get("typefaceAsSetUnplaced") == 1,
           "a rendering the report has no place for: counts.typefaceAsSet is 0, typefaceAsSetUnplaced 1", up["counts"])
+
+    print("the run tag (second review 2026-12-25)")
+    tag = lambda r: r["command"]["line"].split(" --run-tag ")[1].split()[0]
+    ta, tb, n2 = run("snap-1"), run("snap-2"), run("normal")
+    check(tag(ta) != tag(tb), "two runs with different snapshot times get different run tags", [tag(ta), tag(tb)])
+    check(tag(n2) == tag(r) and tag(ta) != tag(r),
+          "KNOWN LIMIT: with no runTag and no snapshotTime the tag is the same from run to run (SKILL.md says so)")
 
     print("the mechanical fallback listing")
     fb = run("report-fails")
