@@ -338,6 +338,13 @@ console.log(JSON.stringify(out));
             # 9, 10: a fence closes only on its own character, at least as long (CommonMark; second review)
             ["# R\n\n````\n```\n- **note 2** \u2014 `x,y` \u2014 inside\n````\n", [P2]],
             ["# R\n\n~~~\n```\n- **note 2** \u2014 `x,y` \u2014 inside\n~~~~\n\n- **note 1** \u2014 `See Smith v. Jones, 1 U.S. 1` \u2014 after\n", [P2, P1]],
+            # 11: the label must be the line's own location field, not a word in its problem text (second review)
+            ["# R\n\n## Typeface\n- n.2 \u2014 `Target` \u2014 compare n.1\n", [{"label": "n.1", "find": "Target", "markdown": "*Target*"}]],
+            # 12: a find string that stands as a code span inside another finding's longer span is not a hit there
+            ["# R\n\n## Typeface\n- **n.1** \u2014 ``prefix `x` suffix`` \u2014 a\n- **n.1** \u2014 `x` \u2014 b\n",
+             [{"label": "n.1", "find": "x", "markdown": "*x*"}, {"label": "n.1", "find": "prefix `x` suffix", "markdown": "MB"}]],
+            # 13: the span must come right after the location field, not later on the line
+            ["# R\n\n## Typeface\n- **note 2** \u2014 see `x,y` \u2014 p\n", [P2]],
         ]
         with open(os.path.join(td, "in.json"), "w", encoding="utf-8") as f:
             json.dump({"corpus": CORPUS, "items": js_items, "prefix": 'python3 "/x/typeface_as_set.py" --fmt "/x/fulltext_fmt.txt"',
@@ -419,6 +426,12 @@ console.log(JSON.stringify(out));
             check(N[7] == 0 and F[7] == fills[7][0], "two candidate lines outside Typeface, or a fenced block: nothing placed", F[7])
             check(N[8] == 0 and F[8] == fills[8][0], "a code span that is not exactly the find string is not used", F[8])
             check(N[9] == 0 and F[9] == fills[9][0], "a three-backtick line inside a four-backtick fence does not close it (second review)", F[9])
+            check(N[11] == 0 and F[11] == fills[11][0], "a label named only in the problem text does not bind (second review)", F[11])
+            l12 = F[12].split("\n")
+            check(N[12] == 2 and l12[5] == "- **n.1** \u2014 ``prefix `x` suffix`` \u2014 as set: MB \u2014 a"
+                  and l12[6] == "- **n.1** \u2014 `x` \u2014 as set: *x* \u2014 b",
+                  "each finding goes to its own whole span; an inner span of another finding is not a hit (second review)", l12)
+            check(N[13] == 0 and F[13] == fills[13][0], "a span not right after the location field is not used", F[13])
             check(N[10] == 1 and "`x,y` \u2014 inside" in F[10] and "after" in F[10] and "as set: *See*" in F[10],
                   "a backtick line does not close a tilde fence; a longer tilde line does", F[10])
 

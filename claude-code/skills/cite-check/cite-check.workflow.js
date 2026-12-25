@@ -3034,18 +3034,25 @@ function asSetSpan(find) {
   const pad = /^`|`$/.test(find) ? ' ' : ''
   return '`'.repeat(n) + pad + find + pad + '`'.repeat(n)
 }
-// Where a location label stands as a whole label in a line ('note 3' is not 'note 31').
-function asSetHasLabel(line, label) {
-  if (!label) return true
+// Where a finding's code span starts on a report line, if the line is that finding's entry
+// (second review, 2026-12-25): a list item 'location — `find` — …' (the location may be bold
+// or italic; the separator an em or en dash, a hyphen or a colon), or a table row whose first cell
+// is the location and whose second cell starts with the span. The location must be the line's own
+// location field, exactly the label; a label met later on the line does not count. -1 otherwise.
+function asSetEntryAt(line, label) {
+  if (!label) return -1
   const esc = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(`(?<![\\p{L}\\p{N}.])${esc}(?![\\p{N}]|\\.\\p{N})`, 'u').test(line)
+  const loc = `(?:\\*\\*${esc}\\*\\*|__${esc}__|\\*${esc}\\*|_${esc}_|${esc})`
+  const m = new RegExp(`^[ \\t]*(?:[-*+]|\\d{1,9}[.)])[ \\t]+${loc}[ \\t]*(?:\\u2014|\\u2013|-|:)[ \\t]*(?=\`)`).exec(line)
+    || new RegExp(`^[ \\t]*\\|?[ \\t]*${loc}[ \\t]*\\|[ \\t]*(?=\`)`).exec(line)
+  return m ? m[0].length : -1
 }
 // Put each rendering in the report, and only where it is bound to its finding (review,
 // 2026-12-25). `placed` is [{ label, find, markdown }]: label is the location exactly as the report
-// agent was given it. The rendering goes right after a code span holding exactly the find string
-// (not inside a fenced block, not already followed by a rendering) on a line that names the label;
-// there must be one such span, or one under a heading that names Typeface, or the finding gets
-// nothing. A finding is placed once; one whose find string holds a reserved bracket never is.
+// agent was given it. The rendering goes right after the whole code span holding exactly the find
+// string that opens the finding's entry on a line whose own location field is the label (not inside
+// a fenced block; each line used once); there must be one such line, or one under a heading that
+// names Typeface, or the finding gets nothing. A finding is placed once; one whose find string holds a reserved bracket never is.
 // Nothing else in the report is changed: text that looks like a rendering or a mark is
 // left as it stands. The key goes once, as its own paragraph, before the block that holds the
 // first rendering.
@@ -3074,6 +3081,7 @@ function asSetFill(report, placed) {
   let first = -1
   let shown = 0
   const done = new Set()
+  const usedLines = new Set()
   for (const it of placed || []) {
     if (!it || typeof it.find !== 'string' || !it.find || typeof it.markdown !== 'string') continue
     if (Array.from(it.find).some((c) => AS_SET_RESERVED.has(c))) continue
@@ -3083,17 +3091,18 @@ function asSetFill(report, placed) {
     const span = asSetSpan(it.find)
     const hits = []
     lines.forEach((ln, i) => {
-      if (inFence[i] || !asSetHasLabel(ln, String(it.label || ''))) return
-      for (let at = ln.indexOf(span); at >= 0; at = ln.indexOf(span, at + 1)) {
-        const end = at + span.length
-        if (ln[at - 1] === '`' || ln[end] === '`' || ln.startsWith(AFTER, end)) continue
-        hits.push([i, end])
-      }
+      if (inFence[i] || usedLines.has(i)) return
+      const at = asSetEntryAt(ln, String(it.label || ''))
+      if (at < 0 || !ln.startsWith(span, at)) return
+      const end = at + span.length
+      if (ln[end] === '`') return
+      hits.push([i, end])
     })
     const typeface = hits.filter(([i]) => /typeface/i.test(sectionOf[i]))
     const hit = hits.length === 1 ? hits[0] : typeface.length === 1 ? typeface[0] : null
     if (!hit) continue
     const [i, end] = hit
+    usedLines.add(i)
     lines[i] = lines[i].slice(0, end) + AFTER + it.markdown + lines[i].slice(end)
     shown++
     if (first < 0 || i < first) first = i
