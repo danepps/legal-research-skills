@@ -1086,8 +1086,9 @@ function asSetSpanAt(line, at, table) {
   return null
 }
 // Where a finding's code span starts on a report line, if the line is that finding's entry
-// (second review, 2026-12-25): a list item 'location — `find` — …' (the location may be bold
-// or italic; the separator an em or en dash, a hyphen or a colon), or a table row whose first cell
+// (second review, 2026-12-25): a line 'location — `find` — …', as a list item or, as the report
+// prompts also allow, a paragraph line with no marker (third pass); the location may be bold or
+// italic, the separator an em or en dash, a hyphen or a colon. Or a table row whose first cell
 // is the location and whose second cell starts with the span. The location must be the line's own
 // location field, exactly the label; a label met later on the line does not count. Gives where the
 // span starts and whether the line is a table row; null otherwise.
@@ -1095,7 +1096,7 @@ function asSetEntryAt(line, label) {
   if (!label) return null
   const esc = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const loc = `(?:\\*\\*${esc}\\*\\*|__${esc}__|\\*${esc}\\*|_${esc}_|${esc})`
-  const m = new RegExp(`^[ \\t]*(?:[-*+]|\\d{1,9}[.)])[ \\t]+${loc}[ \\t]*(?:\\u2014|\\u2013|-|:)[ \\t]*(?=\`)`).exec(line)
+  const m = new RegExp(`^[ \\t]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)?${loc}[ \\t]*(?:\\u2014|\\u2013|-|:)[ \\t]*(?=\`)`).exec(line)
   if (m) return { at: m[0].length, table: false }
   const t = new RegExp(`^[ \\t]*\\|?[ \\t]*${loc}[ \\t]*\\|[ \\t]*(?=\`)`).exec(line)
   return t ? { at: t[0].length, table: true } : null
