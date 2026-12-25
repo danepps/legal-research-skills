@@ -2,6 +2,50 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.55 (2026-12-25)
+
+What a user will notice, in brief:
+- Proofread and cite-check: a typeface finding (italics, small caps) now shows the passage as
+  the draft sets it, beside the find string. A beta tester reported that the find string, shown
+  as code, is all in roman type, so the reader cannot see which letter or comma the finding
+  wants changed. The line now reads, for example,
+  `` `See Smith v. Jones, 1 U.S. 1` — as set: *See* *Smith v. Jones*⟨italic: ,⟩ 1 U.S. 1 ``:
+  italic letters in italics, italic punctuation (which italics cannot show) as `⟨italic: ,⟩`,
+  small capitals as `⟨small caps: …⟩` and Word's All caps setting as `⟨all caps: …⟩`. A one-line
+  key before the first one says so. The find string itself is unchanged: tag-free, for Cmd+F.
+- Other findings, and typeface findings on a Markdown draft (which has no formatting), are
+  unchanged.
+
+Details: the rendering is never written by a model. A new script,
+`legal-research/typeface_as_set.py`, finds each typeface finding's find string in the
+extractor's marked-up copy (`fulltext_fmt.txt`), on the line its location names or else
+anywhere, and gives the passage with its `<i>`/`<sc>`/`<caps>` tags and a checksum. A workflow
+cannot read files, so one agent runs the script, with the findings on its command line in
+hexadecimal (no words of the draft on a command line), and copies the JSON back. The workflow
+uses a result only when the checksum matches, the tags balance and the text without tags is the
+find string exactly; it renders the Markdown itself (the same code in both workflows, checked
+against the script), escaping every character of the text that Markdown or HTML would read
+(the backslash, the backtick and `* _ [ ] < > & | ~ $ ^ #`). The report agent only places a mark (`⟦as set N⟧`) after the
+find string; the workflow swaps the mark for the rendering, adds the key once, and takes out any
+mark it has no rendering for. A passage that is not found, that the draft sets two ways, or
+whose result does not check shows no 'as set' at all. If the agent fails, nothing else changes
+and the run is not marked incomplete. Proofread takes an optional `pythonCommand` argument (the
+command setup reports), as cite-check already does. Data: proofread's `findings` and
+cite-check's `formFindings` gain two optional fields on such findings, `asSet` (the Markdown) and
+`asSetTagged` (the tagged passage), and the counts gain `typefaceAsSet` (proofread) and
+`formTypefaceAsSet` (cite-check). Cite-check costs the new agent as `asSet` (40,000 in the cost
+model's unit, not yet measured). Nothing in the Codex skills changes in this release, so their
+version stays as it is; the same change for Codex Internal Proofread and Cite Check is handed to
+Codex separately.
+
+What was tested, and what was not: new tests `legal-research/test_typeface_as_set.py` (the
+script, the Markdown convention on a seeded corpus of 610 tagged texts read back for escaping
+and for emphasis that CommonMark can open and close, the command line, and the shared
+JavaScript block against the script), `proofread/scripts/test_workflow_as_set.py` and
+`cite-check/scripts/test_workflow_as_set.py` (each workflow with stubbed agents, the stand-in
+running the real script); `run_tests.py` on a Mac. No workflow was run with real agents, and
+nothing was run on Windows or Linux.
+
 ## 1.6.54 (2026-12-21)
 
 What a user will notice, in brief:
