@@ -31,10 +31,11 @@ string exactly and the script's Markdown is what the workflow itself renders (th
 both workflows, checked against the script), escaping every character of the text that Markdown
 or HTML would read (the backslash, the backtick and `* _ [ ] < > & | ~ $ ^ #`). No model places
 the rendering: the workflow puts it right after the code span that opens the finding's own entry
-(a list item or table row whose location field is exactly the finding's location), when that
+(a line, with or without a list marker, or a table row, whose leading location field is exactly
+the finding's location), when that
 span, read as CommonMark reads it (any delimiter length, one space of padding, `\|` in a table),
-is exactly the find string; each line takes one rendering, fenced blocks are skipped as
-CommonMark delimits them, and a finding with no such line, or more than one, gets none. The key
+is exactly the find string; each line takes one rendering, fenced blocks are skipped (a fence
+is recognized at any indentation, so one inside a list item counts), and a finding with no such line, or more than one, gets none. The key
 goes in once, and nothing else in the report is touched. A passage
 that is not found, that the draft sets two ways, or whose result does not check shows no 'as
 set' at all. The script's path is written with forward slashes (so a Windows path works), and the step does
