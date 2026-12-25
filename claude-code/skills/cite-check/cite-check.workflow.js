@@ -3026,26 +3026,40 @@ function asSetAccept(items, results, nonce) {
   }
   return ok
 }
-// The code span Markdown writes for a find string: one more backtick than its longest run, and a
-// space inside each end when the string begins or ends with a backtick.
-function asSetSpan(find) {
-  const runs = String(find).match(/`+/g) || []
-  const n = 1 + Math.max(0, ...runs.map((r) => r.length))
-  const pad = /^`|`$/.test(find) ? ' ' : ''
-  return '`'.repeat(n) + pad + find + pad + '`'.repeat(n)
+// The code span that starts at `at` (second review, 2026-12-25): its end and its content as
+// CommonMark reads it, whatever the length of its delimiters (the closing run is the next run of
+// exactly that many backticks), with one space taken off each end when both ends have one and the
+// content is not all spaces; in a table row \| is a pipe. Null if no span starts there.
+function asSetSpanAt(line, at, table) {
+  const open = /^`+/.exec(line.slice(at))
+  if (!open) return null
+  const n = open[0].length
+  const re = /`+/g
+  re.lastIndex = at + n
+  let m
+  while ((m = re.exec(line))) {
+    if (m[0].length !== n) continue
+    let content = line.slice(at + n, m.index)
+    if (content.length > 1 && content[0] === ' ' && content[content.length - 1] === ' ' && content.trim() !== '') content = content.slice(1, -1)
+    if (table) content = content.replace(/\\\|/g, '|')
+    return { end: m.index + n, content }
+  }
+  return null
 }
 // Where a finding's code span starts on a report line, if the line is that finding's entry
 // (second review, 2026-12-25): a list item 'location — `find` — …' (the location may be bold
 // or italic; the separator an em or en dash, a hyphen or a colon), or a table row whose first cell
 // is the location and whose second cell starts with the span. The location must be the line's own
-// location field, exactly the label; a label met later on the line does not count. -1 otherwise.
+// location field, exactly the label; a label met later on the line does not count. Gives where the
+// span starts and whether the line is a table row; null otherwise.
 function asSetEntryAt(line, label) {
-  if (!label) return -1
+  if (!label) return null
   const esc = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const loc = `(?:\\*\\*${esc}\\*\\*|__${esc}__|\\*${esc}\\*|_${esc}_|${esc})`
   const m = new RegExp(`^[ \\t]*(?:[-*+]|\\d{1,9}[.)])[ \\t]+${loc}[ \\t]*(?:\\u2014|\\u2013|-|:)[ \\t]*(?=\`)`).exec(line)
-    || new RegExp(`^[ \\t]*\\|?[ \\t]*${loc}[ \\t]*\\|[ \\t]*(?=\`)`).exec(line)
-  return m ? m[0].length : -1
+  if (m) return { at: m[0].length, table: false }
+  const t = new RegExp(`^[ \\t]*\\|?[ \\t]*${loc}[ \\t]*\\|[ \\t]*(?=\`)`).exec(line)
+  return t ? { at: t[0].length, table: true } : null
 }
 // Put each rendering in the report, and only where it is bound to its finding (review,
 // 2026-12-25). `placed` is [{ label, find, markdown }]: label is the location exactly as the report
@@ -3088,15 +3102,12 @@ function asSetFill(report, placed) {
     const key = `${it.label}\u0000${it.find}`
     if (done.has(key)) continue
     done.add(key)
-    const span = asSetSpan(it.find)
     const hits = []
     lines.forEach((ln, i) => {
       if (inFence[i] || usedLines.has(i)) return
-      const at = asSetEntryAt(ln, String(it.label || ''))
-      if (at < 0 || !ln.startsWith(span, at)) return
-      const end = at + span.length
-      if (ln[end] === '`') return
-      hits.push([i, end])
+      const e = asSetEntryAt(ln, String(it.label || ''))
+      const sp = e && asSetSpanAt(ln, e.at, e.table)
+      if (sp && sp.content === it.find) hits.push([i, sp.end])
     })
     const typeface = hits.filter(([i]) => /typeface/i.test(sectionOf[i]))
     const hit = hits.length === 1 ? hits[0] : typeface.length === 1 ? typeface[0] : null
@@ -3170,7 +3181,10 @@ const counts = {
   supraBreaks: SUPRA_PROBLEMS.length,
   formShortForm: formAll.filter((f) => f.kind === 'short-form').length,
   formTypeface: formAll.filter((f) => f.kind === 'typeface').length,
-  formTypefaceAsSet: asSetPlaced.length,
+  // renderings the report shows, and those that checked but had no place in it (second review);
+  // set once the report is filled, below
+  formTypefaceAsSet: 0,
+  formTypefaceAsSetUnplaced: 0,
   formCitation: formAll.filter((f) => f.kind === 'citation').length,
   ledgerInstances: LEDGER.length,
   ledger: ledgerCounts,
@@ -4049,5 +4063,11 @@ return {
   }, // for scripts/findings_diff.py — SKILL.md adds snapshotSha256 + date and saves it next to the report; `support`, `history` and `coverage` let a later diff tell "resolved" from "not rechecked"
   // The as-set renderings go right after their findings' code spans, placed by asSetFill, not by
   // a model (1.6.55; review, 2026-12-25).
-  report: typeof report.report === 'string' ? asSetFill(report.report, asSetPlaced).report : report.report,
+  report: (() => {
+    if (typeof report.report !== 'string') return report.report
+    const filled = asSetFill(report.report, asSetPlaced)
+    counts.formTypefaceAsSet = filled.shown
+    counts.formTypefaceAsSetUnplaced = asSetPlaced.length - filled.shown
+    return filled.report
+  })(),
 }

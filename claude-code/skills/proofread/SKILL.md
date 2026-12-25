@@ -336,7 +336,8 @@ The workflow returns `{ report, counts, exitState, degradation, rejectedFindings
 `replacement` (the find string with only the correction made) wherever the fix is a pure text
 substitution. A typeface finding shown as set also carries `asSet` (the Markdown the report
 shows) and `asSetTagged` (the passage with its `<i>`/`<sc>`/`<caps>` tags); both are optional,
-and `counts.typefaceAsSet` says how many findings have them. Pass `replacements: true` only when redline is on; without it every agent prompt
+and `counts.typefaceAsSet` says how many renderings the report shows (`counts.typefaceAsSetUnplaced`:
+how many checked but found no line of their own in the report). Pass `replacements: true` only when redline is on; without it every agent prompt
 is what it was before the option existed.
 - Write **`report`** to `<draft's directory>/<draftName> — Proofread.md` (next to the draft).
 - **Nothing between the title and the findings; date, author and production details end the

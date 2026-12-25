@@ -99,7 +99,9 @@ async function agent(prompt, opts) {
     const at = (k) => (MODE === 'swapped' ? locs[(k + 1) % locs.length] : locs[k]);
     return ['# Proofread', '', '## Errors (fix these)', '- **¶** — `said so` — p — f',
       ...(MODE === 'markish' ? ['- **note 1** — `see \u27e6as set 1\u27e7 here` — stray brackets — also \u27e6as set 2\u27e7'] : []), '', '## Typeface',
-      ...list.map((f, k) => `- **${at(k)}** — \`${f.find}\` — ${f.problem} — ${f.fix}`)].join('\n');
+      ...list.map((f, k) => MODE === 'unplaced' ? `- ${f.find} (${at(k)}) — ${f.problem}`
+        : MODE === 'long-delims' ? `- **${at(k)}** — \`\`\`${f.find}\`\`\` — ${f.problem} — ${f.fix}`
+        : `- **${at(k)}** — \`${f.find}\` — ${f.problem} — ${f.fix}`)].join('\n');
   }
   throw new Error('unstubbed ' + L);
 }
@@ -235,6 +237,13 @@ with tempfile.TemporaryDirectory() as td:
     m = run("markish")
     check("- **note 1** \u2014 `see \u27e6as set 1\u27e7 here` \u2014 stray brackets \u2014 also \u27e6as set 2\u27e7\n" in m["report"]
           and m["report"].count("as set:") == 1, "mark-shaped text survives unchanged; the real finding is still shown as set", m["report"])
+
+    print("spellings and counts (second review 2026-12-25)")
+    ld = run("long-delims")
+    check("```See Smith v. Jones, 1 U.S. 1``` \u2014 as set: %s" % AS_SET in ld["report"], "a span with longer delimiters is used", ld["report"])
+    up = run("unplaced")
+    check("as set:" not in up["report"] and up["counts"].get("typefaceAsSet") == 0 and up["counts"].get("typefaceAsSetUnplaced") == 1,
+          "a rendering the report has no place for: counts.typefaceAsSet is 0, typefaceAsSetUnplaced 1", up["counts"])
 
     print("the mechanical fallback listing")
     fb = run("report-fails")

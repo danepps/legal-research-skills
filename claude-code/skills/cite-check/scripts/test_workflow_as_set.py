@@ -142,6 +142,10 @@ with tempfile.TemporaryDirectory() as td:
     check("as set:" not in a["report"] and "\u27e6" not in a["report"] and a["exitState"] == base_state
           and not any("as set" in d for d in a["degradation"]), "no marks, and the run's state is unchanged")
 
+    u = run("as-set-unplaced")
+    check("as set:" not in u["report"] and u["formTypefaceAsSet"] == 0 and u.get("formTypefaceAsSetUnplaced") == 1,
+          "a rendering the report has no place for: formTypefaceAsSet is 0, formTypefaceAsSetUnplaced 1 (second review)", [u["formTypefaceAsSet"], u.get("formTypefaceAsSetUnplaced")])
+
     print("binding: a rendering goes only beside its own item (review 2026-12-25)")
     w = run("as-set-swapped")
     check("as set:" not in w["report"] and KEY_START not in w["report"],

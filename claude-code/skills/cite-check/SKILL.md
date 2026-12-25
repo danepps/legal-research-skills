@@ -968,7 +968,8 @@ support, findings, spend, … }`.
 - `formFindings` / `formConventions` come back alongside the report if you want the raw list. A
   typeface item shown as set also carries `asSet` (the Markdown the report shows) and
   `asSetTagged` (the passage with its `<i>`/`<sc>`/`<caps>` tags); both are optional, and
-  `counts.formTypefaceAsSet` says how many items have them.
+  `counts.formTypefaceAsSet` says how many renderings the report shows
+  (`counts.formTypefaceAsSetUnplaced`: how many checked but found no line of their own in it).
 
 ## Guardrails (inherited house rules — never relax)
 - **Never invent authority.** Absence of a match is "not found in the sources checked," never

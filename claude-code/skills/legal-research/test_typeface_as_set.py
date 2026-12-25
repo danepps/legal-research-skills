@@ -333,7 +333,7 @@ console.log(JSON.stringify(out));
             ["# R\n\nSummary: note 2 has `x,y`.\n\n## Typeface\n- **note 2** \u2014 `x,y` \u2014 p\n", [P2, P2]],
             # 7: two lines outside any Typeface heading: nothing; inside a fenced block: never
             ["# R\n\n- note 2 `x,y`\n- note 2 again `x,y`\n\n```\nnote 1 `See Smith v. Jones, 1 U.S. 1`\n```\n", [P2, P1]],
-            # 8: a longer code span that only contains the find string is not it
+            # 8: a longer code span that only contains the find string is not it; the same string in double backticks is
             ["# R\n\n## Typeface\n- **note 2** \u2014 `x,y and more` \u2014 p\n- **note 2** \u2014 ``x,y`` \u2014 q\n", [P2]],
             # 9, 10: a fence closes only on its own character, at least as long (CommonMark; second review)
             ["# R\n\n````\n```\n- **note 2** \u2014 `x,y` \u2014 inside\n````\n", [P2]],
@@ -345,6 +345,12 @@ console.log(JSON.stringify(out));
              [{"label": "n.1", "find": "x", "markdown": "*x*"}, {"label": "n.1", "find": "prefix `x` suffix", "markdown": "MB"}]],
             # 13: the span must come right after the location field, not later on the line
             ["# R\n\n## Typeface\n- **note 2** \u2014 see `x,y` \u2014 p\n", [P2]],
+            # 14: other valid spellings of the same span (second review): longer delimiters, one space of
+            # padding each side, and in a table an escaped pipe
+            ["# R\n\n## Typeface\n- **note 2** \u2014 ```x,y``` \u2014 p\n- **n.1** \u2014 `` a`b `` \u2014 q\n\n| where | find |\n|---|---|\n| n.5 | `A\\|B` | r |\n",
+             [P2, {"label": "n.1", "find": "a`b", "markdown": "AB"}, {"label": "n.5", "find": "A|B", "markdown": "PIPE"}]],
+            # 15: only one space of padding is taken off; a list line's \| is not a table's
+            ["# R\n\n## Typeface\n- **note 2** \u2014 `  x,y  ` \u2014 p\n- **n.5** \u2014 `A\\|B` \u2014 q\n", [P2, {"label": "n.5", "find": "A|B", "markdown": "PIPE"}]],
         ]
         with open(os.path.join(td, "in.json"), "w", encoding="utf-8") as f:
             json.dump({"corpus": CORPUS, "items": js_items, "prefix": 'python3 "/x/typeface_as_set.py" --fmt "/x/fulltext_fmt.txt"',
@@ -424,7 +430,8 @@ console.log(JSON.stringify(out));
             check(N[6] == 1 and F[6].count("as set:") == 1 and "Summary: note 2 has `x,y`.\n" in F[6]
                   and "- **note 2** \u2014 `x,y` \u2014 as set:" in F[6], "placed once, under Typeface, not in the summary", F[6])
             check(N[7] == 0 and F[7] == fills[7][0], "two candidate lines outside Typeface, or a fenced block: nothing placed", F[7])
-            check(N[8] == 0 and F[8] == fills[8][0], "a code span that is not exactly the find string is not used", F[8])
+            check(N[8] == 1 and "`x,y and more` \u2014 p" in F[8] and "``x,y`` \u2014 as set:" in F[8],
+                  "a code span that is not exactly the find string is not used; a double-backtick span of it is", F[8])
             check(N[9] == 0 and F[9] == fills[9][0], "a three-backtick line inside a four-backtick fence does not close it (second review)", F[9])
             check(N[11] == 0 and F[11] == fills[11][0], "a label named only in the problem text does not bind (second review)", F[11])
             l12 = F[12].split("\n")
@@ -432,6 +439,9 @@ console.log(JSON.stringify(out));
                   and l12[6] == "- **n.1** \u2014 `x` \u2014 as set: *x* \u2014 b",
                   "each finding goes to its own whole span; an inner span of another finding is not a hit (second review)", l12)
             check(N[13] == 0 and F[13] == fills[13][0], "a span not right after the location field is not used", F[13])
+            check(N[14] == 3 and "```x,y``` \u2014 as set: x\u27e8italic: ,\u27e9y \u2014 p" in F[14] and "`` a`b `` \u2014 as set: AB" in F[14]
+                  and "| n.5 | `A\\|B` \u2014 as set: PIPE | r |" in F[14], "longer delimiters, padding and a table's escaped pipe are the same span (second review)", F[14])
+            check(N[15] == 0 and F[15] == fills[15][0], "two spaces of padding, or \\| outside a table, are not the find string", F[15])
             check(N[10] == 1 and "`x,y` \u2014 inside" in F[10] and "after" in F[10] and "as set: *See*" in F[10],
                   "a backtick line does not close a tilde fence; a longer tilde line does", F[10])
 
