@@ -98,7 +98,13 @@ draft alone, no source consulted:
   an italicized `supra` wrongly italicized, italics spilling onto the comma before a citation, small
   caps broken mid-word, and case-name italicization under R. 2.1(a) (roman in a full cite standing
   in a citation clause, italic in a textual sentence or short form — the one call that needs an
-  agent, since a pattern cannot tell those apart).
+  agent, since a pattern cannot tell those apart). Each typeface item shows its find string as
+  before (tag-free, for Cmd+F, as code) and, beside it, `— as set:` and the same passage as the
+  draft sets it (1.6.55): italic letters in italics, italic punctuation as `⟨italic: ,⟩`, small
+  capitals as `⟨small caps: …⟩`, Word's All caps setting as `⟨all caps: …⟩`, with a one-line key.
+  It comes from `legal-research/typeface_as_set.py` run on `fulltext_fmt.txt` by one agent whose
+  copied output the workflow checks (checksum, tags, and the text against the find string); an
+  item whose passage cannot be found, is set two ways in the draft, or does not check gets none.
 - **Citations, by the Bluebook's tables** (added 2026-12-18; every input type) — from the 22nd
   edition's tables (`legal-research/bluebook_tables.json`), read by the script
   alone: the court-and-date parenthetical (a court of appeals or district cite with no court,
@@ -718,7 +724,9 @@ only for `true` (`deep`, `support`) and off only for `false` (`history`, `zotero
    only when there is a formatting layer AND case-name candidates to adjudicate (that agent's job is
    to reject the script's positional guesses as much as to confirm them). Runs after re-verify so it
    never competes with verification for budget; under pressure the candidates ship unadjudicated and
-   the run records a degradation note.
+   the run records a degradation note. When there are typeface items and a formatting layer, one
+   more small agent runs `typeface_as_set.py` for the 'as set' renderings (1.6.55); if the budget
+   is too tight or it fails, the items simply show none.
 4c. **History** (added 2026-10-19; moved after re-verify 2026-11-12, because it is advisory and
    on that run it consumed the budget the support pass needed) — for every case cite that exists: lower-court cases get
    `cl_case_tools.py history` (the RECAP docket's entries after the decision date, with the
@@ -952,7 +960,10 @@ support, findings, spend, … }`.
   gets its own section (short cites + typeface), but signal order, citation order, and cite
   composition are still unchecked. Without `support:true`, say that unquoted cites were
   existence-checked only and that the support pass is available on request.
-- `formFindings` / `formConventions` come back alongside the report if you want the raw list.
+- `formFindings` / `formConventions` come back alongside the report if you want the raw list. A
+  typeface item shown as set also carries `asSet` (the Markdown the report shows) and
+  `asSetTagged` (the passage with its `<i>`/`<sc>`/`<caps>` tags); both are optional, and
+  `counts.formTypefaceAsSet` says how many items have them.
 
 ## Guardrails (inherited house rules — never relax)
 - **Never invent authority.** Absence of a match is "not found in the sources checked," never

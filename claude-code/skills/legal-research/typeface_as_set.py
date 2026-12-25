@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""Typeface findings shown as the draft sets them (1.6.55).
+
+A typeface finding (proofread's Typeface section, cite-check's Citation form > Typeface) gives
+its passage as a plain 'find' string: the text with the <i>/<sc>/<caps> markup taken out, so
+the author can find it with Cmd+F in Word. The report shows that string as code, all in roman
+type, so the reader cannot see WHICH letters or punctuation are italic. This module finds the
+same passage in the extractor's marked-up copy of the draft (fulltext_fmt.txt, written by
+proofread's extract_proof.py and cite-check's extract_cites.py) and gives it back 'as set':
+
+  * as_set: the passage with its typeface tags, cut from the marked-up line and written in one
+    canonical form (tags in the order i, sc, caps; a stretch's tags opened at its start and
+    closed at its end);
+  * check: a checksum of the finding's id and as_set, so a workflow that has an agent run this
+    script and copy its output back can tell, deterministically, that nothing was retyped;
+  * markdown (with --markdown, or render_markdown()): the passage for a Markdown report.
+
+Nothing is invented: a passage that is not in the marked-up copy, or that stands there more than
+once with different typefaces, or whose line cannot be read, gets a status and no as_set. The
+workflows then show no 'as set' text for that finding.
+
+The Markdown convention (stated once in the report, KEY below):
+  * italic letters and digits: Markdown emphasis, *Smith v. Jones*;
+  * italic punctuation at either end of an italic stretch, or an italic stretch with no letter
+    or digit in it, which italics cannot show: a label, ⟨italic: ,⟩;
+  * small capitals: ⟨small caps: Harv. L. Rev.⟩; Word's All caps setting: ⟨all caps: …⟩
+    (both, where both are set: ⟨small caps, all caps: …⟩), with the letters as typed;
+  * white space at either end of a formatted stretch is shown outside the mark;
+  * everything else is roman, escaped so that no character of the draft's text can start
+    Markdown or HTML formatting: \\ ` * _ [ ] < > & | ~ $ ^ # each take a backslash.
+A passage holding one of the label brackets (⟨ ⟩) or the workflows' mark brackets (⟦ ⟧) is not
+rendered (status 'unrenderable'), so a label can never be confused with the draft's own text.
+
+The workflows carry a JavaScript copy of parse / render / check between the markers
+'typeface as set: shared block'; test_typeface_as_set.py checks that the copies in
+proofread.workflow.js and cite-check.workflow.js are identical and agree with this module.
+
+Usage:
+    python3 typeface_as_set.py --fmt <fulltext_fmt.txt> --items <hex> [--markdown]
+    python3 typeface_as_set.py --fmt <fulltext_fmt.txt> --items-file <items.json> [--markdown]
+
+--items is the UTF-8 bytes of a JSON list, written in hexadecimal, so that no character of a
+draft ever stands on a command line (WIN9): [{"id": "1", "location": "n.12", "find": "..."}].
+Prints {"results": [{"id", "status", "as_set", "check"[, "markdown"]}]} as ASCII JSON (other
+characters as \\u escapes, so nothing invisible, such as a no-break space, is lost when an agent
+copies it); status is 'ok', 'not-found', 'ambiguous', 'unreadable' or 'unrenderable', and only
+'ok' carries as_set. Exit status 2, with {"error": ...}, for unusable items or an unreadable file.
+Stdlib only.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import unicodedata
+
+TAG_RE = re.compile(r"<(/?)(i|sc|caps)>")
+ORDER = ("i", "sc", "caps")
+LABEL = {"i": "italic", "sc": "small caps", "caps": "all caps"}
+# White space that ends a formatted stretch (shown outside its mark). Listed, not str.isspace(),
+# so the JavaScript copy uses exactly the same characters.
+WS = frozenset(" \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008"
+               "\u2009\u200a\u202f\u205f\u3000")
+ESCAPE = frozenset("\\`*_[]<>&|~$^#")
+RESERVED = frozenset("\u27e8\u27e9\u27e6\u27e7")    # ⟨ ⟩ (labels) and ⟦ ⟧ (workflow marks)
+LINE_LABEL = re.compile(r"^\[([^\]\n]*)\] ")
+HEADING = re.compile(r"^#{1,6} ")
+DISPLAYS = re.compile(r"^\(displays (?:ALL CAPS|SMALL CAPS)\) ")
+
+KEY = ("_As set:_ beside a typeface finding's find string (plain, for Cmd+F) is the same passage "
+       "as the draft sets it. Italic letters are shown in italics; italic punctuation, which "
+       "italics cannot show, is marked \u27e8italic: ,\u27e9; small capitals are marked "
+       "\u27e8small caps: \u2026\u27e9 and Word's All caps setting \u27e8all caps: \u2026\u27e9. "
+       "Everything else is roman.")
+
+
+def strip_tags(tagged: str) -> str:
+    return TAG_RE.sub("", tagged)
+
+
+def parse(tagged: str):
+    """[(text, frozenset(props))] for a tagged string, adjacent stretches with the same props
+    merged; None if a tag is closed that is not open, opened twice, or left open."""
+    segs: list[list] = []
+    active: list[str] = []
+    pos = 0
+
+    def add(text):
+        if not text:
+            return
+        props = frozenset(active)
+        if segs and segs[-1][1] == props:
+            segs[-1][0] += text
+        else:
+            segs.append([text, props])
+
+    for m in TAG_RE.finditer(tagged):
+        add(tagged[pos:m.start()])
+        name = m.group(2)
+        if m.group(1):
+            if name not in active:
+                return None
+            active.remove(name)
+        else:
+            if name in active:
+                return None
+            active.append(name)
+        pos = m.end()
+    add(tagged[pos:])
+    if active:
+        return None
+    return [(t, p) for t, p in segs]
+
+
+def canonical(segs) -> str:
+    out = []
+    for text, props in segs:
+        tags = [t for t in ORDER if t in props]
+        out.append("".join("<%s>" % t for t in tags) + text + "".join("</%s>" % t for t in reversed(tags)))
+    return "".join(out)
+
+
+def _chars(tagged: str):
+    """[(char, props)] for a tagged line, or None if the tags do not balance."""
+    segs = parse(tagged)
+    if segs is None:
+        return None
+    return [(ch, props) for text, props in segs for ch in text]
+
+
+def _merge(chars):
+    segs: list[list] = []
+    for ch, props in chars:
+        if segs and segs[-1][1] == props:
+            segs[-1][0] += ch
+        else:
+            segs.append([ch, props])
+    return [(t, p) for t, p in segs]
+
+
+def fmt_lines(fmt_text: str):
+    """[(label or None, tagged body)] for each line of a fulltext_fmt.txt."""
+    out = []
+    for line in fmt_text.split("\n"):
+        line = line.rstrip("\r")
+        if not line.strip() or line.startswith("====="):
+            continue
+        m = LINE_LABEL.match(line)
+        if m:
+            label, body = m.group(1).strip(), line[m.end():]
+        else:
+            h = HEADING.match(line)
+            label, body = None, line[h.end():] if h else line
+        d = DISPLAYS.match(body)
+        if d:
+            body = body[d.end():]
+        out.append((label, body))
+    return out
+
+
+def locate(lines, location: str, find: str):
+    """(status, as_set or None): the find string's stretch of the marked-up text, cut from the
+    line labelled `location` when it stands there, else from anywhere in the draft. Every
+    occurrence in that scope must be set the same way."""
+    if not find:
+        return "not-found", None
+    loc = (location or "").strip()
+
+    def occurrences(scope):
+        found, unreadable = [], False
+        for _, body in scope:
+            chars = _chars(body)
+            if chars is None:
+                if find in strip_tags(body):
+                    unreadable = True
+                continue
+            plain = "".join(c for c, _ in chars)
+            i = plain.find(find)
+            while i != -1:
+                found.append(canonical(_merge(chars[i:i + len(find)])))
+                i = plain.find(find, i + 1)
+        return found, unreadable
+
+    here = [ln for ln in lines if ln[0] is not None and ln[0] == loc]
+    found, unreadable = occurrences(here)
+    if not found and not unreadable:
+        found, unreadable = occurrences(lines)
+    if unreadable:
+        return "unreadable", None
+    if not found:
+        return "not-found", None
+    if len(set(found)) > 1:
+        return "ambiguous", None
+    return "ok", found[0]
+
+
+def _is_word_char(ch: str) -> bool:
+    return unicodedata.category(ch)[0] in "LNM"
+
+
+def _esc(text: str) -> str:
+    return "".join("\\" + c if c in ESCAPE else c for c in text)
+
+
+def _split_ws(text: str):
+    a = 0
+    while a < len(text) and text[a] in WS:
+        a += 1
+    b = len(text)
+    while b > a and text[b - 1] in WS:
+        b -= 1
+    return text[:a], text[a:b], text[b:]
+
+
+def _italic(core: str) -> str:
+    a = 0
+    while a < len(core) and not _is_word_char(core[a]):
+        a += 1
+    if a == len(core):
+        return "\u27e8italic: " + _esc(core) + "\u27e9"
+    b = len(core)
+    while not _is_word_char(core[b - 1]):
+        b -= 1
+    lead, mid, trail = core[:a], core[a:b], core[b:]
+    return (("\u27e8italic: " + _esc(lead) + "\u27e9") if lead else "") + "*" + _esc(mid) + "*" + \
+        (("\u27e8italic: " + _esc(trail) + "\u27e9") if trail else "")
+
+
+def render_markdown(segs):
+    """The Markdown for parsed segments (parse()), or None when the text holds a reserved
+    bracket."""
+    out = []
+    for text, props in segs:
+        text = text.replace("\r", " ").replace("\n", " ")
+        if any(c in RESERVED for c in text):
+            return None
+        if not props:
+            out.append(_esc(text))
+            continue
+        lead, core, trail = _split_ws(text)
+        if not core:
+            out.append(_esc(text))
+            continue
+        body = _italic(core) if "i" in props else _esc(core)
+        labels = [LABEL[t] for t in ("sc", "caps") if t in props]
+        if labels:
+            body = "\u27e8" + ", ".join(labels) + ": " + body + "\u27e9"
+        out.append(_esc(lead) + body + _esc(trail))
+    return "".join(out)
+
+
+def check_value(item_id: str, as_set: str) -> str:
+    """FNV-1a (32 bits) over the code points of id, U+0001 and as_set, as 8 hex digits."""
+    h = 0x811C9DC5
+    for ch in "%s\u0001%s" % (item_id, as_set):
+        h ^= ord(ch)
+        h = (h * 0x01000193) & 0xFFFFFFFF
+    return "%08x" % h
+
+
+def run(fmt_text: str, items, markdown: bool = False):
+    lines = fmt_lines(fmt_text)
+    results = []
+    for it in items:
+        item_id = str(it.get("id", ""))
+        status, as_set = locate(lines, str(it.get("location", "")), str(it.get("find", "")))
+        res = {"id": item_id, "status": status}
+        if as_set is not None:
+            md = render_markdown(parse(as_set))
+            if md is None:
+                res["status"] = "unrenderable"
+            else:
+                res["as_set"] = as_set
+                res["check"] = check_value(item_id, as_set)
+                if markdown:
+                    res["markdown"] = md
+        results.append(res)
+    return {"results": results}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Typeface findings shown as the draft sets them.")
+    ap.add_argument("--fmt", required=True, help="the extractor's fulltext_fmt.txt")
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--items", help="hex of the UTF-8 bytes of a JSON list of {id, location, find}")
+    src.add_argument("--items-file", help="a JSON file holding that list")
+    ap.add_argument("--markdown", action="store_true", help="add each passage's Markdown rendering")
+    a = ap.parse_args(argv)
+    try:
+        if a.items is not None:
+            items = json.loads(bytes.fromhex(a.items.strip()).decode("utf-8"))
+        else:
+            with open(a.items_file, encoding="utf-8") as f:
+                items = json.load(f)
+        if not isinstance(items, list) or not all(isinstance(x, dict) for x in items):
+            raise ValueError("the items must be a JSON list of objects")
+    except (ValueError, OSError, UnicodeDecodeError) as e:
+        print(json.dumps({"error": "unusable items: %s" % e}))
+        return 2
+    try:
+        with open(a.fmt, encoding="utf-8") as f:
+            fmt_text = f.read()
+    except OSError as e:
+        print(json.dumps({"error": "cannot read the marked-up text: %s" % e}))
+        return 2
+    print(json.dumps(run(fmt_text, items, a.markdown)))
+    return 0
+
+
+if __name__ == "__main__":
+    # python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helper beside us needs it
+    import os
+    _here = os.path.dirname(os.path.realpath(__file__))
+    if _here not in sys.path:
+        sys.path.insert(0, _here)
+    from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
+    use_utf8()
+    sys.exit(main())

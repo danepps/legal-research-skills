@@ -17,6 +17,8 @@ export const meta = {
 //   snapshotTime, formatting:<proof.json formatting block>,
 //   deep:boolean, style:boolean, fable:boolean,
 //   replacements:boolean (optional; ask agents for exact replacement text, for a redline)
+//   pythonCommand: 'python3' | 'python' | 'py -3' (optional; the command setup reports, for the
+//     one script an agent runs: typeface_as_set.py)
 // }
 // The arguments are checked before any agent starts (1.6.10). The session retypes them from
 // the extractor's output, and this script cannot read proof.json itself (a workflow script has
@@ -30,6 +32,7 @@ if (typeof A === 'string') {
   }
 }
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+const PYTHON_COMMANDS = ['python3', 'python', 'py -3']
 const argProblems = []
 if (!isObj(A)) argProblems.push('args is missing or is not an object')
 else {
@@ -37,12 +40,19 @@ else {
   if (!Array.isArray(A.chunkFiles) || !A.chunkFiles.length || A.chunkFiles.some((c) => typeof c !== 'string' || !c.trim())) argProblems.push('chunkFiles must be a non-empty list of chunk file paths')
   for (const k of ['lintFindings', 'headings', 'endnotes', 'limitations']) if (A[k] != null && !Array.isArray(A[k])) argProblems.push(`${k} must be a list`)
   for (const k of ['counts', 'noteParas', 'formatting']) if (A[k] != null && !isObj(A[k])) argProblems.push(`${k} must be an object`)
+  if (A.pythonCommand != null && !PYTHON_COMMANDS.includes(A.pythonCommand)) argProblems.push(`pythonCommand must be one of ${PYTHON_COMMANDS.join(', ')}, written exactly so (got ${JSON.stringify(A.pythonCommand)}); leave it out for python3`)
 }
 if (argProblems.length) throw new Error(`proofread workflow: unusable arguments (${argProblems.join('; ')}). No agent was started. Launch the workflow again with args as a JSON object built from the step-3 output.`)
 // Where the sibling skills' reference files live. SKILL.md passes
 // skillsDir = "${CLAUDE_PLUGIN_ROOT}/skills" (expanded by Claude Code before the call);
 // the fallback is the plain ~/.claude/skills layout.
 const SKILLS = A.skillsDir || '~/.claude/skills'
+// The one script an agent runs here (1.6.55, typeface as set). Its path lands inside shell double
+// quotes, where $HOME expands and ~ does not; the interpreter is python3 unless args.pythonCommand
+// names another (the command setup reports as python_command; on Windows python3 is often only
+// the Microsoft Store alias). Only the three accepted names reach a command line.
+const PY = A.pythonCommand != null ? A.pythonCommand : 'python3'
+const AS_SET_SCRIPT = `${A.skillsDir || '$HOME/.claude/skills'}/legal-research/typeface_as_set.py`
 const OUT_DIR = A.outDir || ''
 const DRAFT_NAME = A.draftName || 'draft'
 const CHUNK_FILES = A.chunkFiles || []
@@ -849,6 +859,210 @@ const usableReplacement = (f) => {
 }
 const CITE_MECH = (f) => !TYPEFACE(f) && /^(cite-|pincite|case-cite|supra-)/.test(f.category || '')
 
+// ---- typeface as set: shared block (begin) -------------------------------------------------
+// 1.6.55. A typeface finding's find string is plain text (Cmd+F in Word), so the report shows it
+// in roman type and the reader cannot see which letters or punctuation are italic. Beside it the
+// report now shows the passage 'as set': cut by legal-research/typeface_as_set.py from the
+// extractor's marked-up copy (fulltext_fmt.txt), never written by a model. This script cannot
+// read files, so one agent runs that script and copies its JSON back; each result carries a
+// checksum of its id and tagged text, and a result is used only when the checksum, the tags and
+// the text all check (its text without tags must be the finding's find string exactly). Anything
+// else shows no 'as set' at all. The report agent places a mark (⟦as set N⟧) after the find
+// string; asSetFill swaps it for the rendering and puts the key once before the first one.
+// The same block stands in proofread.workflow.js and cite-check.workflow.js;
+// test_typeface_as_set.py checks that the two copies are identical and render exactly what
+// typeface_as_set.py renders. Its docstring states the Markdown convention.
+const AS_SET_TAG = /<(\/?)(i|sc|caps)>/g
+const AS_SET_ORDER = ['i', 'sc', 'caps']
+const AS_SET_LABEL = { i: 'italic', sc: 'small caps', caps: 'all caps' }
+const AS_SET_WS = new Set(Array.from(' \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000'))
+const AS_SET_ESC = new Set(Array.from('\\`*_[]<>&|~$^#'))
+const AS_SET_RESERVED = new Set(Array.from('\u27e8\u27e9\u27e6\u27e7'))
+const AS_SET_WORD = /^[\p{L}\p{N}\p{M}]$/u
+const AS_SET_KEY = "_As set:_ beside a typeface finding's find string (plain, for Cmd+F) is the same passage as the draft sets it. Italic letters are shown in italics; italic punctuation, which italics cannot show, is marked \u27e8italic: ,\u27e9; small capitals are marked \u27e8small caps: \u2026\u27e9 and Word's All caps setting \u27e8all caps: \u2026\u27e9. Everything else is roman."
+const AS_SET_HEX_MAX = 6000 // hex characters of items per command line (Windows allows 32,767 in all)
+const AS_SET_SCHEMA = {
+  type: 'object',
+  required: ['results'],
+  properties: {
+    results: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'status'],
+        properties: {
+          id: { type: 'string' },
+          status: { type: 'string' },
+          as_set: { type: 'string', description: 'copied character for character from the script output' },
+          check: { type: 'string', description: 'copied character for character from the script output' },
+        },
+      },
+    },
+  },
+}
+const asSetStrip = (s) => String(s).replace(AS_SET_TAG, '')
+// [[text, props]] with props an array in AS_SET_ORDER; null when the tags do not balance.
+function asSetParse(tagged) {
+  const segs = []
+  const active = []
+  let pos = 0
+  const add = (text) => {
+    if (!text) return
+    const props = AS_SET_ORDER.filter((t) => active.includes(t))
+    const last = segs[segs.length - 1]
+    if (last && last[1].join(' ') === props.join(' ')) last[0] += text
+    else segs.push([text, props])
+  }
+  const s = String(tagged)
+  for (const m of s.matchAll(AS_SET_TAG)) {
+    add(s.slice(pos, m.index))
+    const name = m[2]
+    if (m[1]) {
+      if (!active.includes(name)) return null
+      active.splice(active.indexOf(name), 1)
+    } else {
+      if (active.includes(name)) return null
+      active.push(name)
+    }
+    pos = m.index + m[0].length
+  }
+  add(s.slice(pos))
+  return active.length ? null : segs
+}
+const asSetEsc = (t) => Array.from(t).map((c) => (AS_SET_ESC.has(c) ? '\\' + c : c)).join('')
+function asSetItalic(core) {
+  const cs = Array.from(core)
+  let a = 0
+  while (a < cs.length && !AS_SET_WORD.test(cs[a])) a++
+  if (a === cs.length) return '\u27e8italic: ' + asSetEsc(core) + '\u27e9'
+  let b = cs.length
+  while (!AS_SET_WORD.test(cs[b - 1])) b--
+  const lead = cs.slice(0, a).join(''), mid = cs.slice(a, b).join(''), trail = cs.slice(b).join('')
+  return (lead ? '\u27e8italic: ' + asSetEsc(lead) + '\u27e9' : '') + '*' + asSetEsc(mid) + '*'
+    + (trail ? '\u27e8italic: ' + asSetEsc(trail) + '\u27e9' : '')
+}
+// The Markdown for parsed segments, or null when the text holds a reserved bracket.
+function asSetMarkdown(segs) {
+  const out = []
+  for (const [raw, props] of segs) {
+    const cs = Array.from(raw.replace(/[\r\n]/g, ' '))
+    if (cs.some((c) => AS_SET_RESERVED.has(c))) return null
+    const text = cs.join('')
+    if (!props.length) { out.push(asSetEsc(text)); continue }
+    let a = 0
+    while (a < cs.length && AS_SET_WS.has(cs[a])) a++
+    let b = cs.length
+    while (b > a && AS_SET_WS.has(cs[b - 1])) b--
+    const core = cs.slice(a, b).join('')
+    if (!core) { out.push(asSetEsc(text)); continue }
+    let body = props.includes('i') ? asSetItalic(core) : asSetEsc(core)
+    const labels = ['sc', 'caps'].filter((t) => props.includes(t)).map((t) => AS_SET_LABEL[t])
+    if (labels.length) body = '\u27e8' + labels.join(', ') + ': ' + body + '\u27e9'
+    out.push(asSetEsc(cs.slice(0, a).join('')) + body + asSetEsc(cs.slice(b).join('')))
+  }
+  return out.join('')
+}
+// FNV-1a (32 bits) over the code points of id, U+0001 and the tagged text: typeface_as_set.py's check.
+function asSetCheck(id, tagged) {
+  let h = 0x811c9dc5
+  for (const ch of `${id}\u0001${tagged}`) h = Math.imul((h ^ ch.codePointAt(0)) >>> 0, 0x01000193) >>> 0
+  return h.toString(16).padStart(8, '0')
+}
+// UTF-8 bytes in hexadecimal: no character of the draft stands on a command line (WIN9).
+const asSetHex = (s) => Array.from(s).map((ch) => {
+  const c = ch.codePointAt(0)
+  const b = c < 0x80 ? [c] : c < 0x800 ? [0xc0 | (c >> 6), 0x80 | (c & 63)]
+    : c < 0x10000 ? [0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)]
+      : [0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)]
+  return b.map((x) => x.toString(16).padStart(2, '0')).join('')
+}).join('')
+// One command per batch of items ({id, location, find}); `prefix` is the interpreter, the script
+// and its --fmt argument. An item too long for a command line of its own is left out.
+function asSetCommands(items, prefix) {
+  const cmds = []
+  let batch = []
+  const hexOf = (xs) => asSetHex(JSON.stringify(xs))
+  for (const it of items) {
+    if (hexOf([it]).length > 4 * AS_SET_HEX_MAX) continue
+    if (batch.length && hexOf([...batch, it]).length > AS_SET_HEX_MAX) { cmds.push(`${prefix} --items ${hexOf(batch)}`); batch = [] }
+    batch.push(it)
+  }
+  if (batch.length) cmds.push(`${prefix} --items ${hexOf(batch)}`)
+  return cmds
+}
+const asSetPrompt = (cmds) => `You are fetching typeface renderings for a report. Run each command below exactly as given,
+one at a time, with your shell tool (Bash, or PowerShell on Windows). Each prints one JSON
+object whose "results" list holds objects with "id", "status" and, for some, "as_set" and
+"check". Return every result from every command, copying each field character for character:
+keep every \\u escape and every <i>, <sc> and <caps> tag exactly where it stands, and do not
+retype, reformat, re-escape or correct anything. A result you cannot copy exactly, leave out.
+If a command fails, return no result for it. This is a read-only task: the commands only read a
+file; run nothing else, and create or modify nothing.
+
+COMMANDS:
+${cmds.join('\n')}`
+// {id -> {markdown, tagged}} for the results that check: the checksum matches, the tags balance,
+// the text without tags is the item's find string exactly, and the text can be rendered.
+function asSetAccept(items, results) {
+  const byId = new Map(items.map((it) => [String(it.id), it]))
+  const ok = new Map()
+  for (const r of results || []) {
+    if (!r || r.status !== 'ok' || typeof r.as_set !== 'string' || typeof r.check !== 'string') continue
+    const id = String(r.id)
+    const it = byId.get(id)
+    if (!it || ok.has(id) || r.check !== asSetCheck(id, r.as_set)) continue
+    const segs = asSetParse(r.as_set)
+    if (!segs || asSetStrip(r.as_set) !== it.find) continue
+    const markdown = asSetMarkdown(segs)
+    if (markdown != null) ok.set(id, { markdown, tagged: r.as_set })
+  }
+  return ok
+}
+// Swap each mark ⟦as set N⟧ for ' — as set: <rendering>' (the first time; a repeat is dropped),
+// drop a mark with no rendering or one the report agent garbled, and put the key once, as its
+// own paragraph, before the block that holds the first rendering.
+function asSetFill(report, shown) {
+  const used = new Set()
+  let first = -1
+  const lines = String(report).split('\n').map((ln, i) => ln.replace(/[ \t]*\u27e6as set (\d+)\u27e7/g, (m, n) => {
+    const md = shown.get(n)
+    if (md == null || used.has(n)) return ''
+    used.add(n)
+    if (first < 0) first = i
+    return ` \u2014 as set: ${md}`
+  }).replace(/[ \t]*\u27e6\s*as[ -]?set[^\u27e7\n]{0,20}\u27e7/gi, ''))
+  if (first >= 0) {
+    let j = first
+    while (j > 0 && lines[j - 1].trim() !== '' && !/^#{1,6}\s/.test(lines[j - 1])) j--
+    lines.splice(j, 0, AS_SET_KEY, '')
+  }
+  return { report: lines.join('\n'), shown: used.size }
+}
+// ---- typeface as set: shared block (end) ---------------------------------------------------
+
+// Typeface findings as set (1.6.55): one agent runs typeface_as_set.py over the marked-up copy
+// for the confirmed typeface findings and copies its JSON back; only results that check are
+// used (asSetAccept). A failed or partial run costs nothing but the renderings it did not give:
+// the findings and the report are otherwise as before, so it is logged, not a degradation.
+const asSetMarks = new Map() // mark number -> Markdown rendering
+const typefaceConfirmed = confirmed.filter(TYPEFACE)
+if (FMT_OK && typefaceConfirmed.length) {
+  const items = typefaceConfirmed.map((f, k) => ({ id: String(k + 1), location: f.location, find: f.find }))
+  const cmds = asSetCommands(items, `${PY} "${AS_SET_SCRIPT}" --fmt "${FULLTEXT_FMT}"`)
+  const res = cmds.length ? await lane('typeface-as-set', () => agent(asSetPrompt(cmds),
+    { label: 'typeface-as-set', phase: 'Report', schema: AS_SET_SCHEMA, ...RO }), (r) => !!r && Array.isArray(r.results)) : null
+  const ok = asSetAccept(items, res?.results || [])
+  typefaceConfirmed.forEach((f, k) => {
+    const a = ok.get(String(k + 1))
+    if (!a) return
+    f.asSet = a.markdown
+    f.asSetTagged = a.tagged
+    f.asSetMark = `\u27e6as set ${k + 1}\u27e7`
+    asSetMarks.set(String(k + 1), a.markdown)
+  })
+  log(`typeface as set: ${asSetMarks.size} of ${typefaceConfirmed.length} typeface findings rendered${res ? '' : ' (the agent that runs the script failed twice)'}`)
+}
+
 // ---- Phase: Report ------------------------------------------------------------------
 phase('Report')
 // Worker failures that left part of the draft or a whole check uncovered — surfaced to the
@@ -886,8 +1100,8 @@ ${JSON.stringify(confirmed.filter(f => !CITE_MECH(f) && !TYPEFACE(f) && f.severi
 
 ${FMT_OK ? `CONFIRMED TYPEFACE FINDINGS (italics and small caps — the one thing checked against the
 formatted document rather than plain text; own "## Typeface" section):
-${JSON.stringify(confirmed.filter(TYPEFACE).map(({ locationPath, location, find, problem, fix, category }) =>
-      ({ location: locationPath || location, find, problem, fix, category })), null, 1)}` : ''}
+${JSON.stringify(confirmed.filter(TYPEFACE).map(({ locationPath, location, find, problem, fix, category, asSetMark }) =>
+      ({ location: locationPath || location, find, problem, fix, category, ...(asSetMark ? { asSetMark } : {}) })), null, 1)}` : ''}
 
 CONFIRMED CITATION-MECHANICS FINDINGS (deterministic typography inside citations —
 doubled periods, § spacing, placeholders, impossible pincites, supra-target breaks, court
@@ -948,7 +1162,11 @@ ${FMT_OK ? `## Typeface
 the typeface findings — italics and small caps — one line each, grouped by kind (signals
 and "supra"/"Id." first, then case names, then small caps). Say once that this is the only
 section based on the document's actual formatting, and name the rule being applied
-(Bluebook R. 2.1(a)) so the authors can check the call.
+(Bluebook R. 2.1(a)) so the authors can check the call. A typeface finding that carries
+"asSetMark": write that mark, exactly as given, right after its find string's code span
+(**location** — \`find string\` ⟦as set N⟧ — the problem — the fix). A script replaces the mark
+with the passage as the draft sets it, italics shown, and adds a one-line key; never write
+such a rendering or key yourself, and put no mark anywhere else.
 ` : ''}
 ## Author queries (verify quotes against sources)
 the author-query items — suspected transcription errors inside quotations; make clear the
@@ -982,7 +1200,7 @@ if (!report) {
   // The narrated report is a luxury; the findings are not. Ship a mechanical listing rather
   // than a null report.
   degradation.push('report agent failed after one retry — mechanical fallback listing shipped instead of the narrated report')
-  const line = (f) => `- **${f.locationPath || f.location}** — \`${f.find}\` — ${f.problem}${f.fix ? ` — ${f.fix}` : ''}${f.verifierNote ? ` _(${f.verifierNote})_` : ''}`
+  const line = (f) => `- **${f.locationPath || f.location}** — \`${f.find}\`${f.asSetMark ? ` ${f.asSetMark}` : ''} — ${f.problem}${f.fix ? ` — ${f.fix}` : ''}${f.verifierNote ? ` _(${f.verifierNote})_` : ''}`
   report = [
     `# Proofread — ${DRAFT_NAME}`,
     `> REPORT AGENT FAILED — this is a mechanical listing of the verified findings, not the narrated report.`,
@@ -996,6 +1214,10 @@ if (!report) {
     `\n## Degradation\n${degradation.map((d) => `- ${d}`).join('\n')}`,
   ].filter(Boolean).join('\n')
 }
+// The as-set renderings go in where the report agent (or the fallback listing) put their marks;
+// a mark without a rendering, or one garbled, is taken out (1.6.55).
+const asSetFilled = asSetFill(report, asSetMarks)
+report = asSetFilled.report
 // Provenance is the report's LAST line, written here (1.6.17). It used to be a blockquote under
 // the title, typed by the report agent: a 64-character hash between the title and the first
 // finding, and one more thing a model could mistype. A line the agent wrote anyway is dropped.
@@ -1023,6 +1245,7 @@ return {
     citeMechanics: confirmed.filter(CITE_MECH).length,
     shortForms: confirmed.filter(f => f.category === 'cite-short-form').length,
     typeface: confirmed.filter(TYPEFACE).length,
+    typefaceAsSet: asSetMarks.size,
     queries: confirmed.filter(f => f.severity === 'query').length,
     conventions: conventions.length,
   },
@@ -1032,9 +1255,13 @@ return {
   degradation,
   rejectedFindings: rejected.map(({ location, find, why }) => ({ location, find, why })),
   // The confirmed findings as data, in draft order, for a host that builds a redline. Unvetted
-  // findings are not here: nothing a verifier did not confirm may be applied to a draft.
+  // findings are not here: nothing a verifier did not confirm may be applied to a draft. A
+  // typeface finding whose passage was found in the marked-up copy also carries asSet (the
+  // Markdown the report shows) and asSetTagged (the passage with its <i>/<sc>/<caps> tags);
+  // both are optional (1.6.55).
   findings: confirmed.map((f) => {
     const r = usableReplacement(f)
-    return { location: f.location, find: f.find, problem: f.problem, fix: f.fix, severity: f.severity, category: f.category, ...(r ? { replacement: r } : {}) }
+    return { location: f.location, find: f.find, problem: f.problem, fix: f.fix, severity: f.severity, category: f.category, ...(r ? { replacement: r } : {}),
+      ...(f.asSet ? { asSet: f.asSet, asSetTagged: f.asSetTagged } : {}) }
   }),
 }

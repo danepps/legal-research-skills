@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Offline checks for typeface_as_set.py and the JavaScript block the proofread and cite-check
+workflows share (1.6.55: typeface findings show the passage as the draft sets it).
+
+  * the script finds a find string in the marked-up copy (fulltext_fmt.txt) on the line its
+    location names, else anywhere, and gives the passage with its tags in one canonical form; a
+    passage that is absent, set two ways, on a line whose tags do not balance, or holding a
+    label bracket gets no as_set;
+  * the Markdown follows the convention (italic letters as emphasis, italic punctuation and
+    small caps and all caps as labels), and on a seeded corpus of random tagged text: reading
+    the Markdown back gives the text exactly, no character of the text can start formatting
+    (every one of \\ ` * _ [ ] < > & | ~ $ ^ # is escaped), and every emphasis delimiter
+    opens before and closes after a letter or digit, so CommonMark renders it;
+  * the command line: --items in hexadecimal and --items-file give the same output; bad input
+    exits 2 with a JSON error; the script runs in Python's isolated mode;
+  * the JavaScript block is the same in both workflows, renders and checks exactly as the
+    script does on the same corpus, builds command lines that carry the items in hexadecimal
+    only, accepts a result only when its checksum, tags and text all check, and puts the
+    renderings and the key into a report.
+The JavaScript part is skipped without node.
+"""
+from __future__ import annotations
+
+import json
+import os
+import random
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import typeface_as_set as T  # noqa: E402
+
+SCRIPT = HERE / "typeface_as_set.py"
+WORKFLOWS = [HERE.parent / "proofread" / "proofread.workflow.js", HERE.parent / "cite-check" / "cite-check.workflow.js"]
+BEGIN = "// ---- typeface as set: shared block (begin)"
+END = "// ---- typeface as set: shared block (end)"
+
+fails = 0
+
+
+def check(cond, msg, detail=""):
+    global fails
+    print(("  [ok] " if cond else "  [FAIL] ") + msg + ("" if cond or not detail else " -- %s" % (detail,)))
+    if not cond:
+        fails += 1
+
+
+FMT = "\n\n".join([
+    "[¶0] The Court in <i>Smith v. Jones</i> said so.[FN#1]",
+    "## (displays ALL CAPS) <caps>Introduction</caps>",
+    "[¶2] Plain words, then <i>Smith v. Jones</i> again.",
+    "",
+    "===== FOOTNOTES =====",
+    "[n.1] <i>See</i> <i>Smith v. Jones,</i> 1 U.S. 1, 5 (1800); <i>Id</i>. at 6; Jane Roe, <sc>Harv. L. Rev.</sc> 3.",
+    "[n.2] <i>Doe v. Roe</i><i>,</i> 2 U.S. 2; <i><sc>Mixed Caps</sc></i> and <i> spaced </i> x<i>,</i>y and <i>(Ann</i>",
+    "[n.3] See Smith v. Jones, 1 U.S. 1 (roman here).",
+    "[n.4] A broken <i>tag line",
+    "[n.5] Odd \u27e8bracket\u27e9 text <i>here</i>.",
+    "[First-page header, section 1, paragraph 1, segment 1] <i>Header Words</i>",
+])
+LINES = T.fmt_lines(FMT)
+
+
+def loc(location, find):
+    return T.locate(LINES, location, find)
+
+
+print("finding the passage in the marked-up copy")
+check(loc("n.1", "See Smith v. Jones, 1 U.S. 1") == ("ok", "<i>See</i> <i>Smith v. Jones,</i> 1 U.S. 1"),
+      "a passage on its own line, tags clipped to the passage", loc("n.1", "See Smith v. Jones, 1 U.S. 1"))
+check(loc("n.1", "Jones, 1") == ("ok", "<i>Jones,</i> 1"), "a passage that starts inside an italic run reopens its tag")
+check(loc("n.3", "Smith v. Jones, 1 U.S. 1") == ("ok", "Smith v. Jones, 1 U.S. 1"),
+      "the line the location names wins over the same words set otherwise elsewhere")
+check(loc("n.9", "Smith v. Jones, 1 U.S. 1")[0] == "ambiguous",
+      "with no such line, words set two ways in the draft are refused")
+check(loc("¶7", "in Smith v. Jones") == ("ok", "in <i>Smith v. Jones</i>"),
+      "with no such line, words set one way wherever they stand are accepted")
+check(loc("¶7", "Smith v. Jones")[0] == "ambiguous",
+      "the same words italic in the body and roman in a note are refused")
+check(loc("¶1", "Introduction") == ("ok", "<caps>Introduction</caps>"), "a heading line (no label) is found, its display note left out")
+check(loc("First-page header, section 1, paragraph 1, segment 1", "Header Words") == ("ok", "<i>Header Words</i>"), "a header label")
+check(loc("n.1", "absent words")[0] == "not-found", "absent words: not-found")
+check(loc("n.4", "A broken tag line")[0] == "unreadable", "a line whose tags do not balance: unreadable")
+check(loc("n.1", "")[0] == "not-found", "an empty find string: not-found")
+check(T.strip_tags("<i>a</i>b<sc>c</sc>") == "abc", "strip_tags")
+check(T.parse("<i>a</i><i>b</i>") == [("ab", frozenset({"i"}))], "adjacent stretches set alike are merged")
+check(T.parse("<i>a") is None and T.parse("a</i>") is None and T.parse("<i><i>a</i></i>") is None, "unbalanced tags: None")
+check(T.canonical(T.parse("<sc><i>x</i></sc>")) == "<i><sc>x</sc></i>", "canonical order i, sc, caps")
+
+print("the Markdown convention")
+R = lambda tagged: T.render_markdown(T.parse(tagged))  # noqa: E731
+check(R("<i>See</i> <i>Smith v. Jones,</i> 1 U.S. 1") == "*See* *Smith v. Jones*\u27e8italic: ,\u27e9 1 U.S. 1",
+      "italic words as emphasis, the italic comma labelled", R("<i>See</i> <i>Smith v. Jones,</i> 1 U.S. 1"))
+check(R("<i>Id</i>. at 6") == "*Id*. at 6", "a roman period after italic words stays outside")
+check(R("x<i>,</i>y") == "x\u27e8italic: ,\u27e9y", "italic punctuation alone: a label")
+check(R("<i>(Ann</i>") == "\u27e8italic: (\u27e9*Ann*", "leading italic punctuation: a label")
+check(R("a<i> spaced </i>b") == "a *spaced* b", "white space at the ends of a stretch goes outside the mark")
+check(R("<i>   </i>") == "   ", "a stretch of white space only is shown plain")
+check(R("<sc>Harv. L. Rev.</sc>") == "\u27e8small caps: Harv. L. Rev.\u27e9", "small caps: a label, letters as typed")
+check(R("<caps>Intro</caps>") == "\u27e8all caps: Intro\u27e9", "all caps: a label, letters as typed")
+check(R("<sc><caps>X</caps></sc>") == "\u27e8small caps, all caps: X\u27e9", "both: one label naming both")
+check(R("<i><sc>Mixed Caps</sc></i>") == "\u27e8small caps: *Mixed Caps*\u27e9", "italic small caps: emphasis inside the label")
+check(R("*a* _b_ [c](d) <e> &amp; |f| $g ^h #i ~j~ `k` \\l") ==
+      "\\*a\\* \\_b\\_ \\[c\\](d) \\<e\\> \\&amp; \\|f\\| \\$g \\^h \\#i \\~j\\~ \\`k\\` \\\\l",
+      "every Markdown and HTML character of the text is escaped")
+check(R("<i>*x*</i>") == "\u27e8italic: \\*\u27e9*x*\u27e8italic: \\*\u27e9", "an asterisk inside italics is escaped, not a delimiter")
+check(R("caf\u0065\u0301 <i>caf\u0065\u0301</i>") == "caf\u0065\u0301 *caf\u0065\u0301*", "a combining accent is part of the word")
+check(R("odd \u27e8b\u27e9") is None and R("odd \u27e6b\u27e7") is None, "a label or mark bracket in the text: not rendered")
+check("\n" not in (R("a\nb") or ""), "a line break never reaches the Markdown")
+
+# A reader of the Markdown: backslash escapes give their character, our labels and emphasis
+# delimiters are dropped. Also checks that nothing of the text is left unescaped where Markdown
+# or HTML would read it, and that each delimiter can open or close (CommonMark flanking).
+LABEL_RE = re.compile("\u27e8(?:italic|small caps|all caps|small caps, all caps): ")
+
+
+def read_back(md):
+    out, i, open_em, problems = [], 0, False, []
+    while i < len(md):
+        c = md[i]
+        if c == "\\":
+            if i + 1 >= len(md) or md[i + 1] not in T.ESCAPE:
+                problems.append("bare backslash at %d" % i)
+                out.append(c)
+                i += 1
+                continue
+            out.append(md[i + 1])
+            i += 2
+            continue
+        if c == "*":
+            if not open_em:
+                if i + 1 >= len(md) or not T._is_word_char(md[i + 1]):
+                    problems.append("emphasis cannot open at %d" % i)
+            elif not T._is_word_char(md[i - 1]):
+                problems.append("emphasis cannot close at %d" % i)
+            open_em = not open_em
+            i += 1
+            continue
+        m = LABEL_RE.match(md, i)
+        if m:
+            i = m.end()
+            continue
+        if c == "\u27e9":
+            i += 1
+            continue
+        if c in T.ESCAPE:
+            problems.append("unescaped %r at %d" % (c, i))
+        out.append(c)
+        i += 1
+    if open_em:
+        problems.append("emphasis left open")
+    return "".join(out), problems
+
+
+rng = random.Random(20261225)
+ALPHABET = list("abcXYZ019 .,;:()'\"-") + list(T.ESCAPE) + ["\u00a0", "\u00a7", "\u2019", "\u00e9", "e\u0301"]
+
+
+def random_tagged():
+    parts = []
+    for _ in range(rng.randint(1, 6)):
+        text = "".join(rng.choice(ALPHABET) for _ in range(rng.randint(1, 8)))
+        props = [t for t in T.ORDER if rng.random() < (0.5 if t == "i" else 0.2)]
+        parts.append("".join("<%s>" % t for t in props) + text + "".join("</%s>" % t for t in reversed(props)))
+    return "".join(parts)
+
+
+CORPUS = [random_tagged() for _ in range(600)] + [
+    "<i>See</i> <i>Smith v. Jones,</i> 1 U.S. 1", "<i>Id</i>. at 6", "x<i>,</i>y", "<i>(Ann</i>",
+    "<sc>Harv. L. Rev.</sc>", "<i><sc>Mixed</sc></i>", "<caps>a</caps>", "plain", "<i>*</i>", "\\<i>_</i>",
+]
+bad = []
+for tagged in CORPUS:
+    segs = T.parse(tagged)
+    md = T.render_markdown(segs)
+    back, problems = read_back(md)
+    if back != T.strip_tags(tagged).replace("\n", " ") or problems:
+        bad.append((tagged, md, back, problems))
+check(not bad, "on %d tagged texts the Markdown reads back as the text, escaped and with emphasis that renders" % len(CORPUS), bad[:2])
+
+print("the command line")
+items = [{"id": "1", "location": "n.1", "find": "See Smith v. Jones, 1 U.S. 1"},
+         {"id": "2", "location": "n.2", "find": "x,y"},
+         {"id": "3", "location": "n.1", "find": "nowhere"},
+         {"id": "4", "location": "n.5", "find": "Odd \u27e8bracket\u27e9 text here"}]
+with tempfile.TemporaryDirectory() as td:
+    fmt_path = os.path.join(td, "fulltext_fmt.txt")
+    with open(fmt_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(FMT)
+    items_path = os.path.join(td, "items.json")
+    with open(items_path, "w", encoding="utf-8") as f:
+        json.dump(items, f)
+
+    def cli(*argv):
+        p = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), *argv], capture_output=True, text=True, encoding="utf-8")
+        return p.returncode, p.stdout, p.stderr
+
+    hexed = json.dumps(items).encode("utf-8").hex()
+    rc, out, err = cli("--fmt", fmt_path, "--items", hexed)
+    check(rc == 0, "runs in isolated mode with --items in hexadecimal", err[-300:])
+    res = json.loads(out)["results"] if rc == 0 else []
+    check(out.isascii(), "the output is ASCII (other characters as \\u escapes), so nothing invisible is lost in copying")
+    by = {r["id"]: r for r in res}
+    check(by.get("1", {}).get("as_set") == "<i>See</i> <i>Smith v. Jones,</i> 1 U.S. 1"
+          and by["1"].get("check") == T.check_value("1", by["1"]["as_set"]) and "markdown" not in by["1"],
+          "an ok result carries as_set and its check, and no Markdown unless asked")
+    check(by.get("3", {}).get("status") == "not-found" and "as_set" not in by.get("3", {}), "a passage not found: status only")
+    check(by.get("4", {}).get("status") == "unrenderable" and "as_set" not in by.get("4", {}), "a passage with a label bracket: unrenderable")
+    rc2, out2, _ = cli("--fmt", fmt_path, "--items-file", items_path)
+    check(rc2 == 0 and json.loads(out2) == json.loads(out), "--items-file gives the same results")
+    rc3, out3, _ = cli("--fmt", fmt_path, "--items", hexed, "--markdown")
+    check(rc3 == 0 and json.loads(out3)["results"][0].get("markdown") == "*See* *Smith v. Jones*\u27e8italic: ,\u27e9 1 U.S. 1", "--markdown adds the rendering")
+    rc4, out4, _ = cli("--fmt", fmt_path, "--items", "zz")
+    check(rc4 == 2 and "error" in json.loads(out4), "bad hexadecimal: exit 2 with a JSON error")
+    rc5, out5, _ = cli("--fmt", os.path.join(td, "missing.txt"), "--items", hexed)
+    check(rc5 == 2 and "error" in json.loads(out5), "a missing marked-up copy: exit 2 with a JSON error")
+    check(T.check_value("1", "<i>a</i>") == T.check_value("1", "<i>a</i>") != T.check_value("2", "<i>a</i>") != T.check_value("1", "<i>a</i> "),
+          "the check depends on the id and on every character")
+
+    node = shutil.which("node")
+    if not node:
+        print("node not found: the JavaScript part is skipped")
+    else:
+        print("the JavaScript block the workflows share")
+        blocks = []
+        for wf in WORKFLOWS:
+            src = wf.read_text(encoding="utf-8")
+            a, b = src.find(BEGIN), src.find(END)
+            blocks.append(src[a:src.index("\n", b)] if a >= 0 and b > a else "")
+        check(all(blocks) and blocks[0] == blocks[1], "the block stands in both workflows, identical")
+        harness = blocks[0] + r"""
+const fs = require('fs');
+const IN = JSON.parse(fs.readFileSync(process.env.AS_SET_IN, 'utf8'));
+const out = {};
+out.corpus = IN.corpus.map((t) => { const s = asSetParse(t); return [s ? asSetMarkdown(s) : null, asSetCheck('7', t), asSetStrip(t)]; });
+out.unbalanced = ['<i>a', 'a</i>', '<i><i>a</i></i>'].map((t) => asSetParse(t));
+out.key = AS_SET_KEY;
+out.cmds = asSetCommands(IN.items, IN.prefix);
+out.bigCmds = asSetCommands(IN.big, IN.prefix);
+out.prompt = asSetPrompt(out.cmds);
+out.accepted = Object.fromEntries([...asSetAccept(IN.items, IN.results)].map(([k, v]) => [k, v]));
+out.fill = IN.reports.map((r) => asSetFill(r, new Map(Object.entries(IN.shown))));
+console.log(JSON.stringify(out));
+"""
+        js_path = os.path.join(td, "as_set_block.js")
+        with open(js_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(harness)
+        good = by["1"]
+        results = [
+            good,
+            dict(good, id="2", as_set="x<i>,</i>y", check=T.check_value("2", "x<i>,</i>y")),
+            dict(good, id="5", as_set="<i>See Smith</i> v. Jones, 1 U.S. 1", check=good["check"]),          # tags moved, old check
+            dict(good, id="6", as_set="<i>See Smith</i> v. Jones, 1 U.S. 1", check=T.check_value("6", "<i>See Smith</i> v. Jones, 1 U.S. 1")),  # text is not item 6's find
+            dict(good, id="7", as_set="<i>See</i> Smith", check=T.check_value("7", "<i>See</i> Smith")),     # its find string differs
+            dict(good, id="8", as_set="<i>Unclosed", check=T.check_value("8", "<i>Unclosed")),
+            dict(good, id="9", status="not-found"),
+            dict(good, id="1", as_set="<i>See Smith v. Jones, 1 U.S. 1</i>", check=T.check_value("1", "<i>See Smith v. Jones, 1 U.S. 1</i>")),  # a second result for id 1
+        ]
+        js_items = items[:2] + [{"id": "5", "location": "n.1", "find": "See Smith v. Jones, 1 U.S. 1"},
+                                {"id": "6", "location": "n.1", "find": "another passage"},
+                                {"id": "7", "location": "n.1", "find": "See Smith v. Jones"},
+                                {"id": "8", "location": "n.1", "find": "Unclosed"},
+                                {"id": "9", "location": "n.1", "find": "x"}]
+        reports = [
+            "# R\n\n## Typeface\n- **note 1** \u2014 `See Smith v. Jones, 1 U.S. 1` \u27e6as set 1\u27e7 \u2014 problem\n- **note 2** \u2014 `x,y`\u27e6as set 2\u27e7 \u2014 p\n- again \u27e6as set 1\u27e7\n- garbled \u27e6as-set 3\u27e7 and \u27e6AS SET x\u27e7\n",
+            "# R\n\n| where | find |\n|---|---|\n| note 1 | `a` \u27e6as set 1\u27e7 |\n",
+            "# R\n\n- no marks here \u27e6as set 4\u27e7\n",
+        ]
+        with open(os.path.join(td, "in.json"), "w", encoding="utf-8") as f:
+            json.dump({"corpus": CORPUS, "items": js_items, "prefix": 'python3 "/x/typeface_as_set.py" --fmt "/x/fulltext_fmt.txt"',
+                       "big": [{"id": str(k), "location": "n.%d" % k, "find": "\u00a7 %d words " % k * 12} for k in range(60)],
+                       "results": results, "reports": reports,
+                       "shown": {"1": "*See* \\$5 $& $1", "2": "x\u27e8italic: ,\u27e9y"}}, f)
+        p = subprocess.run([node, js_path], capture_output=True, text=True, encoding="utf-8",
+                           env=dict(os.environ, AS_SET_IN=os.path.join(td, "in.json")))
+        check(p.returncode == 0, "node runs the block", p.stderr[-500:])
+        if p.returncode == 0:
+            js = json.loads(p.stdout)
+            mism = [(t, j) for t, j in zip(CORPUS, js["corpus"])
+                    if j != [T.render_markdown(T.parse(t)), T.check_value("7", t), T.strip_tags(t)]]
+            check(not mism, "on the same %d texts the block renders, checks and strips exactly as the script does" % len(CORPUS), mism[:2])
+            check(js["unbalanced"] == [None, None, None], "the block refuses unbalanced tags")
+            check(js["key"] == T.KEY, "the key is the script's key")
+            # the command lines: the items only in hexadecimal, and they decode to the items
+            decoded = []
+            for c in js["cmds"] + js["bigCmds"]:
+                argv = shlex.split(c)
+                check(argv[:5] == ["python3", "/x/typeface_as_set.py", "--fmt", "/x/fulltext_fmt.txt", "--items"] and len(argv) == 6
+                      and re.fullmatch(r"[0-9a-f]+", argv[5]) is not None, "a command line carries the items as hexadecimal only")
+                decoded.append(json.loads(bytes.fromhex(argv[5]).decode("utf-8")))
+            check(decoded[0] == js_items, "the hexadecimal decodes to the items, exactly")
+            check(len(js["bigCmds"]) > 1 and all(len(shlex.split(c)[5]) <= 6000 for c in js["bigCmds"])
+                  and [x for d in decoded[1:] for x in d] == [{"id": str(k), "location": "n.%d" % k, "find": "\u00a7 %d words " % k * 12} for k in range(60)],
+                  "many items are split over command lines of at most 6,000 hexadecimal characters, none lost")
+            check("PowerShell" in js["prompt"] and "Bash" in js["prompt"] and js_items[0]["find"] not in js["prompt"],
+                  "the agent prompt names both shells and holds no text of the draft")
+            # the real script, run on the command the block wrote, gives results the block accepts
+            argv = shlex.split(js["cmds"][0])
+            real = subprocess.run([sys.executable, str(SCRIPT), "--fmt", fmt_path, "--items", argv[5]], capture_output=True, text=True, encoding="utf-8")
+            check(real.returncode == 0, "the script runs on the block's command", real.stderr[-300:])
+            acc = js["accepted"]
+            check(set(acc) == {"1", "2"}, "only results whose checksum, tags and text all check are accepted (%s)" % sorted(acc))
+            check(acc.get("1", {}).get("markdown") == "*See* *Smith v. Jones*\u27e8italic: ,\u27e9 1 U.S. 1"
+                  and acc["1"].get("tagged") == good["as_set"], "the first result for an id stands; its Markdown is the block's own rendering")
+            f0, f1, f2 = (x["report"] for x in js["fill"])
+            check("`See Smith v. Jones, 1 U.S. 1` \u2014 as set: *See* \\$5 $& $1 \u2014 problem" in f0,
+                  "a mark becomes ' \u2014 as set: ' and the rendering, with no replacement patterns applied", f0)
+            check("`x,y` \u2014 as set: x\u27e8italic: ,\u27e9y \u2014 p" in f0, "a mark right after the code span")
+            check("\u27e6" not in f0 and "- again\n" in f0 and "- garbled and\n" in f0, "a repeated mark and garbled marks are taken out")
+            check(f0.split("\n")[3] == T.KEY and f0.split("\n")[2] == "## Typeface" and f0.split("\n")[4] == "",
+                  "the key goes once, as its own paragraph, before the list that holds the first rendering", f0.split("\n")[:6])
+            check(js["fill"][0]["shown"] == 1 + 1, "two renderings were placed")
+            lines1 = f1.split("\n")
+            check(lines1[2] == T.KEY and lines1[4].startswith("| where"), "in a table, the key goes before the table, not inside it", lines1)
+            check(f2 == "# R\n\n- no marks here\n" and js["fill"][2]["shown"] == 0, "a mark with no rendering is dropped and no key is added")
+
+print("\n%d FAILED" % fails if fails else "\nall passed")
+sys.exit(1 if fails else 0)
