@@ -6,10 +6,12 @@ this Python, on an invented marked-up copy of the draft. Asserts that:
 
   * a typeface item's report line keeps its plain find string as code and gains ' — as set: '
     with the italic words as emphasis and the italic comma labelled; the key is written once;
-    formFindings carries asSet and asSetTagged and not the internal mark; counts has
-    formTypefaceAsSet; the report prompt shows the mark but not the rendering;
+    formFindings carries asSet and asSetTagged; counts has formTypefaceAsSet; the report prompt
+    carries no rendering and no mark (the workflow places the rendering itself);
   * short-form and citation items, and a typeface item whose passage is not in the marked-up
-    copy, are unchanged, and no mark is left in the report;
+    copy, are unchanged;
+  * a report that lists a find string under another item's location gets no rendering, and text
+    that looks like a mark survives unchanged (review 2026-12-25);
   * a result the agent changed (a tag moved, the old checksum kept) is refused;
   * when the agent fails, the report has no marks and the run's state is what it was;
   * the agent's command line starts with the run's Python command and holds no words of the draft.
@@ -121,6 +123,7 @@ with tempfile.TemporaryDirectory() as td:
           "formFindings carries asSet and asSetTagged for it")
     check(all("asSetMark" not in f for f in r["formFindings"]) and "asSet" not in ff["Not In The Copy"] and "asSet" not in ff["Marbury v. Madison"],
           "and nothing for the others, and never the internal mark")
+    check(r["reportPromptAsSetFree"], "the report agent is given no mark and no rendering")
     check(r["formTypefaceAsSet"] == 1, "counts.formTypefaceAsSet is 1")
     check(len(r["asSetPrompts"]) == 1 and r["asSetPrompts"][0].count("python3 \"") == 1
           and all(f["find"] not in r["asSetPrompts"][0] for f in FORM_FINDINGS),
@@ -138,6 +141,14 @@ with tempfile.TemporaryDirectory() as td:
     a = run("as-set-fails")
     check("as set:" not in a["report"] and "\u27e6" not in a["report"] and a["exitState"] == base_state
           and not any("as set" in d for d in a["degradation"]), "no marks, and the run's state is unchanged")
+
+    print("binding: a rendering goes only beside its own item (review 2026-12-25)")
+    w = run("as-set-swapped")
+    check("as set:" not in w["report"] and KEY_START not in w["report"],
+          "find strings listed under each other's locations: no rendering at all", w["report"])
+    m = run("as-set-markish")
+    check("- n.1 \u2014 `see \u27e6as set 1\u27e7 here` \u2014 stray \u2014 also \u27e6as set 2\u27e7\n" in m["report"]
+          and m["report"].count("as set:") == 1, "mark-shaped text survives unchanged; the real item is still shown as set", m["report"])
 
     print("a path that a shell would expand (review 2026-12-25)")
     for key, value, what in (("formChecks", dict(form, fulltext_fmt=Path(fmt_path).as_posix() + '"$(touch pwned)"'), "a marked-up copy's path holding a quotation mark and $(...)"),

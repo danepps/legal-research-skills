@@ -867,8 +867,9 @@ const CITE_MECH = (f) => !TYPEFACE(f) && /^(cite-|pincite|case-cite|supra-)/.tes
 // read files, so one agent runs that script and copies its JSON back; each result carries a
 // checksum of its id and tagged text, and a result is used only when the checksum, the tags and
 // the text all check (its text without tags must be the finding's find string exactly). Anything
-// else shows no 'as set' at all. The report agent places a mark (⟦as set N⟧) after the find
-// string; asSetFill swaps it for the rendering and puts the key once before the first one.
+// else shows no 'as set' at all. No model places the rendering either (review, 2026-12-25):
+// asSetFill puts it right after the one code span in the report that holds exactly that
+// finding's find string on a line naming its location, and puts the key once before the first.
 // The same block stands in proofread.workflow.js and cite-check.workflow.js;
 // test_typeface_as_set.py checks that the two copies are identical and render exactly what
 // typeface_as_set.py renders. Its docstring states the Markdown convention.
@@ -1025,25 +1026,76 @@ function asSetAccept(items, results) {
   }
   return ok
 }
-// Swap each mark ⟦as set N⟧ for ' — as set: <rendering>' (the first time; a repeat is dropped),
-// drop a mark with no rendering or one the report agent garbled, and put the key once, as its
-// own paragraph, before the block that holds the first rendering.
-function asSetFill(report, shown) {
-  const used = new Set()
+// The code span Markdown writes for a find string: one more backtick than its longest run, and a
+// space inside each end when the string begins or ends with a backtick.
+function asSetSpan(find) {
+  const runs = String(find).match(/`+/g) || []
+  const n = 1 + Math.max(0, ...runs.map((r) => r.length))
+  const pad = /^`|`$/.test(find) ? ' ' : ''
+  return '`'.repeat(n) + pad + find + pad + '`'.repeat(n)
+}
+// Where a location label stands as a whole label in a line ('note 3' is not 'note 31').
+function asSetHasLabel(line, label) {
+  if (!label) return true
+  const esc = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?<![\\p{L}\\p{N}.])${esc}(?![\\p{N}]|\\.\\p{N})`, 'u').test(line)
+}
+// Put each rendering in the report, and only where it is bound to its finding (review,
+// 2026-12-25). `placed` is [{ label, find, markdown }]: label is the location exactly as the report
+// agent was given it. The rendering goes right after a code span holding exactly the find string
+// (not inside a fenced block, not already followed by a rendering) on a line that names the label;
+// there must be one such span, or one under a heading that names Typeface, or the finding gets
+// nothing. A finding is placed once; one whose find string holds a reserved bracket never is.
+// Nothing else in the report is changed: text that looks like a rendering or a mark is
+// left as it stands. The key goes once, as its own paragraph, before the block that holds the
+// first rendering.
+function asSetFill(report, placed) {
+  const lines = String(report).split('\n')
+  const inFence = []
+  let fence = false
+  let section = ''
+  const sectionOf = []
+  for (const ln of lines) {
+    const opens = /^ {0,3}(`{3,}|~{3,})/.test(ln)
+    inFence.push(fence || opens)
+    if (opens) fence = !fence
+    if (!fence && /^#{1,6}\s/.test(ln)) section = ln
+    sectionOf.push(section)
+  }
+  const AFTER = ' \u2014 as set: '
   let first = -1
-  const lines = String(report).split('\n').map((ln, i) => ln.replace(/[ \t]*\u27e6as set (\d+)\u27e7/g, (m, n) => {
-    const md = shown.get(n)
-    if (md == null || used.has(n)) return ''
-    used.add(n)
-    if (first < 0) first = i
-    return ` \u2014 as set: ${md}`
-  }).replace(/[ \t]*\u27e6\s*as[ -]?set[^\u27e7\n]{0,20}\u27e7/gi, ''))
+  let shown = 0
+  const done = new Set()
+  for (const it of placed || []) {
+    if (!it || typeof it.find !== 'string' || !it.find || typeof it.markdown !== 'string') continue
+    if (Array.from(it.find).some((c) => AS_SET_RESERVED.has(c))) continue
+    const key = `${it.label}\u0000${it.find}`
+    if (done.has(key)) continue
+    done.add(key)
+    const span = asSetSpan(it.find)
+    const hits = []
+    lines.forEach((ln, i) => {
+      if (inFence[i] || !asSetHasLabel(ln, String(it.label || ''))) return
+      for (let at = ln.indexOf(span); at >= 0; at = ln.indexOf(span, at + 1)) {
+        const end = at + span.length
+        if (ln[at - 1] === '`' || ln[end] === '`' || ln.startsWith(AFTER, end)) continue
+        hits.push([i, end])
+      }
+    })
+    const typeface = hits.filter(([i]) => /typeface/i.test(sectionOf[i]))
+    const hit = hits.length === 1 ? hits[0] : typeface.length === 1 ? typeface[0] : null
+    if (!hit) continue
+    const [i, end] = hit
+    lines[i] = lines[i].slice(0, end) + AFTER + it.markdown + lines[i].slice(end)
+    shown++
+    if (first < 0 || i < first) first = i
+  }
   if (first >= 0) {
     let j = first
     while (j > 0 && lines[j - 1].trim() !== '' && !/^#{1,6}\s/.test(lines[j - 1])) j--
     lines.splice(j, 0, AS_SET_KEY, '')
   }
-  return { report: lines.join('\n'), shown: used.size }
+  return { report: lines.join('\n'), shown }
 }
 // ---- typeface as set: shared block (end) ---------------------------------------------------
 
@@ -1051,7 +1103,7 @@ function asSetFill(report, shown) {
 // for the confirmed typeface findings and copies its JSON back; only results that check are
 // used (asSetAccept). A failed or partial run costs nothing but the renderings it did not give:
 // the findings and the report are otherwise as before, so it is logged, not a degradation.
-const asSetMarks = new Map() // mark number -> Markdown rendering
+const asSetPlaced = [] // { label, find, markdown }: where asSetFill puts each rendering
 const typefaceConfirmed = confirmed.filter(TYPEFACE)
 const asSetPathsOk = (A.skillsDir == null || asSetSafePath(A.skillsDir)) && asSetSafePath(FULLTEXT_FMT)
 // The as-set agent is optional: it never eats into the report's reserve (review, 2026-12-25). It
@@ -1073,10 +1125,9 @@ else if (FMT_OK && typefaceConfirmed.length) {
     if (!a) return
     f.asSet = a.markdown
     f.asSetTagged = a.tagged
-    f.asSetMark = `\u27e6as set ${k + 1}\u27e7`
-    asSetMarks.set(String(k + 1), a.markdown)
+    asSetPlaced.push({ label: f.locationPath || f.location, find: f.find, markdown: a.markdown })
   })
-  log(`typeface as set: ${asSetMarks.size} of ${typefaceConfirmed.length} typeface findings rendered${res ? '' : ' (the agent that runs the script failed twice)'}`)
+  log(`typeface as set: ${asSetPlaced.length} of ${typefaceConfirmed.length} typeface findings rendered${res ? '' : ' (the agent that runs the script failed twice)'}`)
 }
 
 // ---- Phase: Report ------------------------------------------------------------------
@@ -1116,8 +1167,8 @@ ${JSON.stringify(confirmed.filter(f => !CITE_MECH(f) && !TYPEFACE(f) && f.severi
 
 ${FMT_OK ? `CONFIRMED TYPEFACE FINDINGS (italics and small caps — the one thing checked against the
 formatted document rather than plain text; own "## Typeface" section):
-${JSON.stringify(confirmed.filter(TYPEFACE).map(({ locationPath, location, find, problem, fix, category, asSetMark }) =>
-      ({ location: locationPath || location, find, problem, fix, category, ...(asSetMark ? { asSetMark } : {}) })), null, 1)}` : ''}
+${JSON.stringify(confirmed.filter(TYPEFACE).map(({ locationPath, location, find, problem, fix, category }) =>
+      ({ location: locationPath || location, find, problem, fix, category })), null, 1)}` : ''}
 
 CONFIRMED CITATION-MECHANICS FINDINGS (deterministic typography inside citations —
 doubled periods, § spacing, placeholders, impossible pincites, supra-target breaks, court
@@ -1178,11 +1229,11 @@ ${FMT_OK ? `## Typeface
 the typeface findings — italics and small caps — one line each, grouped by kind (signals
 and "supra"/"Id." first, then case names, then small caps). Say once that this is the only
 section based on the document's actual formatting, and name the rule being applied
-(Bluebook R. 2.1(a)) so the authors can check the call. A typeface finding that carries
-"asSetMark": write that mark, exactly as given, right after its find string's code span
-(**location** — \`find string\` ⟦as set N⟧ — the problem — the fix). A script replaces the mark
-with the passage as the draft sets it, italics shown, and adds a one-line key; never write
-such a rendering or key yourself, and put no mark anywhere else.
+(Bluebook R. 2.1(a)) so the authors can check the call. Write each typeface finding as
+**location** — \`find string\` — the problem — the fix, with its location exactly as given and
+its find string exactly, whole, in one code span. A script then adds the passage as the draft
+sets it, italics shown, right after that code span, with a one-line key; never write such a
+rendering or key yourself.
 ` : ''}
 ## Author queries (verify quotes against sources)
 the author-query items — suspected transcription errors inside quotations; make clear the
@@ -1216,7 +1267,7 @@ if (!report) {
   // The narrated report is a luxury; the findings are not. Ship a mechanical listing rather
   // than a null report.
   degradation.push('report agent failed after one retry — mechanical fallback listing shipped instead of the narrated report')
-  const line = (f) => `- **${f.locationPath || f.location}** — \`${f.find}\`${f.asSetMark ? ` ${f.asSetMark}` : ''} — ${f.problem}${f.fix ? ` — ${f.fix}` : ''}${f.verifierNote ? ` _(${f.verifierNote})_` : ''}`
+  const line = (f) => `- **${f.locationPath || f.location}** — \`${f.find}\` — ${f.problem}${f.fix ? ` — ${f.fix}` : ''}${f.verifierNote ? ` _(${f.verifierNote})_` : ''}`
   report = [
     `# Proofread — ${DRAFT_NAME}`,
     `> REPORT AGENT FAILED — this is a mechanical listing of the verified findings, not the narrated report.`,
@@ -1232,7 +1283,7 @@ if (!report) {
 }
 // The as-set renderings go in where the report agent (or the fallback listing) put their marks;
 // a mark without a rendering, or one garbled, is taken out (1.6.55).
-const asSetFilled = asSetFill(report, asSetMarks)
+const asSetFilled = asSetFill(report, asSetPlaced)
 report = asSetFilled.report
 // Provenance is the report's LAST line, written here (1.6.17). It used to be a blockquote under
 // the title, typed by the report agent: a 64-character hash between the title and the first
@@ -1261,7 +1312,7 @@ return {
     citeMechanics: confirmed.filter(CITE_MECH).length,
     shortForms: confirmed.filter(f => f.category === 'cite-short-form').length,
     typeface: confirmed.filter(TYPEFACE).length,
-    typefaceAsSet: asSetMarks.size,
+    typefaceAsSet: asSetPlaced.length,
     queries: confirmed.filter(f => f.severity === 'query').length,
     conventions: conventions.length,
   },

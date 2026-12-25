@@ -255,7 +255,7 @@ out.oversized = asSetCommands([{ id: '1', location: 'n.1', find: 'x'.repeat(4200
 out.withOversized = asSetCommands([IN.items[0], { id: '2', location: 'n.1', find: 'x'.repeat(4200) }, IN.items[1]], IN.prefix);
 out.prompt = asSetPrompt(out.cmds);
 out.accepted = Object.fromEntries([...asSetAccept(IN.items, IN.results)].map(([k, v]) => [k, v]));
-out.fill = IN.reports.map((r) => asSetFill(r, new Map(Object.entries(IN.shown))));
+out.fill = IN.fills.map(([r, placed]) => asSetFill(r, placed));
 console.log(JSON.stringify(out));
 """
         js_path = os.path.join(td, "as_set_block.js")
@@ -277,16 +277,35 @@ console.log(JSON.stringify(out));
                                 {"id": "7", "location": "n.1", "find": "See Smith v. Jones"},
                                 {"id": "8", "location": "n.1", "find": "Unclosed"},
                                 {"id": "9", "location": "n.1", "find": "x"}]
-        reports = [
-            "# R\n\n## Typeface\n- **note 1** \u2014 `See Smith v. Jones, 1 U.S. 1` \u27e6as set 1\u27e7 \u2014 problem\n- **note 2** \u2014 `x,y`\u27e6as set 2\u27e7 \u2014 p\n- again \u27e6as set 1\u27e7\n- garbled \u27e6as-set 3\u27e7 and \u27e6AS SET x\u27e7\n",
-            "# R\n\n| where | find |\n|---|---|\n| note 1 | `a` \u27e6as set 1\u27e7 |\n",
-            "# R\n\n- no marks here \u27e6as set 4\u27e7\n",
+        S1, S2 = "*See* \\$5 $& $1", "x\u27e8italic: ,\u27e9y"
+        P1 = {"label": "note 1", "find": "See Smith v. Jones, 1 U.S. 1", "markdown": S1}
+        P2 = {"label": "note 2", "find": "x,y", "markdown": S2}
+        MARKISH = "- **note 3** \u2014 `see \u27e6as set 1\u27e7 here` \u2014 spelling \u2014 also \u27e6as set 2\u27e7 and \u27e6AS SET x\u27e7"
+        fills = [
+            # 0: two findings, each on its own line
+            ["# R\n\n## Typeface\n- **note 1** \u2014 `See Smith v. Jones, 1 U.S. 1` \u2014 problem\n- **note 2** \u2014 `x,y` \u2014 p\n", [P1, P2]],
+            # 1: a table
+            ["# R\n\n| where | find |\n|---|---|\n| note 1 | `See Smith v. Jones, 1 U.S. 1` |\n", [P1]],
+            # 2: nothing to place
+            ["# R\n\n- nothing here\n", []],
+            # 3: binding: the same find string under two locations; the label decides, and 'note 1' is not 'note 11'
+            ["# R\n\n## Typeface\n- **note 11** \u2014 `x,y` \u2014 a\n- **note 1** \u2014 `x,y` \u2014 b\n- **note 2** \u2014 `x,y` \u2014 c\n",
+             [dict(P2, label="note 1"), dict(P2, label="note 9")]],
+            # 4: a finding whose find string is not on its location's line gets nothing (a 'swapped' report)
+            ["# R\n\n## Typeface\n- **note 2** \u2014 `See Smith v. Jones, 1 U.S. 1` \u2014 p\n- **note 1** \u2014 `other` \u2014 q\n", [P1]],
+            # 5: mark-shaped text from the draft or the agent is left exactly as it stands
+            ["# R\n\n## Spelling\n" + MARKISH + "\n\n## Typeface\n- **note 2** \u2014 `x,y` \u2014 p\n", [P2, dict(P2, label="note 3", find="see \u27e6as set 1\u27e7 here")]],
+            # 6: one finding listed twice: placed once; the same span in the summary and under Typeface: the Typeface one
+            ["# R\n\nSummary: note 2 has `x,y`.\n\n## Typeface\n- **note 2** \u2014 `x,y` \u2014 p\n", [P2, P2]],
+            # 7: two lines outside any Typeface heading: nothing; inside a fenced block: never
+            ["# R\n\n- note 2 `x,y`\n- note 2 again `x,y`\n\n```\nnote 1 `See Smith v. Jones, 1 U.S. 1`\n```\n", [P2, P1]],
+            # 8: a longer code span that only contains the find string is not it
+            ["# R\n\n## Typeface\n- **note 2** \u2014 `x,y and more` \u2014 p\n- **note 2** \u2014 ``x,y`` \u2014 q\n", [P2]],
         ]
         with open(os.path.join(td, "in.json"), "w", encoding="utf-8") as f:
             json.dump({"corpus": CORPUS, "items": js_items, "prefix": 'python3 "/x/typeface_as_set.py" --fmt "/x/fulltext_fmt.txt"',
                        "big": [{"id": str(k), "location": "n.%d" % k, "find": "\u00a7 %d words " % k * 12} for k in range(60)],
-                       "results": results, "reports": reports,
-                       "shown": {"1": "*See* \\$5 $& $1", "2": "x\u27e8italic: ,\u27e9y"}}, f)
+                       "results": results, "fills": fills}, f)
         p = subprocess.run([node, js_path], capture_output=True, text=True, encoding="utf-8",
                            env=dict(os.environ, AS_SET_IN=os.path.join(td, "in.json")))
         check(p.returncode == 0, "node runs the block", p.stderr[-500:])
@@ -323,17 +342,28 @@ console.log(JSON.stringify(out));
             check(set(acc) == {"1", "2"}, "only results whose checksum, tags and text all check are accepted (%s)" % sorted(acc))
             check(acc.get("1", {}).get("markdown") == "*See* *Smith v. Jones*\u27e8italic: ,\u27e9 1 U.S. 1"
                   and acc["1"].get("tagged") == good["as_set"], "the first result for an id stands; its Markdown is the block's own rendering")
-            f0, f1, f2 = (x["report"] for x in js["fill"])
+            F = [x["report"] for x in js["fill"]]
+            N = [x["shown"] for x in js["fill"]]
+            f0 = F[0]
             check("`See Smith v. Jones, 1 U.S. 1` \u2014 as set: *See* \\$5 $& $1 \u2014 problem" in f0,
-                  "a mark becomes ' \u2014 as set: ' and the rendering, with no replacement patterns applied", f0)
-            check("`x,y` \u2014 as set: x\u27e8italic: ,\u27e9y \u2014 p" in f0, "a mark right after the code span")
-            check("\u27e6" not in f0 and "- again\n" in f0 and "- garbled and\n" in f0, "a repeated mark and garbled marks are taken out")
+                  "the rendering goes right after its code span, with no replacement patterns applied", f0)
+            check("`x,y` \u2014 as set: x\u27e8italic: ,\u27e9y \u2014 p" in f0 and N[0] == 2, "each finding on its own line; two placed")
             check(f0.split("\n")[3] == T.KEY and f0.split("\n")[2] == "## Typeface" and f0.split("\n")[4] == "",
                   "the key goes once, as its own paragraph, before the list that holds the first rendering", f0.split("\n")[:6])
-            check(js["fill"][0]["shown"] == 1 + 1, "two renderings were placed")
-            lines1 = f1.split("\n")
-            check(lines1[2] == T.KEY and lines1[4].startswith("| where"), "in a table, the key goes before the table, not inside it", lines1)
-            check(f2 == "# R\n\n- no marks here\n" and js["fill"][2]["shown"] == 0, "a mark with no rendering is dropped and no key is added")
+            lines1 = F[1].split("\n")
+            check(lines1[2] == T.KEY and lines1[4].startswith("| where") and "as set: *See*" in lines1[6],
+                  "in a table, the key goes before the table, not inside it", lines1)
+            check(F[2] == "# R\n\n- nothing here\n" and N[2] == 0, "nothing to place: the report is unchanged and no key is added")
+            l3 = F[3].split("\n")
+            check(N[3] == 1 and l3[5].endswith("`x,y` \u2014 a") and "as set:" in l3[6] and l3[7].endswith("`x,y` \u2014 c"),
+                  "the rendering goes on the line naming the finding's own location, not 'note 11' or 'note 2' (review 2026-12-25)", l3)
+            check(F[4] == fills[4][0] and N[4] == 0, "a find string not on its location's line: no rendering anywhere (review 2026-12-25)", F[4])
+            check(MARKISH in F[5] and F[5].count("\u27e6") == 3 and N[5] == 1,
+                  "mark-shaped text, in a find string or elsewhere, survives unchanged (review 2026-12-25)", F[5])
+            check(N[6] == 1 and F[6].count("as set:") == 1 and "Summary: note 2 has `x,y`.\n" in F[6]
+                  and "- **note 2** \u2014 `x,y` \u2014 as set:" in F[6], "placed once, under Typeface, not in the summary", F[6])
+            check(N[7] == 0 and F[7] == fills[7][0], "two candidate lines outside Typeface, or a fenced block: nothing placed", F[7])
+            check(N[8] == 0 and F[8] == fills[8][0], "a code span that is not exactly the find string is not used", F[8])
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

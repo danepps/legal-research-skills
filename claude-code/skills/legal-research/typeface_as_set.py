@@ -29,7 +29,7 @@ The Markdown convention (stated once in the report, KEY below):
   * white space at either end of a formatted stretch is shown outside the mark;
   * everything else is roman, escaped so that no character of the draft's text can start
     Markdown or HTML formatting: \\ ` * _ [ ] < > & | ~ $ ^ # each take a backslash.
-A passage holding one of the label brackets (⟨ ⟩) or the workflows' mark brackets (⟦ ⟧) is not
+A passage holding one of the label brackets (⟨ ⟩) or the reserved brackets (⟦ ⟧) is not
 rendered (status 'unrenderable'), so a label can never be confused with the draft's own text.
 
 The workflows carry a JavaScript copy of parse / render / check between the markers
@@ -64,7 +64,7 @@ LABEL = {"i": "italic", "sc": "small caps", "caps": "all caps"}
 WS = frozenset(" \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008"
                "\u2009\u200a\u202f\u205f\u3000")
 ESCAPE = frozenset("\\`*_[]<>&|~$^#")
-RESERVED = frozenset("\u27e8\u27e9\u27e6\u27e7")    # ⟨ ⟩ (labels) and ⟦ ⟧ (workflow marks)
+RESERVED = frozenset("\u27e8\u27e9\u27e6\u27e7")    # ⟨ ⟩ (labels) and ⟦ ⟧ (reserved)
 LINE_LABEL = re.compile(r"^\[([^\]\n]*)\] ")
 HEADING = re.compile(r"^#{1,6} ")
 DISPLAYS = re.compile(r"^\(displays (?:ALL CAPS|SMALL CAPS)\) ")

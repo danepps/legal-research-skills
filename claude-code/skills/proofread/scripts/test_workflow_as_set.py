@@ -4,13 +4,17 @@
 
 The stand-in for the agent that runs legal-research/typeface_as_set.py runs the real script on
 an invented marked-up copy (fulltext_fmt.txt), with this Python, on the command line the workflow
-wrote; the stand-in report agent puts each mark it is given after its find string. Asserts that:
+wrote; the stand-in report agent writes each typeface finding as 'location — `find` — problem —
+fix', and the workflow itself puts the rendering in. Asserts that:
 
   * a typeface finding's report line keeps its plain find string as code and gains
     ' — as set: ' with the italic words as emphasis and the italic comma labelled; the key is
     written once; the returned finding carries asSet and asSetTagged; counts.typefaceAsSet;
   * a non-typeface finding, and a typeface finding whose passage is set two ways in the draft,
-    get nothing, and no mark is left in the report;
+    get nothing, and the report prompt carries no rendering and no mark;
+  * a report that lists a find string under another finding's location gets no rendering, and
+    text that looks like a mark (from the draft or the agent) survives unchanged (review
+    2026-12-25);
   * a result the agent changed (a tag moved, the old checksum kept) is refused: no as-set at all;
   * when the agent fails twice, the report is the report agent's, without marks, and the run is
     not marked incomplete;
@@ -89,8 +93,11 @@ async function agent(prompt, opts) {
     if (MODE === 'report-fails') return null;
     const start = prompt.indexOf('CONFIRMED TYPEFACE FINDINGS');
     const list = start < 0 ? [] : JSON.parse(prompt.slice(prompt.indexOf('[', start), prompt.indexOf('\n]', start) + 2));
-    return ['# Proofread', '', '## Errors (fix these)', '- **¶** — `said so` — p — f', '', '## Typeface',
-      ...list.map((f) => `- **${f.location}** — \`${f.find}\`${f.asSetMark ? ' ' + f.asSetMark : ''} — ${f.problem} — ${f.fix}`)].join('\n');
+    const locs = list.map((f) => f.location);
+    const at = (k) => (MODE === 'swapped' ? locs[(k + 1) % locs.length] : locs[k]);
+    return ['# Proofread', '', '## Errors (fix these)', '- **¶** — `said so` — p — f',
+      ...(MODE === 'markish' ? ['- **note 1** — `see \u27e6as set 1\u27e7 here` — stray brackets — also \u27e6as set 2\u27e7'] : []), '', '## Typeface',
+      ...list.map((f, k) => `- **${at(k)}** — \`${f.find}\` — ${f.problem} — ${f.fix}`)].join('\n');
   }
   throw new Error('unstubbed ' + L);
 }
@@ -149,7 +156,8 @@ with tempfile.TemporaryDirectory() as td:
           "the find string stays as code, and the passage as set follows it", rep)
     check(rep.count(KEY_START) == 1 and rep.index("## Typeface") < rep.index(KEY_START) < rep.index("as set: *See*"),
           "the key is written once, under the heading, before the first rendering")
-    check("\u27e6" not in rep and "\u27e7" not in rep, "no mark is left in the report")
+    check("\u27e6" not in rep and "\u27e6" not in r["reportPrompt"] and "asSet" not in r["reportPrompt"],
+          "the report agent is given no mark and no rendering, and the report holds none")
     check("`Smith v. Jones` \u2014 set two ways" in rep, "a passage set two ways in the draft gets no rendering")
     check("`said so` \u2014 p" in rep and rep.count("as set:") == 1, "a non-typeface finding is unchanged")
     fs = {f["find"]: f for f in r["findings"]}
@@ -196,6 +204,14 @@ with tempfile.TemporaryDirectory() as td:
     t = run("tight-after-fail")
     check(t["asSetAgents"] == 1 and "as set:" not in t["report"] and t["reportPrompt"],
           "a failed attempt that leaves only the reserve is not retried")
+
+    print("binding: a rendering goes only beside its own finding (review 2026-12-25)")
+    w = run("swapped")
+    check("as set:" not in w["report"] and KEY_START not in w["report"],
+          "find strings listed under each other's locations: no rendering at all", w["report"])
+    m = run("markish")
+    check("- **note 1** \u2014 `see \u27e6as set 1\u27e7 here` \u2014 stray brackets \u2014 also \u27e6as set 2\u27e7\n" in m["report"]
+          and m["report"].count("as set:") == 1, "mark-shaped text survives unchanged; the real finding is still shown as set", m["report"])
 
     print("the mechanical fallback listing")
     fb = run("report-fails")

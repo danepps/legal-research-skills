@@ -178,8 +178,12 @@ async function agent(prompt, opts) {
     const head = prompt.indexOf('=== CITATION FORM (own section')
     const tail = prompt.indexOf('\n=== CITATION-FORM CONVENTIONS')
     const items = JSON.parse(prompt.slice(prompt.indexOf('\n[', head) + 1, prompt.lastIndexOf(']', tail) + 1))
-    return { report: ['# report', '', '## Citation form', '', '### Typeface',
-      ...items.map((f) => `- ${f.location} — \`${f.find}\`${f.asSetMark ? ' ' + f.asSetMark : ''} — ${f.problem} — ${f.fix}`)].join('\n') }
+    // 'as-set-swapped' lists each find string under the next item's location; 'as-set-markish'
+    // adds a line of text that looks like a mark (review, 2026-12-25)
+    const at = (k) => (scenario === 'as-set-swapped' ? items[(k + 1) % items.length].location : items[k].location)
+    return { report: ['# report', '', '## Citation form',
+      ...(scenario === 'as-set-markish' ? ['', '### Short forms', '- n.1 — `see \u27e6as set 1\u27e7 here` — stray — also \u27e6as set 2\u27e7'] : []), '', '### Typeface',
+      ...items.map((f, k) => `- ${at(k)} — \`${f.find}\` — ${f.problem} — ${f.fix}`)].join('\n') }
   }
   if (opts.phase === 'Report') { if (process.env.REPORT_PROMPT_OUT) fs.writeFileSync(process.env.REPORT_PROMPT_OUT, prompt); return { report: '# report' } }
   throw new Error('unstubbed agent ' + L)
@@ -210,6 +214,7 @@ const result = {
   formFindings: out.formFindings,
   formTypefaceAsSet: out.counts.formTypefaceAsSet,
   asSetPrompts: prompts.filter((p) => p.label === 'typeface-as-set').map((p) => p.prompt),
+  reportPromptAsSetFree: prompts.filter((p) => p.opts && p.opts.phase === 'Report').every((p) => !p.prompt.includes('\u27e6') && !p.prompt.includes('asSet')),
   // prompt facts the Zotero scenario checks (no prompt text leaves the harness)
   prompts: prompts.map((p) => ({
     label: p.label,
