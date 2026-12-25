@@ -356,6 +356,8 @@ console.log(JSON.stringify(out));
             ["# R\n\n## Typeface\n- **note 2** \u2014 `  x,y  ` \u2014 p\n- **n.5** \u2014 `A\\|B` \u2014 q\n", [P2, {"label": "n.5", "find": "A|B", "markdown": "PIPE"}]],
             # 16: an entry with no list marker, as the report prompts allow (third pass)
             ["# R\n\n## Typeface\n\n**note 2** \u2014 `x,y` \u2014 p \u2014 f\n\nnote 1 \u2014 `See Smith v. Jones, 1 U.S. 1` \u2014 q \u2014 g\n", [P2, P1]],
+            # 17: a fence inside a list item, indented four spaces or more, still fences (third pass)
+            ["# R\n\n## Typeface\n- an example:\n\n    ````\n    - **note 2** \u2014 `x,y` \u2014 sample\n    ```\n    ````\n\n- **note 1** \u2014 `See Smith v. Jones, 1 U.S. 1` \u2014 after\n", [P2, P1]],
         ]
         with open(os.path.join(td, "in.json"), "w", encoding="utf-8") as f:
             json.dump({"corpus": CORPUS, "items": js_items, "prefix": 'python3 "/x/typeface_as_set.py" --fmt "/x/fulltext_fmt.txt"',
@@ -452,6 +454,8 @@ console.log(JSON.stringify(out));
             check(N[15] == 0 and F[15] == fills[15][0], "two spaces of padding, or \\| outside a table, are not the find string", F[15])
             check(N[16] == 2 and "**note 2** \u2014 `x,y` \u2014 as set:" in F[16] and "note 1 \u2014 `See Smith v. Jones, 1 U.S. 1` \u2014 as set:" in F[16],
                   "an entry without a list marker, bold label or plain, is placed (third pass)", F[16])
+            check(N[17] == 1 and "`x,y` \u2014 sample" in F[17] and "`See Smith v. Jones, 1 U.S. 1` \u2014 as set:" in F[17],
+                  "a fence indented in a list item is a fence: nothing is put inside it; it closes on its own longer run (third pass)", F[17])
             check(N[10] == 1 and "`x,y` \u2014 inside" in F[10] and "after" in F[10] and "as set: *See*" in F[10],
                   "a backtick line does not close a tilde fence; a longer tilde line does", F[10])
 

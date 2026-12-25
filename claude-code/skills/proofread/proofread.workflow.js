@@ -892,7 +892,10 @@ const AS_SET_KEY = "_As set:_ beside a typeface finding's find string (plain, fo
 // command is longer than this, and an item too long for a command of its own gets no rendering.
 const AS_SET_CMD_MAX = 8000
 // The shell expands $HOME after the length is measured (second review, 2026-12-25): a command that
-// holds it keeps this many characters for the expansion, longer than any ordinary home folder.
+// holds it keeps this many characters for the expansion. The workflow cannot know the expansion (it
+// has no file or environment access), so this is a margin, not a measurement: a command is then at
+// most 7,488 characters with '$HOME' (5) in it, so a home folder of up to 708 characters keeps it
+// within cmd.exe's 8,191; a longer one could still pass it (third pass, accepted).
 const AS_SET_HOME_MARGIN = 512
 const AS_SET_SCHEMA = {
   type: 'object',
@@ -1112,9 +1115,12 @@ function asSetEntryAt(line, label) {
 // first rendering.
 function asSetFill(report, placed) {
   const lines = String(report).split('\n')
-  // Fenced blocks as CommonMark reads them (second review, 2026-12-25): a fence opens with three
-  // or more backticks or tildes (a backtick fence's info string holds no backtick) and closes only
-  // on a line of the same character, at least as long, with nothing after it but spaces.
+  // Fenced blocks (second review and third pass, 2026-12-25): a fence opens with three or more
+  // backticks or tildes (a backtick fence's info string holds no backtick) and closes only on a line
+  // of the same character, at least as long, with nothing after it but spaces. At any indentation:
+  // inside a list item CommonMark strips the item's indentation first, and this scan does not track
+  // lists, so it errs the safe way (a line that only looks like a fence costs renderings after it,
+  // never puts one inside a fence).
   const inFence = []
   let fence = null // the opening run, e.g. '````'
   let section = ''
@@ -1122,10 +1128,10 @@ function asSetFill(report, placed) {
   for (const ln of lines) {
     if (fence) {
       inFence.push(true)
-      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(ln)
+      const close = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(ln)
       if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null
     } else {
-      const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(ln)
+      const open = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(ln)
       if (open && !(open[1][0] === '`' && open[2].includes('`'))) { fence = open[1]; inFence.push(true) } else inFence.push(false)
       if (!fence && /^#{1,6}\s/.test(ln)) section = ln
     }
