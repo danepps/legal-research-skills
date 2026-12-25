@@ -83,6 +83,14 @@ check(loc("¶7", "in Smith v. Jones") == ("ok", "in <i>Smith v. Jones</i>"),
       "with no such line, words set one way wherever they stand are accepted")
 check(loc("¶7", "Smith v. Jones")[0] == "ambiguous",
       "the same words italic in the body and roman in a note are refused")
+check(loc("n.3", "Header Words") == ("not-found", None),
+      "a location that exists but does not hold the words: nothing, never another occurrence elsewhere (review 2026-12-25)")
+check(loc("¶7", "Plain words") == ("ok", "Plain words"),
+      "with no such line, words that stand exactly once in the draft are accepted")
+TWICE = T.fmt_lines("[n.1] <i>Same words</i> here\n\n[n.2] and <i>Same words</i> there")
+check(T.locate(TWICE, "n.9", "Same words")[0] == "ambiguous",
+      "with no such line, words that stand more than once are refused, even when set alike")
+check(T.locate(TWICE, "n.2", "Same words") == ("ok", "<i>Same words</i>"), "on the named line they are found")
 check(loc("¶1", "Introduction") == ("ok", "<caps>Introduction</caps>"), "a heading line (no label) is found, its display note left out")
 check(loc("First-page header, section 1, paragraph 1, segment 1", "Header Words") == ("ok", "<i>Header Words</i>"), "a header label")
 check(loc("n.1", "absent words")[0] == "not-found", "absent words: not-found")

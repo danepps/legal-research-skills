@@ -15,7 +15,8 @@ proofread's extract_proof.py and cite-check's extract_cites.py) and gives it bac
     script and copy its output back can tell, deterministically, that nothing was retyped;
   * markdown (with --markdown, or render_markdown()): the passage for a Markdown report.
 
-Nothing is invented: a passage that is not in the marked-up copy, or that stands there more than
+Nothing is invented: a passage that is not on the line its location names (or, when no line
+carries that label, that does not stand exactly once in the draft), that stands there more than
 once with different typefaces, or whose line cannot be read, gets a status and no as_set. The
 workflows then show no 'as set' text for that finding.
 
@@ -160,9 +161,13 @@ def fmt_lines(fmt_text: str):
 
 
 def locate(lines, location: str, find: str):
-    """(status, as_set or None): the find string's stretch of the marked-up text, cut from the
-    line labelled `location` when it stands there, else from anywhere in the draft. Every
-    occurrence in that scope must be set the same way."""
+    """(status, as_set or None): the find string's stretch of the marked-up text.
+
+    When a line carries the label `location`, only that line (or those lines) is searched, and
+    every occurrence there must be set the same way; words that are not there get nothing, even
+    if they stand elsewhere in the draft (review, 2026-12-25). Only when no line carries the label
+    (a heading, or a label the extractor does not write) is the whole draft searched, and then
+    the words must stand in it exactly once."""
     if not find:
         return "not-found", None
     loc = (location or "").strip()
@@ -183,14 +188,13 @@ def locate(lines, location: str, find: str):
         return found, unreadable
 
     here = [ln for ln in lines if ln[0] is not None and ln[0] == loc]
-    found, unreadable = occurrences(here)
-    if not found and not unreadable:
-        found, unreadable = occurrences(lines)
+    whole = not here
+    found, unreadable = occurrences(lines if whole else here)
     if unreadable:
         return "unreadable", None
     if not found:
         return "not-found", None
-    if len(set(found)) > 1:
+    if len(set(found)) > 1 or (whole and len(found) > 1):
         return "ambiguous", None
     return "ok", found[0]
 
