@@ -18,18 +18,29 @@ What a user will notice, in brief:
 
 Details: the rendering is never written by a model. A new script,
 `legal-research/typeface_as_set.py`, finds each typeface finding's find string in the
-extractor's marked-up copy (`fulltext_fmt.txt`), on the line its location names or else
-anywhere, and gives the passage with its `<i>`/`<sc>`/`<caps>` tags and a checksum. A workflow
+extractor's marked-up copy (`fulltext_fmt.txt`) on the line its location names (anywhere in
+the draft only when no line carries that label, and then only if the words stand there exactly
+once), and gives the passage with its `<i>`/`<sc>`/`<caps>` tags, its Markdown and a checksum
+over the finding's id, find string and location, both texts and a per-run nonce. A workflow
 cannot read files, so one agent runs the script, with the findings on its command line in
-hexadecimal (no words of the draft on a command line), and copies the JSON back. The workflow
-uses a result only when the checksum matches, the tags balance and the text without tags is the
-find string exactly; it renders the Markdown itself (the same code in both workflows, checked
-against the script), escaping every character of the text that Markdown or HTML would read
-(the backslash, the backtick and `* _ [ ] < > & | ~ $ ^ #`). The report agent only places a mark (`⟦as set N⟧`) after the
-find string; the workflow swaps the mark for the rendering, adds the key once, and takes out any
-mark it has no rendering for. A passage that is not found, that the draft sets two ways, or
-whose result does not check shows no 'as set' at all. If the agent fails, nothing else changes
-and the run is not marked incomplete. Proofread takes an optional `pythonCommand` argument (the
+hexadecimal (no words of the draft on a command line; no command longer than 8,000 characters,
+and an item too long for one gets no rendering), and copies the JSON back. The workflow uses a
+result only when the checksum matches, the tags balance, the text without tags is the find
+string exactly and the script's Markdown is what the workflow itself renders (the same code in
+both workflows, checked against the script), escaping every character of the text that Markdown
+or HTML would read (the backslash, the backtick and `* _ [ ] < > & | ~ $ ^ #`). No model places
+the rendering: the workflow puts it right after the code span holding exactly that finding's
+find string on the line naming its location, once, and adds the key once; a finding with no
+such line, or more than one, gets none, and nothing else in the report is touched. A passage
+that is not found, that the draft sets two ways, or whose result does not check shows no 'as
+set' at all. The step does not run when a path it would put on the command line holds a
+character a shell would read inside double quotes (`$`, a backtick, a quotation mark, a
+backslash, `%`, a line break), or, in either workflow, when the budget left is less than the
+report's reserve plus the agent's cost (proofread then also skips the retry). If the agent
+fails, nothing else changes and the run is not marked incomplete. Trust limit: the checksum is
+unkeyed and the nonce stands on the agent's command line, so the rendering is trusted only as
+far as that one agent copies the script's output faithfully; the checks catch retyping and a
+result moved to another finding or run, not deliberate forgery. Proofread takes an optional `pythonCommand` argument (the
 command setup reports), as cite-check already does. Data: proofread's `findings` and
 cite-check's `formFindings` gain two optional fields on such findings, `asSet` (the Markdown) and
 `asSetTagged` (the tagged passage), and the counts gain `typefaceAsSet` (proofread) and
@@ -43,7 +54,9 @@ script, the Markdown convention on a seeded corpus of 610 tagged texts read back
 and for emphasis that CommonMark can open and close, the command line, and the shared
 JavaScript block against the script), `proofread/scripts/test_workflow_as_set.py` and
 `cite-check/scripts/test_workflow_as_set.py` (each workflow with stubbed agents, the stand-in
-running the real script); `run_tests.py` on a Mac. No workflow was run with real agents, and
+running the real script), extended after a read-only review on 2026-12-25 (binding to the
+finding, mark-shaped text, the location rule, unsafe paths, a finite budget, long items, and a
+test that pins down the trust limit above); `run_tests.py` on a Mac. No workflow was run with real agents, and
 nothing was run on Windows or Linux.
 
 ## 1.6.54 (2026-12-21)
