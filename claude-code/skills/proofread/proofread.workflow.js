@@ -1054,12 +1054,19 @@ function asSetFill(report, shown) {
 const asSetMarks = new Map() // mark number -> Markdown rendering
 const typefaceConfirmed = confirmed.filter(TYPEFACE)
 const asSetPathsOk = (A.skillsDir == null || asSetSafePath(A.skillsDir)) && asSetSafePath(FULLTEXT_FMT)
+// The as-set agent is optional: it never eats into the report's reserve (review, 2026-12-25). It
+// starts only when the reserve plus its own cost is left, and is retried only if that is still so.
+const AS_SET_NEED = RESERVE_REPORT + 40_000
 if (FMT_OK && typefaceConfirmed.length && !asSetPathsOk) log('typeface as set: skipped, a path holds a character a shell would read')
+else if (FMT_OK && typefaceConfirmed.length && tight(AS_SET_NEED)) log('typeface as set: skipped, the budget is too tight')
 else if (FMT_OK && typefaceConfirmed.length) {
   const items = typefaceConfirmed.map((f, k) => ({ id: String(k + 1), location: f.location, find: f.find }))
   const cmds = asSetCommands(items, `${PY} "${AS_SET_SCRIPT}" --fmt "${FULLTEXT_FMT}"`)
-  const res = cmds.length ? await lane('typeface-as-set', () => agent(asSetPrompt(cmds),
-    { label: 'typeface-as-set', phase: 'Report', schema: AS_SET_SCHEMA, ...RO }), (r) => !!r && Array.isArray(r.results)) : null
+  const asSetValid = (r) => !!r && Array.isArray(r.results)
+  const asSetRun = () => agent(asSetPrompt(cmds), { label: 'typeface-as-set', phase: 'Report', schema: AS_SET_SCHEMA, ...RO })
+  let res = cmds.length ? await asSetRun() : null
+  if (cmds.length && !asSetValid(res) && !tight(AS_SET_NEED)) { log('typeface-as-set died or returned no usable result — retrying once'); res = await asSetRun() }
+  if (!asSetValid(res)) res = null
   const ok = asSetAccept(items, res?.results || [])
   typefaceConfirmed.forEach((f, k) => {
     const a = ok.get(String(k + 1))

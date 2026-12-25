@@ -65,12 +65,13 @@ async function agent(prompt, opts) {
   if (L.startsWith('verify:batch-')) {
     const start = prompt.lastIndexOf('FINDINGS (verify batch');
     const batch = JSON.parse(prompt.slice(prompt.indexOf('[', start), prompt.lastIndexOf(']') + 1));
+    seen.verified = true;
     return { verdicts: batch.map((f) => ({ id: f.id, verdict: 'confirmed', note: 'ok' })) };
   }
   if (L === 'typeface-as-set') {
     seen.asSetAgents++;
     seen.asSetPrompts.push(prompt);
-    if (MODE === 'agent-fails') return null;
+    if (MODE === 'agent-fails' || MODE === 'tight-after-fail') return null;
     const results = [];
     for (const line of prompt.split('\n')) {
       const m = line.match(/^(\S+) "([^"]+)" --fmt "([^"]+)" --items ([0-9a-f]+)$/);
@@ -93,7 +94,13 @@ async function agent(prompt, opts) {
   }
   throw new Error('unstubbed ' + L);
 }
-const budget = { total: null, spent: () => 0, remaining: () => Infinity };
+// 'tight-budget': a finite budget that, once verification is done, holds only the report's reserve
+// 'tight-after-fail': room for one as-set attempt, which fails and leaves only the reserve
+const budget = MODE === 'tight-budget'
+  ? { total: 1000000, spent: () => 0, remaining: () => (seen.verified ? 35000 : 900000) }
+  : MODE === 'tight-after-fail'
+  ? { total: 1000000, spent: () => 0, remaining: () => (seen.asSetAgents ? 35000 : 900000) }
+  : { total: null, spent: () => 0, remaining: () => Infinity };
 const parallel = async (fns) => Promise.all(fns.map((f) => f().catch(() => null)));
 run({ outDir: MODE === 'unsafe-outdir' ? process.env.PR_OUT + '/$(touch pwned)' : process.env.PR_OUT, draftName: 'd', chunkFiles: ['/x/c0.json'], lintFindings: [],
       counts: { paragraphs: 3, footnotes: 2, words: 40 }, headings: [], skillsDir: MODE === 'unsafe-skills' ? process.env.PR_SKILLS + '/`id`' : process.env.PR_SKILLS,
@@ -181,6 +188,14 @@ with tempfile.TemporaryDirectory() as td:
         u = run(mode)
         check(u["asSetAgents"] == 0 and "as set:" not in u["report"] and "\u27e6" not in u["report"],
               "%s: the script is not run and nothing is rendered" % what)
+
+    print("a finite budget with only the report's reserve left (review 2026-12-25)")
+    b = run("tight-budget")
+    check(b["asSetAgents"] == 0 and "as set:" not in b["report"] and b["reportPrompt"],
+          "the as-set agent is not started; the report agent still runs")
+    t = run("tight-after-fail")
+    check(t["asSetAgents"] == 1 and "as set:" not in t["report"] and t["reportPrompt"],
+          "a failed attempt that leaves only the reserve is not retried")
 
     print("the mechanical fallback listing")
     fb = run("report-fails")
