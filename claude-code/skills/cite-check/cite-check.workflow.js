@@ -2849,7 +2849,9 @@ const AS_SET_ESC = new Set(Array.from('\\`*_[]<>&|~$^#'))
 const AS_SET_RESERVED = new Set(Array.from('\u27e8\u27e9\u27e6\u27e7'))
 const AS_SET_WORD = /^[\p{L}\p{N}\p{M}]$/u
 const AS_SET_KEY = "_As set:_ beside a typeface finding's find string (plain, for Cmd+F) is the same passage as the draft sets it. Italic letters are shown in italics; italic punctuation, which italics cannot show, is marked \u27e8italic: ,\u27e9; small capitals are marked \u27e8small caps: \u2026\u27e9 and Word's All caps setting \u27e8all caps: \u2026\u27e9. Everything else is roman."
-const AS_SET_HEX_MAX = 6000 // hex characters of items per command line (Windows allows 32,767 in all)
+// Characters in one whole command line (review, 2026-12-25): cmd.exe takes at most 8,191, so no
+// command is longer than this, and an item too long for a command of its own gets no rendering.
+const AS_SET_CMD_MAX = 8000
 const AS_SET_SCHEMA = {
   type: 'object',
   required: ['results'],
@@ -2946,17 +2948,18 @@ const asSetHex = (s) => Array.from(s).map((ch) => {
   return b.map((x) => x.toString(16).padStart(2, '0')).join('')
 }).join('')
 // One command per batch of items ({id, location, find}); `prefix` is the interpreter, the script
-// and its --fmt argument. An item too long for a command line of its own is left out.
+// and its --fmt argument. No command is longer than AS_SET_CMD_MAX characters; an item too long
+// for a command line of its own is left out (it gets no rendering).
 function asSetCommands(items, prefix) {
   const cmds = []
   let batch = []
-  const hexOf = (xs) => asSetHex(JSON.stringify(xs))
+  const cmdOf = (xs) => `${prefix} --items ${asSetHex(JSON.stringify(xs))}`
   for (const it of items) {
-    if (hexOf([it]).length > 4 * AS_SET_HEX_MAX) continue
-    if (batch.length && hexOf([...batch, it]).length > AS_SET_HEX_MAX) { cmds.push(`${prefix} --items ${hexOf(batch)}`); batch = [] }
+    if (cmdOf([it]).length > AS_SET_CMD_MAX) continue
+    if (batch.length && cmdOf([...batch, it]).length > AS_SET_CMD_MAX) { cmds.push(cmdOf(batch)); batch = [] }
     batch.push(it)
   }
-  if (batch.length) cmds.push(`${prefix} --items ${hexOf(batch)}`)
+  if (batch.length) cmds.push(cmdOf(batch))
   return cmds
 }
 const asSetPrompt = (cmds) => `You are fetching typeface renderings for a report. Run each command below exactly as given,

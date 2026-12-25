@@ -251,6 +251,8 @@ out.unbalanced = ['<i>a', 'a</i>', '<i><i>a</i></i>'].map((t) => asSetParse(t));
 out.key = AS_SET_KEY;
 out.cmds = asSetCommands(IN.items, IN.prefix);
 out.bigCmds = asSetCommands(IN.big, IN.prefix);
+out.oversized = asSetCommands([{ id: '1', location: 'n.1', find: 'x'.repeat(4200) }], IN.prefix);
+out.withOversized = asSetCommands([IN.items[0], { id: '2', location: 'n.1', find: 'x'.repeat(4200) }, IN.items[1]], IN.prefix);
 out.prompt = asSetPrompt(out.cmds);
 out.accepted = Object.fromEntries([...asSetAccept(IN.items, IN.results)].map(([k, v]) => [k, v]));
 out.fill = IN.reports.map((r) => asSetFill(r, new Map(Object.entries(IN.shown))));
@@ -303,9 +305,14 @@ console.log(JSON.stringify(out));
                       and re.fullmatch(r"[0-9a-f]+", argv[5]) is not None, "a command line carries the items as hexadecimal only")
                 decoded.append(json.loads(bytes.fromhex(argv[5]).decode("utf-8")))
             check(decoded[0] == js_items, "the hexadecimal decodes to the items, exactly")
-            check(len(js["bigCmds"]) > 1 and all(len(shlex.split(c)[5]) <= 6000 for c in js["bigCmds"])
+            check(len(js["bigCmds"]) > 1 and all(len(c) <= 8000 for c in js["bigCmds"])
                   and [x for d in decoded[1:] for x in d] == [{"id": str(k), "location": "n.%d" % k, "find": "\u00a7 %d words " % k * 12} for k in range(60)],
-                  "many items are split over command lines of at most 6,000 hexadecimal characters, none lost")
+                  "many items are split over command lines of at most 8,000 characters, none lost")
+            check(js["oversized"] == [], "one item whose command line would pass 8,000 characters gets no command (review 2026-12-25)")
+            check(all(len(c) <= 8000 for c in js["cmds"] + js["bigCmds"] + js["withOversized"]),
+                  "every command line is at most 8,000 characters, under cmd.exe's 8,191")
+            check([x["id"] for c in js["withOversized"] for x in json.loads(bytes.fromhex(shlex.split(c)[5]).decode("utf-8"))] == ["1", "2"][:1] + [js_items[1]["id"]],
+                  "the oversized item is left out and the others are kept")
             check("PowerShell" in js["prompt"] and "Bash" in js["prompt"] and js_items[0]["find"] not in js["prompt"],
                   "the agent prompt names both shells and holds no text of the draft")
             # the real script, run on the command the block wrote, gives results the block accepts
