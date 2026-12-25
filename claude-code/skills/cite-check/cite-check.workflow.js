@@ -254,7 +254,9 @@ const CL_TOOLS = `${SKILLS}/legal-research/cl_case_tools.py`
 const PROBE = `${SKILLS}/legal-research/probe_sources.py`
 const SOURCE_LOOKUP_SCRIPT = `${SKILLS}/cite-check/scripts/${A.sourceLookupPath ? 'local_lookup' : 'zotero_lookup'}.py`
 const ZOTERO_SWEEP = `${SKILLS}/cite-check/scripts/zotero_sweep.py`
-const AS_SET_SCRIPT = `${SKILLS}/legal-research/typeface_as_set.py`
+// Forward slashes: Python, PowerShell and bash all read them on Windows, and a backslash inside
+// double quotes means something to bash (second review, 2026-12-25).
+const AS_SET_SCRIPT = `${SKILLS.replace(/\\/g, '/')}/legal-research/typeface_as_set.py`
 
 // ---- knobs -------------------------------------------------------------------
 const SEGMENT_CHUNK = 28   // quote-units per resolver agent
@@ -2879,10 +2881,13 @@ const AS_SET_SCHEMA = {
   },
 }
 const asSetStrip = (s) => String(s).replace(AS_SET_TAG, '')
-// A path from the arguments goes inside double quotes on the command line (review, 2026-12-25):
-// one holding a character a shell would read there ($ or a backtick, a quotation mark, a backslash,
-// % for cmd.exe, a line break) is refused, and the as-set step does not run.
-const asSetSafePath = (p) => typeof p === 'string' && p.trim() !== '' && !/[$`"'\\%\r\n]/.test(p)
+// Only the script's path goes on the command line, inside double quotes, with its backslashes
+// made forward slashes; the marked-up copy's path goes in the hexadecimal with the items. In double
+// quotes bash and PowerShell read $ and the backtick, a straight or curly double quotation mark
+// ends the argument in PowerShell, and a line break or NUL ends the command: a script path holding
+// one of those is refused and the as-set step does not run (review and second review, 2026-12-25).
+// Spaces, apostrophes, % and non-Latin letters are safe there.
+const asSetSafePath = (p) => typeof p === 'string' && p.trim() !== '' && !/[$`"\u201c\u201d\u201e\r\n\0]/.test(p)
 // [[text, props]] with props an array in AS_SET_ORDER; null when the tags do not balance.
 function asSetParse(tagged) {
   const segs = []
@@ -2976,13 +2981,14 @@ const asSetHex = (s) => Array.from(s).map((ch) => {
       : [0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)]
   return b.map((x) => x.toString(16).padStart(2, '0')).join('')
 }).join('')
-// One command per batch of items ({id, location, find}); `prefix` is the interpreter, the script,
-// its --fmt argument and its --nonce. No command is longer than AS_SET_CMD_MAX characters; an item too long
-// for a command line of its own is left out (it gets no rendering).
-function asSetCommands(items, prefix) {
+// One command per batch of items ({id, location, find}); `prefix` is the interpreter, the script
+// and its --nonce; `fmt`, the marked-up copy's path, goes in the hexadecimal with each batch. No
+// command is longer than AS_SET_CMD_MAX characters; an item too long for a command line of its own
+// is left out (it gets no rendering).
+function asSetCommands(items, prefix, fmt) {
   const cmds = []
   let batch = []
-  const cmdOf = (xs) => `${prefix} --items ${asSetHex(JSON.stringify(xs))}`
+  const cmdOf = (xs) => `${prefix} --items ${asSetHex(JSON.stringify(fmt == null ? xs : { fmt, items: xs }))}`
   for (const it of items) {
     if (cmdOf([it]).length > AS_SET_CMD_MAX) continue
     if (batch.length && cmdOf([...batch, it]).length > AS_SET_CMD_MAX) { cmds.push(cmdOf(batch)); batch = [] }
@@ -3100,12 +3106,12 @@ function asSetFill(report, placed) {
 const asSetPlaced = [] // { label, find, markdown }: where asSetFill puts each rendering
 const formTypefaceAll = formAll.filter((f) => f.kind === 'typeface')
 if (FORM_FMT_OK && FORM_FMT_PATH && formTypefaceAll.length) {
-  if (!((A.skillsDir == null || asSetSafePath(A.skillsDir)) && asSetSafePath(FORM_FMT_PATH))) log('typeface as set: skipped, a path holds a character a shell would read')
+  if (!(A.skillsDir == null || asSetSafePath(AS_SET_SCRIPT))) log('typeface as set: skipped, a path holds a character a shell would read')
   else if (tight(RESERVE_REPORT + COST.asSet)) log('typeface as set: skipped, the budget is too tight')
   else {
     const items = formTypefaceAll.map((f, k) => ({ id: String(k + 1), location: String(f.location || ''), find: String(f.find || '') }))
     const nonce = asSetNonce(A.runTag, FORM_FMT_PATH, JSON.stringify(items))
-    const cmds = asSetCommands(items, `${PY} "${AS_SET_SCRIPT}" --fmt "${FORM_FMT_PATH}" --nonce ${nonce}`)
+    const cmds = asSetCommands(items, `${PY} "${AS_SET_SCRIPT}" --nonce ${nonce}`, FORM_FMT_PATH)
     const res = cmds.length ? await spawn(asSetPrompt(cmds), { label: 'typeface-as-set', schema: AS_SET_SCHEMA, phase: 'Form', model: VERIFY_MODEL, effort: 'low' }) : null
     const ok = asSetAccept(items, res && Array.isArray(res.results) ? res.results : [], nonce)
     formTypefaceAll.forEach((f, k) => {

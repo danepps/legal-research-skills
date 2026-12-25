@@ -151,14 +151,30 @@ with tempfile.TemporaryDirectory() as td:
           and m["report"].count("as set:") == 1, "mark-shaped text survives unchanged; the real item is still shown as set", m["report"])
 
     print("a path that a shell would expand (review 2026-12-25)")
-    for key, value, what in (("formChecks", dict(form, fulltext_fmt=Path(fmt_path).as_posix() + '"$(touch pwned)"'), "a marked-up copy's path holding a quotation mark and $(...)"),
-                             ("skillsDir", args["skillsDir"] + "/`id`", "a skillsDir holding a backtick")):
-        up = os.path.join(td, "args-unsafe-%s.json" % key)
+    def run_with(key, value, tag):
+        up = os.path.join(td, "args-%s.json" % tag)
         with open(up, "w", encoding="utf-8") as f:
             json.dump(dict(args, **{key: value}), f)
-        u = run("as-set", up)
+        return run("as-set", up)
+    for tag, value, what in (("tick", args["skillsDir"] + "/`id`", "a skillsDir holding a backtick"),
+                             ("curly", args["skillsDir"] + "/\u201cx\u201d", "a skillsDir holding curly quotation marks")):
+        u = run_with("skillsDir", value, tag)
         check(not u["asSetPrompts"] and "as set:" not in u["report"] and "\u27e6" not in u["report"],
               "%s: the script is not run and nothing is rendered" % what)
+    u = run_with("formChecks", dict(form, fulltext_fmt=Path(fmt_path).as_posix() + '"$(touch pwned)"'), "fmt")
+    check(len(u["asSetPrompts"]) == 1 and "$(" not in u["asSetPrompts"][0] and "pwned" not in u["asSetPrompts"][0],
+          "a marked-up copy's path holding a quotation mark and $(...) never reaches the command line (second review)", u["asSetPrompts"][:1])
+
+    print("Windows paths (second review 2026-12-25)")
+    w = run_with("skillsDir", "C:\\Users\\Dan\\.claude\\skills", "win")
+    check(len(w["asSetPrompts"]) == 1 and '"C:/Users/Dan/.claude/skills/legal-research/typeface_as_set.py" --' in w["asSetPrompts"][0],
+          "a skillsDir with backslashes runs, written with forward slashes inside double quotes", w["asSetPrompts"][:1])
+    bs_dir = os.path.join(td, "win\\style")
+    os.makedirs(bs_dir, exist_ok=True)
+    shutil.copyfile(fmt_path, os.path.join(bs_dir, "fulltext_fmt.txt"))
+    b = run_with("formChecks", dict(form, fulltext_fmt=os.path.join(bs_dir, "fulltext_fmt.txt")), "bs")
+    check(rep.split("as set: ")[1].split(" \u2014")[0] in b["report"] and b["formTypefaceAsSet"] == 1 and "win\\style" not in b["asSetPrompts"][0],
+          "a marked-up copy in a folder with backslashes: rendered, and its path is not on the command line", b["report"][-300:])
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

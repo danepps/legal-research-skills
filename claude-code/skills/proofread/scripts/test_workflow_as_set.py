@@ -78,11 +78,13 @@ async function agent(prompt, opts) {
     if (MODE === 'agent-fails' || MODE === 'tight-after-fail') return null;
     const results = [];
     for (const line of prompt.split('\n')) {
-      const m = line.match(/^(\S+) "([^"]+)" --fmt "([^"]+)" --nonce ([A-Za-z0-9_-]+) --items ([0-9a-f]+)$/);
+      const m = line.match(/^(\S+) "([^"]+)"(?: --fmt "([^"]+)")? --(?:nonce|run-tag) ([A-Za-z0-9_-]+) --items ([0-9a-f]+)$/);
       if (!m) continue;
-      seen.command = { py: m[1], script: m[2], fmt: m[3] };
+      const payload = JSON.parse(Buffer.from(m[5], 'hex').toString('utf8'));
+      seen.command = { py: m[1], script: m[2], fmt: m[3] != null ? m[3] : payload.fmt, line };
       // the real script, with this Python, on exactly the arguments the workflow wrote
-      const out = cp.spawnSync(process.env.PR_PYTHON, [m[2], '--fmt', m[3], '--nonce', m[4], '--items', m[5]], { encoding: 'utf8' });
+      const flag = line.includes(' --run-tag ') ? '--run-tag' : '--nonce';
+      const out = cp.spawnSync(process.env.PR_PYTHON, [m[2], ...(m[3] != null ? ['--fmt', m[3]] : []), flag, m[4], '--items', m[5]], { encoding: 'utf8' });
       try { results.push(...(JSON.parse(out.stdout).results || [])); } catch (e) { /* the script refused: no results */ }
     }
     if (MODE === 'tampered') for (const r of results) if (r.as_set) r.as_set = r.as_set.replace('<i>See</i> <i>Smith', '<i>See Smith</i> <i>');
@@ -109,8 +111,11 @@ const budget = MODE === 'tight-budget'
   ? { total: 1000000, spent: () => 0, remaining: () => (seen.asSetAgents ? 35000 : 900000) }
   : { total: null, spent: () => 0, remaining: () => Infinity };
 const parallel = async (fns) => Promise.all(fns.map((f) => f().catch(() => null)));
-run({ outDir: MODE === 'unsafe-outdir' ? process.env.PR_OUT + '/$(touch pwned)' : process.env.PR_OUT, draftName: 'd', chunkFiles: ['/x/c0.json'], lintFindings: [],
-      counts: { paragraphs: 3, footnotes: 2, words: 40 }, headings: [], skillsDir: MODE === 'unsafe-skills' ? process.env.PR_SKILLS + '/`id`' : process.env.PR_SKILLS,
+const OUT = { 'unsafe-outdir': process.env.PR_OUT + '/$(touch pwned)', 'backslash-out': process.env.PR_OUT_BS }[MODE] || process.env.PR_OUT;
+const SKD = { 'unsafe-skills': process.env.PR_SKILLS + '/`id`', 'curly-skills': process.env.PR_SKILLS + '/\u201cx\u201d',
+  'windows-skills': 'C:\\Users\\Dan\\.claude\\skills' }[MODE] || process.env.PR_SKILLS;
+run({ outDir: OUT, draftName: 'd', chunkFiles: ['/x/c0.json'], lintFindings: [],
+      counts: { paragraphs: 3, footnotes: 2, words: 40 }, headings: [], skillsDir: SKD,
       formatting: { available: MODE !== 'no-format' } },
     budget, agent, parallel, () => {}, () => {}).then((out) => {
   console.log(JSON.stringify({ report: out.report, findings: out.findings, counts: out.counts, exitState: out.exitState,
@@ -139,10 +144,16 @@ KEY_START = "_As set:_ beside a typeface finding's find string"
 with tempfile.TemporaryDirectory() as td:
     with open(os.path.join(td, "fulltext_fmt.txt"), "w", encoding="utf-8", newline="\n") as f:
         f.write(FMT)
+    # an output folder written as Windows writes it, with backslashes (on Windows they separate
+    # folders; elsewhere the folder's name holds them)
+    bs_dir = os.path.join(td, "win\\style")
+    os.makedirs(bs_dir, exist_ok=True)
+    with open(os.path.join(bs_dir, "fulltext_fmt.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(FMT)
 
     def run(mode):
         env = dict(os.environ, PR_WORKFLOW=str(WORKFLOW), PR_FINDINGS=json.dumps(FINDINGS), PR_MODE=mode,
-                   PR_OUT=Path(td).as_posix(), PR_SKILLS=SKILLS.as_posix(), PR_PYTHON=sys.executable)
+                   PR_OUT=Path(td).as_posix(), PR_OUT_BS=bs_dir, PR_SKILLS=SKILLS.as_posix(), PR_PYTHON=sys.executable)
         p = subprocess.run([node, "-e", NODE_SCRIPT], capture_output=True, text=True, encoding="utf-8", env=env)
         if p.returncode != 0:
             print(p.stderr[-2000:])
@@ -192,10 +203,22 @@ with tempfile.TemporaryDirectory() as td:
           "no agent runs the script and nothing changes")
 
     print("a path that a shell would expand (review 2026-12-25)")
-    for mode, what in (("unsafe-outdir", "an outDir holding $(...)"), ("unsafe-skills", "a skillsDir holding a backtick")):
+    for mode, what in (("unsafe-skills", "a skillsDir holding a backtick"), ("curly-skills", "a skillsDir holding curly quotation marks")):
         u = run(mode)
         check(u["asSetAgents"] == 0 and "as set:" not in u["report"] and "\u27e6" not in u["report"],
               "%s: the script is not run and nothing is rendered" % what)
+    u = run("unsafe-outdir")
+    check(u["asSetAgents"] == 1 and "$(" not in u["asSetPrompts"][0] and "touch" not in u["asSetPrompts"][0],
+          "an outDir holding $(...) never reaches the command line: the marked-up copy's path goes in the hexadecimal (second review)",
+          u["asSetPrompts"][:1])
+
+    print("Windows paths (second review 2026-12-25)")
+    w = run("windows-skills")
+    check(w["asSetAgents"] == 1 and w["command"]["script"] == "C:/Users/Dan/.claude/skills/legal-research/typeface_as_set.py",
+          "a skillsDir with backslashes runs, written with forward slashes inside double quotes", w.get("command"))
+    b = run("backslash-out")
+    check("`See Smith v. Jones, 1 U.S. 1` \u2014 as set: %s" % AS_SET in b["report"] and b["command"]["fmt"] == bs_dir + "/fulltext_fmt.txt"
+          and "win\\style" not in b["command"]["line"], "an output folder with backslashes: rendered, and its path is not on the command line", b.get("command"))
 
     print("a finite budget with only the report's reserve left (review 2026-12-25)")
     b = run("tight-budget")

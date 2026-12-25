@@ -228,6 +228,14 @@ with tempfile.TemporaryDirectory() as td:
     check(rc3 == 0 and json.loads(out3)["results"][0]["check"] != by["1"]["check"], "another nonce gives another check")
     rc6, out6, _ = cli("--fmt", fmt_path, "--nonce", "$(x)", "--items", hexed)
     check(rc6 == 2 and "error" in json.loads(out6), "a nonce outside letters, digits, - and _: exit 2 with a JSON error")
+    obj = json.dumps({"fmt": fmt_path, "items": items}).encode("utf-8").hex()
+    rc7, out7, _ = cli("--nonce", NONCE, "--items", obj)
+    check(rc7 == 0 and json.loads(out7) == json.loads(out),
+          "the marked-up copy's path can come in the hexadecimal with the items, off the command line (second review)")
+    rc8, out8, _ = cli("--fmt", fmt_path, "--items", obj)
+    rc9, out9, _ = cli("--items", hexed)
+    check(rc8 == 2 and rc9 == 2 and "error" in json.loads(out8) and "error" in json.loads(out9),
+          "a path both ways, or none: exit 2 with a JSON error")
     rc4, out4, _ = cli("--fmt", fmt_path, "--items", "zz")
     check(rc4 == 2 and "error" in json.loads(out4), "bad hexadecimal: exit 2 with a JSON error")
     rc5, out5, _ = cli("--fmt", os.path.join(td, "missing.txt"), "--items", hexed)
@@ -257,6 +265,8 @@ out.unbalanced = ['<i>a', 'a</i>', '<i><i>a</i></i>'].map((t) => asSetParse(t));
 out.key = AS_SET_KEY;
 out.cmds = asSetCommands(IN.items, IN.prefix);
 out.bigCmds = asSetCommands(IN.big, IN.prefix);
+out.fmtCmds = asSetCommands(IN.items, 'python3 "/x/typeface_as_set.py" --nonce n1', 'C:\\Users\\Dan\\$x\\fulltext_fmt.txt');
+out.safe = ['C:/Users/Dan/My Files/skills', "/home/o'neil/100%/skills", 'C:/Users/\u00c9mile/skills', '/a/$x', '/a/`x`', '/a/"x"', '/a/\u201cx\u201d', '/a/\u201ex', '/a/x\ny'].map(asSetSafePath);
 out.oversized = asSetCommands([{ id: '1', location: 'n.1', find: 'x'.repeat(4200) }], IN.prefix);
 out.withOversized = asSetCommands([IN.items[0], { id: '2', location: 'n.1', find: 'x'.repeat(4200) }, IN.items[1]], IN.prefix);
 out.prompt = asSetPrompt(out.cmds);
@@ -356,6 +366,12 @@ console.log(JSON.stringify(out));
                   "every command line is at most 8,000 characters, under cmd.exe's 8,191")
             check([x["id"] for c in js["withOversized"] for x in json.loads(bytes.fromhex(shlex.split(c)[5]).decode("utf-8"))] == ["1", "2"][:1] + [js_items[1]["id"]],
                   "the oversized item is left out and the others are kept")
+            fa = shlex.split(js["fmtCmds"][0])
+            check(fa[:4] == ["python3", "/x/typeface_as_set.py", "--nonce", "n1"] and fa[4] == "--items" and len(fa) == 6
+                  and json.loads(bytes.fromhex(fa[5]).decode("utf-8")) == {"fmt": "C:\\Users\\Dan\\$x\\fulltext_fmt.txt", "items": js_items}
+                  and "Users" not in js["fmtCmds"][0], "the marked-up copy's path goes in the hexadecimal, exactly, not on the command line (second review)")
+            check(js["safe"] == [True, True, True, False, False, False, False, False, False],
+                  "a script path with spaces, an apostrophe, % or accents is safe in double quotes; $, a backtick, straight or curly double quotes, or a line break is not", js["safe"])
             check("PowerShell" in js["prompt"] and "Bash" in js["prompt"] and js_items[0]["find"] not in js["prompt"],
                   "the agent prompt names both shells and holds no text of the draft")
             # the real script, run on the command the block wrote, gives results the block accepts

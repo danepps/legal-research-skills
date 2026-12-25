@@ -52,7 +52,9 @@ const SKILLS = A.skillsDir || '~/.claude/skills'
 // names another (the command setup reports as python_command; on Windows python3 is often only
 // the Microsoft Store alias). Only the three accepted names reach a command line.
 const PY = A.pythonCommand != null ? A.pythonCommand : 'python3'
-const AS_SET_SCRIPT = `${A.skillsDir || '$HOME/.claude/skills'}/legal-research/typeface_as_set.py`
+// Forward slashes: Python, PowerShell and bash all read them on Windows, and a backslash inside
+// double quotes means something to bash (second review, 2026-12-25).
+const AS_SET_SCRIPT = `${A.skillsDir ? String(A.skillsDir).replace(/\\/g, '/') : '$HOME/.claude/skills'}/legal-research/typeface_as_set.py`
 const OUT_DIR = A.outDir || ''
 const DRAFT_NAME = A.draftName || 'draft'
 const CHUNK_FILES = A.chunkFiles || []
@@ -910,10 +912,13 @@ const AS_SET_SCHEMA = {
   },
 }
 const asSetStrip = (s) => String(s).replace(AS_SET_TAG, '')
-// A path from the arguments goes inside double quotes on the command line (review, 2026-12-25):
-// one holding a character a shell would read there ($ or a backtick, a quotation mark, a backslash,
-// % for cmd.exe, a line break) is refused, and the as-set step does not run.
-const asSetSafePath = (p) => typeof p === 'string' && p.trim() !== '' && !/[$`"'\\%\r\n]/.test(p)
+// Only the script's path goes on the command line, inside double quotes, with its backslashes
+// made forward slashes; the marked-up copy's path goes in the hexadecimal with the items. In double
+// quotes bash and PowerShell read $ and the backtick, a straight or curly double quotation mark
+// ends the argument in PowerShell, and a line break or NUL ends the command: a script path holding
+// one of those is refused and the as-set step does not run (review and second review, 2026-12-25).
+// Spaces, apostrophes, % and non-Latin letters are safe there.
+const asSetSafePath = (p) => typeof p === 'string' && p.trim() !== '' && !/[$`"\u201c\u201d\u201e\r\n\0]/.test(p)
 // [[text, props]] with props an array in AS_SET_ORDER; null when the tags do not balance.
 function asSetParse(tagged) {
   const segs = []
@@ -1007,13 +1012,14 @@ const asSetHex = (s) => Array.from(s).map((ch) => {
       : [0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)]
   return b.map((x) => x.toString(16).padStart(2, '0')).join('')
 }).join('')
-// One command per batch of items ({id, location, find}); `prefix` is the interpreter, the script,
-// its --fmt argument and its --nonce. No command is longer than AS_SET_CMD_MAX characters; an item too long
-// for a command line of its own is left out (it gets no rendering).
-function asSetCommands(items, prefix) {
+// One command per batch of items ({id, location, find}); `prefix` is the interpreter, the script
+// and its --nonce; `fmt`, the marked-up copy's path, goes in the hexadecimal with each batch. No
+// command is longer than AS_SET_CMD_MAX characters; an item too long for a command line of its own
+// is left out (it gets no rendering).
+function asSetCommands(items, prefix, fmt) {
   const cmds = []
   let batch = []
-  const cmdOf = (xs) => `${prefix} --items ${asSetHex(JSON.stringify(xs))}`
+  const cmdOf = (xs) => `${prefix} --items ${asSetHex(JSON.stringify(fmt == null ? xs : { fmt, items: xs }))}`
   for (const it of items) {
     if (cmdOf([it]).length > AS_SET_CMD_MAX) continue
     if (batch.length && cmdOf([...batch, it]).length > AS_SET_CMD_MAX) { cmds.push(cmdOf(batch)); batch = [] }
@@ -1130,7 +1136,7 @@ function asSetFill(report, placed) {
 // the findings and the report are otherwise as before, so it is logged, not a degradation.
 const asSetPlaced = [] // { label, find, markdown }: where asSetFill puts each rendering
 const typefaceConfirmed = confirmed.filter(TYPEFACE)
-const asSetPathsOk = (A.skillsDir == null || asSetSafePath(A.skillsDir)) && asSetSafePath(FULLTEXT_FMT)
+const asSetPathsOk = A.skillsDir == null || asSetSafePath(AS_SET_SCRIPT)
 // The as-set agent is optional: it never eats into the report's reserve (review, 2026-12-25). It
 // starts only when the reserve plus its own cost is left, and is retried only if that is still so.
 const AS_SET_NEED = RESERVE_REPORT + 40_000
@@ -1139,7 +1145,7 @@ else if (FMT_OK && typefaceConfirmed.length && tight(AS_SET_NEED)) log('typeface
 else if (FMT_OK && typefaceConfirmed.length) {
   const items = typefaceConfirmed.map((f, k) => ({ id: String(k + 1), location: f.location, find: f.find }))
   const nonce = asSetNonce(A.runTag, FULLTEXT_FMT, JSON.stringify(items))
-  const cmds = asSetCommands(items, `${PY} "${AS_SET_SCRIPT}" --fmt "${FULLTEXT_FMT}" --nonce ${nonce}`)
+  const cmds = asSetCommands(items, `${PY} "${AS_SET_SCRIPT}" --nonce ${nonce}`, FULLTEXT_FMT)
   const asSetValid = (r) => !!r && Array.isArray(r.results)
   const asSetRun = () => agent(asSetPrompt(cmds), { label: 'typeface-as-set', phase: 'Report', schema: AS_SET_SCHEMA, ...RO })
   let res = cmds.length ? await asSetRun() : null

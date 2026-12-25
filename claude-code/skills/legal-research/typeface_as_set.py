@@ -44,11 +44,16 @@ The workflows carry a JavaScript copy of parse / render / check between the mark
 proofread.workflow.js and cite-check.workflow.js are identical and agree with this module.
 
 Usage:
+    python3 typeface_as_set.py [--nonce <tag>] --items <hex>
     python3 typeface_as_set.py --fmt <fulltext_fmt.txt> [--nonce <tag>] --items <hex>
     python3 typeface_as_set.py --fmt <fulltext_fmt.txt> [--nonce <tag>] --items-file <items.json>
 
 --items is the UTF-8 bytes of a JSON list, written in hexadecimal, so that no character of a
-draft ever stands on a command line (WIN9): [{"id": "1", "location": "n.12", "find": "..."}].
+draft ever stands on a command line (WIN9): [{"id": "1", "location": "n.12", "find": "..."}], or
+{"fmt": "<fulltext_fmt.txt>", "items": [...]} so that the marked-up copy's path is not on the
+command line either (the workflows do this; second review, 2026-12-25: a Windows path's
+backslashes, or a $ in a folder name, then need no quoting). --fmt and a path in the items are
+not both given.
 --nonce is up to 32 letters, digits, '-' or '_' (default empty).
 Prints {"results": [{"id", "status", "as_set", "markdown", "check"}]} as ASCII JSON (other
 characters as \\u escapes, so nothing invisible, such as a no-break space, is lost when an agent
@@ -296,7 +301,7 @@ def run(fmt_text: str, items, nonce: str = ""):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Typeface findings shown as the draft sets them.")
-    ap.add_argument("--fmt", required=True, help="the extractor's fulltext_fmt.txt")
+    ap.add_argument("--fmt", help="the extractor's fulltext_fmt.txt (or give it in the items)")
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--items", help="hex of the UTF-8 bytes of a JSON list of {id, location, find}")
     src.add_argument("--items-file", help="a JSON file holding that list")
@@ -311,13 +316,20 @@ def main(argv=None) -> int:
         else:
             with open(a.items_file, encoding="utf-8") as f:
                 items = json.load(f)
+        fmt_path = a.fmt
+        if isinstance(items, dict):
+            if not isinstance(items.get("fmt"), str) or a.fmt is not None:
+                raise ValueError("an object needs a 'fmt' path, and then no --fmt")
+            fmt_path, items = items["fmt"], items.get("items")
         if not isinstance(items, list) or not all(isinstance(x, dict) for x in items):
             raise ValueError("the items must be a JSON list of objects")
+        if not fmt_path:
+            raise ValueError("no marked-up copy: give --fmt or a 'fmt' path in the items")
     except (ValueError, OSError, UnicodeDecodeError) as e:
         print(json.dumps({"error": "unusable items: %s" % e}))
         return 2
     try:
-        with open(a.fmt, encoding="utf-8") as f:
+        with open(fmt_path, encoding="utf-8") as f:
             fmt_text = f.read()
     except OSError as e:
         print(json.dumps({"error": "cannot read the marked-up text: %s" % e}))
