@@ -78,11 +78,11 @@ async function agent(prompt, opts) {
     if (MODE === 'agent-fails' || MODE === 'tight-after-fail') return null;
     const results = [];
     for (const line of prompt.split('\n')) {
-      const m = line.match(/^(\S+) "([^"]+)" --fmt "([^"]+)" --items ([0-9a-f]+)$/);
+      const m = line.match(/^(\S+) "([^"]+)" --fmt "([^"]+)" --nonce ([A-Za-z0-9_-]+) --items ([0-9a-f]+)$/);
       if (!m) continue;
       seen.command = { py: m[1], script: m[2], fmt: m[3] };
       // the real script, with this Python, on exactly the arguments the workflow wrote
-      const out = cp.spawnSync(process.env.PR_PYTHON, [m[2], '--fmt', m[3], '--items', m[4]], { encoding: 'utf8' });
+      const out = cp.spawnSync(process.env.PR_PYTHON, [m[2], '--fmt', m[3], '--nonce', m[4], '--items', m[5]], { encoding: 'utf8' });
       try { results.push(...(JSON.parse(out.stdout).results || [])); } catch (e) { /* the script refused: no results */ }
     }
     if (MODE === 'tampered') for (const r of results) if (r.as_set) r.as_set = r.as_set.replace('<i>See</i> <i>Smith', '<i>See Smith</i> <i>');

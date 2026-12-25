@@ -11,9 +11,16 @@ proofread's extract_proof.py and cite-check's extract_cites.py) and gives it bac
   * as_set: the passage with its typeface tags, cut from the marked-up line and written in one
     canonical form (tags in the order i, sc, caps; a stretch's tags opened at its start and
     closed at its end);
-  * check: a checksum of the finding's id and as_set, so a workflow that has an agent run this
-    script and copy its output back can tell, deterministically, that nothing was retyped;
-  * markdown (with --markdown, or render_markdown()): the passage for a Markdown report.
+  * markdown: the passage rendered for a Markdown report (render_markdown());
+  * check: a checksum over the finding's id, find string and location, as_set, markdown and the
+    run's nonce (--nonce), so a workflow that has an agent run this script and copy its output
+    back can tell that the output belongs to that finding in that run and was not retyped.
+
+The check is unkeyed, and the nonce stands on the command line the agent runs, so an agent that
+set out to alter a result could recompute it: the rendering is trusted only as far as the one
+agent that runs the script copies its output faithfully (review, 2026-12-25). What the check does
+catch is an agent that retypes, drops or reorders characters, or copies a result to another
+finding or from another run.
 
 Nothing is invented: a passage that is not on the line its location names (or, when no line
 carries that label, that does not stand exactly once in the draft), that stands there more than
@@ -37,15 +44,16 @@ The workflows carry a JavaScript copy of parse / render / check between the mark
 proofread.workflow.js and cite-check.workflow.js are identical and agree with this module.
 
 Usage:
-    python3 typeface_as_set.py --fmt <fulltext_fmt.txt> --items <hex> [--markdown]
-    python3 typeface_as_set.py --fmt <fulltext_fmt.txt> --items-file <items.json> [--markdown]
+    python3 typeface_as_set.py --fmt <fulltext_fmt.txt> [--nonce <tag>] --items <hex>
+    python3 typeface_as_set.py --fmt <fulltext_fmt.txt> [--nonce <tag>] --items-file <items.json>
 
 --items is the UTF-8 bytes of a JSON list, written in hexadecimal, so that no character of a
 draft ever stands on a command line (WIN9): [{"id": "1", "location": "n.12", "find": "..."}].
-Prints {"results": [{"id", "status", "as_set", "check"[, "markdown"]}]} as ASCII JSON (other
+--nonce is up to 32 letters, digits, '-' or '_' (default empty).
+Prints {"results": [{"id", "status", "as_set", "markdown", "check"}]} as ASCII JSON (other
 characters as \\u escapes, so nothing invisible, such as a no-break space, is lost when an agent
 copies it); status is 'ok', 'not-found', 'ambiguous', 'unreadable' or 'unrenderable', and only
-'ok' carries as_set. Exit status 2, with {"error": ...}, for unusable items or an unreadable file.
+'ok' carries as_set, markdown and check. Exit status 2, with {"error": ...}, for unusable items or an unreadable file.
 Stdlib only.
 """
 from __future__ import annotations
@@ -254,21 +262,25 @@ def render_markdown(segs):
     return "".join(out)
 
 
-def check_value(item_id: str, as_set: str) -> str:
-    """FNV-1a (32 bits) over the code points of id, U+0001 and as_set, as 8 hex digits."""
+NONCE = re.compile(r"[A-Za-z0-9_-]{0,32}")
+
+
+def check_value(*fields: str) -> str:
+    """FNV-1a (32 bits) over the code points of the fields joined by U+0001, as 8 hex digits.
+    A result's check is check_value(id, find, location, as_set, markdown, nonce)."""
     h = 0x811C9DC5
-    for ch in "%s\u0001%s" % (item_id, as_set):
+    for ch in "\u0001".join(fields):
         h ^= ord(ch)
         h = (h * 0x01000193) & 0xFFFFFFFF
     return "%08x" % h
 
 
-def run(fmt_text: str, items, markdown: bool = False):
+def run(fmt_text: str, items, nonce: str = ""):
     lines = fmt_lines(fmt_text)
     results = []
     for it in items:
-        item_id = str(it.get("id", ""))
-        status, as_set = locate(lines, str(it.get("location", "")), str(it.get("find", "")))
+        item_id, location, find = (str(it.get(k, "")) for k in ("id", "location", "find"))
+        status, as_set = locate(lines, location, find)
         res = {"id": item_id, "status": status}
         if as_set is not None:
             md = render_markdown(parse(as_set))
@@ -276,9 +288,8 @@ def run(fmt_text: str, items, markdown: bool = False):
                 res["status"] = "unrenderable"
             else:
                 res["as_set"] = as_set
-                res["check"] = check_value(item_id, as_set)
-                if markdown:
-                    res["markdown"] = md
+                res["markdown"] = md
+                res["check"] = check_value(item_id, find, location, as_set, md, nonce)
         results.append(res)
     return {"results": results}
 
@@ -289,8 +300,11 @@ def main(argv=None) -> int:
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--items", help="hex of the UTF-8 bytes of a JSON list of {id, location, find}")
     src.add_argument("--items-file", help="a JSON file holding that list")
-    ap.add_argument("--markdown", action="store_true", help="add each passage's Markdown rendering")
+    ap.add_argument("--nonce", default="", help="the run's tag, folded into every check")
     a = ap.parse_args(argv)
+    if not NONCE.fullmatch(a.nonce):
+        print(json.dumps({"error": "unusable nonce: up to 32 letters, digits, '-' or '_'"}))
+        return 2
     try:
         if a.items is not None:
             items = json.loads(bytes.fromhex(a.items.strip()).decode("utf-8"))
@@ -308,7 +322,7 @@ def main(argv=None) -> int:
     except OSError as e:
         print(json.dumps({"error": "cannot read the marked-up text: %s" % e}))
         return 2
-    print(json.dumps(run(fmt_text, items, a.markdown)))
+    print(json.dumps(run(fmt_text, items, a.nonce)))
     return 0
 
 

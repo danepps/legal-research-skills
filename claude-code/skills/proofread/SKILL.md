@@ -133,10 +133,17 @@ italics, italic punctuation (which italics cannot show) as `⟨italic: ,⟩`, sm
 `⟨small caps: …⟩` and Word's All caps setting as `⟨all caps: …⟩`, with a one-line key before
 the first one. No model writes it: one agent runs
 `legal-research/typeface_as_set.py` on `fulltext_fmt.txt` and copies its output back, and the
-workflow uses a result only when its checksum, its tags and its text all check (the text
-without tags must be the find string exactly); the report agent only places a mark that the
-workflow then replaces. A passage the script cannot find, that the draft sets two ways, or
-whose result does not check gets no `as set` at all.
+workflow uses a result only when its checksum (over the finding's id, find string and location,
+the tagged text, the script's Markdown and a per-run nonce), its tags, its text (without tags it
+must be the find string exactly) and its Markdown (it must be what the workflow itself renders)
+all check. The workflow, not a model, puts each rendering right after the code span holding
+that finding's find string on the line naming its location; if there is no such line, or more
+than one, the finding gets none. A passage the script cannot find on the line its location
+names, that the draft sets two ways, or whose result does not check gets no `as set` at all.
+**Trust limit:** the checksum is unkeyed and the nonce stands on the agent's command line, so an
+agent bent on altering a result could recompute both. The rendering is trusted only as far as
+that one agent copies the script's output faithfully; the checks catch retyping and a result
+moved to another finding or run, not deliberate forgery.
 
 **What it is NOT:** citation/quotation verification against real sources (that's
 `/cite-check` — the two compose: proofread the prose, cite-check the authorities), a full

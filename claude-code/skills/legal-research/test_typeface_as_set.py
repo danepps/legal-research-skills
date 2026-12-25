@@ -210,26 +210,31 @@ with tempfile.TemporaryDirectory() as td:
         return p.returncode, p.stdout, p.stderr
 
     hexed = json.dumps(items).encode("utf-8").hex()
-    rc, out, err = cli("--fmt", fmt_path, "--items", hexed)
+    NONCE = "run-7f3a"
+    rc, out, err = cli("--fmt", fmt_path, "--nonce", NONCE, "--items", hexed)
     check(rc == 0, "runs in isolated mode with --items in hexadecimal", err[-300:])
     res = json.loads(out)["results"] if rc == 0 else []
     check(out.isascii(), "the output is ASCII (other characters as \\u escapes), so nothing invisible is lost in copying")
     by = {r["id"]: r for r in res}
-    check(by.get("1", {}).get("as_set") == "<i>See</i> <i>Smith v. Jones,</i> 1 U.S. 1"
-          and by["1"].get("check") == T.check_value("1", by["1"]["as_set"]) and "markdown" not in by["1"],
-          "an ok result carries as_set and its check, and no Markdown unless asked")
+    MD1 = "*See* *Smith v. Jones*\u27e8italic: ,\u27e9 1 U.S. 1"
+    check(by.get("1", {}).get("as_set") == "<i>See</i> <i>Smith v. Jones,</i> 1 U.S. 1" and by["1"].get("markdown") == MD1
+          and by["1"].get("check") == T.check_value("1", items[0]["find"], items[0]["location"], by["1"]["as_set"], MD1, NONCE),
+          "an ok result carries as_set, the Markdown, and a check over id, find, location, both texts and the nonce (review 2026-12-25)")
     check(by.get("3", {}).get("status") == "not-found" and "as_set" not in by.get("3", {}), "a passage not found: status only")
     check(by.get("4", {}).get("status") == "unrenderable" and "as_set" not in by.get("4", {}), "a passage with a label bracket: unrenderable")
-    rc2, out2, _ = cli("--fmt", fmt_path, "--items-file", items_path)
+    rc2, out2, _ = cli("--fmt", fmt_path, "--nonce", NONCE, "--items-file", items_path)
     check(rc2 == 0 and json.loads(out2) == json.loads(out), "--items-file gives the same results")
-    rc3, out3, _ = cli("--fmt", fmt_path, "--items", hexed, "--markdown")
-    check(rc3 == 0 and json.loads(out3)["results"][0].get("markdown") == "*See* *Smith v. Jones*\u27e8italic: ,\u27e9 1 U.S. 1", "--markdown adds the rendering")
+    rc3, out3, _ = cli("--fmt", fmt_path, "--nonce", "other-run", "--items", hexed)
+    check(rc3 == 0 and json.loads(out3)["results"][0]["check"] != by["1"]["check"], "another nonce gives another check")
+    rc6, out6, _ = cli("--fmt", fmt_path, "--nonce", "$(x)", "--items", hexed)
+    check(rc6 == 2 and "error" in json.loads(out6), "a nonce outside letters, digits, - and _: exit 2 with a JSON error")
     rc4, out4, _ = cli("--fmt", fmt_path, "--items", "zz")
     check(rc4 == 2 and "error" in json.loads(out4), "bad hexadecimal: exit 2 with a JSON error")
     rc5, out5, _ = cli("--fmt", os.path.join(td, "missing.txt"), "--items", hexed)
     check(rc5 == 2 and "error" in json.loads(out5), "a missing marked-up copy: exit 2 with a JSON error")
-    check(T.check_value("1", "<i>a</i>") == T.check_value("1", "<i>a</i>") != T.check_value("2", "<i>a</i>") != T.check_value("1", "<i>a</i> "),
-          "the check depends on the id and on every character")
+    base = ("1", "a", "n.1", "<i>a</i>", "*a*", "n0")
+    check(len({T.check_value(*base)} | {T.check_value(*(base[:k] + (base[k] + "x",) + base[k + 1:])) for k in range(6)}) == 7,
+          "the check depends on every field: id, find, location, as_set, markdown, nonce")
 
     node = shutil.which("node")
     if not node:
@@ -246,7 +251,8 @@ with tempfile.TemporaryDirectory() as td:
 const fs = require('fs');
 const IN = JSON.parse(fs.readFileSync(process.env.AS_SET_IN, 'utf8'));
 const out = {};
-out.corpus = IN.corpus.map((t) => { const s = asSetParse(t); return [s ? asSetMarkdown(s) : null, asSetCheck('7', t), asSetStrip(t)]; });
+out.corpus = IN.corpus.map((t) => { const s = asSetParse(t); return [s ? asSetMarkdown(s) : null, asSetCheck('7', t, 'n.1', t, 'm', 'z'), asSetStrip(t)]; });
+out.nonces = [asSetNonce('run-1'), asSetNonce('bad $(x) tag'), asSetNonce('', 'a', 'b'), asSetNonce('', 'a', 'c'), asSetNonce(null, 'a', 'b')];
 out.unbalanced = ['<i>a', 'a</i>', '<i><i>a</i></i>'].map((t) => asSetParse(t));
 out.key = AS_SET_KEY;
 out.cmds = asSetCommands(IN.items, IN.prefix);
@@ -254,7 +260,9 @@ out.bigCmds = asSetCommands(IN.big, IN.prefix);
 out.oversized = asSetCommands([{ id: '1', location: 'n.1', find: 'x'.repeat(4200) }], IN.prefix);
 out.withOversized = asSetCommands([IN.items[0], { id: '2', location: 'n.1', find: 'x'.repeat(4200) }, IN.items[1]], IN.prefix);
 out.prompt = asSetPrompt(out.cmds);
-out.accepted = Object.fromEntries([...asSetAccept(IN.items, IN.results)].map(([k, v]) => [k, v]));
+out.accepted = Object.fromEntries([...asSetAccept(IN.items, IN.results, IN.nonce)].map(([k, v]) => [k, v]));
+out.recomputed = Object.fromEntries([...asSetAccept(IN.items, IN.recomputed, IN.nonce)].map(([k, v]) => [k, v]));
+out.cmdsNonce = asSetCommands(IN.items, IN.prefix + ' --nonce ' + IN.nonce);
 out.fill = IN.fills.map(([r, placed]) => asSetFill(r, placed));
 console.log(JSON.stringify(out));
 """
@@ -262,21 +270,37 @@ console.log(JSON.stringify(out));
         with open(js_path, "w", encoding="utf-8", newline="\n") as f:
             f.write(harness)
         good = by["1"]
+        it1 = items[0]
+        def chk(i, find, tagged, md, loc="n.1", nonce=NONCE):
+            return T.check_value(i, find, loc, tagged, md, nonce)
+        X2 = "x<i>,</i>y"
         results = [
             good,
-            dict(good, id="2", as_set="x<i>,</i>y", check=T.check_value("2", "x<i>,</i>y")),
+            dict(good, id="2", as_set=X2, markdown=T.render_markdown(T.parse(X2)), check=chk("2", "x,y", X2, T.render_markdown(T.parse(X2)), loc=items[1]["location"])),
             dict(good, id="5", as_set="<i>See Smith</i> v. Jones, 1 U.S. 1", check=good["check"]),          # tags moved, old check
-            dict(good, id="6", as_set="<i>See Smith</i> v. Jones, 1 U.S. 1", check=T.check_value("6", "<i>See Smith</i> v. Jones, 1 U.S. 1")),  # text is not item 6's find
-            dict(good, id="7", as_set="<i>See</i> Smith", check=T.check_value("7", "<i>See</i> Smith")),     # its find string differs
-            dict(good, id="8", as_set="<i>Unclosed", check=T.check_value("8", "<i>Unclosed")),
+            dict(good, id="6", as_set="<i>See Smith</i> v. Jones, 1 U.S. 1", check=chk("6", "another passage", "<i>See Smith</i> v. Jones, 1 U.S. 1", good["markdown"])),  # text is not item 6's find
+            dict(good, id="7", as_set="<i>See</i> Smith", check=chk("7", "See Smith v. Jones", "<i>See</i> Smith", good["markdown"])),     # its find string differs
+            dict(good, id="8", as_set="<i>Unclosed", check=chk("8", "Unclosed", "<i>Unclosed", "x")),
             dict(good, id="9", status="not-found"),
-            dict(good, id="1", as_set="<i>See Smith v. Jones, 1 U.S. 1</i>", check=T.check_value("1", "<i>See Smith v. Jones, 1 U.S. 1</i>")),  # a second result for id 1
+            dict(good, id="1", as_set="<i>See Smith v. Jones, 1 U.S. 1</i>", check=chk("1", it1["find"], "<i>See Smith v. Jones, 1 U.S. 1</i>", "*See Smith v. Jones, 1 U.S. 1*", loc=it1["location"])),  # a second result for id 1
+            dict(good, id="10", check=chk("10", it1["find"], good["as_set"], good["markdown"], nonce="other-run")),   # another run's nonce
+            dict(good, id="11", check=chk("11", it1["find"], good["as_set"], good["markdown"], loc="n.4")),           # checked for another location
+            dict(good, id="12", markdown="*See* Smith", check=chk("12", it1["find"], good["as_set"], "*See* Smith")),  # Markdown not the block's
         ]
+        # The limit the review names (2026-12-25): an agent that alters the text and recomputes the
+        # check with the nonce from its own command line. Nothing deterministic can tell this from
+        # the script's output; the test pins the limit down rather than pretend otherwise.
+        ALT = "<i>See Smith v. Jones, 1 U.S. 1</i>"
+        ALT_MD = T.render_markdown(T.parse(ALT))
+        recomputed = [dict(good, as_set=ALT, markdown=ALT_MD, check=chk("1", it1["find"], ALT, ALT_MD, loc=it1["location"]))]
         js_items = items[:2] + [{"id": "5", "location": "n.1", "find": "See Smith v. Jones, 1 U.S. 1"},
                                 {"id": "6", "location": "n.1", "find": "another passage"},
                                 {"id": "7", "location": "n.1", "find": "See Smith v. Jones"},
                                 {"id": "8", "location": "n.1", "find": "Unclosed"},
-                                {"id": "9", "location": "n.1", "find": "x"}]
+                                {"id": "9", "location": "n.1", "find": "x"},
+                                {"id": "10", "location": "n.1", "find": it1["find"]},
+                                {"id": "11", "location": "n.1", "find": it1["find"]},
+                                {"id": "12", "location": "n.1", "find": it1["find"]}]
         S1, S2 = "*See* \\$5 $& $1", "x\u27e8italic: ,\u27e9y"
         P1 = {"label": "note 1", "find": "See Smith v. Jones, 1 U.S. 1", "markdown": S1}
         P2 = {"label": "note 2", "find": "x,y", "markdown": S2}
@@ -305,14 +329,14 @@ console.log(JSON.stringify(out));
         with open(os.path.join(td, "in.json"), "w", encoding="utf-8") as f:
             json.dump({"corpus": CORPUS, "items": js_items, "prefix": 'python3 "/x/typeface_as_set.py" --fmt "/x/fulltext_fmt.txt"',
                        "big": [{"id": str(k), "location": "n.%d" % k, "find": "\u00a7 %d words " % k * 12} for k in range(60)],
-                       "results": results, "fills": fills}, f)
+                       "results": results, "recomputed": recomputed, "nonce": NONCE, "fills": fills}, f)
         p = subprocess.run([node, js_path], capture_output=True, text=True, encoding="utf-8",
                            env=dict(os.environ, AS_SET_IN=os.path.join(td, "in.json")))
         check(p.returncode == 0, "node runs the block", p.stderr[-500:])
         if p.returncode == 0:
             js = json.loads(p.stdout)
             mism = [(t, j) for t, j in zip(CORPUS, js["corpus"])
-                    if j != [T.render_markdown(T.parse(t)), T.check_value("7", t), T.strip_tags(t)]]
+                    if j != [T.render_markdown(T.parse(t)), T.check_value("7", t, "n.1", t, "m", "z"), T.strip_tags(t)]]
             check(not mism, "on the same %d texts the block renders, checks and strips exactly as the script does" % len(CORPUS), mism[:2])
             check(js["unbalanced"] == [None, None, None], "the block refuses unbalanced tags")
             check(js["key"] == T.KEY, "the key is the script's key")
@@ -335,11 +359,22 @@ console.log(JSON.stringify(out));
             check("PowerShell" in js["prompt"] and "Bash" in js["prompt"] and js_items[0]["find"] not in js["prompt"],
                   "the agent prompt names both shells and holds no text of the draft")
             # the real script, run on the command the block wrote, gives results the block accepts
-            argv = shlex.split(js["cmds"][0])
-            real = subprocess.run([sys.executable, str(SCRIPT), "--fmt", fmt_path, "--items", argv[5]], capture_output=True, text=True, encoding="utf-8")
+            argv = shlex.split(js["cmdsNonce"][0])
+            check(argv[4:6] == ["--nonce", NONCE] and argv[6] == "--items", "the nonce goes on the command line", argv[:7])
+            real = subprocess.run([sys.executable, str(SCRIPT), "--fmt", fmt_path, "--nonce", NONCE, "--items", argv[7]], capture_output=True, text=True, encoding="utf-8")
             check(real.returncode == 0, "the script runs on the block's command", real.stderr[-300:])
+            if real.returncode == 0:
+                rr = {x["id"]: x for x in json.loads(real.stdout)["results"]}
+                check(rr["1"] == good and rr["2"]["check"] == results[1]["check"], "and its results are the ones the block accepts")
+            nn = js["nonces"]
+            check(nn[0] == "run-1" and nn[1] == "badxtag" and nn[2] != nn[3] and nn[2] == nn[4]
+                  and all(re.fullmatch(r"[A-Za-z0-9_-]{1,32}", n) for n in nn), "the nonce: the host's tag cleaned, else a hash of the run's items", nn)
             acc = js["accepted"]
-            check(set(acc) == {"1", "2"}, "only results whose checksum, tags and text all check are accepted (%s)" % sorted(acc))
+            check(set(acc) == {"1", "2"}, "only results whose checksum, tags, text and Markdown all check are accepted: not another run's, "
+                  "another location's, or a Markdown the block did not render (%s)" % sorted(acc))
+            check(set(js["recomputed"]) == {"1"} and js["recomputed"]["1"]["tagged"] == ALT,
+                  "KNOWN LIMIT (review 2026-12-25): altered text with a recomputed check is accepted; the rendering is trusted "
+                  "only as far as the agent that runs the script copies its output faithfully")
             check(acc.get("1", {}).get("markdown") == "*See* *Smith v. Jones*\u27e8italic: ,\u27e9 1 U.S. 1"
                   and acc["1"].get("tagged") == good["as_set"], "the first result for an id stands; its Markdown is the block's own rendering")
             F = [x["report"] for x in js["fill"]]
