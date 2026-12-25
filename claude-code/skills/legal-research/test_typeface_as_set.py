@@ -265,6 +265,9 @@ out.unbalanced = ['<i>a', 'a</i>', '<i><i>a</i></i>'].map((t) => asSetParse(t));
 out.key = AS_SET_KEY;
 out.cmds = asSetCommands(IN.items, IN.prefix);
 out.bigCmds = asSetCommands(IN.big, IN.prefix);
+out.homeBig = asSetCommands(IN.big, 'python3 "$HOME/.claude/skills/legal-research/typeface_as_set.py" --run-tag t');
+out.homeOne = asSetCommands([{ id: '1', location: 'n.1', find: 'x'.repeat(3850) }], 'python3 "$HOME/.claude/skills/legal-research/typeface_as_set.py" --run-tag t');
+out.plainOne = asSetCommands([{ id: '1', location: 'n.1', find: 'x'.repeat(3850) }], 'python3 "/x/typeface_as_set.py" --run-tag t');
 out.fmtCmds = asSetCommands(IN.items, 'python3 "/x/typeface_as_set.py" --run-tag n1', 'C:\\Users\\Dan\\$x\\fulltext_fmt.txt');
 out.safe = ['C:/Users/Dan/My Files/skills', "/home/o'neil/100%/skills", 'C:/Users/\u00c9mile/skills', '/a/$x', '/a/`x`', '/a/"x"', '/a/\u201cx\u201d', '/a/\u201ex', '/a/x\ny'].map(asSetSafePath);
 out.oversized = asSetCommands([{ id: '1', location: 'n.1', find: 'x'.repeat(4200) }], IN.prefix);
@@ -377,6 +380,9 @@ console.log(JSON.stringify(out));
             check(len(js["bigCmds"]) > 1 and all(len(c) <= 8000 for c in js["bigCmds"])
                   and [x for d in decoded[1:] for x in d] == [{"id": str(k), "location": "n.%d" % k, "find": "\u00a7 %d words " % k * 12} for k in range(60)],
                   "many items are split over command lines of at most 8,000 characters, none lost")
+            check(len(js["homeBig"]) > 1 and all(len(c) <= 8000 - 512 for c in js["homeBig"]) and len(js["homeOne"]) == 0 and len(js["plainOne"]) == 1,
+                  "a command whose script path starts with $HOME keeps 512 characters for its expansion (second review)",
+                  [len(c) for c in js["homeBig"] + js["homeOne"] + js["plainOne"]])
             check(js["oversized"] == [], "one item whose command line would pass 8,000 characters gets no command (review 2026-12-25)")
             check(all(len(c) <= 8000 for c in js["cmds"] + js["bigCmds"] + js["withOversized"]),
                   "every command line is at most 8,000 characters, under cmd.exe's 8,191")

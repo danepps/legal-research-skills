@@ -891,6 +891,9 @@ const AS_SET_KEY = "_As set:_ beside a typeface finding's find string (plain, fo
 // Characters in one whole command line (review, 2026-12-25): cmd.exe takes at most 8,191, so no
 // command is longer than this, and an item too long for a command of its own gets no rendering.
 const AS_SET_CMD_MAX = 8000
+// The shell expands $HOME after the length is measured (second review, 2026-12-25): a command that
+// holds it keeps this many characters for the expansion, longer than any ordinary home folder.
+const AS_SET_HOME_MARGIN = 512
 const AS_SET_SCHEMA = {
   type: 'object',
   required: ['results'],
@@ -1024,9 +1027,10 @@ function asSetCommands(items, prefix, fmt) {
   const cmds = []
   let batch = []
   const cmdOf = (xs) => `${prefix} --items ${asSetHex(JSON.stringify(fmt == null ? xs : { fmt, items: xs }))}`
+  const max = AS_SET_CMD_MAX - (String(prefix).includes('$HOME') ? AS_SET_HOME_MARGIN : 0)
   for (const it of items) {
-    if (cmdOf([it]).length > AS_SET_CMD_MAX) continue
-    if (batch.length && cmdOf([...batch, it]).length > AS_SET_CMD_MAX) { cmds.push(cmdOf(batch)); batch = [] }
+    if (cmdOf([it]).length > max) continue
+    if (batch.length && cmdOf([...batch, it]).length > max) { cmds.push(cmdOf(batch)); batch = [] }
     batch.push(it)
   }
   if (batch.length) cmds.push(cmdOf(batch))
