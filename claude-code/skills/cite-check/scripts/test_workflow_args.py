@@ -214,7 +214,7 @@ print("pythonCommand: python3 by default; python or py -3 where setup reports it
 import re  # noqa: E402
 PY_LINE = re.compile(r'(py -3|python3|python) "[^"\n]*\.py"')
 WF_SRC = WORKFLOW.read_text(encoding="utf-8")
-check('python3 "' not in WF_SRC and WF_SRC.count('${PY} "${') == 23, "every script line in the prompts starts with the one constant")
+check('python3 "' not in WF_SRC and WF_SRC.count('${PY} "${') == 24, "every script line in the prompts starts with the one constant")
 WITH_CASES = dict(GOOD, caseCites=["287 U.S. 435"])
 base = run(WITH_CASES)["prompts"]
 found = [m for pr in base for m in PY_LINE.findall(pr)]

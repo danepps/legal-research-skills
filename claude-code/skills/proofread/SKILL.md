@@ -125,6 +125,30 @@ coming from the style, so proofers used to argue about the capitalization of wor
 reader never sees that way. Those paragraphs now carry a `display` flag and are off-limits
 for capitalization findings.
 
+**Typeface findings show the passage as set** (1.6.55, on a beta tester's report that the
+plain find string, shown as code, hides which letter or comma is in the wrong typeface).
+The find string stays exactly as it was: tag-free, for Cmd+F, shown as code. Beside it the
+report adds `— as set:` and the same passage as the draft sets it: italic letters in
+italics, italic punctuation (which italics cannot show) as `⟨italic: ,⟩`, small capitals as
+`⟨small caps: …⟩` and Word's All caps setting as `⟨all caps: …⟩`, with a one-line key before
+the first one. No model writes it: one agent runs
+`legal-research/typeface_as_set.py` on `fulltext_fmt.txt` and copies its output back, and the
+workflow uses a result only when its checksum (over the finding's id, find string and location,
+the tagged text, the script's Markdown and a run tag), its tags, its text (without tags it
+must be the find string exactly) and its Markdown (it must be what the workflow itself renders)
+all check. The workflow, not a model, puts each rendering right after the code span holding
+that finding's find string on the line naming its location; if there is no such line, or more
+than one, the finding gets none. A passage the script cannot find on the line its location
+names, that the draft sets two ways, or whose result does not check gets no `as set` at all.
+**Trust limit:** the checksum is unkeyed and the run tag stands on the agent's command line, so an
+agent bent on altering a result could recompute both. The rendering is trusted only as far as
+that one agent copies the script's output faithfully; the checks catch retyping and a result
+moved to another finding, not deliberate forgery. The run tag is not a nonce: a workflow has no
+run id, clock or randomness, so it is `runTag` when the caller passes one, else a hash of
+`snapshotTime`, the snapshot's SHA-256, the marked-up copy's path and the items. Pass
+`snapshotTime` (step 4 does) and it differs from run to run; without it, two runs on the same
+items in the same folder get the same tag, and an earlier run's copied output would check.
+
 **What it is NOT:** citation/quotation verification against real sources (that's
 `/cite-check` — the two compose: proofread the prose, cite-check the authorities), a full
 Bluebook linter (signal order, citation order, and the rest of full-cite composition stay
@@ -283,7 +307,8 @@ Workflow({
     deep:  false,
     style: false,
     fable: false,                           // true => proofers on Fable instead of Opus
-    replacements: false                     // true ONLY when redline is on (see step 5)
+    replacements: false,                    // true ONLY when redline is on (see step 5)
+    pythonCommand: "python3"                // the command setup reports as python_command; leave out for python3
   }
 })
 ```
@@ -313,7 +338,10 @@ The workflow returns `{ report, counts, exitState, degradation, rejectedFindings
 `findings` is the confirmed findings as data, in draft order (`location`, `find`, `problem`,
 `fix`, `severity`, `category`); with `replacements: true` in the args a finding also carries
 `replacement` (the find string with only the correction made) wherever the fix is a pure text
-substitution. Pass `replacements: true` only when redline is on; without it every agent prompt
+substitution. A typeface finding shown as set also carries `asSet` (the Markdown the report
+shows) and `asSetTagged` (the passage with its `<i>`/`<sc>`/`<caps>` tags); both are optional,
+and `counts.typefaceAsSet` says how many renderings the report shows (`counts.typefaceAsSetUnplaced`:
+how many checked but found no line of their own in the report). Pass `replacements: true` only when redline is on; without it every agent prompt
 is what it was before the option existed.
 - Write **`report`** to `<draft's directory>/<draftName> — Proofread.md` (next to the draft).
 - **Nothing between the title and the findings; date, author and production details end the

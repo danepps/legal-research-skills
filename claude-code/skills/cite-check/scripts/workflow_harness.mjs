@@ -26,11 +26,17 @@
 //                     characters (key with "harv"), a "confirm:" note (key with "federalism") and an
 //                     untagged finding (key with "cal l rev"); the verify agent returns one evidenced
 //                     metadata finding (META_VERIFY_TEXT, also written in test_workflow_metadata_items.py)
+//   as-set            (1.6.55) the agent that runs legal-research/typeface_as_set.py runs the real
+//                     script, with the Python in AS_SET_PYTHON, on the command lines the workflow
+//                     wrote; the report agent puts each typeface item's mark after its find string
+//   as-set-tampered   as "as-set", but the agent moves a tag in each result and keeps its checksum
+//   as-set-fails      as "as-set", but the agent returns nothing
 //   custom            (third review of the merge) the segment and verify agents return what the
 //                     JSON in HARNESS_CUSTOM says: {resolutions: {id: {footnote, quote, source,
 //                     pincite}}, verdicts: {id: {...verdict fields}}, metadataFindings: [text],
 //                     sourceIdentified: {bundle-key substring: text} (optional)}
 import fs from 'node:fs'
+import cp from 'node:child_process'
 const [,, wfPath, argsPath, scenario = 'baseline'] = process.argv
 const CUSTOM = scenario === 'custom' ? JSON.parse(process.env.HARNESS_CUSTOM || '{}') : {}
 const src = fs.readFileSync(wfPath, 'utf8').replace(/^export const meta/m, 'const meta')
@@ -155,7 +161,31 @@ async function agent(prompt, opts) {
     return { id, upheld: true, verdict: adverseFor(id), sourceText: 'reviewer passage', locator: 'p. 436', searched: 'reviewer searched "tax", "destroy"', reason: 'stands' }
   }
   if (L.startsWith('re-verify')) { const id = Number(L.split('#')[1]); return { id, upheld: true, verdict: 'mismatch', severity: 'high', reason: 'stands' } }
+  if (L === 'typeface-as-set') {
+    if (scenario === 'as-set-fails') return null
+    const results = []
+    for (const line of prompt.split('\n')) {
+      const m = line.match(/^(\S+) "([^"]+)"(?: --fmt "([^"]+)")? --(nonce|run-tag) ([A-Za-z0-9_-]+) --items ([0-9a-f]+)$/)
+      if (!m) continue
+      const run = cp.spawnSync(process.env.AS_SET_PYTHON, [m[2], ...(m[3] != null ? ['--fmt', m[3]] : []), `--${m[4]}`, m[5], '--items', m[6]], { encoding: 'utf8' })
+      try { results.push(...(JSON.parse(run.stdout).results || [])) } catch (e) { /* the script refused: no results */ }
+    }
+    if (scenario === 'as-set-tampered') for (const r of results) if (r.as_set) r.as_set = r.as_set.replace(/<\/i>(.)/, '$1</i>')
+    return { results }
+  }
   if (opts.phase === 'Form') return { findings: [], conventions: [] }
+  if (opts.phase === 'Report' && scenario.startsWith('as-set')) {
+    const head = prompt.indexOf('=== CITATION FORM (own section')
+    const tail = prompt.indexOf('\n=== CITATION-FORM CONVENTIONS')
+    const items = JSON.parse(prompt.slice(prompt.indexOf('\n[', head) + 1, prompt.lastIndexOf(']', tail) + 1))
+    // 'as-set-swapped' lists each find string under the next item's location; 'as-set-markish'
+    // adds a line of text that looks like a mark (review, 2026-12-25)
+    const at = (k) => (scenario === 'as-set-swapped' ? items[(k + 1) % items.length].location : items[k].location)
+    const entry = (f, k) => scenario === 'as-set-unplaced' ? `- ${f.find} (${at(k)}) — ${f.problem}` : `- ${at(k)} — \`${f.find}\` — ${f.problem} — ${f.fix}`
+    return { report: ['# report', '', '## Citation form',
+      ...(scenario === 'as-set-markish' ? ['', '### Short forms', '- n.1 — `see \u27e6as set 1\u27e7 here` — stray — also \u27e6as set 2\u27e7'] : []), '', '### Typeface',
+      ...items.map(entry)].join('\n') }
+  }
   if (opts.phase === 'Report') { if (process.env.REPORT_PROMPT_OUT) fs.writeFileSync(process.env.REPORT_PROMPT_OUT, prompt); return { report: '# report' } }
   throw new Error('unstubbed agent ' + L)
 }
@@ -180,6 +210,13 @@ const result = {
   verifyKeys: prompts.filter((p) => /^verify/.test(p.label)).map((p) => ((p.prompt.match(/SOURCE-BUNDLE KEY \(echo it back exactly\): (.+)/) || [])[1] || '').trim()),
   secondaryExistence: out.secondaryExistence,
   coverage: out.findings.coverage,
+  // (1.6.55) the report, the form findings, the as-set count and the as-set agent's prompts
+  report: out.report,
+  formFindings: out.formFindings,
+  formTypefaceAsSet: out.counts.formTypefaceAsSet,
+  formTypefaceAsSetUnplaced: out.counts.formTypefaceAsSetUnplaced,
+  asSetPrompts: prompts.filter((p) => p.label === 'typeface-as-set').map((p) => p.prompt),
+  reportPromptAsSetFree: prompts.filter((p) => p.opts && p.opts.phase === 'Report').every((p) => !p.prompt.includes('\u27e6') && !p.prompt.includes('asSet')),
   // prompt facts the Zotero scenario checks (no prompt text leaves the harness)
   prompts: prompts.map((p) => ({
     label: p.label,
