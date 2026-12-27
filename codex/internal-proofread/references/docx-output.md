@@ -2,7 +2,18 @@
 
 The extractor reads visible inserted text and excludes deleted text. Disclose that tracked-change view at the start of every DOCX run. Do not accept or reject existing changes in the source draft.
 
-The deterministic extractor reads body paragraphs, tables, referenced headers and footers, footnotes and referenced endnotes directly from OOXML. It also indexes bookmarks and field instructions in body and endnote material, with footnote metadata retained on each note; instructions are metadata, never proofreading prose. Header/footer page, page-reference, page-count, section, running-title and date/time field results are excluded; other field results retain the normal text view. Identical header/footer prose is deduplicated with every section/type/part/paragraph occurrence retained. It cannot establish final pagination, read image-only text, or fully reproduce Microsoft Word's field updating and numbering behavior. It does not resolve effective run italics, small caps, or capitalization inherited through Word styles. Do not infer displayed capitalization or make typeface findings from plain extracted text; Word may apply all caps to a heading through its style. Disclose this formatting limitation in DOCX reports.
+The deterministic extractor reads body paragraphs, tables, referenced headers and footers, footnotes and referenced endnotes directly from OOXML. It also indexes bookmarks and field instructions in body and endnote material, with footnote metadata retained on each note; instructions are metadata, never proofreading prose. Header/footer page, page-reference, page-count, section, running-title and date/time field results are excluded; other field results retain the normal text view. Identical header/footer prose is deduplicated with every section/type/part/paragraph occurrence retained. It cannot establish final pagination, read image-only text, or fully reproduce Microsoft Word's field updating and numbering behavior.
+
+`fulltext_fmt.txt` uses block IDs and preserves the letters as typed. Its
+`<i>`, `<sc>` and `<caps>` tags approximate italics, small caps and All caps
+using direct settings and the nearest explicit settings in named character and
+paragraph styles and their bases. The extractor ignores document defaults and
+Word's toggle rules between style levels. Check in Word if either could change
+the result. Consult
+`document.json` → `formatting.typeface.omitted` for blocks that could not be
+represented faithfully on one line, including multi-paragraph notes and
+repeated header or footer text with conflicting formatting. Do not infer
+displayed capitalization or typeface from plain extracted text.
 
 Endnote numbering reads document and section properties. It supports decimal,
 lower/upper Roman and lower/upper letter formats, starts, continuous/section restart,

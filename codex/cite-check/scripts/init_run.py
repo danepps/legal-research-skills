@@ -29,6 +29,7 @@ LEDGERS = (
     "verdicts.jsonl",
     "verifier-audit.jsonl",
     "case-review.jsonl",
+    "typeface-dispositions.jsonl",
 )
 
 
@@ -82,7 +83,10 @@ def main() -> int:
     snapshot = args.run_dir / f"source-snapshot{args.draft.suffix}"
     shutil.copyfile(args.draft, snapshot)
     snapshot.chmod(0o444)
-    extraction = extract_document(snapshot, args.min_quote_words)
+    try:
+        extraction = extract_document(snapshot, args.min_quote_words, run_dir=args.run_dir)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     if options and extraction["input_sha256"] != options["draft_sha256"]:
         parser.error("draft changed while creating the snapshot; regenerate the preview")
     (args.run_dir / "extraction.json").write_text(

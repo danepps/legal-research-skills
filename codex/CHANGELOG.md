@@ -1,5 +1,16 @@
 # Codex plugin changes
 
+## 1.7.21 — 2026-12-27
+
+Companion to Claude plugin 1.6.55, including the smart-punctuation fixes in 1.6.56.
+
+- Internal Proofread and Cite Check now show how a DOCX passage is set beside the searchable text of a typeface finding. Italic punctuation, small caps and All caps get labels. Straight quotes, repeated hyphens and runs of full stops survive Markdown readers with smart punctuation enabled.
+- Both skills flag selected citation typeface issues, including italic commas. They approximate formatting from direct settings and named styles, ignoring document defaults and Word's toggle rules between style levels. Both omit uncertain matches and protect an existing `fulltext_fmt.txt` beside the extraction output.
+- Internal Proofread shows a typeface entry’s `Find in draft` text as code instead of curly quotes. It omits renderings for multi-paragraph footnotes and endnotes. On Windows, Proofread now writes `report.md` with LF line endings instead of CRLF.
+- Cite Check requires a decision in `typeface-dispositions.jsonl` for each in-scope mechanical typeface candidate. The Typeface subsection shows the number of rejected candidates whenever that count is positive, even if every candidate was rejected. It omits their details. Edit `report-before-typeface.md` and `report-after-typeface.md` around that subsection. The assembler protects direct edits to `report.md`.
+- Cite Check rejects disguised `as set:` labels in reviewed fields and identifies missing report parts during validation. Both skills now describe the Word style inheritance cutoff in hops.
+- Offline tests cover invented DOCX drafts, matching and ambiguity, report placement, saved finding fields, punctuation escapes, parity and startup of 48 scripts under both `-I` and `-P` on macOS with Python 3.15.3. Nothing was run on Windows or Linux, in Word or with live agents.
+
 ## 1.7.20 — 2026-12-21
 
 Companion to Claude plugin 1.6.54.

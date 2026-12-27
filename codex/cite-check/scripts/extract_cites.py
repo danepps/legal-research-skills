@@ -24,6 +24,7 @@ if _here not in sys.path:
 
 import md_render
 import bluebook_form
+import draft_typeface as typeface
 from supra import read_supras, supra_names_target
 from symbol_spacing import collect_symbol_spacing, skipped_symbol_spacing, TEXT_LIMITATION
 
@@ -101,6 +102,11 @@ def note_key(row: dict) -> int | str | None:
     """Use printed numbers for normal notes and stable IDs for custom marks."""
     number = row.get("number", row.get("footnote_number"))
     return number if number is not None else row.get("note_id")
+
+
+def occurs_in_draft(value: object, corpus: str) -> bool:
+    text = str(value or "").strip()
+    return bool(text) and text in corpus
 
 
 def visible_nodes(root: ET.Element, include_deleted: bool = False):
@@ -276,7 +282,7 @@ def paragraph_kind(paragraph: ET.Element, styles: dict[str, ET.Element]) -> tupl
     return is_quote, indented
 
 
-def parse_docx(path: Path, include_deleted: bool) -> dict[str, object]:
+def parse_docx(path: Path, include_deleted: bool, run_dir: Path | None = None) -> dict[str, object]:
     with zipfile.ZipFile(path) as archive:
         roots = {name: ET.fromstring(archive.read(name)) for name in (
             "word/document.xml", "word/footnotes.xml", "word/endnotes.xml",
@@ -330,22 +336,38 @@ def parse_docx(path: Path, include_deleted: bool) -> dict[str, object]:
 
     styles_root = roots.get("word/styles.xml")
     styles = {row.get(W + "styleId", ""): row for row in styles_root or []}
+    run_styles = bluebook_form.parse_styles(styles_root) if styles_root is not None else {}
+    marked = typeface.MarkedDraft()
     paragraphs, blocks, block_candidates = [], [], []
     for paragraph in (n for n in visible if n.tag == W + "p"):
         text = normalize(element_text(paragraph, include_deleted=include_deleted))
         if text:
             paragraphs.append(rendered_marker(text, labels))
+            marked.add(f"¶{len(paragraphs)}", paragraphs[-1],
+                       typeface.clean(typeface.runs(paragraph, run_styles, labels)), in_note=False)
             is_quote, indented = paragraph_kind(paragraph, styles)
             if is_quote:
                 blocks.append(len(paragraphs))
             elif indented:
                 block_candidates.append(len(paragraphs))
     footnotes = []
+
+    def note_text(node, label, referenced):
+        pieces, runs = [], []
+        if node is not None:
+            for p in visible_nodes(node, include_deleted):
+                if p.tag == W + "p":
+                    pieces.append(element_text(p, include_deleted))
+                    runs.append((" ", frozenset()))
+                    runs.extend(typeface.runs(p, run_styles, {}))
+        text = normalize(" ".join(pieces))
+        marked.add(label, text, typeface.clean(runs), in_note=True if referenced else None)
+        return text
+
     notes_by_id = {row.get(W + "id", ""): row for row in footnotes_root or [] if row.tag == W + "footnote"}
     for xml_id in ordered_ids:
         node = notes_by_id.get(xml_id)
-        pieces = [normalize(element_text(n, include_deleted)) for n in visible_nodes(node, include_deleted) if n.tag == W + "p"] if node is not None else []
-        text = normalize(" ".join(pieces))
+        text = note_text(node, f"n.{labels[xml_id]}", True)
         if not text:
             issues.append(f"Referenced footnote {labels[xml_id]} is missing or empty; inspect its content before re-extraction.")
         row = {"number": labels[xml_id] if xml_id not in marks else None,
@@ -360,17 +382,31 @@ def parse_docx(path: Path, include_deleted: bool) -> dict[str, object]:
     for xml_id, node in notes_by_id.items():
         if xml_id in all_reference_ids or node.get(W + "type") in {"separator", "continuationSeparator", "continuationNotice"} or xml_id in {"-1", "0"}:
             continue
-        text = normalize(" ".join(element_text(n, include_deleted) for n in visible_nodes(node, include_deleted) if n.tag == W + "p"))
+        text = note_text(node, f"n.fn:{xml_id}", False)
         unreferenced.append({"number": None, "note_id": f"fn:{xml_id}", "xml_id": xml_id,
                              "text": text, "unreferenced": True, "anchor": None})
         warnings.append(f"Footnote fn:{xml_id} has no body anchor (unreferenced); excluded from citation coverage.")
     tracked_roots = [root for name, root in roots.items() if name in {"word/document.xml", "word/footnotes.xml", "word/endnotes.xml"}]
+    limitations = [
+        'Space after § and ¶ is checked in body text, tables and footnotes; headers, footers and endnotes are not checked for this typography convention.',
+        'Selected typeface checks approximate direct and named-style settings in body text, tables and referenced footnotes. They ignore document defaults and Word’s toggle rules between style levels.',
+    ]
+    checks = collect_symbol_spacing(
+        document_root, footnotes_root,
+        {xml_id: 'note ' + str(marks.get(xml_id, label)) for xml_id, label in labels.items()})
+    if marked.findings:
+        # Review keys identify individual hits in this extraction. Even identical
+        # hits in one paragraph must be separable, unlike comparison keys.
+        seen = {}
+        for row in marked.findings:
+            digest = hashlib.sha256(json.dumps(row, sort_keys=True).encode("utf-8")).hexdigest()
+            seen[digest] = seen.get(digest, 0) + 1
+            row["key"] = f"{digest}-{seen[digest]}"
+        checks["typeface_findings"] = marked.findings
     return {
         "paragraphs": paragraphs, "footnotes": footnotes, "unreferenced_footnotes": unreferenced,
-        "form_checks": collect_symbol_spacing(
-            document_root, footnotes_root,
-            {xml_id: 'note ' + str(marks.get(xml_id, label)) for xml_id, label in labels.items()}),
-        "limitations": ['Space after § and ¶ is checked in body text, tables and footnotes; headers, footers and endnotes are not checked for this typography convention.'],
+        "form_checks": checks, "typeface": marked.save(run_dir, limitations),
+        "limitations": limitations,
         "block_quote_paragraphs": blocks, "block_quote_candidates": block_candidates,
         "blocking_issues": issues, "warnings": warnings,
         "tracked_changes": {
@@ -435,9 +471,10 @@ def parse_markdown_or_text(path: Path) -> dict[str, object]:
     }
 
 
-def extract_document(path: Path, min_quote_words: int = 8, include_deleted: bool = False) -> dict[str, object]:
+def extract_document(path: Path, min_quote_words: int = 8, include_deleted: bool = False,
+                     *, run_dir: Path | None = None) -> dict[str, object]:
     if path.suffix.lower() == ".docx":
-        parsed = parse_docx(path, include_deleted)
+        parsed = parse_docx(path, include_deleted, run_dir)
         input_format = "docx"
     elif path.suffix.lower() in (".md", ".markdown", ".txt"):
         parsed = parse_markdown_or_text(path)
@@ -513,6 +550,7 @@ def extract_document(path: Path, min_quote_words: int = 8, include_deleted: bool
         "blocking_issues": parsed.get("blocking_issues", []),
         "warnings": parsed.get("warnings", []),
         "form_checks": parsed["form_checks"],
+        **({"typeface": parsed["typeface"]} if "typeface" in parsed else {}),
         "limitations": parsed.get("limitations", []),
         "block_quote_candidates": parsed.get("block_quote_candidates", []),
         "paragraphs": paragraphs,
@@ -537,8 +575,11 @@ def main() -> int:
         parser.error(f"input file not found: {args.input}")
     if args.min_quote_words < 1:
         parser.error("--min-quote-words must be positive")
+    if args.output and args.output.name.casefold() == typeface.FILENAME:
+        parser.error(f"{typeface.FILENAME} is reserved for the marked-up draft")
     try:
-        data = extract_document(args.input, args.min_quote_words, args.include_deleted)
+        data = extract_document(args.input, args.min_quote_words, args.include_deleted,
+                                run_dir=args.output.parent if args.output else None)
     except (OSError, ValueError, zipfile.BadZipFile, KeyError, ET.ParseError) as exc:
         print(f"extract_cites: {exc}", file=sys.stderr)
         return 1

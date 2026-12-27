@@ -25,7 +25,14 @@ Use JSON or JSONL exactly as described. Preserve the source hash and stable bloc
 }
 ```
 
-Use these controlled categories: `typo`, `duplication`, `possible_omission`, `grammar`, `punctuation`, `delimiter`, `xref`, `heading`, `numbering`, `footnote`, `defined_term`, `consistency`, `formatting`, or `other`.
+Use these controlled categories: `typo`, `duplication`, `possible_omission`, `grammar`, `punctuation`, `delimiter`, `xref`, `heading`, `numbering`, `footnote`, `defined_term`, `consistency`, `typeface`, `formatting`, or `other`.
+
+Use `typeface` only for italics, roman, small caps or All caps supported by the
+block's line in the DOCX extraction's `fulltext_fmt.txt`. Keep the excerpt plain.
+Only `build_report.py` writes the optional strings `asSet` (Markdown) and
+`asSetTagged` (the same anchor with typeface tags) in `findings.jsonl`. Both
+describe the entry as reported after any disposition revision. Omit both from
+all review inputs. Neither typeface nor other formatting changes take replacements.
 
 Use `impact: high` for missing text, duplicated clauses or blocks, broken cross-references, incorrect numbering, or a defect likely to alter meaning. Use `medium` for ordinary grammatical or consistency problems and `low` for spacing or surface punctuation.
 
@@ -162,7 +169,8 @@ Omit `replacement` for quoted material, formatting-only findings, author
 queries, choices requiring author judgment, style choices, publication-stage tasks, and any fix
 that cannot be made by editing the excerpt alone. Mark such findings with
 `quoted_material: true`, `requires_author_judgment: true`, or `excerpt_only: false`
-as applicable; use category `formatting` for formatting-only findings. These
+as applicable. Use `typeface` for typeface issues and `formatting` for other
+formatting-only findings. These
 flags let the validator enforce exclusions that cannot be inferred from plain
 text. Rejected or waived findings never carry a replacement.
 

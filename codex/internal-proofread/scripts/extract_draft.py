@@ -21,6 +21,7 @@ from header_footer import collect as collect_headers_footers
 from endnotes import index as endnote_index, reference_copy, visible
 from symbol_spacing import collect_symbol_spacing, footnote_labels, skipped_symbol_spacing, TEXT_LIMITATION
 import bluebook_form
+import draft_typeface as typeface
 
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -114,10 +115,8 @@ def visible_text(element: ET.Element, exclude_moves: bool = False) -> tuple[str,
     return normalize_space("".join(parts)), note_ids, fields, bookmarks
 
 
-def load_styles(archive: zipfile.ZipFile) -> dict[str, dict]:
-    try:
-        root = ET.fromstring(archive.read("word/styles.xml"))
-    except KeyError:
+def load_styles(root: ET.Element | None) -> dict[str, dict]:
+    if root is None:
         return {}
     styles: dict[str, dict] = {}
     for style in root.findall(f".//{wtag('style')}"):
@@ -177,7 +176,7 @@ def make_block(
     }
 
 
-def extract_docx(path: Path, formatting=None) -> tuple[list[dict], list[dict], list[dict], list[dict], list[str]]:
+def extract_docx(path: Path, formatting=None, run_dir=None) -> tuple[list[dict], list[dict], list[dict], list[dict], list[str]]:
     blocks: list[dict] = []
     notes: list[dict] = []
     fields_index: list[dict] = []
@@ -186,7 +185,7 @@ def extract_docx(path: Path, formatting=None) -> tuple[list[dict], list[dict], l
         "Visible inserted text is included and deleted text is excluded.",
         "Final pagination and page-number references require the user to update fields in Microsoft Word; automated office rendering is not used.",
         "Text contained only in images is not extracted.",
-        "Effective italics, small caps, and capitalization inherited through Word styles are not resolved; no typeface review is claimed.",
+        "Italics, small caps and All caps approximate direct and named-style settings. The extractor ignores document defaults and Word’s toggle rules between style levels. Final layout is unknown.",
     ]
     with zipfile.ZipFile(path) as archive:
         def optional_xml(member):
@@ -197,7 +196,14 @@ def extract_docx(path: Path, formatting=None) -> tuple[list[dict], list[dict], l
         end_records, end_limits = endnote_index(optional_xml)
         end_numbers = {r['note_id']: r['number'] for r in end_records}
         limitations.extend(end_limits)
-        styles = load_styles(archive)
+        style_root = optional_xml("word/styles.xml")
+        styles = load_styles(style_root)
+        run_styles = bluebook_form.parse_styles(style_root) if style_root is not None else {}
+        marked = typeface.MarkedDraft()
+
+        def formatted(paragraph):
+            return typeface.clean(typeface.runs(paragraph, run_styles))
+
         heading_stack: list[str] = []
         counter = 0
 
@@ -205,7 +211,8 @@ def extract_docx(path: Path, formatting=None) -> tuple[list[dict], list[dict], l
             nonlocal counter, heading_stack
             end_ids = [n.get(W + 'id') for n in visible(paragraph)
                        if n.tag == W + 'endnoteReference' and n.get(W + 'id') in end_numbers]
-            text, note_ids, fields, bookmarks = visible_text(reference_copy(paragraph, end_numbers), exclude_moves=bool(end_records))
+            view = reference_copy(paragraph, end_numbers)
+            text, note_ids, fields, bookmarks = visible_text(view, exclude_moves=bool(end_records))
             if not text and not fields and not bookmarks and not note_ids:
                 return
             counter += 1
@@ -220,6 +227,8 @@ def extract_docx(path: Path, formatting=None) -> tuple[list[dict], list[dict], l
             if end_ids:
                 block['endnote_ids'] = end_ids
             blocks.append(block)
+            check = kind != "heading" and not re.match(r"toc\s*\d", meta.get("style_name") or "", re.I)
+            marked.add(block_id, text, formatted(view), in_note=False if check else None)
             for instruction in fields:
                 fields_index.append({"block_id": block_id, "instruction": instruction})
             for name in bookmarks:
@@ -252,16 +261,14 @@ def extract_docx(path: Path, formatting=None) -> tuple[list[dict], list[dict], l
                                     f"word/document.xml/table[{body_index + 1}]/row[{row_no}]/cell[{cell_no}]/p[{para_no}]",
                                 )
 
-        def optional_xml(member):
-            try:
-                return ET.fromstring(archive.read(member))
-            except KeyError:
-                return None
-
         stories = collect_headers_footers(
             optional_xml,
             lambda p: [(visible_text(p, exclude_moves=True)[0], frozenset())],
             lambda spans: (normalize_space(''.join(t for t, _ in spans)), []))
+        # Keep the original plain-text walker and its deduplication authoritative.
+        # A field boundary or a conflicting repeated story can disqualify a copy.
+        styled_stories = {r['location_label']: r for r in collect_headers_footers(
+            optional_xml, lambda p: typeface.runs(p, run_styles), typeface.clean)} if stories else {}
         for index, record in enumerate(stories, 1):
             story = record['location']['where']
             occurrence = record['location']['occurrences'][0]
@@ -270,6 +277,9 @@ def extract_docx(path: Path, formatting=None) -> tuple[list[dict], list[dict], l
                 f"{occurrence['part']}/p[{occurrence['para']}]/segment[{occurrence['segment']}]",
                 {'location': record['location'], 'location_label': record['location_label']})
             blocks.append(block)
+            styled = styled_stories.get(record['location_label'])
+            marked.add(block['block_id'], block['text'], (styled['text'], styled['spans'])
+                       if styled and not styled.get('formatting_ambiguous') else None)
 
         if "word/footnotes.xml" in archive.namelist():
             root = ET.fromstring(archive.read("word/footnotes.xml"))
@@ -280,15 +290,20 @@ def extract_docx(path: Path, formatting=None) -> tuple[list[dict], list[dict], l
                 if note_type in {"separator", "continuationSeparator"} or (note_id.lstrip("-").isdigit() and int(note_id) <= 0):
                     continue
                 paragraph_texts: list[str] = []
+                views = []
                 fields: list[str] = []
                 bookmarks: list[str] = []
                 for paragraph in footnote.findall(f".//{wtag('p')}"):
                     paragraph_text, _, paragraph_fields, paragraph_bookmarks = visible_text(paragraph)
                     if paragraph_text:
                         paragraph_texts.append(paragraph_text)
+                        views.append(paragraph)
                     fields.extend(paragraph_fields)
                     bookmarks.extend(paragraph_bookmarks)
                 text = "\n".join(paragraph_texts)
+                # A multi-paragraph note has literal newlines in the plain block.
+                # It cannot round-trip on one labeled line.
+                marked.add(f"FN{note_id}", text, formatted(views[0]) if len(views) == 1 else None, in_note=True)
                 note_order += 1
                 notes.append(
                     make_block(
@@ -307,11 +322,13 @@ def extract_docx(path: Path, formatting=None) -> tuple[list[dict], list[dict], l
         if end_records:
             by_id = {n.get(W + 'id'): n for n in optional_xml('word/endnotes.xml').findall(W + 'endnote')}
             for record in end_records:
-                texts, fields, bookmarks = [], [], []
+                texts, fields, bookmarks, views = [], [], [], []
                 for paragraph in (n for n in visible(by_id[record['note_id']]) if n.tag == W + 'p'):
-                    text, _, codes, names = visible_text(reference_copy(paragraph, end_numbers), exclude_moves=True)
+                    view = reference_copy(paragraph, end_numbers)
+                    text, _, codes, names = visible_text(view, exclude_moves=True)
                     if text:
                         texts.append(text)
+                        views.append(view)
                     fields.extend(codes)
                     bookmarks.extend(names)
                 metadata = dict(record)
@@ -321,6 +338,7 @@ def extract_docx(path: Path, formatting=None) -> tuple[list[dict], list[dict], l
                 if '@' in record['location_label']:
                     metadata['location_label'] += ' (section %s, reference %s)' % (record['section'], record['order'])
                 block_id = 'EN' + record['note_id']
+                marked.add(block_id, '\n'.join(texts), formatted(views[0]) if len(views) == 1 else None, in_note=True)
                 notes.append(make_block(block_id, 'endnote', 'endnote', record['order'], '\n'.join(texts), [],
                     "word/endnotes.xml/endnote[@w:id='%s']" % record['note_id'], metadata,
                     fields=fields, bookmarks=bookmarks))
@@ -335,6 +353,9 @@ def extract_docx(path: Path, formatting=None) -> tuple[list[dict], list[dict], l
                 optional_xml('word/endnotes.xml'),
                 {n['note_id']: n['location_label'].lower() for n in notes if n['story'] == 'endnote'}))
             limitations.append('Space after § and ¶ is checked in body text, tables, footnotes and referenced endnotes; headers and footers are not checked for this typography convention.')
+            formatting["typeface"] = marked.save(run_dir, limitations)
+            if marked.findings:
+                formatting["typeface_findings"] = marked.findings
     return blocks, notes, fields_index, bookmarks_index, limitations
 
 
@@ -415,10 +436,12 @@ def main() -> int:
     if not path.is_file():
         parser.error(f"draft does not exist: {path}")
     suffix = path.suffix.lower()
+    if args.output.name.casefold() == typeface.FILENAME:
+        parser.error(f"{typeface.FILENAME} is reserved for the marked-up draft")
     formatting = {}
     try:
         if suffix == ".docx":
-            blocks, notes, fields, bookmarks, limitations = extract_docx(path, formatting)
+            blocks, notes, fields, bookmarks, limitations = extract_docx(path, formatting, args.output.parent)
             input_format = "docx"
         elif suffix in {".md", ".markdown"}:
             blocks, notes, fields, bookmarks, limitations = markdown_blocks(path)
@@ -428,7 +451,7 @@ def main() -> int:
             input_format = "text"
         else:
             parser.error("supported inputs are .docx, .md, .markdown, .txt, and .text")
-    except (OSError, zipfile.BadZipFile, ET.ParseError, UnicodeDecodeError) as exc:
+    except (OSError, zipfile.BadZipFile, ET.ParseError, ValueError) as exc:
         print(f"ERROR: extraction failed: {exc}", file=sys.stderr)
         return 1
     if input_format != 'docx':

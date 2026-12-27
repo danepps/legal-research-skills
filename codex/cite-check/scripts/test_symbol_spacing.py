@@ -191,7 +191,8 @@ class ExtractorTests(unittest.TestCase):
         return draft
 
     def extract(self, draft):
-        output = self.root / 'extracted.json'
+        # Each DOCX extraction owns its own fulltext_fmt.txt.
+        output = Path(tempfile.mkdtemp(dir=self.root)) / 'extracted.json'
         result = self.call(EXTRACTOR, draft, '--output', output)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(output.read_text(encoding="utf-8"))

@@ -277,6 +277,19 @@ def main() -> int:
     targets: dict[str, list[str]] = defaultdict(list)
     case_citations: dict[tuple[str, str], list[dict]] = defaultdict(list)
 
+    # Give mechanical typeface candidates the same review and disposition
+    # path as the other lints. Never guess which repeated occurrence was meant.
+    by_id = {block["block_id"]: block for block in all_blocks}
+    for row in document.get("formatting", {}).get("typeface_findings", []):
+        block = by_id[row["location"]]
+        context, exact = row["find"], row["exact"]
+        text = block["text"]
+        if text.count(context) != 1 or context.count(exact) != 1:
+            continue
+        start = text.index(context) + context.index(exact)
+        findings.append(finding(document, row["rule"], "typeface", block, start, start + len(exact),
+                                row["problem"], row["fix"], 0.8, impact="low"))
+
     # OOXML footnote IDs are storage identifiers, not displayed note numbers.
     # Build the displayed-number map from first reference order in the body.
     referenced_note_ids: list[str] = []

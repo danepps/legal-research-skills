@@ -16,8 +16,11 @@ if _here not in sys.path:
     sys.path.insert(0, _here)
 
 from common import file_sha256, read_json, read_jsonl, validate_finding_location
-from replacements import resolve_records, same_correction, validate_records
+from replacements import effective_finding, resolve_records, same_correction, validate_records
 from symbol_spacing import validate_symbol_spacing
+from build_report import anchor_inputs, is_typeface, item_text
+from draft_typeface import read_lines
+from typeface_as_set import KEY
 
 
 REQUIRED = (
@@ -65,6 +68,31 @@ def substantially_overlaps(left: dict, right: dict, blocks: dict | None = None) 
     overlap = max(0, min(left_end, right_end) - max(left_start, right_start))
     shorter = min(max(1, left_end - left_start), max(1, right_end - right_start))
     return overlap / shorter >= 0.5
+
+
+def validate_typefaces(run_dir, document, symbols, findings, dispositions, replacements, report):
+    """Rebuild the effective entry, including its anchor, without trusting saved fields."""
+    metadata = document.get("formatting", {}).get("typeface", {})
+    lines = read_lines(run_dir, metadata)
+    inputs = anchor_inputs(document)
+    display = {v: k for k, v in symbols.get("display_note_to_block", {}).items()}
+    errors = []
+    shown = False
+    for finding in findings:
+        fid = finding["finding_id"]
+        disposition = dispositions.get(fid, {})
+        row = effective_finding(finding, disposition) if replacements else dict(finding)
+        saved = {k: row.pop(k) for k in ("asSet", "asSetTagged") if k in row}
+        if not saved and (not is_typeface(row) or disposition.get("status") == "rejected"):
+            continue
+        item = item_text(row, disposition, display, *inputs, lines)
+        expected = {k: row[k] for k in ("asSet", "asSetTagged") if k in row}
+        if saved != expected or (expected and item not in report):
+            errors.append(f"stale typeface rendering for {fid}. Rerun build_report.py.")
+        shown |= bool(expected)
+    if shown and report.splitlines().count(KEY) != 1:
+        errors.append("report.md needs one typeface key. Rerun build_report.py.")
+    return errors
 
 
 def main() -> int:
@@ -410,6 +438,9 @@ def main() -> int:
         report = run_dir / "report.md"
         report_text = report.read_text(encoding="utf-8")
         errors.extend(validate_symbol_spacing(document.get('formatting', {}), report_text))
+        if not errors:
+            errors.extend(validate_typefaces(run_dir, document, symbols, findings, disposition_by_id,
+                                             manifest.get("replacements", False), report_text))
         body, separator, footer = report_text.rpartition("\n---\n")
         expected_footer = (
             f"\nDraft: `{manifest.get('draft_path')}`  \n"

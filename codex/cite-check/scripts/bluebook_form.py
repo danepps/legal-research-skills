@@ -18,6 +18,306 @@ def _ctx(text, start, end, pad=45):
         frag = frag + "…"
     return frag
 
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+# ---- run-level formatting (.docx only) ---------------------------------------
+# Word carries italics / small caps / all-caps as run properties that may be set
+# on the run itself (w:rPr), on a character style the run names (w:rStyle), or on
+# the PARAGRAPH's style. Resolving all three is what makes typeface checkable —
+# and it is the only way to know that a Part header stored as the mixed-case text
+# "understanding temporalism" actually prints as ALL CAPS because the Heading1
+# style carries <w:caps/>. Without it, proofers waste findings second-guessing
+# the capitalization of words the reader never sees in that case.
+FMT_PROPS = ("i", "smallCaps", "caps")
+_FMT_TAG = {"i": "i", "smallCaps": "sc", "caps": "caps"}
+
+
+def _toggle(rpr, name):
+    """Word toggle property: <w:i/> = on, <w:i w:val="0"/> = off, absent = inherit."""
+    if rpr is None:
+        return None
+    el = rpr.find(W + name)
+    if el is None:
+        return None
+    v = el.get(W + "val")
+    return True if v is None else v not in ("0", "false", "off")
+
+
+def parse_styles(root):
+    """{styleId: {prop: bool|None}} with w:basedOn inheritance resolved."""
+    raw = {}
+    for st in root.findall(W + "style"):
+        sid = st.get(W + "styleId")
+        if not sid:
+            continue
+        based = st.find(W + "basedOn")
+        raw[sid] = (based.get(W + "val") if based is not None else None,
+                    {p: _toggle(st.find(W + "rPr"), p) for p in FMT_PROPS})
+    out = {}
+
+    def resolve(sid, seen):
+        if sid in out:
+            return out[sid]
+        if sid not in raw or sid in seen:
+            return {p: None for p in FMT_PROPS}
+        if len(seen) >= 256:
+            raise ValueError("Word style basedOn chain reached the limit of 256 hops")
+        base_id, own = raw[sid]
+        props = dict(resolve(base_id, seen | {sid})) if base_id else \
+            {p: None for p in FMT_PROPS}
+        for p, v in own.items():
+            if v is not None:
+                props[p] = v
+        out[sid] = props
+        return props
+
+    for sid in list(raw):
+        resolve(sid, set())
+    return out
+
+
+_SKIP_SUBTREES = (W + "del", W + "moveFrom")
+
+
+def iter_nodes(el, include_deleted=False):
+    """Depth-first descendants in document order, skipping tracked-deletion
+    (w:del) and move-source (w:moveFrom) subtrees. MUST stay identical to
+    cite-check/extract_cites.py's iter_nodes: the form layer accepts a passage
+    only when both walkers produce the same text."""
+    for child in el:
+        if child.tag in _SKIP_SUBTREES and not include_deleted:
+            continue
+        yield child
+        for node in iter_nodes(child, include_deleted):
+            yield node
+
+
+def _is_custom_mark(ref):
+    return (ref.get(W + "customMarkFollows") or "").lower() in ("1", "true", "on")
+
+
+def runs_spans(el, styles, para_style):
+    """[(text, frozenset(active props))] in document order — same text stream as
+    extract_cites.runs_text() (tracked deletions and move sources skipped,
+    footnote refs as [[FN:id]] / [[FN:*]] for custom marks, line breaks and
+    tabs as a space, non-breaking hyphens as "-")."""
+    base = styles.get(para_style or "", {}) if styles else {}
+    cur = frozenset(p for p in FMT_PROPS if base.get(p))
+    spans = []
+    consumed = set()
+    for node in iter_nodes(el):
+        if node.tag == W + "r":
+            ref = node.find(W + "footnoteReference")
+            if ref is not None and _is_custom_mark(ref):
+                for t in node.findall(W + "t"):      # the mark glyph
+                    consumed.add(id(t))
+            props = {p: base.get(p) for p in FMT_PROPS}
+            rpr = node.find(W + "rPr")
+            if rpr is not None:
+                rs = rpr.find(W + "rStyle")
+                if rs is not None:
+                    cs = styles.get(rs.get(W + "val"), {})
+                    for p in FMT_PROPS:
+                        if cs.get(p) is not None:
+                            props[p] = cs[p]
+                for p in FMT_PROPS:
+                    v = _toggle(rpr, p)
+                    if v is not None:
+                        props[p] = v
+            cur = frozenset(p for p in FMT_PROPS if props.get(p))
+        elif node.tag == W + "delText":
+            continue
+        elif node.tag == W + "t":
+            if id(node) not in consumed:
+                spans.append((node.text or "", cur))
+        elif node.tag == W + "footnoteReference":
+            spans.append(("[[FN:*]]" if _is_custom_mark(node)
+                          else "[[FN:%s]]" % node.get(W + "id"), frozenset()))
+        elif node.tag in (W + "tab", W + "br", W + "cr"):
+            spans.append((" ", frozenset()))
+        elif node.tag == W + "noBreakHyphen":
+            spans.append(("-", frozenset()))
+    return spans
+
+
+def clean_spans(spans):
+    """Collapse whitespace exactly as _clean() does and return
+    (clean_text, [(start, end, props)]) with offsets into clean_text. Offsets are
+    computed through the collapse rather than by re-matching, so the formatted
+    view and the plain view can never drift apart."""
+    raw = "".join(t for t, _ in spans)
+    keep, idx, prev_space = [], {}, True
+    for i, ch in enumerate(raw):
+        if ch.isspace():
+            if not prev_space:
+                keep.append(" ")
+                prev_space = True
+            idx[i] = max(0, len(keep) - 1)
+        else:
+            keep.append(ch)
+            idx[i] = len(keep) - 1
+            prev_space = False
+    while keep and keep[-1] == " ":
+        keep.pop()
+    clean = "".join(keep)
+    out, pos = [], 0
+    for t, props in spans:
+        s, e = pos, pos + len(t)
+        pos = e
+        if not props or not t.strip():
+            continue
+        first = next((j for j in range(s, e) if not raw[j].isspace()), None)
+        last = next((j for j in range(e - 1, s - 1, -1) if not raw[j].isspace()), None)
+        if first is None or last is None:
+            continue
+        a, b = min(idx[first], len(clean)), min(idx[last] + 1, len(clean))
+        if b > a:
+            out.append((a, b, props))
+    merged = []
+    for a, b, props in out:
+        if merged and merged[-1][2] == props and a <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b), props)
+        else:
+            merged.append((a, b, props))
+    return clean, merged
+
+def render_marked(clean, spans):
+    """The passage with <i>/<sc>/<caps> tags inserted at span boundaries."""
+    if not spans:
+        return clean
+    pieces, pos = [], 0
+    for a, b, props in spans:
+        if a < pos:
+            continue
+        tags = [_FMT_TAG[p] for p in FMT_PROPS if p in props]
+        pieces.append(clean[pos:a])
+        pieces.append("".join("<%s>" % t for t in tags))
+        pieces.append(clean[a:b])
+        pieces.append("".join("</%s>" % t for t in reversed(tags)))
+        pos = b
+    pieces.append(clean[pos:])
+    return "".join(pieces)
+
+
+def prop_ratio(spans, start, end, prop):
+    """Fraction of characters in [start, end) carrying `prop`."""
+    if end <= start:
+        return 0.0
+    hit = 0
+    for a, b, props in spans:
+        if prop in props:
+            hit += max(0, min(b, end) - max(a, start))
+    return hit / float(end - start)
+
+_ITALIC_MIN = 0.6   # a span counts as italicized above this character fraction
+_ROMAN_MAX = 0.4    # …and as roman below it
+
+SIGNAL_ITALIC = re.compile(
+    r"(?:^|(?<=[.;]\s)|(?<=\())\s*"
+    r"(But see, e\.g\.,|But see also|But see|But cf\.|See, e\.g\.,|See also, e\.g\.,|"
+    r"See also|See generally|See|Cf\.|Compare|Accord|Contra|E\.g\.,)(?=[\s,]|$)")
+ID_ITALIC = re.compile(r"(?:^|(?<=[.;]\s)|(?<=\())\s*(Id\.)(?=[\s,]|$)")
+# "hereinafter" is deliberately NOT here: in law review footnotes it is roman —
+# "[hereinafter <i>Hearings</i>]" (Bluebook R. 4.2(b); Georgetown Writing Center,
+# "Differences in Citation in Scholarly and Practitioner Legal Writing" (2026), § III.A).
+# Likewise "(quoting …)"/"(citing …)" are roman in Whitepages style (R. 1.5(b), 10.6.3
+# examples); italicizing them is the Bluepages/practitioner convention. Both rules fired
+# 11 false positives on the 2026-10-07 HLR run and were removed — see proofread/NOTES.md.
+LATIN_ITALIC = re.compile(r"\b(supra|infra)\b")
+HIST_ITALIC = re.compile(
+    r"\b(aff'd|aff’d|rev'd|rev’d|cert\. denied|cert\. granted|overruled by|"
+    r"abrogated by|superseded by)")
+NOTE_ROMAN = re.compile(r"\b(?:supra|infra)\s+(notes?\s+\d+(?:\s*[–—-]\s*\d+)?)")
+AT_ROMAN = re.compile(r",\s+(at)\s+\d")
+
+# A signal word only counts as a signal if a citation follows it soon after.
+_CITE_FOLLOWS = re.compile(r"\d\s+[A-Z]|supra|infra|\bat\s+\d")
+
+
+def _mark(text, m, group, rule, problem, fix, loc, severity="likely"):
+    return {"rule": rule, "location": loc,
+            "find": _ctx(text, m.start(group), m.end(group)),
+            "exact": m.group(group), "problem": problem, "fix": fix,
+            "severity": severity}
+
+
+def typeface_lint(text, spans, loc, in_footnote):
+    """Deterministic italicization checks over one passage. `spans` are the
+    formatting spans for `text` (offsets already rendered)."""
+    out = []
+    ital = lambda a, b: prop_ratio(spans, a, b, "i")
+
+    if in_footnote:
+        for pat, label in ((SIGNAL_ITALIC, "introductory signal"),
+                           (ID_ITALIC, '"Id."')):
+            for m in pat.finditer(text):
+                if pat is SIGNAL_ITALIC and not _CITE_FOLLOWS.search(
+                        text[m.end(1):m.end(1) + 90]):
+                    continue  # an ordinary English "See"/"Compare", not a signal
+                if ital(m.start(1), m.end(1)) < _ITALIC_MIN:
+                    out.append(_mark(text, m, 1, "fmt-signal-roman",
+                                     "%s %r is not italicized (Bluebook R. 2.1(a) italicizes signals in footnotes)"
+                                     % (label, m.group(1)),
+                                     "italicize %r" % m.group(1), loc))
+        for m in HIST_ITALIC.finditer(text):
+            if ital(m.start(1), m.end(1)) < _ITALIC_MIN:
+                out.append(_mark(text, m, 1, "fmt-signal-roman",
+                                 "subsequent-history phrase %r is not italicized" % m.group(1),
+                                 "italicize %r" % m.group(1), loc))
+    for m in LATIN_ITALIC.finditer(text):
+        if ital(m.start(1), m.end(1)) < _ITALIC_MIN:
+            out.append(_mark(text, m, 1, "fmt-signal-roman",
+                             "%r is not italicized (it always is, in text and in footnotes)"
+                             % m.group(1),
+                             "italicize %r" % m.group(1), loc))
+    for m in NOTE_ROMAN.finditer(text):
+        if ital(m.start(1), m.end(1)) > _ROMAN_MAX:
+            out.append(_mark(text, m, 1, "fmt-over-italicized",
+                             "%r is italicized — only the \"supra\"/\"infra\" is italic, the note reference is roman"
+                             % m.group(1),
+                             "un-italicize %r, keeping the supra/infra italic" % m.group(1),
+                             loc))
+    for m in AT_ROMAN.finditer(text):
+        if ital(m.start(1), m.end(1)) > _ROMAN_MAX:
+            out.append(_mark(text, m, 1, "fmt-over-italicized",
+                             'the "at" of a short-form cite is italicized; it should be roman',
+                             'un-italicize "at"', loc))
+    # Italic spilling onto the comma that separates a name from its citation.
+    # Narrow deliberately: only a trailing COMMA followed by a volume number.
+    # A trailing period is usually the period of an abbreviation that genuinely
+    # belongs inside the italics ("See, e.g.," / "Free Enter. Fund"), and the
+    # first calibration run flagged five of those before this guard went in.
+    for a, b, props in spans:
+        if "i" not in props or b - a < 8 or text[b - 1] != ",":
+            continue
+        if not re.match(r"\s*\d{1,4}\s+[A-Z]", text[b:b + 12]):
+            continue
+        out.append({"rule": "fmt-over-italicized", "location": loc,
+                    "find": _ctx(text, max(a, b - 40), b), "exact": text[a:b][-30:],
+                    "problem": "the comma after the italicized name/title is inside the italics; punctuation separating a name or title from its citation is roman",
+                    "fix": "move the comma outside the italics",
+                    "severity": "likely"})
+    # Small caps applied across a word boundary — "amend<sc>. XXII</sc>" and
+    # "<sc>, §§ 2-3.</sc>" are drag-select accidents, invisible in plain text.
+    for a, b, props in spans:
+        if "smallCaps" not in props:
+            continue
+        for edge, pos in (("starts", a), ("ends", b)):
+            nb = text[pos - 1] if edge == "starts" and pos > 0 else (
+                text[pos] if edge == "ends" and pos < len(text) else "")
+            inside = text[pos] if edge == "starts" else (text[pos - 1] if pos else "")
+            if nb.isalnum() and inside.isalnum():
+                out.append({"rule": "fmt-partial-small-caps", "location": loc,
+                            "find": _ctx(text, max(0, a - 15), min(len(text), b + 15)),
+                            "exact": text[a:b][:40],
+                            "problem": "small caps %s mid-word (%r) — the run boundary falls inside a word, so the printed page shows a hybrid"
+                                       % (edge, text[max(0, a - 6):b][:30]),
+                            "fix": "extend or trim the small-caps run to whole words",
+                            "severity": "likely"})
+                break
+    return out
+
+
 _PARTY_WORD = (r"(?:[A-Z&][\w.'’\-]*|,\s+(?:Inc|LLC|Co|Corp|Ltd|N\.A|L\.P)\.?|"
                r"of|for|ex|rel\.|"
                # "the" only inside a party name, never the prose "the Court"

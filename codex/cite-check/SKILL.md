@@ -31,7 +31,7 @@ Verify a draft against retrieved sources without modifying it. Use deterministic
 
 Check source identity and metadata, quotation fidelity, honest alterations, proposition support, recoverable pincites, `Id.`/`supra` integrity, live URLs, source-version drift, syllabus use, and obvious citation-data errors.
 
-Do not comprehensively lint signals, typefaces, citation ordering, short-form style, or parenthetical form unless separately requested.
+Always review the mechanical citation-form checks, including selected signal and typeface checks for DOCX. Expand to a comprehensive review of typeface, signals, citation ordering, short forms or parentheticals only on request.
 
 - **Focused:** specified footnotes, sources, or quotations.
 - **Standard:** default review depth, including required adverse-finding audits; full-draft coverage unless a focused scope is selected.
@@ -233,10 +233,54 @@ draft alone; they do not need source verification or model audit. If
 `form_checks.citation_form.status` is `skipped`, say plainly that the check could
 not run and give its limitation.
 
-Write the canonical report to `<run-dir>/report.md`. Put genuine findings first; do not put cleared suspicions, near-findings, or internal deliberation in “Needs your attention.” Then include the history/treatment advisory, complete footnote ledger and limitations. State the existence-only share of citation instances using the exact summary sentence in the ledger reference; count instances, not unique sources.
+For DOCX, review each in-scope candidate in `form_checks.typeface_findings`
+against its sentence in `fulltext_fmt.txt`. On a selected-footnote run, review
+only the selected notes. Check signals, short forms, italic commas and small-cap
+boundaries in context. The `<i>`, `<sc>` and `<caps>` tags approximate direct and
+named-style settings. They ignore document defaults and Word's toggle rules
+between style levels. See `typeface.omitted` for missing blocks. Never infer
+typeface from plain text.
+
+Write one JSON object per in-scope candidate in `typeface-dispositions.jsonl`.
+Copy the candidate's own `key` from the extraction and set `status` to
+`confirmed`, `likely` or `rejected`. Give a nonempty `rationale` for each
+rejection. If you reject any candidates, the Typeface subsection reports the
+count and omits their details. The count appears even if you reject them all.
+`findings.json` records the count under `coverage.form.typeface`. Missing,
+duplicate or unknown decisions block completion.
+
+For additional reviewed findings, put one JSON object per line in
+`typeface-findings.jsonl` with `location` (an exact paragraph or referenced note
+label such as `¶3` or `n.12`), `find` (verbatim plain text there), `problem`,
+`fix` and optional `rule`. Keep each field on one line and exclude the reserved
+opening `as set:` (including variants such as `as-set:`) and brackets `⟨ ⟩ ⟦ ⟧`.
+Do not duplicate mechanical findings or put these in source verdicts.
+
+When there are in-scope typeface candidates or additional findings, write the report through Citation form
+in `RUN_DIR/report-before-typeface.md` and everything after that section,
+including the production footer, in `RUN_DIR/report-after-typeface.md`. Leave
+the Typeface subsection to the script. **Once the report is split, never edit `report.md`
+directly.** Make every later edit in the two part files, even if all candidates
+are subsequently rejected. Rerun the assembler after each revision and before
+validation or conversion. If it detects direct edits, preserve them in the part
+files, rename the edited report for safekeeping and rerun the command.
+
+```bash
+python3 "<skill-dir>/scripts/typeface_report.py" "RUN_DIR"
+```
+
+The script builds `report.md`, writing each plain find string as code and,
+when verified, the same passage as set in the marked-up copy. It explains
+the italics and labels once. Ambiguous, absent or unreadable passages and
+reserved brackets get no rendering. The findings export carries optional
+`asSet` (Markdown) and `asSetTagged` (tagged text) fields. Never supply,
+position or edit the renderings or key yourself.
+
+Only for an unsplit run without in-scope typeface items, write directly to `<run-dir>/report.md`. For either workflow, put genuine findings first. Keep cleared suspicions and deliberation out of “Needs your attention.” Then include the history/treatment advisory, complete footnote ledger and limitations. Use the ledger reference's exact existence-only summary sentence, counting citation instances.
 
 When support is enabled, run `python3 "<skill-dir>/scripts/prepare_support_units.py" "RUN_DIR" --refresh-counts`
-and place its exact summary after the existence-only sentence. Follow the
+and place its exact summary after the existence-only sentence (in
+`report-before-typeface.md` for a split report). Follow the
 protocol's report section order, adding Proposition support after history and
 treatment. Otherwise say the dedicated pass did not run because it is opt-in.
 Overstatement belongs only under Confirm: possible overstatement, not errors.
@@ -247,19 +291,21 @@ Save `findings.json` beside the hidden `report.md` with:
 python3 "<skill-dir>/scripts/findings_diff.py" --run-dir "RUN_DIR" --output "RUN_DIR/findings.json"
 ```
 
-Generate it after finalizing the ledgers, manifest counts and completion target. On a re-run, copy the prior findings file into the new hidden run as `previous-findings.json`, record its SHA-256 as manifest `previous_findings_sha256`, and open the report (after title/provenance) with:
+Generate it after finalizing the ledgers, typeface decisions, manifest counts and completion target. On a re-run, copy the prior findings file into the new hidden run as `previous-findings.json` and record its SHA-256 as manifest `previous_findings_sha256`. Generate the opening comparison block with this command.
 
 ```bash
 python3 "<skill-dir>/scripts/findings_diff.py" "RUN_DIR/previous-findings.json" "RUN_DIR/findings.json" --draft "RUN_DIR/source-snapshot.EXT" --output "RUN_DIR/findings-diff.md"
 ```
 
+Insert the exact contents of `findings-diff.md` just after the title and provenance, before Needs your attention. For a split report this goes in `report-before-typeface.md`.
+
 The exporter reads the full `supra_refs` list from the run’s extraction.json. Keep every detected reference, including unnamed, broken, unread and non-note uses. In the report include a **Supra references that could not be read** block with each footnote and the rendered context. State when that list was unavailable. A claimed name must identify an author, the beginning of the title, or its declared short title. For a quotation wording complaint, record `sourceText` in its verdict only when you can transcribe the opened source passage and tie it to the affected quotation. Include its reporter lookup key in the citation unit when available.
 
-Both `--draft "PATH"` and `--draft="PATH"` accept the saved snapshot. Resolve a finding only on an affirmative check of its words and source, cite, compared field, read claim or per-cite history/treatment status. A changed quotation needs a whole-run check of at least 20 characters from its source passage. A supra needs a complete reference inventory, a right target for its name and no unpaired current complaint with that name. Pin findings need confirmed judgments for every matching occurrence on a whole run. Form findings require a whole linter pass and visible locating text in the snapshot. This package’s advisory spacing check supplies no whole-linter coverage. Use the actual snapshot extension. Insert that exact block. The comparison lists earlier items whose locating text is gone under Dropped. Its JSON keeps those items separate from not_rechecked. A changed pin needs a confirmed receipt for a quotation unique in both whole drafts. A sibling-source hit supplies no coverage. Keys use source/content/verdict, never footnote numbers or run IDs. An absent finding in an incomplete or focused re-run is **not rechecked**, not automatically resolved. Keep duplicate occurrence locations. If no previous structured file is available, disclose that no reliable automated comparison was possible. The structured files remain hidden under the publication policy; publish only the report unless the user explicitly requests the JSON sidecar, and retain the hidden file for the next run.
+Both `--draft "PATH"` and `--draft="PATH"` accept the saved snapshot. Resolve a finding only on an affirmative check of its words and source, cite, compared field, read claim or per-cite history/treatment status. A changed quotation needs a whole-run check of at least 20 characters from its source passage. A supra needs a complete reference inventory, a right target for its name and no unpaired current complaint with that name. Pin findings need confirmed judgments for every matching occurrence on a whole run. Form findings require a whole linter pass and visible locating text in the snapshot. This package’s advisory spacing check supplies no whole-linter coverage. Use the actual snapshot extension. The comparison lists earlier items whose locating text is gone under Dropped. Its JSON keeps those items separate from not_rechecked. A changed pin needs a confirmed receipt for a quotation unique in both whole drafts. A sibling-source hit supplies no coverage. Keys use source/content/verdict, never footnote numbers or run IDs. An absent finding in an incomplete or focused re-run is **not rechecked**, not automatically resolved. Keep duplicate occurrence locations. If no previous structured file is available, disclose that no reliable automated comparison was possible. The structured files remain hidden under the publication policy; publish only the report unless the user explicitly requests the JSON sidecar, and retain the hidden file for the next run.
 
 A whole-draft re-run given the checked draft can also drop a complaint about a quotation’s wording while its citation remains. The quotation pass must have judged every quotation. The Dropped line says the saved words are gone and that the source was not compared with them again. In **Not rechecked**, “not comparable” identifies a quotation finding missing the source passage or a pin finding missing its source key, pin or quotation hash. The [ledger reference](references/ledger-fields.md#comparing-saved-quotation-words) gives the exact wording and coverage checks.
 
-Include the current `cache-recovery.md` coverage lines in the report, and explain remaining cached matches and stale cross-references. Never recommend obtaining a source without reconciling the cache and library records. New runs require the recovery artifact at readiness; legacy runs retain their previous contract.
+Include the current `cache-recovery.md` coverage lines in the limitations (`report-after-typeface.md` for a split report), and explain remaining cached matches and stale cross-references. Never recommend obtaining a source without reconciling the cache and library records. New runs require the recovery artifact at readiness. Legacy runs retain their previous contract.
 
 Every adverse item must contain the footnote number, verbatim draft find string, draft and source text where applicable, category, severity, verification basis, evidence location, suggested action, and required audit result.
 
@@ -269,7 +315,7 @@ For a caption finding, state what the draft printed and what lookup returned,
 and that either the name or reporter citation may be wrong. Confirm the intended
 authority before recommending which to change.
 
-After the readiness gate in step 7 passes, publish `<Draft name> — Cite Check.md` by default. Never copy a provisional report to the visible destination. Create a matching `.docx` only when the user or controlling project instruction expressly requests it. Put directly below the title:
+After the readiness gate in step 7 passes, publish `<Draft name> — Cite Check.md` by default. Never copy a provisional report to the visible destination. Create a matching `.docx` only when the user or controlling project instruction expressly requests it. Place the following provenance header directly below the title (in `report-before-typeface.md` for a split report).
 
 ```text
 Created by: Codex
@@ -279,7 +325,7 @@ Elapsed: <wall-clock duration>
 Tokens: <aggregate exact runtime usage or unavailable (runtime did not expose exact usage)>
 ```
 
-Append the required `Topic:`, local `Date:`, `By: Codex-<exact lead model label>`, and `Production details:` block after all substantive content. Include elapsed time through audit, actual subagent roles (or `subagents: none`), and aggregate runtime usage or `tokens unavailable (runtime did not expose exact usage)`. Preserve the provenance header for the validator. Follow any user-specified publication location or naming policy.
+Append the required `Topic:`, local `Date:`, `By: Codex-<exact lead model label>`, and `Production details:` block after all substantive content (in `report-after-typeface.md` for a split report). Include elapsed time through audit, actual subagent roles (or `subagents: none`), and aggregate runtime usage or `tokens unavailable (runtime did not expose exact usage)`. Preserve the provenance header for the validator. Reassemble a split report after updating these fields. Follow any user-specified publication location or naming policy.
 
 For a requested DOCX, use one direct Pandoc conversion from the canonical `<run-dir>/report.md` to `<run-dir>/report.docx` with minimal styling. Pandoc is required only for this optional derivative; if absent, publish the Markdown and disclose that DOCX is unavailable. Then run `python3 "<skill-dir>/scripts/verify_docx_ooxml.py" "<run-dir>/report.docx" --markdown "<run-dir>/report.md" --output "<run-dir>/docx-verification.json"`, inspect the extracted OOXML text for substantive synchronization, and disclose that pagination and visual layout were not rendered. Never invoke `soffice`, `libreoffice`, `render_docx.py`, the documents skill, or any command/helper/runtime that launches LibreOffice; do not run DOCX-to-PDF-to-image conversion inside or outside the sandbox. After validation, publish the verified bytes with the file tool under the draft-derived name. A DOCX failure must not block publication of the audited Markdown.
 
