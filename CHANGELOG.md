@@ -2,6 +2,34 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.56 (2026-12-27)
+
+What a user will notice, in brief:
+- Proofread and cite-check: the 'as set' text beside a typeface finding now shows straight
+  quotation marks, `--`, `---` and `...` as the draft has them. A Markdown reader with smart
+  punctuation (as in some apps) turned them into curly quotes, dashes and an ellipsis, so the
+  'as set' text could show characters the draft does not hold. The find string, the italics and
+  the labels are unchanged.
+
+Details: `legal-research/typeface_as_set.py`, and the same code in both workflows, now also
+put a backslash before every straight quotation mark (`"` and `'`), every hyphen in a run of two
+or more and every full stop in a run of three or more, in the 'as set' Markdown only. A
+backslash before ASCII punctuation is a CommonMark escape, and smart punctuation never changes
+an escaped character, so any CommonMark reader shows the character itself, with smart
+punctuation on or off. A single hyphen, two full stops, and curly quotes, real dashes or a real
+ellipsis in the draft are left as they are, so a passage holding none of these characters is
+rendered exactly as before. The find string, the tagged passage (`asSetTagged`) and the checksum
+rule are unchanged; `asSet` carries the new escapes. Nothing in the Codex skills changes, so
+their version stays as it is.
+
+What was tested, and what was not: `legal-research/test_typeface_as_set.py` gains cases for each
+character, inside emphasis and inside each kind of label, at the start and end of a passage,
+mixed with emphasis and labels, and in text that already holds a backslash, and checks that a
+passage with none of them is unchanged byte for byte; its read-back of the seeded corpus (now
+628 tagged texts) also fails on any straight quote, `--` or `...` left unescaped, and the
+workflows' shared code is checked against the script on the same corpus. `run_tests.py` on a
+Mac. No workflow was run with real agents, and nothing was run on Windows or Linux.
+
 ## 1.6.55 (2026-12-25)
 
 What a user will notice, in brief:

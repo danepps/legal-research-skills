@@ -2853,7 +2853,10 @@ const AS_SET_TAG = /<(\/?)(i|sc|caps)>/g
 const AS_SET_ORDER = ['i', 'sc', 'caps']
 const AS_SET_LABEL = { i: 'italic', sc: 'small caps', caps: 'all caps' }
 const AS_SET_WS = new Set(Array.from(' \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000'))
-const AS_SET_ESC = new Set(Array.from('\\`*_[]<>&|~$^#'))
+const AS_SET_ESC = new Set(Array.from('\\`*_[]<>&|~$^#"\''))
+// Runs that smart punctuation redraws, escaped every character from this length: -- and --- become
+// dashes, ... an ellipsis, in a reader with CommonMark's smart option (1.6.56).
+const AS_SET_RUNS = new Map([['-', 2], ['.', 3]])
 const AS_SET_RESERVED = new Set(Array.from('\u27e8\u27e9\u27e6\u27e7'))
 const AS_SET_WORD = /^[\p{L}\p{N}\p{M}]$/u
 const AS_SET_KEY = "_As set:_ beside a typeface finding's find string (plain, for Cmd+F) is the same passage as the draft sets it. Italic letters are shown in italics; italic punctuation, which italics cannot show, is marked \u27e8italic: ,\u27e9; small capitals are marked \u27e8small caps: \u2026\u27e9 and Word's All caps setting \u27e8all caps: \u2026\u27e9. Everything else is roman."
@@ -2922,7 +2925,23 @@ function asSetParse(tagged) {
   add(s.slice(pos))
   return active.length ? null : segs
 }
-const asSetEsc = (t) => Array.from(t).map((c) => (AS_SET_ESC.has(c) ? '\\' + c : c)).join('')
+const asSetEsc = (t) => {
+  const cs = Array.from(t)
+  let out = ''
+  for (let i = 0; i < cs.length;) {
+    const c = cs[i]
+    if (AS_SET_RUNS.has(c)) {
+      let j = i
+      while (j < cs.length && cs[j] === c) j++
+      out += (j - i >= AS_SET_RUNS.get(c) ? '\\' + c : c).repeat(j - i)
+      i = j
+    } else {
+      out += AS_SET_ESC.has(c) ? '\\' + c : c
+      i++
+    }
+  }
+  return out
+}
 function asSetItalic(core) {
   const cs = Array.from(core)
   let a = 0
