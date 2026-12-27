@@ -35,7 +35,14 @@ The Markdown convention (stated once in the report, KEY below):
     (both, where both are set: ⟨small caps, all caps: …⟩), with the letters as typed;
   * white space at either end of a formatted stretch is shown outside the mark;
   * everything else is roman, escaped so that no character of the draft's text can start
-    Markdown or HTML formatting: \\ ` * _ [ ] < > & | ~ $ ^ # each take a backslash.
+    Markdown or HTML formatting: \\ ` * _ [ ] < > & | ~ $ ^ # each take a backslash;
+  * and escaped so that a reader with smart punctuation shows it as the draft has it (1.6.56):
+    every straight quotation mark (" and ') takes a backslash, and so does every hyphen in a run
+    of two or more (--, ---) and every full stop in a run of three or more (...). A reader that
+    turns straight quotes curly, -- and --- into dashes and ... into an ellipsis (CommonMark's
+    smart option, which cmark applies to text but never to an escaped character) otherwise shows
+    characters the draft does not hold. A single hyphen, two full stops and curly quotes or real
+    dashes in the draft are left as they are.
 A passage holding one of the label brackets (⟨ ⟩) or the reserved brackets (⟦ ⟧) is not
 rendered (status 'unrenderable'), so a label can never be confused with the draft's own text.
 
@@ -76,7 +83,11 @@ LABEL = {"i": "italic", "sc": "small caps", "caps": "all caps"}
 # so the JavaScript copy uses exactly the same characters.
 WS = frozenset(" \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008"
                "\u2009\u200a\u202f\u205f\u3000")
-ESCAPE = frozenset("\\`*_[]<>&|~$^#")
+ESCAPE = frozenset("\\`*_[]<>&|~$^#\"'")
+# Runs that smart punctuation redraws, and the length from which a run is escaped, every character
+# of it: -- and --- become dashes, ... an ellipsis (1.6.56). A run never crosses from one formatted
+# stretch to the next without a mark or white space between them, so each piece is escaped alone.
+SMART_RUNS = {"-": 2, ".": 3}
 RESERVED = frozenset("\u27e8\u27e9\u27e6\u27e7")    # ⟨ ⟩ (labels) and ⟦ ⟧ (reserved)
 LINE_LABEL = re.compile(r"^\[([^\]\n]*)\] ")
 HEADING = re.compile(r"^#{1,6} ")
@@ -217,7 +228,19 @@ def _is_word_char(ch: str) -> bool:
 
 
 def _esc(text: str) -> str:
-    return "".join("\\" + c if c in ESCAPE else c for c in text)
+    out, i = [], 0
+    while i < len(text):
+        c = text[i]
+        if c in SMART_RUNS:
+            j = i
+            while j < len(text) and text[j] == c:
+                j += 1
+            out.append(("\\" + c if j - i >= SMART_RUNS[c] else c) * (j - i))
+            i = j
+        else:
+            out.append("\\" + c if c in ESCAPE else c)
+            i += 1
+    return "".join(out)
 
 
 def _split_ws(text: str):

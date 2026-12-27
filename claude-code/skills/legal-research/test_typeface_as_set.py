@@ -9,8 +9,10 @@ workflows share (1.6.55: typeface findings show the passage as the draft sets it
   * the Markdown follows the convention (italic letters as emphasis, italic punctuation and
     small caps and all caps as labels), and on a seeded corpus of random tagged text: reading
     the Markdown back gives the text exactly, no character of the text can start formatting
-    (every one of \\ ` * _ [ ] < > & | ~ $ ^ # is escaped), and every emphasis delimiter
-    opens before and closes after a letter or digit, so CommonMark renders it;
+    (every one of \\ ` * _ [ ] < > & | ~ $ ^ # is escaped), nothing is left that smart
+    punctuation would redraw (a straight quote, a run of two hyphens or of three full stops;
+    1.6.56), and every emphasis delimiter opens before and closes after a letter or digit, so
+    CommonMark renders it;
   * the command line: --items in hexadecimal and --items-file give the same output; bad input
     exits 2 with a JSON error; the script runs in Python's isolated mode;
   * the JavaScript block is the same in both workflows, renders and checks exactly as the
@@ -122,6 +124,40 @@ check(R("caf\u0065\u0301 <i>caf\u0065\u0301</i>") == "caf\u0065\u0301 *caf\u0065
 check(R("odd \u27e8b\u27e9") is None and R("odd \u27e6b\u27e7") is None, "a label or mark bracket in the text: not rendered")
 check("\n" not in (R("a\nb") or ""), "a line break never reaches the Markdown")
 
+print("smart punctuation: what the reader would redraw is escaped (1.6.56)")
+# The app's reader runs cmark with smart punctuation on: straight quotes become curly, -- an en
+# dash, --- an em dash, ... an ellipsis, unless the character is backslash-escaped.
+check(R('say "no"') == 'say \\"no\\"', "a straight double quotation mark takes a backslash", R('say "no"'))
+check(R("it's 'so'") == "it\\'s \\'so\\'", "a straight single quotation mark (and apostrophe) takes a backslash", R("it's 'so'"))
+check(R("a--b") == "a\\-\\-b", "every hyphen of -- takes a backslash", R("a--b"))
+check(R("a---b") == "a\\-\\-\\-b", "every hyphen of --- takes a backslash", R("a---b"))
+check(R("a----b") == "a" + "\\-" * 4 + "b", "every hyphen of a longer run takes a backslash")
+check(R("a...b") == "a\\.\\.\\.b", "every full stop of ... takes a backslash", R("a...b"))
+check(R("a....") == "a" + "\\." * 4, "every full stop of a longer run takes a backslash")
+check(R("pre-trial, 1-2, Id.. at") == "pre-trial, 1-2, Id.. at", "a single hyphen and two full stops are left alone")
+check(R("\u201ccurly\u201d \u2018s\u2019 \u2013 \u2014 \u2026") == "\u201ccurly\u201d \u2018s\u2019 \u2013 \u2014 \u2026",
+      "curly quotes, real dashes and a real ellipsis in the draft are left alone")
+check(R('<i>"Smith"</i>') == '\u27e8italic: \\"\u27e9*Smith*\u27e8italic: \\"\u27e9',
+      "an italic quotation mark at the edge: escaped inside its label", R('<i>"Smith"</i>'))
+check(R("<i>Smith--Jones's</i>") == "*Smith\\-\\-Jones\\'s*", "inside emphasis: escaped, and the emphasis still closes",
+      R("<i>Smith--Jones's</i>"))
+check(R("<i>...</i>") == "\u27e8italic: \\.\\.\\.\u27e9", "an italic ellipsis of full stops: escaped inside its label")
+check(R("<sc>A--B \"C\" ...</sc>") == "\u27e8small caps: A\\-\\-B \\\"C\\\" \\.\\.\\.\u27e9",
+      "inside a small caps label", R("<sc>A--B \"C\" ...</sc>"))
+check(R("<caps>'x'</caps>") == "\u27e8all caps: \\'x\\'\u27e9", "inside an all caps label")
+check(R('"--x...\'') == '\\"\\-\\-x\\.\\.\\.\\\'', "at the start and at the end of the passage", R('"--x...\''))
+check(R('<i>See</i> "<i>Id.</i>"--<sc>Rev.</sc>...') ==
+      '*See* \\"*Id*\u27e8italic: .\u27e9\\"\\-\\-\u27e8small caps: Rev.\u27e9\\.\\.\\.',
+      "mixed with emphasis and labels", R('<i>See</i> "<i>Id.</i>"--<sc>Rev.</sc>...'))
+check(R('back\\"slash \\-\\- \\...') == 'back\\\\\\"slash \\\\-\\\\- \\\\\\.\\.\\.',
+      "already-escaped input: the draft's backslash is escaped too, so the reader shows the draft's text, backslash and all",
+      R('back\\"slash \\-\\- \\...'))
+PLAIN = "See Smith v. Jones, 1 U.S. 1, 5 (1800); Id. at 6; pre-trial \u2014 \u201cso\u201d \u00a7 2.."
+check(R(PLAIN) == PLAIN and R(PLAIN).encode("utf-8") == PLAIN.encode("utf-8"),
+      "a passage with none of them is unchanged, byte for byte")
+check(T.locate(T.fmt_lines('[n.1] He said "<i>no</i>" -- twice...'), "n.1", 'He said "no" -- twice...')
+      == ("ok", 'He said "<i>no</i>" -- twice...'), "the find string and the tagged passage keep the draft's characters; only the Markdown escapes them")
+
 # A reader of the Markdown: backslash escapes give their character, our labels and emphasis
 # delimiters are dropped. Also checks that nothing of the text is left unescaped where Markdown
 # or HTML would read it, and that each delimiter can open or close (CommonMark flanking).
@@ -130,10 +166,20 @@ LABEL_RE = re.compile("\u27e8(?:italic|small caps|all caps|small caps, all caps)
 
 def read_back(md):
     out, i, open_em, problems = [], 0, False, []
+    run, run_len = None, 0      # the run of unescaped - or . just read (smart punctuation, 1.6.56)
     while i < len(md):
         c = md[i]
+        if c in T.SMART_RUNS:
+            run_len = run_len + 1 if run == c else 1
+            run = c
+            if run_len == T.SMART_RUNS[c]:
+                problems.append("unescaped run of %r at %d" % (c, i))
+            out.append(c)
+            i += 1
+            continue
+        run, run_len = None, 0
         if c == "\\":
-            if i + 1 >= len(md) or md[i + 1] not in T.ESCAPE:
+            if i + 1 >= len(md) or (md[i + 1] not in T.ESCAPE and md[i + 1] not in T.SMART_RUNS):
                 problems.append("bare backslash at %d" % i)
                 out.append(c)
                 i += 1
@@ -182,6 +228,10 @@ def random_tagged():
 CORPUS = [random_tagged() for _ in range(600)] + [
     "<i>See</i> <i>Smith v. Jones,</i> 1 U.S. 1", "<i>Id</i>. at 6", "x<i>,</i>y", "<i>(Ann</i>",
     "<sc>Harv. L. Rev.</sc>", "<i><sc>Mixed</sc></i>", "<caps>a</caps>", "plain", "<i>*</i>", "\\<i>_</i>",
+    # smart punctuation (1.6.56): each character, in each typeface, at either end, already escaped
+    'say "no"', "it's", "a--b", "a---b", "a....b", "--x--", "...", "..", "-", '<i>"Smith"</i>',
+    "<i>Smith--Jones's</i>", "<i>...</i>", "<sc>A--B \"C\" ...</sc>", "<caps>'x'</caps>",
+    '<i>See</i> "<i>Id.</i>"--<sc>Rev.</sc>...', 'back\\"slash \\-\\- \\...', "x-<i>-y</i>", "a.<sc>..</sc>.",
 ]
 bad = []
 for tagged in CORPUS:
