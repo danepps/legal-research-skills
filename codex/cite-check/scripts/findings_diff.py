@@ -25,6 +25,7 @@ import findings_comparison as comparison
 from md_render import render_inline
 from quotation_coverage import collect, named_quote, place_of, text_hash
 from supra import read_supras
+from typeface_report import typeface_rows
 
 
 def norm(value):
@@ -262,6 +263,7 @@ def snapshot(run):
                 items.append({**finding, "source": source, "cite": source,
                               "footnote": unit.get("footnote_number"), "note_id": unit.get("note_id"),
                               "paragraph_number": unit.get("paragraph_number")})
+    items.extend(typeface_rows(run, extracted, manifest, coverage["form"]))
     coverage["reported_kinds"] = sorted({item["kind"] for item in items})
     for item in items:
         item["key"] = key_of(item)
@@ -381,7 +383,10 @@ def main():
     if args.run_dir:
         if args.files:
             parser.error("use --run-dir or two findings files, not both")
-        text = json.dumps(snapshot(args.run_dir), ensure_ascii=False, indent=2) + "\n"
+        try:
+            text = json.dumps(snapshot(args.run_dir), ensure_ascii=False, indent=2) + "\n"
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
     else:
         if len(args.files) != 2:
             parser.error("supply PREVIOUS.json CURRENT.json")

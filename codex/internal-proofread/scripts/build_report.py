@@ -7,6 +7,7 @@ import argparse
 import os
 import re
 import sys
+from functools import partial
 from pathlib import Path
 
 # python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
@@ -17,6 +18,8 @@ if _here not in sys.path:
 from common import read_json, read_jsonl, report_order, utc_now, write_json, write_jsonl, linked_note_ids
 from replacements import bind_audit, effective_finding, resolve_records
 from symbol_spacing import symbol_spacing_report
+import draft_typeface as typeface
+from typeface_as_set import KEY
 
 
 VISIBLE_STATUSES = {"confirmed", "likely", "query", "fixed", "waived", "style", "prepublication"}
@@ -120,6 +123,15 @@ def search_anchor(
     return anchor, False
 
 
+def is_typeface(row: dict) -> bool:
+    if row.get("category") == "typeface":
+        return True
+    # Older challenger imports grouped typeface and unrelated formatting.
+    return row.get("category") == "formatting" and bool(re.search(
+        r"\b(?:typeface|(?:un-?)?italic\w*|(?:small|all)[ -]caps?|roman type|fmt-)",
+        " ".join(str(row.get(k, "")) for k in ("rule_id", "message", "suggestion", "report_section")), re.I))
+
+
 def item_text(
     row: dict,
     disposition: dict,
@@ -127,6 +139,7 @@ def item_text(
     block_by_id: dict[str, dict],
     searchable_texts: list[str],
     note_parent_by_id: dict[str, dict],
+    fmt_lines=(),
 ) -> str:
     location = row.get("location", {})
     block_id = location.get("block_id") or "global"
@@ -147,9 +160,15 @@ def item_text(
     rationale = disposition.get("rationale") or row.get("message") or ""
     anchor, uses_note_call_site = search_anchor(row, block_by_id, searchable_texts, note_parent_by_id)
     anchor_suffix = " (note call site)" if uses_note_call_site else ""
+    find = f"“{anchor}”{anchor_suffix}"
+    # A repeated note's call-site anchor belongs to a different block.
+    if is_typeface(row) and not uses_note_call_site and anchor:
+        fields = typeface.as_set(fmt_lines, block_id, anchor)
+        row.update(fields)
+        find = typeface.find_text(anchor, fields)
     return (
         f"- **{where} — {row.get('category')}** (`{row.get('finding_id')}`, {row.get('impact')} impact)\n"
-        f"  - Find in draft: “{anchor}”{anchor_suffix}\n"
+        f"  - Find in draft: {find}\n"
         f"  - Draft: “{row.get('excerpt', '')}”\n"
         f"  - Suggested action: {suggestion}\n"
         f"  - Basis: {rationale}"
@@ -163,6 +182,8 @@ def section(
     block_by_id: dict[str, dict],
     searchable_texts: list[str],
     note_parent_by_id: dict[str, dict],
+    fmt_lines=(),
+    rendered=None,
 ) -> list[str]:
     lines = [f"## {title}", ""]
     if not rows:
@@ -173,10 +194,13 @@ def section(
             order.get(pair[0].get('location', {}).get('block_id'), 10**9),
             pair[0].get('location', {}).get('char_start', 0)))
         for row, disposition in rows:
-            lines.extend([
-                item_text(row, disposition, raw_to_display, block_by_id, searchable_texts, note_parent_by_id),
-                "",
-            ])
+            item = item_text(row, disposition, raw_to_display, block_by_id, searchable_texts,
+                             note_parent_by_id, fmt_lines)
+            if rendered is not None and "asSet" in row:
+                if not rendered:
+                    lines[2:2] = [KEY, ""]
+                rendered[row["finding_id"]] = {k: row[k] for k in ("asSet", "asSetTagged")}
+            lines.extend([item, ""])
     return lines
 
 
@@ -214,16 +238,7 @@ def citation_form_section(formatting: dict, block_by_id: dict[str, dict]) -> lis
     return lines
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("run_dir", type=Path)
-    parser.add_argument("--status", choices=("complete", "complete_with_limits"))
-    parser.add_argument("--include-rejected", action="store_true")
-    args = parser.parse_args()
-    run_dir = args.run_dir.expanduser().resolve()
-    manifest = read_json(run_dir / "run-manifest.json")
-    document = read_json(run_dir / "document.json")
-    symbols = read_json(run_dir / "symbols.json")
+def anchor_inputs(document):
     source_blocks = document.get("blocks", []) + document.get("notes", [])
     order = report_order(document.get('blocks', []), document.get('notes', []))
     source_blocks.sort(key=lambda block: order.get(block.get('block_id'), 10**9))
@@ -236,11 +251,28 @@ def main() -> int:
         for note_id in linked_note_ids(block):
             note_parent_by_id.setdefault(note_id, block)
     searchable_texts = [normalized(block.get("text", "")) for block in source_blocks]
+    return block_by_id, searchable_texts, note_parent_by_id
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run_dir", type=Path)
+    parser.add_argument("--status", choices=("complete", "complete_with_limits"))
+    parser.add_argument("--include-rejected", action="store_true")
+    args = parser.parse_args()
+    run_dir = args.run_dir.expanduser().resolve()
+    manifest = read_json(run_dir / "run-manifest.json")
+    document = read_json(run_dir / "document.json")
+    symbols = read_json(run_dir / "symbols.json")
+    block_by_id, searchable_texts, note_parent_by_id = anchor_inputs(document)
     raw_to_display = {
         block_id: display
         for display, block_id in symbols.get("display_note_to_block", {}).items()
     }
     findings = read_jsonl(run_dir / "findings.jsonl")
+    for index, row in enumerate(findings, 1):
+        if not row.get("finding_id"):
+            parser.error(f"findings.jsonl row {index} needs a finding_id")
     disposition_rows = read_jsonl(run_dir / "dispositions.jsonl")
     if manifest.get("replacements", False):
         finding_by_id = {row.get("finding_id"): row for row in findings}
@@ -251,17 +283,21 @@ def main() -> int:
                 write_jsonl(run_dir / name, bound)
     resolved_findings, resolved_dispositions = resolve_records(
         run_dir, findings, disposition_rows, manifest.get("replacements", False), block_by_id)
-    if resolved_findings != findings:
-        write_jsonl(run_dir / "findings.jsonl", resolved_findings)
     if resolved_dispositions != disposition_rows:
         write_jsonl(run_dir / "dispositions.jsonl", resolved_dispositions)
-    findings = resolved_findings
-    order = report_order(document.get('blocks', []), document.get('notes', []))
-    findings.sort(key=lambda row: (order.get(row.get('location', {}).get('block_id'), 10**9),
-                                   row.get('location', {}).get('char_start', 0)))
+    # Never use a supplied rendering, including on a rebuilt or revised finding.
+    for row in resolved_findings:
+        row.pop("asSet", None)
+        row.pop("asSetTagged", None)
+    rendered = {}
+    metadata = document.get("formatting", {}).get("typeface", {})
+    fmt_lines = typeface.read_lines(run_dir, metadata)
+    draw_section = partial(section, raw_to_display=raw_to_display, block_by_id=block_by_id,
+                           searchable_texts=searchable_texts, note_parent_by_id=note_parent_by_id,
+                           fmt_lines=fmt_lines, rendered=rendered)
     dispositions = {row.get("finding_id"): row for row in resolved_dispositions}
     groups: dict[str, list[tuple[dict, dict]]] = {name: [] for name in ("confirmed", "likely", "query", "fixed", "waived", "style", "prepublication", "rejected", "pending")}
-    for row in findings:
+    for row in resolved_findings:
         disposition = dispositions.get(row.get("finding_id"), {})
         if manifest.get("replacements", False):
             row = effective_finding(row, disposition)
@@ -283,18 +319,18 @@ def main() -> int:
         f"- Unresolved candidates: {len(groups['pending'])}",
         "",
     ]
-    lines += section("Confirmed errors", groups["confirmed"] + groups["fixed"], raw_to_display, block_by_id, searchable_texts, note_parent_by_id)
-    lines += section("Likely errors", groups["likely"], raw_to_display, block_by_id, searchable_texts, note_parent_by_id)
-    lines += section("Author queries", groups["query"], raw_to_display, block_by_id, searchable_texts, note_parent_by_id)
-    lines += section("Pre-publication checks", groups["prepublication"], raw_to_display, block_by_id, searchable_texts, note_parent_by_id)
-    lines += section("Style consistency (optional)", groups["style"], raw_to_display, block_by_id, searchable_texts, note_parent_by_id)
+    lines += draw_section("Confirmed errors", groups["confirmed"] + groups["fixed"])
+    lines += draw_section("Likely errors", groups["likely"])
+    lines += draw_section("Author queries", groups["query"])
+    lines += draw_section("Pre-publication checks", groups["prepublication"])
+    lines += draw_section("Style consistency (optional)", groups["style"])
     lines += citation_form_section(document.get('formatting', {}), block_by_id)
     spacing_note = symbol_spacing_report(document.get('formatting', {}))
     if spacing_note:
         lines.extend(["## Document-wide typography", "", spacing_note, ""])
-    lines += section("Couldn't check", groups["waived"] + groups["pending"], raw_to_display, block_by_id, searchable_texts, note_parent_by_id)
+    lines += draw_section("Couldn't check", groups["waived"] + groups["pending"])
     if args.include_rejected:
-        lines += section("Rejected candidates", groups["rejected"], raw_to_display, block_by_id, searchable_texts, note_parent_by_id)
+        lines += draw_section("Rejected candidates", groups["rejected"])
     else:
         lines.extend([
             "## Rejected candidates",
@@ -311,7 +347,11 @@ def main() -> int:
         f"Source SHA-256: `{manifest.get('draft_sha256')}`  ",
         "",
     ])
-    (run_dir / "report.md").write_text("\n".join(lines), encoding="utf-8")
+    for row in resolved_findings:
+        row.update(rendered.get(row["finding_id"], {}))
+    if resolved_findings != findings:
+        write_jsonl(run_dir / "findings.jsonl", resolved_findings)
+    (run_dir / "report.md").write_bytes("\n".join(lines).encode("utf-8"))
     manifest["status"] = status
     manifest["updated_at"] = utc_now()
     manifest["counts"].update({

@@ -58,7 +58,7 @@ TYPOGRAPHY = str.maketrans(
 
 VALID_CATEGORIES = {
     "typo", "duplication", "possible_omission", "grammar", "punctuation", "delimiter",
-    "xref", "heading", "numbering", "footnote", "defined_term", "consistency", "formatting", "other",
+    "xref", "heading", "numbering", "footnote", "defined_term", "consistency", "formatting", "typeface", "other",
 }
 
 
@@ -110,7 +110,15 @@ def parse_report(path: Path) -> list[dict]:
         match = ITEM_RE.match(line)
         if not match:
             continue
-        tail_parts = SEPARATOR_RE.split(match.group("tail"), maxsplit=1)
+        tail = match.group("tail")
+        if tail.startswith("as set: "):
+            # A challenger's display must never become our basis or action.
+            # Extra separators can belong to the passage or to the diagnosis.
+            parts = SEPARATOR_RE.split(tail)
+            tail_parts = parts[1:] if len(parts) == 3 else [
+                f"Review the typeface finding on challenger report line {line_number}."]
+        else:
+            tail_parts = SEPARATOR_RE.split(tail, maxsplit=1)
         message = normalize_space(tail_parts[0])
         suggestion = normalize_space(tail_parts[1]) if len(tail_parts) == 2 else "Review manually."
         rows.append(
@@ -128,12 +136,18 @@ def parse_report(path: Path) -> list[dict]:
 
 def infer_category(message: str, suggestion: str) -> str:
     text = f"{message} {suggestion}".lower()
+    # Preserve a concrete textual diagnosis when typeface words merely
+    # describe the affected text. Missing italics themselves are a style issue.
+    if re.search(r"\b(?:missing|omitted|dropped) (?:italics|italicization|small[ -]caps|all caps)"
+                 r"(?=$|[.,:;]|\s+(?:on|in|from|for)\b)", message, re.I):
+        return "typeface"
     rules = (
         ("xref", ("cross-reference", "cross reference", "supra note", "infra section", "does not exist")),
         ("numbering", ("numbering", "numbered subsection", "section numbers")),
         ("possible_omission", ("missing", "omitted", "dropped", "incomplete", "fragment", "no predicate", "no verb")),
         ("duplication", ("duplicate", "doubled", "repeated", "leftover")),
         ("delimiter", ("unbalanced", "unpaired", "mismatched", "quotation mark", "parenthes")),
+        ("typeface", ("typeface", "italic", "small caps", "small-caps", "all caps", "roman type")),
         ("punctuation", ("punctuation", "comma", "apostrophe", "hyphen", "terminal period")),
         ("heading", ("heading", "title-cased", "title case")),
         ("defined_term", ("defined term",)),
@@ -141,7 +155,7 @@ def infer_category(message: str, suggestion: str) -> str:
         ("typo", ("typo", "misspell", "capitalized", "capitalization")),
         ("grammar", ("grammar", "ungrammatical", "agreement", "parallel", "article", "preposition", "possessive")),
         ("footnote", ("footnote", "author note", "citation")),
-        ("formatting", ("formatting", "italics", "small caps")),
+        ("formatting", ("formatting",)),
     )
     for category, needles in rules:
         if any(needle in text for needle in needles):
@@ -156,7 +170,7 @@ def infer_impact(section: str, category: str, message: str) -> str:
         for phrase in ("missing", "omitted", "opposite", "alter meaning", "inversion", "no predicate", "no verb")
     ):
         return "high"
-    if category in {"punctuation", "formatting"} and not any(
+    if category in {"punctuation", "formatting", "typeface"} and not any(
         phrase in text for phrase in ("unbalanced", "unpaired", "mismatched")
     ):
         return "low"
@@ -302,7 +316,8 @@ def main() -> int:
 
             match = matches[0]
             block = match["block"]
-            category = infer_category(item["message"], item["suggestion"])
+            category = ("typeface" if "typeface" in item["report_section"].casefold()
+                        else infer_category(item["message"], item["suggestion"]))
             if category not in VALID_CATEGORIES:
                 category = "other"
             impact = infer_impact(item["report_section"], category, item["message"])

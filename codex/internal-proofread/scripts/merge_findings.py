@@ -21,7 +21,7 @@ from replacements import FLAGS, allowed, basis, bind, clear, same_correction, va
 
 VALID_CATEGORIES = {
     "typo", "duplication", "possible_omission", "grammar", "punctuation", "delimiter",
-    "xref", "heading", "numbering", "footnote", "defined_term", "consistency", "formatting", "other",
+    "xref", "heading", "numbering", "footnote", "defined_term", "consistency", "formatting", "typeface", "other",
 }
 
 

@@ -242,9 +242,30 @@ def check_symbol_spacing_parity(root: Path = ROOT) -> list[str]:
 
 def check_bluebook_form_parity(root: Path = ROOT) -> list[str]:
     """The two independently installed Codex copies match citeform and its data."""
+    typeface_constants = (
+        "W", "FMT_PROPS", "_FMT_TAG", "_SKIP_SUBTREES", "_ITALIC_MIN", "_ROMAN_MAX",
+        "SIGNAL_ITALIC", "ID_ITALIC", "LATIN_ITALIC", "HIST_ITALIC", "NOTE_ROMAN",
+        "AT_ROMAN", "_CITE_FOLLOWS",
+    )
+
     def functions(path: Path) -> dict[str, str]:
         found = {}
-        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        source = path.read_text(encoding="utf-8")
+        if path.name == "citeform.py":
+            # Compare the entire resolver against the reference plus exactly
+            # this guard before the recursive descent. No function exemption.
+            anchor = "        base_id, own = raw[sid]\n"
+            guard = ('        if len(seen) >= 256:\n'
+                     '            raise ValueError("Word style basedOn chain reached the limit of 256 hops")\n')
+            if source.count(anchor) != 1:
+                failures.append("citeform.py: unexpected basedOn resolver")
+            else:
+                source = source.replace(anchor, guard + anchor)
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+                name = node.targets[0].id
+                if name in typeface_constants:
+                    found[name] = ast.dump(node)
             if not isinstance(node, ast.FunctionDef):
                 continue
             first = node.body[0] if node.body else None
@@ -269,17 +290,34 @@ def check_bluebook_form_parity(root: Path = ROOT) -> list[str]:
             elif body != wanted[name]:
                 failures.append(f"bluebook_form.py: {name} differs from citeform.py")
         for name in ("citation_form_lint", "citation_form_rollup", "citation_form_lint_doc",
-                     "classify_case_name", "case_name_abbrev_lint"):
+                     "classify_case_name", "case_name_abbrev_lint", "_toggle", "parse_styles",
+                     "iter_nodes", "_is_custom_mark", "runs_spans", "clean_spans", "render_marked",
+                     "prop_ratio", "_mark", "typeface_lint", *typeface_constants):
             if name not in actual:
                 failures.append(f"bluebook_form.py: missing {name}")
+        if copies[0].with_name("draft_typeface.py").read_bytes() != copies[1].with_name("draft_typeface.py").read_bytes():
+            failures.append("draft_typeface.py: the two Codex copies differ")
+        # The Codex UTF-8 guard requires use_utf8() first in __main__.
+        # Allow only the isolated-mode import setup to move above that guard.
+        source = (shared_dir / "typeface_as_set.py").read_bytes()
+        lf = b"\r\n" if b"\r\n" in source else b"\n"
+        head, main_guard, body = source.partition(b'if __name__ == "__main__":' + lf)
+        setup, helper, tail = body.partition(b"    from utf8_stdio import use_utf8")
+        if not main_guard or not helper:
+            failures.append("typeface_as_set.py: unexpected Claude import setup")
+        expected = (head + lf.join(line.removeprefix(b"    ") for line in setup.split(lf))
+                    + lf * 2 + main_guard + helper + tail)
+        for copy in copies:
+            if copy.with_name("typeface_as_set.py").read_bytes() != expected:
+                failures.append(f"{copy.parent.parent.name}: typeface_as_set.py differs beyond import setup")
         for filename in ("bluebook_tables.json", "bluebook_t1_codes.json"):
             source = (shared_dir / filename).read_bytes()
             for skill in ("internal-proofread", "cite-check"):
                 if (root / "codex" / skill / "scripts" / filename).read_bytes() != source:
-                    failures.append(f"{filename}: {skill} copy differs from Claude data")
+                    failures.append(f"{filename}: {skill} copy differs from Claude original")
     except (OSError, SyntaxError) as exc:
         failures.append(f"Bluebook form: cannot compare the copies: {exc}")
-    print(f"  2 Bluebook-form modules and 4 data copies checked, {len(failures)} problems")
+    print(f"  Bluebook-form modules, tables and typeface helpers checked, {len(failures)} problems")
     return failures
 
 

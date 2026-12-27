@@ -174,11 +174,24 @@ Rerun `merge_findings.py` after any worker or lane result changes. Keep the lead
 
 ## Report and optionally mark a copy
 
+For DOCX typeface questions, inspect the block's line in `fulltext_fmt.txt`
+before accepting a candidate. Use `typeface` for italic, roman, small-cap or
+All caps corrections. Use `formatting` for other formatting issues. Check the
+actual words and punctuation, including script-flagged signals and commas.
+Never infer typeface from the plain text or propose a text replacement for it.
+
 Build the canonical report:
 
 ```bash
 python3 "<skill-dir>/scripts/build_report.py" "<run-dir>"
 ```
+
+Beside a typeface finding's searchable anchor, the script shows the same passage
+as set in the draft. It reads only the extractor's marked-up copy, uses italics
+for italic words and labels italic punctuation, small caps and All caps. One key
+precedes the first such list. An unavailable or ambiguous match, a reserved
+bracket or a note call-site anchor gets no rendering. Never supply or edit this
+text, the key or the generated fields.
 
 Put confirmed errors first, followed by likely errors, author queries, pre-publication checks, an optional style-consistency section, and limitations. Use `prepublication` for correct-for-now slip-opinion pagination placeholders and similar publication-stage tasks; do not call them confirmed errors. For every visible item, include a `Find in draft` anchor copied exactly from the frozen source: normally 14 words and expanded up to 24 when needed for uniqueness. When a short repeated footnote cannot yield a unique anchor, use a unique anchor from its body-text call site and label it. Keep the shorter `Draft` field focused on the defect. Use the `style` disposition for accepted spelling, hyphenation, capitalization, or house-style alternatives that are not textual errors. Summarize the rejected-candidate count; keep full rejection details in the ledgers. Add `--include-rejected` only when the user wants an audit appendix. Report findings in document order, using section names, visible note numbers, and approximate progress through the draft as human locations. Keep internal block IDs in the audit artifacts; the exact search anchor is the primary user locator.
 

@@ -19,8 +19,9 @@ if _here not in sys.path:
     sys.path.insert(0, _here)
 
 from findings_diff import snapshot, diff, render
+from typeface_report import assemble, split_report_in_use
 from findings_comparison import read_draft
-from extract_cites import note_key
+from extract_cites import note_key, occurs_in_draft
 from verify_docx_ooxml import VERIFICATION_METHOD
 from prepare_run_options import resolved_selection
 from symbol_spacing import validate_symbol_spacing
@@ -110,11 +111,6 @@ def require_fields(rows: list[dict], fields: set[str], label: str, errors: list[
         missing = sorted(field for field in fields if row.get(field) in (None, "", []))
         if missing:
             errors.append(f"{label} row {index}: missing {', '.join(missing)}")
-
-
-def occurs_in_draft(value: object, corpus: str) -> bool:
-    text = str(value or "").strip()
-    return bool(text) and text in corpus
 
 
 def nonempty_string(value: object) -> bool:
@@ -226,6 +222,18 @@ def validate_review(run, manifest, units, sources, verdicts, corpus, report, fin
         actual = load_json(run / "findings.json", errors)
         if actual != expected:
             errors.append("findings.json is stale or differs from the final ledgers; regenerate it")
+        # Use the freshly derived rows, never the saved JSON. Pre-v6 runs
+        # have no findings export or generated typeface report contract.
+        rows = [r for r in expected["items"] if r.get("kind") == "form" and r.get("category") == "typeface"]
+        rejected = expected["coverage"]["form"].get("typeface", {}).get("rejected", 0)
+        if rows or rejected or split_report_in_use(run):
+            try:
+                assembled = assemble(run, rows, rejected)
+                if (run / "report.md").read_bytes() != assembled:
+                    errors.append("report.md differs from the generated typeface report. "
+                                  "Preserve any edits in the part files and rerun typeface_report.py.")
+            except (OSError, ValueError) as exc:
+                errors.append(f"cannot reconcile report parts: {exc}")
         previous = run / "previous-findings.json"
         if previous.exists() or manifest.get("previous_findings_sha256"):
             if not previous.is_file() or file_sha256(previous) != manifest.get("previous_findings_sha256"):
