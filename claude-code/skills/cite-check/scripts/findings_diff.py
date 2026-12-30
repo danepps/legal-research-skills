@@ -226,10 +226,12 @@ cut at 160 characters, the SHA-256 at 12, as before; then each word (the text be
 written so that a CommonMark/GFM reader, with smart punctuation on or off, shows exactly its
 characters and nothing in it is live. A word holding an address or a footnote mark (`://`,
 `www.`, `mailto:` or `xmpp:`, in any case, `[^`, or an `@` with a character after it, even at the
-word's start, since 'n.' is written right before a footnote value) is a code span, fenced with one
-backtick more than its longest run of backticks and padded with a space inside each fence when it
-starts or ends with a backtick: an escape keeps none of these from being linked by every
-reader, a code span does. In every other word a backslash goes before each of
+word's start, since 'n.' is written right before a footnote value), and a word starting with '^'
+(the script writes its own '[' right before a kind, and '[\\^1]' is a footnote mark to a reader that
+drops the backslash before reading footnotes) is a code span, fenced with one backtick more than
+its longest run of backticks and padded with a space inside each fence when it starts or ends
+with a backtick: an escape keeps none of these from being linked by every reader, a code span
+does. In every other word a backslash goes before each of
 \\ ` * _ [ ] < > & | ~ $ ^ # " ' and before every character of a run of two or more '-' or three
 or more '.'; in the first word of a value, also before a leading '+' or '-', and before the '.'
 or ')' after leading digits. The --json output is unchanged.
@@ -1697,16 +1699,18 @@ def _md_word(word, first):
 def md_text(value, limit=None):
     """A value from findings.json as Markdown that shows exactly its text, bidirectional controls
     removed and white space folded: every run of white space one space, the ends trimmed, cut at
-    `limit` characters; a word
-    holding an address or a footnote mark as a code span, every other word escaped. An '@' with
-    any character after it makes a code span even at the word's start: line() writes 'n.' right
-    before a footnote value, and 'n.@evil.example' is an e-mail address to a GFM reader."""
+    `limit` characters; a word holding an address or a footnote mark as a code span, every other
+    word escaped. An '@' with any character after it makes a code span even at the word's start:
+    line() writes 'n.' right before a footnote value, and 'n.@evil.example' is an e-mail address
+    to a GFM reader. A word starting with '^' is a code span too: line() writes '[' right before
+    a kind."""
     s = _MD_WS.sub(" ", _MD_BIDI.sub("", "" if value is None else str(value))).strip()
     if limit is not None:
         s = s[:limit].rstrip()
     if not s:
         return ""
-    return " ".join(_md_code(w) if _MD_LIVE.search(w) or "@" in w[:-1] else _md_word(w, k == 0)
+    return " ".join(_md_code(w) if _MD_LIVE.search(w) or "@" in w[:-1] or w.startswith("^")
+                    else _md_word(w, k == 0)
                     for k, w in enumerate(s.split(" ")))
 
 

@@ -2070,6 +2070,16 @@ for fn_ in ("@evil.example", "@evil.example.com"):
     ln = fd.line({"footnote": 7, "kind": "q", "label": fn_})
     check("a label %r: a code span (%r)" % (fn_, ln), ln == "- n.7 [q] `%s`" % fn_)
 
+# (review) a word starting with '^' is a code span: line() writes '[' right before a kind, and a
+# kind of '^1' would otherwise give '[\^1]', a footnote mark to a reader that drops the backslash
+for item, want in (({"footnote": 7, "kind": "^1", "label": "l"}, "- n.7 [`^1`] l"),
+                   ({"footnote": 7, "kind": "^1", "verdict": "^2", "label": "^3 x^4"}, "- n.7 [`^1`: `^2`] `^3` x\\^4"),
+                   ({"location": "^5", "kind": "form", "label": "^"}, "- `^5` [form] `^`")):
+    ln = fd.line(item)
+    check("a word starting with '^' in %r: a code span (%r)" % (item, ln), ln == want)
+check("'^1', '^' and '^3 x^4' read back as written, nothing live",
+      all(read_md(fd.md_text(v)) == (v, []) for v in ("^1", "^", "^3 x^4")))
+
 # (review) explicit bidirectional controls are removed from every value: unseen, they reorder how
 # the rest of the line displays, the script's own text included
 BIDI = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
@@ -2180,6 +2190,14 @@ if PANDOC:
             h = gfm(fd.line(item))
             check("pandoc gfm+smart, %r: no link, shown as written (%r)" % (item, h.strip()),
                   "<a " not in h and h.count("<li>") == 1 and text_of(h) == want)
+    # (review) a kind of '^1' right after the script's own '[', with the note defined below
+    for item, want in (({"footnote": 7, "kind": "^1", "label": "l"}, "n.7 [^1] l"),
+                       ({"footnote": 7, "kind": "^1", "verdict": "^2", "label": "^1 x^2"}, "n.7 [^1: ^2] ^1 x^2")):
+        h = gfm(fd.line(item) + defs).split("<section", 1)[0]
+        check("pandoc gfm+smart, %r: shown as text, no footnote mark or link (%r)" % (item, h.strip()),
+              "<a " not in h and "<sup" not in h and h.count("<li>") == 1 and "<code>^1</code>" in h
+              and set(_re.findall(r"<(/?[a-z0-9]+)", h)) <= {"ul", "/ul", "li", "/li", "code", "/code", "p", "/p"}
+              and text_of(h.split("<li>")[1].split("</li>")[0]) == want)
     h = gfm(hm)
     check("pandoc gfm+smart, the hostile block: 1 h2, 4 h3, 4 list items, no link",
           h.count("<h2") == 1 and h.count("<h3") == 4 and h.count("<li>") == 4 and "<a " not in h)
