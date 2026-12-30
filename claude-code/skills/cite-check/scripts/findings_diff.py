@@ -213,6 +213,28 @@ with tracked deletions and the text before pending changes, no current item of t
 draft holding every text the current run reported). The Dropped line of such a finding says the
 quoted words as saved are gone and the source was not compared with them again. --json lists it
 under `dropped_gone` like any other dropped finding.
+
+Text from the files is shown as text (2026-12-29). The lead agent writes findings.json, so a
+finding's label (or any other value the block prints) could hold a line break, a link or a forged
+heading or list, and the block would carry it as the app's own. In the Markdown block every value
+taken from either file (a finding's label, location, footnote, kind and verdict; each file's date
+and SHA-256; the partial run's footnote list) goes through md_text: the explicit bidirectional
+controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) are removed, since unseen
+they reorder how the rest of the line, the script's own text included, displays; every run of
+white space (line breaks included) becomes one space and the ends are trimmed; the label is then
+cut at 160 characters, the SHA-256 at 12, as before; then each word (the text between spaces) is
+written so that a CommonMark/GFM reader, with smart punctuation on or off, shows exactly its
+characters and nothing in it is live. A word holding an address or a footnote mark (`://`,
+`www.`, `mailto:` or `xmpp:`, in any case, `[^`, or an `@` with a character after it, even at the
+word's start, since 'n.' is written right before a footnote value), and a word starting with '^'
+(the script writes its own '[' right before a kind, and '[\\^1]' is a footnote mark to a reader that
+drops the backslash before reading footnotes) is a code span, fenced with one backtick more than
+its longest run of backticks and padded with a space inside each fence when it starts or ends
+with a backtick: an escape keeps none of these from being linked by every reader, a code span
+does. In every other word a backslash goes before each of
+\\ ` * _ [ ] < > & | ~ $ ^ # " ' and before every character of a run of two or more '-' or three
+or more '.'; in the first word of a value, also before a leading '+' or '-', and before the '.'
+or ')' after leading digits. The --json output is unchanged.
 """
 import hashlib
 import html
@@ -1635,10 +1657,68 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
     return out
 
 
+# Text from the files, shown as text (2026-12-29; see the docstring). The escaped set is the one
+# legal-research/typeface_as_set.py uses for the same reader, with its smart-punctuation runs.
+MD_ESCAPE = frozenset("\\`*_[]<>&|~$^#\"'")
+MD_RUNS = {"-": 2, ".": 3}
+_MD_WS = re.compile(r"\s+")
+# explicit bidirectional controls: unseen, they reorder how the rest of the line displays
+_MD_BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+_MD_LIVE = re.compile(r"://|www\.|mailto:|xmpp:|\[\^", re.I)
+_MD_LIST = re.compile(r"\d{1,9}[.)]")
+
+
+def _md_code(word):
+    """`word` as a code span, which every reader shows as it is and never links."""
+    fence = "`" * (max((len(r) for r in re.findall(r"`+", word)), default=0) + 1)
+    pad = " " if word.startswith("`") or word.endswith("`") else ""
+    return fence + pad + word + pad + fence
+
+
+def _md_word(word, first):
+    """`word` (no white space) with a backslash before each character Markdown would read."""
+    lead = _MD_LIST.match(word) if first else None
+    marker = lead.end() - 1 if lead else -1
+    out, i = [], 0
+    while i < len(word):
+        c = word[i]
+        if c in MD_RUNS:
+            j = i
+            while j < len(word) and word[j] == c:
+                j += 1
+            esc = j - i >= MD_RUNS[c] or i == marker or (first and i == 0 and c == "-")
+            out.append(("\\" + c if esc else c) * (j - i))
+            i = j
+            continue
+        esc = c in MD_ESCAPE or i == marker or (first and i == 0 and c == "+")
+        out.append("\\" + c if esc else c)
+        i += 1
+    return "".join(out)
+
+
+def md_text(value, limit=None):
+    """A value from findings.json as Markdown that shows exactly its text, bidirectional controls
+    removed and white space folded: every run of white space one space, the ends trimmed, cut at
+    `limit` characters; a word holding an address or a footnote mark as a code span, every other
+    word escaped. An '@' with any character after it makes a code span even at the word's start:
+    line() writes 'n.' right before a footnote value, and 'n.@evil.example' is an e-mail address
+    to a GFM reader. A word starting with '^' is a code span too: line() writes '[' right before
+    a kind."""
+    s = _MD_WS.sub(" ", _MD_BIDI.sub("", "" if value is None else str(value))).strip()
+    if limit is not None:
+        s = s[:limit].rstrip()
+    if not s:
+        return ""
+    return " ".join(_md_code(w) if _MD_LIVE.search(w) or "@" in w[:-1] or w.startswith("^")
+                    else _md_word(w, k == 0)
+                    for k, w in enumerate(s.split(" ")))
+
+
 def line(it):
     fn = it.get("footnote")
-    loc = f"n.{fn}" if fn not in (None, "") else (it.get("location") or "?")
-    return f"- {loc} [{it.get('kind')}{(': ' + it['verdict']) if it.get('verdict') else ''}] {(it.get('label') or '')[:160]}"
+    loc = f"n.{md_text(fn)}" if fn not in (None, "") else (md_text(it.get("location")) or "?")
+    verdict = (": " + md_text(it["verdict"])) if it.get("verdict") else ""
+    return f"- {loc} [{md_text(str(it.get('kind')))}{verdict}] {md_text(it.get('label') or '', 160)}"
 
 
 # (2026-12-12, after the seventh review) A quotation finding that lacks what the comparison needs
@@ -1686,9 +1766,9 @@ def nr_line(it):
 
 def render(prev_meta, cur_meta, d):
     out = ["## Since the last report", ""]
-    pd, cd = prev_meta.get("date") or "?", cur_meta.get("date") or "?"
-    out.append(f"Previous report: {pd} (draft SHA-256 {str(prev_meta.get('snapshotSha256') or '?')[:12]}); "
-               f"this report: {cd} (draft SHA-256 {str(cur_meta.get('snapshotSha256') or '?')[:12]}).")
+    pd, cd = md_text(prev_meta.get("date")) or "?", md_text(cur_meta.get("date")) or "?"
+    ps, cs = (md_text(m.get("snapshotSha256"), 12) or "?" for m in (prev_meta, cur_meta))
+    out.append(f"Previous report: {pd} (draft SHA-256 {ps}); this report: {cd} (draft SHA-256 {cs}).")
     out.append(f"{len(d['new'])} new, {len(d['still_open'])} still open, {len(d['resolved'])} resolved. "
                "Identity is by content (quote, source, verdict, find-string, cite), not by footnote number, "
                f"so a renumbered draft does not reset the count{'; ' + str(len(d['renumbered'])) + ' finding(s) moved to a different footnote' if d['renumbered'] else ''}.")
@@ -1700,7 +1780,7 @@ def render(prev_meta, cur_meta, d):
             out.append("The current findings file does not record what this run checked (it was written before "
                        "1.6.38), so no finding other than a support, history or treatment item can be called resolved.")
         elif cov.get("partial") and cov.get("footnotes"):
-            out.append("This run was a partial pass (footnotes " + ", ".join(str(n) for n in cov["footnotes"]) +
+            out.append("This run was a partial pass (footnotes " + ", ".join(md_text(n) for n in cov["footnotes"]) +
                        "): a finding it did not check again is listed as not rechecked, not as resolved.")
         stuck = sum(1 for i in d["not_rechecked"] if not_comparable(i))
         if stuck:

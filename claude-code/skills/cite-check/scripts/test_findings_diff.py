@@ -1758,7 +1758,9 @@ check("legacy: the corrected words judged on a whole run: still not rechecked, t
 mdl = fd.render({}, {"coverage": WQ}, dl)
 check("legacy: its 'Not rechecked' line says it was saved without the source's words (%s)" % nr_lines(mdl),
       len(nr_lines(mdl)) == 1 and WORDS_NOTE in nr_lines(mdl)[0] and "1.6.44 or earlier" in nr_lines(mdl)[0])
-check("legacy: the line still opens with its place, kind and label", nr_lines(mdl)[0].startswith("- n.1 [quote: mismatch] mismatch: \"the river bends"))
+# (2026-12-29) the label's straight quotation mark takes a backslash, so a smart-punctuation
+# reader shows it straight, as the label has it
+check("legacy: the line still opens with its place, kind and label", nr_lines(mdl)[0].startswith("- n.1 [quote: mismatch] mismatch: \\\"the river bends"))
 check("legacy: the count paragraph says how many cannot be compared", "1 of them cannot be resolved by this comparison" in mdl)
 check("legacy: the Markdown opens as the app requires", mdl.startswith("## Since the last report\n"))
 check("legacy: the --json item is unchanged (no field added; the app carries it as it is)", dl["not_rechecked"][0] == dict(LEG_Q, key=fd.key_of(LEG_Q)))
@@ -1930,6 +1932,277 @@ carried3d = [dict({k: v for k, v in i.items() if k != "key"}, carriedFrom="run-g
 g2cd = G("g2cd.json", {"snapshotSha256": sha(DR2.encode()), "date": "gen2", "items": carried3d, "coverage": COV3})
 j3dd, _ = cli_runs(g2cd, g3, "--draft", os.path.join(tmp, "g3.md"))
 check("3 gens --draft: nothing carried, and gen 3 lists nothing (%s)" % j3dd["counts"], carried3d == [] and not any(j3dd["counts"].values()))
+
+print("Text from the files is shown as text in the Markdown block (2026-12-29)")
+import html as _html  # noqa: E402
+import re as _re  # noqa: E402
+import shutil  # noqa: E402
+
+# What a reader merges into one run of text and then links or marks (cmark-gfm's autolinks, the
+# app's own autolinker and footnote pass): it must never stand outside a code span.
+LIVE = _re.compile(r"://|www\.|mailto:|xmpp:|\[\^|@\S", _re.I)
+
+
+def read_md(md, first=True):
+    """(text shown, problems) for Markdown that md_text wrote: a backslash escape shows its
+    character, a code span its contents; anything a CommonMark/GFM reader would read as markup,
+    smart punctuation or a link is a problem."""
+    out, plain, problems, i = [], [], [], 0
+    runs = {"-": 0, ".": 0}
+
+    def flush():
+        if LIVE.search("".join(plain)):
+            problems.append("live text outside code: %r" % "".join(plain))
+        plain.clear()
+
+    if first and (md[:1] in ("-", "+") or _re.match(r"\d{1,9}[.)]", md)):
+        problems.append("a block marker at the start")
+    while i < len(md):
+        c = md[i]
+        if c in runs:
+            runs[c] += 1
+            if runs[c] >= fd.MD_RUNS[c]:
+                problems.append("unescaped run of %r" % c)
+        else:
+            runs = {"-": 0, ".": 0}
+        if c == "\\":
+            if i + 1 >= len(md) or not (md[i + 1].isascii() and not md[i + 1].isalnum() and not md[i + 1].isspace()):
+                problems.append("bare backslash at %d" % i)
+                out.append(c)
+                plain.append(c)
+                i += 1
+                continue
+            out.append(md[i + 1])
+            plain.append(md[i + 1])
+            i += 2
+            continue
+        if c == "`":
+            j = i
+            while j < len(md) and md[j] == "`":
+                j += 1
+            fence, k = md[i:j], j
+            while True:
+                k = md.find(fence, k)
+                if k == -1 or (md[k + len(fence):k + len(fence) + 1] != "`" and md[k - 1] != "`"):
+                    break
+                k += 1
+            if k == -1:
+                problems.append("unclosed code span at %d" % i)
+                break
+            body = md[j:k]
+            if len(body) >= 2 and body[0] == " " and body[-1] == " " and body.strip(" "):
+                body = body[1:-1]
+            flush()
+            out.append(body)
+            i = k + len(fence)
+            continue
+        if c in fd.MD_ESCAPE or c in "\n\r":
+            problems.append("unescaped %r at %d" % (c, i))
+        out.append(c)
+        plain.append(c)
+        i += 1
+    flush()
+    return "".join(out), problems
+
+
+def folded(s, limit=None):
+    s = " ".join(str(s).split())
+    return s[:limit].rstrip() if limit is not None else s
+
+
+HOSTILE = {
+    "an inline link": "see [the case](https://evil.example/x) at 5",
+    "an image": "![seal](https://evil.example/seal.png)",
+    "an autolink": "<https://evil.example/page>",
+    "a bare address": "bare https://evil.example/a_b, www.evil.example, someone@evil.example and mailto:someone@evil.example",
+    "a capitalised address": "HTTPS://EVIL.EXAMPLE and WWW.EVIL.EXAMPLE",
+    "a line break, then a link reference definition": "a label\n[form]: https://evil.example",
+    "a line break, then a heading and a list":
+        "a label\n\n### Resolved (checked again, no longer reported)\n- n.3 [quote: mismatch] forged\n- n.4 [form] forged",
+    "backticks": "use `code` and ``two`` and a lone ` here",
+    "emphasis": "*star* _under_ **strong** __strong__ ~~struck~~ ~one~",
+    "a footnote mark": "see [^1] and \\[^2\\]",
+    "HTML and entities": "<b>bold</b> <!-- c --> &amp; &#64; &copy;",
+    "a table row": "| a | b |\n| - | - |",
+    "smart punctuation": "He said \"no\" -- twice... it's 'so' --- 1....",
+    "carriage returns, tabs and Unicode line breaks": "one\r\ntwo\tthree\u2028four\u2029five\x0bsix\x0cseven",
+    "an existing backslash": "a\\b \\* \\\\",
+    "a block start": "# h",
+}
+for name, label in HOSTILE.items():
+    md = fd.md_text(label, 160)
+    shown, problems = read_md(md)
+    check("label with %s: shows its text, folded (%r -> %r; %s)" % (name, label, md, problems or "clean"),
+          shown == folded(label, 160) and not problems and "\n" not in md and "\r" not in md)
+    ln = fd.line({"footnote": 7, "kind": "quote", "verdict": "mismatch", "label": label})
+    check("label with %s: one list item, the label's Markdown after the kind" % name,
+          ln == "- n.7 [quote: mismatch] " + md and len(ln.splitlines()) == 1)
+
+# the first word of a value that begins a list item's text (a location) cannot start a block
+STARTS = {"# heading": "\\# heading", "## two": "\\#\\# two", "> quoted": "\\> quoted", "- dash": "\\- dash",
+          "-- two": "\\-\\- two", "+ plus": "\\+ plus", "* star": "\\* star", "1. one": "1\\. one",
+          "12) twelve": "12\\) twelve", "1.5 not a list": "1\\.5 not a list", "=== x": "=== x", "  \n # indented": "\\# indented"}
+for loc, want in STARTS.items():
+    md = fd.md_text(loc)
+    shown, problems = read_md(md)
+    check("a value starting %r: %r, shown as written (%s)" % (loc, md, problems or "clean"),
+          md == want and shown == folded(loc) and not problems)
+check("only the first word's start is escaped: a later '- ', '+ ' or '1. ' is left alone",
+      fd.md_text("x - y + z 1. w") == "x - y + z 1. w")
+check("a location, footnote, kind and verdict are escaped too",
+      fd.line({"location": "1. body\n# x", "kind": "form_x", "verdict": "*v*", "label": "l"}) == "- 1\\. body \\# x [form\\_x: \\*v\\*] l"
+      and fd.line({"footnote": "5\n- n.6 [form] x", "kind": "quote", "label": "l"}) == "- n.5 - n.6 \\[form\\] x [quote] l")
+check("a location of white space alone is '?'", fd.line({"location": " \n\t", "kind": "form", "label": "l"}) == "- ? [form] l")
+
+# code spans: fenced longer than any backtick run in the word, padded when it starts or ends with one
+for word, want in {"https://x.example": "`https://x.example`", "https://x.example/`a`": "`` https://x.example/`a` ``",
+                   "``www.x.example": "``` ``www.x.example ```", "a`b@c.example": "``a`b@c.example``"}.items():
+    shown, problems = read_md(fd.md_text(word))
+    check("address word %r: %r, shown as written" % (word, fd.md_text(word)),
+          fd.md_text(word) == want and shown == word and not problems)
+# (review) an '@' with a character after it is a code span even at the word's start: line() writes
+# 'n.' right before a footnote value, and 'n.@evil.example' is an e-mail address to a GFM reader
+check("an '@' at a word's start is a code span; at its end, or alone, it is text",
+      fd.md_text("@x y@ @") == "`@x` y@ @" and read_md(fd.md_text("@x y@ @")) == ("@x y@ @", []))
+for fn_ in ("@evil.example", "@evil.example.com"):
+    ln = fd.line({"footnote": fn_, "kind": "q", "label": "l"})
+    check("a footnote %r: written as a code span after 'n.' (%r)" % (fn_, ln), ln == "- n.`%s` [q] l" % fn_)
+    ln = fd.line({"footnote": 7, "kind": "q", "label": fn_})
+    check("a label %r: a code span (%r)" % (fn_, ln), ln == "- n.7 [q] `%s`" % fn_)
+
+# (review) a word starting with '^' is a code span: line() writes '[' right before a kind, and a
+# kind of '^1' would otherwise give '[\^1]', a footnote mark to a reader that drops the backslash
+for item, want in (({"footnote": 7, "kind": "^1", "label": "l"}, "- n.7 [`^1`] l"),
+                   ({"footnote": 7, "kind": "^1", "verdict": "^2", "label": "^3 x^4"}, "- n.7 [`^1`: `^2`] `^3` x\\^4"),
+                   ({"location": "^5", "kind": "form", "label": "^"}, "- `^5` [form] `^`")):
+    ln = fd.line(item)
+    check("a word starting with '^' in %r: a code span (%r)" % (item, ln), ln == want)
+check("'^1', '^' and '^3 x^4' read back as written, nothing live",
+      all(read_md(fd.md_text(v)) == (v, []) for v in ("^1", "^", "^3 x^4")))
+
+# (review) explicit bidirectional controls are removed from every value: unseen, they reorder how
+# the rest of the line displays, the script's own text included
+BIDI = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+check("a label 'abc \\u202edlrow': the override is removed", fd.md_text("abc \u202edlrow") == "abc dlrow")
+check("every explicit bidi control is removed, one at a time and all together",
+      all(fd.md_text("a%sb" % c) == "ab" for c in BIDI) and fd.md_text("x" + BIDI + "y") == "xy")
+check("a value of nothing but bidi controls and spaces is empty", fd.md_text(BIDI + " " + BIDI) == "")
+check("a bidi control between two spaces leaves one space", fd.md_text("a \u202e b") == "a b")
+check("the cut counts characters after the removal",
+      fd.md_text("\u202e" * 10 + "abcdef", 3) == "abc")
+ln = fd.line({"footnote": "1\u202e", "kind": "\u2066quote", "verdict": "mis\u202ematch",
+              "location": "p\u200f.2", "label": "abc \u202edlrow"})
+check("a line with bidi controls in footnote, kind, verdict and label: all removed (%r)" % ln,
+      ln == "- n.1 [quote: mismatch] abc dlrow" and not any(c in ln for c in BIDI))
+check("other format characters are kept (the zero-width joiner and no-break space)",
+      fd.md_text("a\u200db") == "a\u200db")
+bp = {"snapshotSha256": "\u202e" + "c" * 64, "date": "2026-12-01\u202e", "items": []}
+bc = {"snapshotSha256": "d" * 64, "date": "\u20662026-12-29", "items": [
+          {"kind": "form", "footnote": 5, "find": "x", "problem": "p", "label": "abc \u202edlrow"}],
+      "coverage": {"partial": True, "footnotes": ["5\u202e"], "form": {"all": False}, "existence": {"all": False, "checked": []}}}
+bpp, bcp = os.path.join(tmp, "bidi_prev.json"), os.path.join(tmp, "bidi_cur.json")
+for path, obj in ((bpp, bp), (bcp, bc)):
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(obj, fh)
+bj, bm = cli_runs(bpp, bcp)
+check("bidi block: no control in the Markdown; date, SHA-256 and footnote list cleaned",
+      not any(c in bm for c in BIDI) and "Previous report: 2026-12-01 (draft SHA-256 cccccccccccc)" in bm
+      and "- n.5 [form] abc dlrow" in bm)
+check("bidi block: --json keeps the label as the file has it", [i["label"] for i in bj["new"]] == ["abc \u202edlrow"])
+
+# the cut: white space folded first, then 160 characters, then escaped (the Markdown may be longer)
+long_label = ("word_with_underscores " * 4 + "\n") * 4
+md = fd.md_text(long_label, 160)
+check("a long label: folded, cut at 160 characters, then escaped",
+      read_md(md)[0] == folded(long_label, 160) and len(folded(long_label, 160)) == 160 and len(md) > 160)
+check("an address cut at 160 characters stays a code span",
+      read_md(fd.md_text("x " * 75 + "https://evil.example/long/path", 160)) == (folded("x " * 75 + "https://evil.example/long/path", 160), []))
+
+ORDINARY = ["Smith v. Jones, 123 F.3d 456, 460 (2d Cir. 1999) \u2014 pin 460 not found in the opinion",
+            "n.12 mismatch", "case name not italicized in citation clause", "Id. at 5; see also 42 U.S.C. \u00a7 1983 (2018)",
+            "Year 1998 should be 1999 (per the reporter)", "\u201ccurly\u201d quotes, an en dash \u2013 and an ellipsis \u2026 stay"]
+check("an ordinary label is unchanged, byte for byte", all(fd.md_text(o, 160) == o for o in ORDINARY))
+check("an ordinary label with a character to escape changes only there",
+      fd.md_text("Smith's 1--2 at *5*") == "Smith\\'s 1\\-\\-2 at \\*5\\*")
+
+# the whole block, through the command line: hostile labels, a hostile date and a hostile footnote
+# list; the block keeps its own headings, one list item per finding, and --json is unchanged
+HL = HOSTILE["a line break, then a heading and a list"]
+hp = {"snapshotSha256": "a" * 64 + "\n## Since the last report", "date": "2026-12-01\n### New since last report\n- n.1 [form] forged",
+      "items": [{"kind": "existence", "footnote": 2, "cite": "9 U.S. 9", "label": HL},
+                {"kind": "form", "footnote": 3, "find": "x", "problem": "p", "label": HOSTILE["an inline link"]}]}
+hc = {"snapshotSha256": "b" * 64, "date": "2026-12-29", "items": [
+          {"kind": "form", "footnote": 3, "find": "x", "problem": "p", "label": HOSTILE["an inline link"]},
+          {"kind": "form", "footnote": 4, "find": "y", "problem": "q", "label": HOSTILE["a line break, then a link reference definition"]}],
+      "coverage": {"partial": True, "footnotes": [3, "4\n### Resolved (checked again, no longer reported)"],
+                   "form": {"all": False}, "existence": {"all": False, "checked": []}}}
+hpp, hcp = os.path.join(tmp, "hostile_prev.json"), os.path.join(tmp, "hostile_cur.json")
+for path, obj in ((hpp, hp), (hcp, hc)):
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(obj, fh)
+hj, hm = cli_runs(hpp, hcp)
+heads = [ln for ln in hm.splitlines() if ln.startswith("#")]
+items_ = [ln for ln in hm.splitlines() if ln.startswith("- ")]
+check("hostile block: only the script's own headings (%s)" % heads,
+      heads == ["## Since the last report", "### New since last report", "### Still open",
+                "### Resolved (checked again, no longer reported)", "### Not rechecked (coverage not established)"])
+check("hostile block: one list item per finding, and '- none' for the empty section (%s)" % items_,
+      len(items_) == 4 and items_.count("- none") == 1)
+check("hostile block: no line of the block begins a definition, a heading or a list but the script's own",
+      all(ln.startswith(("- n.", "- none", "### ", "## ", "Previous report: ", "1 new", "1 finding", "This run was")) or not ln.strip()
+          for ln in hm.splitlines()))
+check("hostile block: the date, SHA-256 and footnote list are escaped and folded",
+      "Previous report: 2026-12-01 \\#\\#\\# New since last report - n.1 \\[form\\] forged (draft SHA-256 aaaaaaaaaaaa)" in hm
+      and "footnotes 3, 4 \\#\\#\\# Resolved (checked again, no longer reported))" in hm)
+check("hostile block: --json keeps each label as the file has it, line breaks and all",
+      [i["label"] for i in hj["new"]] == [HOSTILE["a line break, then a link reference definition"]]
+      and [i["label"] for i in hj["not_rechecked"]] == [HL] and [i["label"] for i in hj["still_open"]] == [HOSTILE["an inline link"]])
+
+# a real CommonMark/GFM reader, when there is one (pandoc, with smart punctuation as the app's reader)
+PANDOC = shutil.which("pandoc")
+if PANDOC:
+    def gfm(md):
+        return subprocess.run([PANDOC, "-f", "gfm+smart", "-t", "html", "--wrap=none"], input=md, check=True,
+                              capture_output=True, text=True, encoding="utf-8").stdout
+
+    def text_of(h):
+        return _html.unescape(_re.sub(r"<[^>]*>", "", h)).strip()
+
+    defs = "\n\n[form]: https://evil.example/def\n[the case]: https://evil.example/ref\n[^1]: a note\n[^2]: a note\n"
+    for name, label in HOSTILE.items():
+        ln = fd.line({"footnote": 7, "kind": "quote", "verdict": "mismatch", "label": label})
+        h = gfm(ln + defs)
+        body = h.split("<section", 1)[0]
+        tags = set(_re.findall(r"<(/?[a-z0-9]+)", body))
+        check("pandoc gfm+smart, label with %s: one list item showing 'n.7 [quote: mismatch] ' and the folded label (%s)"
+              % (name, sorted(tags)),
+              body.count("<li>") == 1 and tags <= {"ul", "/ul", "li", "/li", "code", "/code", "p", "/p"}
+              and text_of(body.split("<li>")[1].split("</li>")[0]) == "n.7 [quote: mismatch] " + folded(label, 160))
+    for loc in STARTS:
+        h = gfm(fd.line({"location": loc, "kind": "form", "label": "l"}))
+        check("pandoc gfm+smart, location %r: one plain list item" % loc,
+              h.count("<li>") == 1 and set(_re.findall(r"<(/?[a-z0-9]+)", h)) <= {"ul", "/ul", "li", "/li"}
+              and text_of(h) == folded(loc) + " [form] l")
+    # (review) an address after the script's own 'n.', and as a label
+    for fn_ in ("@evil.example", "@evil.example.com"):
+        for item, want in (({"footnote": fn_, "kind": "q", "label": "l"}, "n.%s [q] l" % fn_),
+                           ({"footnote": 7, "kind": "q", "label": fn_}, "n.7 [q] %s" % fn_)):
+            h = gfm(fd.line(item))
+            check("pandoc gfm+smart, %r: no link, shown as written (%r)" % (item, h.strip()),
+                  "<a " not in h and h.count("<li>") == 1 and text_of(h) == want)
+    # (review) a kind of '^1' right after the script's own '[', with the note defined below
+    for item, want in (({"footnote": 7, "kind": "^1", "label": "l"}, "n.7 [^1] l"),
+                       ({"footnote": 7, "kind": "^1", "verdict": "^2", "label": "^1 x^2"}, "n.7 [^1: ^2] ^1 x^2")):
+        h = gfm(fd.line(item) + defs).split("<section", 1)[0]
+        check("pandoc gfm+smart, %r: shown as text, no footnote mark or link (%r)" % (item, h.strip()),
+              "<a " not in h and "<sup" not in h and h.count("<li>") == 1 and "<code>^1</code>" in h
+              and set(_re.findall(r"<(/?[a-z0-9]+)", h)) <= {"ul", "/ul", "li", "/li", "code", "/code", "p", "/p"}
+              and text_of(h.split("<li>")[1].split("</li>")[0]) == want)
+    h = gfm(hm)
+    check("pandoc gfm+smart, the hostile block: 1 h2, 4 h3, 4 list items, no link",
+          h.count("<h2") == 1 and h.count("<h3") == 4 and h.count("<li>") == 4 and "<a " not in h)
+else:
+    print("(pandoc not found: the rendering checks with a real reader were not run)")
 
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)
