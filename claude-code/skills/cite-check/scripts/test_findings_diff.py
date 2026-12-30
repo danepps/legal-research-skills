@@ -1940,7 +1940,7 @@ import shutil  # noqa: E402
 
 # What a reader merges into one run of text and then links or marks (cmark-gfm's autolinks, the
 # app's own autolinker and footnote pass): it must never stand outside a code span.
-LIVE = _re.compile(r"://|www\.|mailto:|xmpp:|\[\^|\S@\S", _re.I)
+LIVE = _re.compile(r"://|www\.|mailto:|xmpp:|\[\^|@\S", _re.I)
 
 
 def read_md(md, first=True):
@@ -2060,7 +2060,15 @@ for word, want in {"https://x.example": "`https://x.example`", "https://x.exampl
     shown, problems = read_md(fd.md_text(word))
     check("address word %r: %r, shown as written" % (word, fd.md_text(word)),
           fd.md_text(word) == want and shown == word and not problems)
-check("an '@' at a word's edge is not an address: escaped as text", fd.md_text("@x y@ @") == "@x y@ @")
+# (review) an '@' with a character after it is a code span even at the word's start: line() writes
+# 'n.' right before a footnote value, and 'n.@evil.example' is an e-mail address to a GFM reader
+check("an '@' at a word's start is a code span; at its end, or alone, it is text",
+      fd.md_text("@x y@ @") == "`@x` y@ @" and read_md(fd.md_text("@x y@ @")) == ("@x y@ @", []))
+for fn_ in ("@evil.example", "@evil.example.com"):
+    ln = fd.line({"footnote": fn_, "kind": "q", "label": "l"})
+    check("a footnote %r: written as a code span after 'n.' (%r)" % (fn_, ln), ln == "- n.`%s` [q] l" % fn_)
+    ln = fd.line({"footnote": 7, "kind": "q", "label": fn_})
+    check("a label %r: a code span (%r)" % (fn_, ln), ln == "- n.7 [q] `%s`" % fn_)
 
 # the cut: white space folded first, then 160 characters, then escaped (the Markdown may be longer)
 long_label = ("word_with_underscores " * 4 + "\n") * 4
@@ -2135,6 +2143,13 @@ if PANDOC:
         check("pandoc gfm+smart, location %r: one plain list item" % loc,
               h.count("<li>") == 1 and set(_re.findall(r"<(/?[a-z0-9]+)", h)) <= {"ul", "/ul", "li", "/li"}
               and text_of(h) == folded(loc) + " [form] l")
+    # (review) an address after the script's own 'n.', and as a label
+    for fn_ in ("@evil.example", "@evil.example.com"):
+        for item, want in (({"footnote": fn_, "kind": "q", "label": "l"}, "n.%s [q] l" % fn_),
+                           ({"footnote": 7, "kind": "q", "label": fn_}, "n.7 [q] %s" % fn_)):
+            h = gfm(fd.line(item))
+            check("pandoc gfm+smart, %r: no link, shown as written (%r)" % (item, h.strip()),
+                  "<a " not in h and h.count("<li>") == 1 and text_of(h) == want)
     h = gfm(hm)
     check("pandoc gfm+smart, the hostile block: 1 h2, 4 h3, 4 list items, no link",
           h.count("<h2") == 1 and h.count("<h3") == 4 and h.count("<li>") == 4 and "<a " not in h)

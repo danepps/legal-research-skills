@@ -223,7 +223,8 @@ and SHA-256; the partial run's footnote list) goes through md_text: every run of
 characters, the SHA-256 at 12, as before; then each word (the text between spaces) is written so
 that a CommonMark/GFM reader, with smart punctuation on or off, shows exactly its characters and
 nothing in it is live. A word holding an address or a footnote mark (`://`, `www.`, `mailto:` or
-`xmpp:`, in any case, `[^`, or an `@` with a character on each side) is a code span, fenced with
+`xmpp:`, in any case, `[^`, or an `@` with a character after it, even at the word's start, since
+'n.' is written right before a footnote value) is a code span, fenced with
 one backtick more than its longest run of backticks and padded with a space inside each fence
 when it starts or ends with a backtick: an escape keeps none of these from being linked by every
 reader, a code span does. In every other word a backslash goes before each of
@@ -1692,13 +1693,15 @@ def _md_word(word, first):
 def md_text(value, limit=None):
     """A value from findings.json as Markdown that shows exactly its text, white space folded:
     every run of white space one space, the ends trimmed, cut at `limit` characters; a word
-    holding an address or a footnote mark as a code span, every other word escaped."""
+    holding an address or a footnote mark as a code span, every other word escaped. An '@' with
+    any character after it makes a code span even at the word's start: line() writes 'n.' right
+    before a footnote value, and 'n.@evil.example' is an e-mail address to a GFM reader."""
     s = _MD_WS.sub(" ", "" if value is None else str(value)).strip()
     if limit is not None:
         s = s[:limit].rstrip()
     if not s:
         return ""
-    return " ".join(_md_code(w) if _MD_LIVE.search(w) or "@" in w[1:-1] else _md_word(w, k == 0)
+    return " ".join(_md_code(w) if _MD_LIVE.search(w) or "@" in w[:-1] else _md_word(w, k == 0)
                     for k, w in enumerate(s.split(" ")))
 
 
