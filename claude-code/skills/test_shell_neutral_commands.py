@@ -488,7 +488,9 @@ PY_NAME = "python" if os.name == "nt" else "python3"
 # a statement of the test's own (the console encoding before journal-abbr) has it mid-line; left
 # as it was, it reached a PC's python3, the Microsoft Store alias (a stub, not a Python) when
 # Python came from python.org. CI's Windows runners did not show it: their Python folders hold a
-# real python3.exe.
+# real python3.exe. The expression does not read quotation marks, so it would also rewrite a
+# python3 inside quoted text after ';', '&' or '|'; no line the test runs has one (each of them
+# holds python3 once, at its start or, for journal-abbr, after the unquoted '; ').
 PY_AT_COMMAND = re.compile(r"(^|[;&|]\s*)python3(?=\s)")
 ARGV_SCRIPT = "import json, sys\nsys.stdout.write(json.dumps(sys.argv[1:]))\n"
 # Words from a draft: an apostrophe and curly single and double quotation marks, $, a backtick,
