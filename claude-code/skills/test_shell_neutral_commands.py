@@ -484,6 +484,14 @@ for name in ("pwsh", "powershell"):
 # Python is named as a skill tells Claude to name it: python3 where that starts Python, else the
 # setup-reported command; on Windows that is python. This Python's folder goes first on PATH.
 PY_NAME = "python" if os.name == "nt" else "python3"
+# Where python3 is a command: at the start of the line or after ';', '&' or '|'. A line run after
+# a statement of the test's own (the console encoding before journal-abbr) has it mid-line; left
+# as it was, it reached a PC's python3, the Microsoft Store alias (a stub, not a Python) when
+# Python came from python.org. CI's Windows runners did not show it: their Python folders hold a
+# real python3.exe. The expression does not read quotation marks, so it would also rewrite a
+# python3 inside quoted text after ';', '&' or '|'; no line the test runs has one (each of them
+# holds python3 once, at its start or, for journal-abbr, after the unquoted '; ').
+PY_AT_COMMAND = re.compile(r"(^|[;&|]\s*)python3(?=\s)")
 ARGV_SCRIPT = "import json, sys\nsys.stdout.write(json.dumps(sys.argv[1:]))\n"
 # Words from a draft: an apostrophe and curly single and double quotation marks, $, a backtick,
 # a section sign, an em dash.
@@ -529,8 +537,7 @@ for shell, exe in SHELLS:
 
         def run(cmd):
             cmd = cmd.replace("${CLAUDE_PLUGIN_ROOT}", plugin_root)
-            if cmd.startswith("python3 "):
-                cmd = PY_NAME + cmd[len("python3"):]
+            cmd = PY_AT_COMMAND.sub(lambda m: m.group(1) + PY_NAME, cmd)
             p = subprocess.run([exe, "-NoProfile", "-Command", cmd], capture_output=True, env=env,
                                cwd=str(tmp), timeout=180)
             return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
