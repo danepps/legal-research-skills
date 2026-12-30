@@ -35,8 +35,8 @@ Codex skills' `draft_typeface.clean`: a run with no formatting is kept roman, so
 (shared with the Codex copies and unchanged) no longer joins two italic stretches across it; a run
 of white space alone is still joined. `cite-check/scripts/extract_cites.py` and
 `proofread/scripts/extract_proof.py` read the typeface through it. The plain text of the draft is
-unchanged. Nothing in the Codex skills changes, so their version stays as it is; the Codex copy of
-the comparison will get the same rule separately.
+unchanged. Codex plugin 1.7.22 (see `codex/CHANGELOG.md`) gives the Codex copy of
+the comparison the same rule; the roman-gap change needs nothing there.
 
 What was tested, and what was not: `cite-check/scripts/test_findings_diff.py` gains labels holding
 an inline link, an image, an autolink, bare and capitalised addresses, a line break before a link
