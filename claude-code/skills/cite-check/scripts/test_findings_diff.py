@@ -1421,6 +1421,32 @@ def _t(fn):
     return time.perf_counter() - t0
 
 
+def _growth(build, sizes, repeats=5):
+    """How the time grows with the size, read so that a busy machine cannot fake a blow-up (CI runs
+    on main failed single-sample ratios, and 24 copies at once failed them in most runs). Each
+    sample does the same work if the code is linear: size n is run sizes[-1] // n times, on inputs
+    built outside the clock. The clock is this process's CPU time, so time spent waiting for a
+    processor does not count; the cyclic garbage collector is paused while it runs (as timeit
+    does); the sizes are measured in turn, `repeats` times, and each keeps its best sample.
+    Returns (the best CPU seconds per sample by size, the last over the first): about 1 for linear
+    code, about sizes[-1] / sizes[0] for quadratic code."""
+    import gc
+    best = [float("inf")] * len(sizes)
+    for _ in range(repeats):
+        for k, n in enumerate(sizes):
+            fns = [build(n) for _ in range(sizes[-1] // n)]
+            gc.collect()
+            gc.disable()
+            try:
+                t0 = time.process_time()
+                for fn in fns:
+                    fn()
+                best[k] = min(best[k], time.process_time() - t0)
+            finally:
+                gc.enable()
+    return best, best[-1] / max(best[0], 1e-9)
+
+
 def _pins(n):
     items = [dict(PINM, footnote=i + 1, pin=str(100 + i), label="Pin %d." % i) for i in range(n)]
     ents = [E5(i + 1, pin=str(100 + i)) for i in range(n)]
@@ -1430,9 +1456,14 @@ def _pins(n):
     return lambda: fd.diff(P_, {}, {}, {"coverage": C5(ents)}, {})
 
 
-tp = [_t(_pins(n)) for n in (500, 1000, 2000)]
-check("5th/scale: 500 / 1000 / 2000 earlier pin complaints with their entries: %.3f / %.3f / %.3f s (grows about linearly)" % tuple(tp),
-      tp[2] < 1.5 and tp[2] < 6 * max(tp[0], 0.01))
+# The growth checks below (5th/scale pins, 6th/scale Moves and spaces, 7th/5 probes) each time a
+# span of sizes 8 to 1 with _growth: linear code gives a last/first ratio of about 1, quadratic code
+# about 8, and a quadratic part as large as the linear part about 1.8. GROWTH_BOUND sits between.
+GROWTH_BOUND = 1.6
+tp, rp = _growth(_pins, (250, 500, 1000, 2000))
+check("5th/scale: 8 x 250 / 4 x 500 / 2 x 1000 / 1 x 2000 earlier pin complaints with their entries, best of 5: "
+      "%.3f / %.3f / %.3f / %.3f s CPU, last/first %.2f (grows about linearly: under %.1f)" % (tuple(tp) + (rp, GROWTH_BOUND)),
+      tp[-1] < 1.5 and rp < GROWTH_BOUND)
 tr = [_t(lambda k=k: fd.qualifies("2024 " + "a" * k)) for k in (22, 34, 48, 400)]
 check("5th/scale: the reporter expression on '2024 ' and a 22 / 34 / 48 / 400-letter token: %s s (bounded)" % ["%.4f" % x for x in tr], max(tr) < 0.05)
 tr2 = _t(lambda: list(fd.CORE_ANYCASE.finditer(("2024 " + "Ab" * 40 + " ") * 500)))
@@ -1574,12 +1605,21 @@ def _moves(n):
     return lambda: fd.Moves([], [], pm6, pm6)
 
 
-tm = [_t(_moves(n)) for n in (500, 1000, 2000)]
-check("6th/scale: Moves for one quotation at 500 / 1000 / 2000 pins: %.3f / %.3f / %.3f s (about linear)" % tuple(tm),
-      tm[2] < 0.5 and tm[2] < 6 * max(tm[0], 0.005))
-ts = [_t(lambda k=k: list(fd.CORE_ANYCASE.finditer("2024 Arbor" + " " * k + "!"))) for k in (400, 800, 1600, 3200)]
-check("6th/scale: '2024 Arbor', 400 / 800 / 1600 / 3200 spaces and '!': %s s (about linear)" % ["%.4f" % x for x in ts],
-      ts[3] < 0.02 and ts[3] < 6 * max(ts[1], 0.001))
+tm, rm = _growth(_moves, (250, 500, 1000, 2000))
+check("6th/scale: Moves for one quotation at 8 x 250 / 4 x 500 / 2 x 1000 / 1 x 2000 pins, best of 5: "
+      "%.3f / %.3f / %.3f / %.3f s CPU, last/first %.2f (about linear: under %.1f)" % (tuple(tm) + (rm, GROWTH_BOUND)),
+      tm[-1] < 0.5 and rm < GROWTH_BOUND)
+
+
+def _spaces(k):
+    text = "2024 Arbor" + " " * k + "!"
+    return lambda: [list(fd.CORE_ANYCASE.finditer(text)) for _ in range(20)]
+
+
+ts, rs = _growth(_spaces, (400, 800, 1600, 3200), repeats=7)
+check("6th/scale: '2024 Arbor', 8 x 400 / 4 x 800 / 2 x 1600 / 1 x 3200 spaces and '!', 20 times each, best of 7: "
+      "%s s CPU, last/first %.2f (about linear: under %.1f)" % (["%.4f" % x for x in ts], rs, GROWTH_BOUND),
+      ts[-1] / 20 < 0.02 and rs < GROWTH_BOUND)
 
 print("Codex seventh review of the plugin fixes (2026-12-12)")
 # 7th/1. 'Resolved' rests on positive evidence that this run examined the same thing and found it
@@ -1727,9 +1767,10 @@ def _scale(n):
     return lambda: run_cov(prev, cur, P7([1], supra={"all": False}, form={"all": False}), draft=draft)
 
 
-t75 = [_t(_scale(n)) for n in (300, 600, 1200)]
-check("7th/5: %d / %d / %d distinct absent probes over a draft growing alike: %.2f / %.2f / %.2f s (linear: the last under 6x the first)"
-      % ((300, 600, 1200) + tuple(t75)), t75[2] < 6 * max(t75[0], 0.05))
+t75, r75 = _growth(_scale, (150, 300, 600, 1200), repeats=3)
+check("7th/5: 8 x 150 / 4 x 300 / 2 x 600 / 1 x 1200 distinct absent probes over a draft growing alike, best of 3: "
+      "%.2f / %.2f / %.2f / %.2f s CPU, last/first %.2f (linear: under %.1f)" % (tuple(t75) + (r75, GROWTH_BOUND)),
+      r75 < GROWTH_BOUND)
 check("7th/5: one search finds every probe: the batch answers as the probes one by one would",
       fd.find_all("abcdefgh|xyz", ["cde", "zz", "xyz", "h|x", "abcdefgh", ""]) == {"cde", "xyz", "h|x", "abcdefgh"})
 
