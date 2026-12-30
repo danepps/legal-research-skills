@@ -1,5 +1,11 @@
 # Codex plugin changes
 
+## 1.7.22 — 2026-12-30
+
+Companion to Claude plugin 1.6.57.
+
+- Cite Check now shows values from both findings files as plain text in the `Since the last report` comparison. A label or other field can no longer add links, headings or list items to the report. The comparison removes bidirectional controls and folds line breaks into spaces. The JSON output is unchanged.
+
 ## 1.7.21 — 2026-12-27
 
 Companion to Claude plugin 1.6.55, including the smart-punctuation fixes in 1.6.56.

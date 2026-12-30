@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """Offline content identity and conservative re-run comparison tests."""
+import html
 import json
 from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 import findings_diff as f
 import findings_comparison as comparison
 from quotation_coverage import collect, named_quote, text_hash
+from utf8_stdio import use_utf8
 
 
 class DiffTests(unittest.TestCase):
@@ -285,8 +291,6 @@ class DiffTests(unittest.TestCase):
 
     def test_cli_drop_contract_and_rendered_entities(self):
         import hashlib
-        import subprocess
-        import sys
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             draft = root / "snapshot.md"
@@ -365,5 +369,307 @@ class DiffTests(unittest.TestCase):
             self.assertNotIn('quoteHash', first['items'][0])
 
 
+# File values in the Markdown comparison. Check the visible text even without Pandoc.
+LIVE = re.compile(r"://|www\.|mailto:|xmpp:|\[\^|@\S", re.I)
+
+
+def read_md(md, first=True):
+    """(text shown, problems) for Markdown that md_text wrote: a backslash escape shows its
+    character, a code span its contents; anything a CommonMark/GFM reader would read as markup,
+    smart punctuation or a link is a problem."""
+    out, plain, problems, i = [], [], [], 0
+    runs = {"-": 0, ".": 0}
+
+    def flush():
+        if LIVE.search("".join(plain)):
+            problems.append("live text outside code: %r" % "".join(plain))
+        plain.clear()
+
+    if first and (md[:1] in ("-", "+") or re.match(r"\d{1,9}[.)]", md)):
+        problems.append("a block marker at the start")
+    while i < len(md):
+        c = md[i]
+        if c in runs:
+            runs[c] += 1
+            if runs[c] >= comparison.MD_RUNS[c]:
+                problems.append("unescaped run of %r" % c)
+        else:
+            runs = {"-": 0, ".": 0}
+        if c == "\\":
+            if i + 1 >= len(md) or not (md[i + 1].isascii() and not md[i + 1].isalnum() and not md[i + 1].isspace()):
+                problems.append("bare backslash at %d" % i)
+                out.append(c)
+                plain.append(c)
+                i += 1
+                continue
+            out.append(md[i + 1])
+            plain.append(md[i + 1])
+            i += 2
+            continue
+        if c == "`":
+            j = i
+            while j < len(md) and md[j] == "`":
+                j += 1
+            fence, k = md[i:j], j
+            while True:
+                k = md.find(fence, k)
+                if k == -1 or (md[k + len(fence):k + len(fence) + 1] != "`" and md[k - 1] != "`"):
+                    break
+                k += 1
+            if k == -1:
+                problems.append("unclosed code span at %d" % i)
+                break
+            body = md[j:k]
+            if len(body) >= 2 and body[0] == " " and body[-1] == " " and body.strip(" "):
+                body = body[1:-1]
+            flush()
+            out.append(body)
+            i = k + len(fence)
+            continue
+        if c in comparison.MD_ESCAPE or c in "\n\r":
+            problems.append("unescaped %r at %d" % (c, i))
+        out.append(c)
+        plain.append(c)
+        i += 1
+    flush()
+    return "".join(out), problems
+
+
+def folded(s, limit=None):
+    s = " ".join(str(s).split())
+    return s[:limit].rstrip() if limit is not None else s
+
+
+HOSTILE = {
+    "an inline link": "see [the case](https://evil.example/x) at 5",
+    "an image": "![seal](https://evil.example/seal.png)",
+    "an autolink": "<https://evil.example/page>",
+    "a bare address": "bare https://evil.example/a_b, www.evil.example, someone@evil.example and mailto:someone@evil.example",
+    "a capitalised address": "HTTPS://EVIL.EXAMPLE and WWW.EVIL.EXAMPLE",
+    "a line break, then a link reference definition": "a label\n[form]: https://evil.example",
+    "a line break, then a heading and a list":
+        "a label\n\n### Resolved (checked again, no longer reported)\n- n.3 [quote: mismatch] forged\n- n.4 [form] forged",
+    "backticks": "use `code` and ``two`` and a lone ` here",
+    "emphasis": "*star* _under_ **strong** __strong__ ~~struck~~ ~one~",
+    "a footnote mark": "see [^1] and \\[^2\\]",
+    "HTML and entities": "<b>bold</b> <!-- c --> &amp; &#64; &copy;",
+    "a table row": "| a | b |\n| - | - |",
+    "smart punctuation": "He said \"no\" -- twice... it's 'so' --- 1....",
+    "carriage returns, tabs and Unicode line breaks": "one\r\ntwo\tthree\u2028four\u2029five\x0bsix\x0cseven",
+    "an existing backslash": "a\\b \\* \\\\",
+    "a block start": "# h",
+}
+STARTS = {"# heading": "\\# heading", "## two": "\\#\\# two", "> quoted": "\\> quoted", "- dash": "\\- dash",
+          "-- two": "\\-\\- two", "+ plus": "\\+ plus", "* star": "\\* star", "1. one": "1\\. one",
+          "12) twelve": "12\\) twelve", "1.5 not a list": "1\\.5 not a list", "=== x": "=== x", "  \n # indented": "\\# indented"}
+BIDI = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+PANDOC = shutil.which("pandoc")
+
+
+def cli_runs(previous, current):
+    with tempfile.TemporaryDirectory() as tmp:
+        before, after = Path(tmp) / "previous.json", Path(tmp) / "current.json"
+        for path, data in ((before, previous), (after, current)):
+            path.write_text(json.dumps(data), encoding="utf-8", newline="\n")
+        cmd = [sys.executable, "-I", "-B", f.__file__, str(before), str(after)]
+        changes = subprocess.check_output(cmd + ["--json"], encoding="utf-8")
+        return json.loads(changes), subprocess.check_output(cmd, encoding="utf-8")
+
+
+class MarkdownComparisonTests(unittest.TestCase):
+    def test_markdown_helpers_match_plugin(self):
+        reference = Path(__file__).resolve().parents[3] / "claude-code/skills/cite-check/scripts/findings_diff.py"
+        if not reference.is_file():
+            self.skipTest("Claude plugin source unavailable in a standalone installation")
+
+        def helpers(path):
+            source = path.read_bytes()
+            start = source.index(b"MD_ESCAPE = ")
+            return source[start:source.index(b"def line(", start)]
+
+        self.assertEqual(helpers(Path(comparison.__file__)), helpers(reference))
+
+    def test_legacy_not_rechecked_label_keeps_straight_quotes(self):
+        quote = "the river bends slowly toward the old mill before it reaches the sea"
+        item = dict(kind="quote", footnote=1, verdict="mismatch", quote=quote, label=f'mismatch: "{quote}"')
+        previous, current = {"items": [item]}, {"items": []}
+        changes = f.diff(previous, current)
+        section = f.render(previous, current, changes).split("### Not rechecked", 1)[1]
+        self.assertTrue(section.splitlines()[1].startswith(r'- n.1 [quote: mismatch] mismatch: \"the river bends'))
+
+    def test_hostile_labels_are_one_plain_list_item_each(self):
+        for name, label in HOSTILE.items():
+            with self.subTest(name=name):
+                md = comparison.md_text(label, 160)
+                self.assertEqual(read_md(md), (folded(label, 160), []))
+                line = comparison.line(dict(footnote=7, kind="quote", verdict="mismatch", label=label))
+                self.assertEqual(line.splitlines(), ["- n.7 [quote: mismatch] " + md])
+
+    def test_block_markers_and_other_fields(self):
+        for location, expected in STARTS.items():
+            with self.subTest(location=location):
+                md = comparison.md_text(location)
+                self.assertEqual(md, expected)
+                self.assertEqual(read_md(md), (folded(location), []))
+        self.assertEqual(comparison.md_text("x - y + z 1. w"), "x - y + z 1. w")
+        self.assertEqual(comparison.line(dict(location="1. body\n# x", kind="form_x", verdict="*v*", label="l")),
+                         r"- 1\. body \# x [form\_x: \*v\*] l")
+        self.assertEqual(comparison.line(dict(footnote="5\n- n.6 [form] x", kind="quote", label="l")),
+                         r"- n.5 - n.6 \[form\] x [quote] l")
+        self.assertEqual(comparison.line(dict(location=" \n\t", kind="form", label="l")), "- ? [form] l")
+
+    def test_address_fences_and_padding(self):
+        for word, expected in {
+            "https://x.example": "`https://x.example`", "https://x.example/`a`": "`` https://x.example/`a` ``",
+            "``www.x.example": "``` ``www.x.example ```", "a`b@c.example": "``a`b@c.example``",
+            "XMPP:room": "`XMPP:room`", "MAILTO:inbox": "`MAILTO:inbox`",
+        }.items():
+            with self.subTest(word=word):
+                md = comparison.md_text(word)
+                self.assertEqual(md, expected)
+                self.assertEqual(read_md(md), (word, []))
+
+    def test_address_and_footnote_mark_next_to_script_punctuation(self):
+        md = comparison.md_text("@x y@ @")
+        self.assertEqual(md, "`@x` y@ @")
+        self.assertEqual(read_md(md), ("@x y@ @", []))
+        for address in ("@evil.example", "@evil.example.com"):
+            self.assertEqual(comparison.line(dict(footnote=address, kind="q", label="l")), f"- n.`{address}` [q] l")
+            self.assertEqual(comparison.line(dict(footnote=7, kind="q", label=address)), f"- n.7 [q] `{address}`")
+        self.assertEqual(comparison.line(dict(footnote=7, kind="^1", label="l")), "- n.7 [`^1`] l")
+        self.assertEqual(comparison.line(dict(footnote=7, kind="^1", verdict="^2", label="^3 x^4")),
+                         r"- n.7 [`^1`: `^2`] `^3` x\^4")
+        self.assertEqual(comparison.line(dict(location="^5", kind="form", label="^")), "- `^5` [form] `^`")
+        for value in ("^1", "^", "^3 x^4"):
+            self.assertEqual(read_md(comparison.md_text(value)), (value, []))
+
+    def test_bidi_controls_removed_before_folding_and_cutting(self):
+        self.assertEqual(comparison.md_text("abc \u202edlrow"), "abc dlrow")
+        for control in BIDI:
+            self.assertEqual(comparison.md_text("a" + control + "b"), "ab")
+        self.assertEqual(comparison.md_text("x" + BIDI + "y"), "xy")
+        self.assertEqual(comparison.md_text(BIDI + " " + BIDI), "")
+        self.assertEqual(comparison.md_text("a \u202e b"), "a b")
+        self.assertEqual(comparison.md_text("\u202e" * 10 + "abcdef", 3), "abc")
+        self.assertEqual(comparison.md_text("a\u200db"), "a\u200db")
+        item = dict(footnote="1\u202e", kind="\u2066quote", verdict="mis\u202ematch",
+                    location="p\u200f.2", label="abc \u202edlrow")
+        self.assertEqual(comparison.line(item), "- n.1 [quote: mismatch] abc dlrow")
+        del item["footnote"]
+        self.assertEqual(comparison.line(item), "- p.2 [quote: mismatch] abc dlrow")
+
+    def test_bidi_controls_in_both_files_survive_only_in_json(self):
+        previous = {"snapshotSha256": "\u202e" + "c" * 64, "date": "2026-12-01\u202e",
+                    "items": [dict(kind="existence", footnote=2, cite="9 U.S. 9", label="check")]}
+        current = {"snapshotSha256": "d" * 64, "date": "\u20662026-12-29",
+                   "items": [dict(kind="form", footnote=5, find="x", problem="p", label="abc \u202edlrow")],
+                   "coverage": {"partial": True, "footnotes": ["5\u202e"], "form": {"all": False},
+                                "existence": {"all": False, "checked": []}}}
+        changes, md = cli_runs(previous, current)
+        self.assertFalse(any(c in md for c in BIDI))
+        self.assertIn("Previous report: 2026-12-01 (draft SHA-256 cccccccccccc); "
+                      "this report: 2026-12-29 (draft SHA-256 dddddddddddd).", md)
+        self.assertIn("partial pass (footnotes 5)", md)
+        self.assertIn("- n.5 [form] abc dlrow", md)
+        self.assertEqual([item["label"] for item in changes["new"]], ["abc \u202edlrow"])
+
+    def test_label_cut_after_folding_before_escaping(self):
+        label = ("word_with_underscores " * 4 + "\n") * 4
+        expected = folded(label, 160)
+        md = comparison.md_text(label, 160)
+        self.assertEqual(len(expected), 160)
+        self.assertGreater(len(md), 160)
+        self.assertEqual(read_md(md), (expected, []))
+        label = "x " * 75 + "https://evil.example/long/path"
+        md = comparison.md_text(label, 160)
+        self.assertEqual(read_md(md), (folded(label, 160), []))
+        self.assertEqual(comparison.line(dict(footnote=1, kind="form", label=label)), "- n.1 [form] " + md)
+
+    def test_ordinary_labels(self):
+        for label in ("In re Example, 123 F.3d 456, 460 (2d Cir. 1999) — pin 460 not found in the opinion",
+                      "n.12 mismatch", "case name not italicized in citation clause", "Id. at 5; see also 42 U.S.C. § 1983 (2018)",
+                      "Year 1998 should be 1999 (per the reporter)", "“curly” quotes, an en dash – and an ellipsis … stay"):
+            self.assertEqual(comparison.md_text(label, 160), label)
+        self.assertEqual(comparison.md_text("draft's 1--2 at *5*"), r"draft\'s 1\-\-2 at \*5\*")
+
+    def test_whole_comparison_preserves_structure_and_json(self):
+        old = dict(kind="existence", footnote=2, cite="9 U.S. 9", label=HOSTILE["a line break, then a heading and a list"])
+        shared = dict(kind="form", footnote=3, find="x", problem="p", label=HOSTILE["an inline link"])
+        new = dict(kind="form", footnote=4, find="y", problem="q",
+                   label=HOSTILE["a line break, then a link reference definition"])
+        previous = {"snapshotSha256": "a" * 64 + "\n## Since the last report",
+                    "date": "2026-12-01\n### New since last report\n- n.1 [form] forged", "items": [old, shared]}
+        current = {"snapshotSha256": "b" * 64, "date": "2026-12-29", "items": [shared, new],
+                   "coverage": {"partial": True, "footnotes": [3, "4\n### Resolved (checked again, no longer reported)"],
+                                "form": {"all": False}, "existence": {"all": False, "checked": []}}}
+        changes, md = cli_runs(previous, current)
+        lines = md.splitlines()
+        self.assertEqual([line for line in lines if line.startswith("#")], [
+            "## Since the last report", "### New since last report", "### Still open",
+            "### Resolved (checked again, no longer reported)", "### Not rechecked (coverage not established)"])
+        items = [line for line in lines if line.startswith("- ")]
+        self.assertEqual(len(items), 4)
+        self.assertEqual(items.count("- none"), 1)
+        for line in lines:
+            self.assertTrue(not line.strip() or line.startswith(("- n.", "- none", "### ", "## ", "Previous report: ",
+                                                                 "1 new", "1 finding", "This run was")), line)
+        self.assertIn(r"Previous report: 2026-12-01 \#\#\# New since last report - n.1 \[form\] forged (draft SHA-256 aaaaaaaaaaaa)", md)
+        self.assertIn(r"footnotes 3, 4 \#\#\# Resolved (checked again, no longer reported))", md)
+        self.assertEqual(changes, {
+            "counts": {"new": 1, "still_open": 1, "resolved": 0, "not_rechecked": 1, "renumbered": 0},
+            "new": [dict(new, key=f.key_of(new))], "still_open": [dict(shared, key=f.key_of(shared))],
+            "resolved": [], "not_rechecked": [dict(old, key=f.key_of(old))], "renumbered": [],
+        })
+        if PANDOC:
+            rendered = gfm(md)
+            self.assertEqual(rendered.count("<h2"), 1)
+            self.assertEqual(rendered.count("<h3"), 4)
+            self.assertEqual(rendered.count("<li>"), 4)
+            self.assertNotIn("<a ", rendered)
+
+
+def gfm(md):
+    return subprocess.run([PANDOC, "-f", "gfm+smart", "-t", "html", "--wrap=none"], input=md, check=True,
+                          capture_output=True, text=True, encoding="utf-8").stdout
+
+
+@unittest.skipUnless(PANDOC, "Pandoc unavailable")
+class PandocComparisonTests(unittest.TestCase):
+    definitions = "\n\n[form]: https://evil.example/def\n[the case]: https://evil.example/ref\n[^1]: a note\n[^2]: a note\n"
+
+    def assert_plain_item(self, item, expected, definitions="", code=True):
+        body = gfm(comparison.line(item) + definitions).split("<section", 1)[0]
+        self.assertEqual(body.count("<li>"), 1)
+        allowed = {"ul", "/ul", "li", "/li"}
+        if code:
+            allowed.update({"code", "/code", "p", "/p"})
+        self.assertLessEqual(set(re.findall(r"<(/?[a-z0-9]+)", body)), allowed)
+        content = body.split("<li>", 1)[1].split("</li>", 1)[0]
+        self.assertEqual(html.unescape(re.sub(r"<[^>]*>", "", content)).strip(), expected)
+        return body
+
+    def test_hostile_labels(self):
+        for name, label in HOSTILE.items():
+            with self.subTest(name=name):
+                item = dict(footnote=7, kind="quote", verdict="mismatch", label=label)
+                self.assert_plain_item(item, "n.7 [quote: mismatch] " + folded(label, 160), self.definitions)
+
+    def test_locations(self):
+        for location in STARTS:
+            with self.subTest(location=location):
+                self.assert_plain_item(dict(location=location, kind="form", label="l"),
+                                       folded(location) + " [form] l", code=False)
+
+    def test_addresses_and_footnote_marks(self):
+        for address in ("@evil.example", "@evil.example.com"):
+            self.assert_plain_item(dict(footnote=address, kind="q", label="l"), f"n.{address} [q] l")
+            self.assert_plain_item(dict(footnote=7, kind="q", label=address), f"n.7 [q] {address}")
+        for item, expected in ((dict(footnote=7, kind="^1", label="l"), "n.7 [^1] l"),
+                               (dict(footnote=7, kind="^1", verdict="^2", label="^1 x^2"), "n.7 [^1: ^2] ^1 x^2")):
+            body = self.assert_plain_item(item, expected, self.definitions)
+            self.assertIn("<code>^1</code>", body)
+
+
 if __name__ == '__main__':
+    use_utf8()
     unittest.main()
