@@ -1421,35 +1421,63 @@ def _t(fn):
     return time.perf_counter() - t0
 
 
-def _growth(build, sizes, repeats=5):
-    """How the time grows with the size, read so that a busy machine cannot fake a blow-up (CI runs
-    on main failed single-sample ratios, and 24 copies at once failed them in most runs). Each
-    sample does the same work if the code is linear: size n is run sizes[-1] // n times, on inputs
-    built outside the clock. The clock is this process's CPU time, so time spent waiting for a
-    processor does not count; the cyclic garbage collector is paused while it runs (as timeit
-    does); the sizes are measured in turn, `repeats` times, and each keeps its best sample.
-    Returns (the best CPU seconds per sample by size, the last over the first): about 1 for linear
-    code, about sizes[-1] / sizes[0] for quadratic code."""
+def _growth(build, sizes, repeats=3, least=0.25):
+    """How the time grows with the size, read so that neither a busy machine nor a coarse clock can
+    fake a blow-up or hide one (CI runs on main failed single-sample wall-clock ratios, and 24
+    copies at once failed them in most runs). Each sample does the same work if the code is
+    linear: size n is run reps * (sizes[-1] // n) times, each on inputs built outside the clock.
+    reps is set once, so that the first size's sample takes at least `least` seconds, and used for
+    every size: on Windows the process clock advances in ticks of about 15.6 ms, which would round
+    a shorter sample to nothing or to a tick or two. The clock is this process's CPU time (time
+    spent waiting for a processor does not count), with the cyclic garbage collector paused while
+    it runs (as timeit does); the sizes are measured in turn, `repeats` times, each keeping its
+    best. Returns (the best CPU seconds per sample by size, reps, last/first): the ratio is about 1
+    for linear code and about sizes[-1] / sizes[0] for quadratic code, and None when the first
+    sample read no time at all, which _growth_check reports as not measured."""
     import gc
+
+    def sample(n, reps):
+        fns = [build(n) for _ in range(reps * (sizes[-1] // n))]
+        gc.collect()
+        gc.disable()
+        try:
+            t0, w0 = time.process_time(), time.perf_counter()
+            for fn in fns:
+                fn()
+            return time.process_time() - t0, time.perf_counter() - w0
+        finally:
+            gc.enable()
+
+    reps, (t, wall) = 1, sample(sizes[0], 1)
+    while t < least and reps < 4096:
+        if t <= 0 and wall >= 1.0:          # a second went by and the clock read nothing
+            return [0.0] * len(sizes), reps, None
+        reps = min(4096, reps * 8 if t <= 0 else max(reps + 1, int(reps * least * 1.25 / t) + 1))
+        t, wall = sample(sizes[0], reps)
     best = [float("inf")] * len(sizes)
     for _ in range(repeats):
         for k, n in enumerate(sizes):
-            fns = [build(n) for _ in range(sizes[-1] // n)]
-            gc.collect()
-            gc.disable()
-            try:
-                t0 = time.process_time()
-                for fn in fns:
-                    fn()
-                best[k] = min(best[k], time.process_time() - t0)
-            finally:
-                gc.enable()
-    return best, best[-1] / max(best[0], 1e-9)
+            best[k] = min(best[k], sample(n, reps)[0])
+    return best, reps, (best[-1] / best[0] if best[0] > 0 else None)
+
+
+def _growth_check(name, sizes, what, got, per_call_limit=None, digits=3):
+    """One check for a _growth result: the ratio under GROWTH_BOUND, and, if given, the largest
+    size's time per call under per_call_limit seconds."""
+    best, reps, ratio = got
+    span = " / ".join("%d x %d" % (sizes[-1] // n, n) for n in sizes)
+    said = "last/first %.2f" % ratio if ratio is not None else "not measured: the first sample read no CPU time"
+    check("%s: %s %s, each sample run %d time(s), best of 3: %s s CPU, %s (about linear: under %.1f)"
+          % (name, span, what, reps, " / ".join("%.*f" % (digits, x) for x in best), said, GROWTH_BOUND),
+          ratio is not None and ratio < GROWTH_BOUND and (per_call_limit is None or best[-1] / reps < per_call_limit))
 
 
 def _pins(n):
-    items = [dict(PINM, footnote=i + 1, pin=str(100 + i), label="Pin %d." % i) for i in range(n)]
-    ents = [E5(i + 1, pin=str(100 + i)) for i in range(n)]
+    # half the complaints name one source (one key, its verified entries indexed by pin), half a
+    # source each (a key each), so a scan per complaint and a scan per key both show
+    src = lambda i: AR if i < n // 2 else "https://journal.example/source-%d" % i
+    items = [dict(PINM, sourceKey=src(i), footnote=i + 1, pin=str(100 + i), label="Pin %d." % i) for i in range(n)]
+    ents = [E5(i + 1, pin=str(100 + i), src=src(i)) for i in range(n)]
     P_ = {}
     for it in items:
         P_.setdefault(fd.key_of(it), []).append(dict(it, key=fd.key_of(it)))
@@ -1457,13 +1485,13 @@ def _pins(n):
 
 
 # The growth checks below (5th/scale pins, 6th/scale Moves and spaces, 7th/5 probes) each time a
-# span of sizes 8 to 1 with _growth: linear code gives a last/first ratio of about 1, quadratic code
-# about 8, and a quadratic part as large as the linear part about 1.8. GROWTH_BOUND sits between.
+# span of sizes 8 to 1 with _growth. Linear code gives a last/first ratio of about 1, or less when
+# each call also has a fixed cost (the smaller sizes make more calls); quadratic code gives about
+# 8. Code whose quadratic part equals its linear part at the largest size gives about 1.8 when
+# calls have no fixed cost, and less when they do. GROWTH_BOUND sits between.
 GROWTH_BOUND = 1.6
-tp, rp = _growth(_pins, (250, 500, 1000, 2000))
-check("5th/scale: 8 x 250 / 4 x 500 / 2 x 1000 / 1 x 2000 earlier pin complaints with their entries, best of 5: "
-      "%.3f / %.3f / %.3f / %.3f s CPU, last/first %.2f (grows about linearly: under %.1f)" % (tuple(tp) + (rp, GROWTH_BOUND)),
-      tp[-1] < 1.5 and rp < GROWTH_BOUND)
+_growth_check("5th/scale", (250, 500, 1000, 2000), "earlier pin complaints with their entries",
+              _growth(_pins, (250, 500, 1000, 2000)), per_call_limit=1.5)
 tr = [_t(lambda k=k: fd.qualifies("2024 " + "a" * k)) for k in (22, 34, 48, 400)]
 check("5th/scale: the reporter expression on '2024 ' and a 22 / 34 / 48 / 400-letter token: %s s (bounded)" % ["%.4f" % x for x in tr], max(tr) < 0.05)
 tr2 = _t(lambda: list(fd.CORE_ANYCASE.finditer(("2024 " + "Ab" * 40 + " ") * 500)))
@@ -1605,21 +1633,17 @@ def _moves(n):
     return lambda: fd.Moves([], [], pm6, pm6)
 
 
-tm, rm = _growth(_moves, (250, 500, 1000, 2000))
-check("6th/scale: Moves for one quotation at 8 x 250 / 4 x 500 / 2 x 1000 / 1 x 2000 pins, best of 5: "
-      "%.3f / %.3f / %.3f / %.3f s CPU, last/first %.2f (about linear: under %.1f)" % (tuple(tm) + (rm, GROWTH_BOUND)),
-      tm[-1] < 0.5 and rm < GROWTH_BOUND)
+_growth_check("6th/scale", (250, 500, 1000, 2000), "pins of one quotation, through Moves",
+              _growth(_moves, (250, 500, 1000, 2000)), per_call_limit=0.5)
 
 
 def _spaces(k):
     text = "2024 Arbor" + " " * k + "!"
-    return lambda: [list(fd.CORE_ANYCASE.finditer(text)) for _ in range(20)]
+    return lambda: list(fd.CORE_ANYCASE.finditer(text))
 
 
-ts, rs = _growth(_spaces, (400, 800, 1600, 3200), repeats=7)
-check("6th/scale: '2024 Arbor', 8 x 400 / 4 x 800 / 2 x 1600 / 1 x 3200 spaces and '!', 20 times each, best of 7: "
-      "%s s CPU, last/first %.2f (about linear: under %.1f)" % (["%.4f" % x for x in ts], rs, GROWTH_BOUND),
-      ts[-1] / 20 < 0.02 and rs < GROWTH_BOUND)
+_growth_check("6th/scale", (400, 800, 1600, 3200), "spaces between '2024 Arbor' and '!', through the reporter expression",
+              _growth(_spaces, (400, 800, 1600, 3200)), per_call_limit=0.02)
 
 print("Codex seventh review of the plugin fixes (2026-12-12)")
 # 7th/1. 'Resolved' rests on positive evidence that this run examined the same thing and found it
@@ -1767,10 +1791,8 @@ def _scale(n):
     return lambda: run_cov(prev, cur, P7([1], supra={"all": False}, form={"all": False}), draft=draft)
 
 
-t75, r75 = _growth(_scale, (150, 300, 600, 1200), repeats=3)
-check("7th/5: 8 x 150 / 4 x 300 / 2 x 600 / 1 x 1200 distinct absent probes over a draft growing alike, best of 3: "
-      "%.2f / %.2f / %.2f / %.2f s CPU, last/first %.2f (linear: under %.1f)" % (tuple(t75) + (r75, GROWTH_BOUND)),
-      r75 < GROWTH_BOUND)
+_growth_check("7th/5", (150, 300, 600, 1200), "distinct absent probes over a draft growing alike",
+              _growth(_scale, (150, 300, 600, 1200)), digits=2)
 check("7th/5: one search finds every probe: the batch answers as the probes one by one would",
       fd.find_all("abcdefgh|xyz", ["cde", "zz", "xyz", "h|x", "abcdefgh", ""]) == {"cde", "xyz", "h|x", "abcdefgh"})
 
