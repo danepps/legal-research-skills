@@ -2070,6 +2070,36 @@ for fn_ in ("@evil.example", "@evil.example.com"):
     ln = fd.line({"footnote": 7, "kind": "q", "label": fn_})
     check("a label %r: a code span (%r)" % (fn_, ln), ln == "- n.7 [q] `%s`" % fn_)
 
+# (review) explicit bidirectional controls are removed from every value: unseen, they reorder how
+# the rest of the line displays, the script's own text included
+BIDI = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+check("a label 'abc \\u202edlrow': the override is removed", fd.md_text("abc \u202edlrow") == "abc dlrow")
+check("every explicit bidi control is removed, one at a time and all together",
+      all(fd.md_text("a%sb" % c) == "ab" for c in BIDI) and fd.md_text("x" + BIDI + "y") == "xy")
+check("a value of nothing but bidi controls and spaces is empty", fd.md_text(BIDI + " " + BIDI) == "")
+check("a bidi control between two spaces leaves one space", fd.md_text("a \u202e b") == "a b")
+check("the cut counts characters after the removal",
+      fd.md_text("\u202e" * 10 + "abcdef", 3) == "abc")
+ln = fd.line({"footnote": "1\u202e", "kind": "\u2066quote", "verdict": "mis\u202ematch",
+              "location": "p\u200f.2", "label": "abc \u202edlrow"})
+check("a line with bidi controls in footnote, kind, verdict and label: all removed (%r)" % ln,
+      ln == "- n.1 [quote: mismatch] abc dlrow" and not any(c in ln for c in BIDI))
+check("other format characters are kept (the zero-width joiner and no-break space)",
+      fd.md_text("a\u200db") == "a\u200db")
+bp = {"snapshotSha256": "\u202e" + "c" * 64, "date": "2026-12-01\u202e", "items": []}
+bc = {"snapshotSha256": "d" * 64, "date": "\u20662026-12-29", "items": [
+          {"kind": "form", "footnote": 5, "find": "x", "problem": "p", "label": "abc \u202edlrow"}],
+      "coverage": {"partial": True, "footnotes": ["5\u202e"], "form": {"all": False}, "existence": {"all": False, "checked": []}}}
+bpp, bcp = os.path.join(tmp, "bidi_prev.json"), os.path.join(tmp, "bidi_cur.json")
+for path, obj in ((bpp, bp), (bcp, bc)):
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(obj, fh)
+bj, bm = cli_runs(bpp, bcp)
+check("bidi block: no control in the Markdown; date, SHA-256 and footnote list cleaned",
+      not any(c in bm for c in BIDI) and "Previous report: 2026-12-01 (draft SHA-256 cccccccccccc)" in bm
+      and "- n.5 [form] abc dlrow" in bm)
+check("bidi block: --json keeps the label as the file has it", [i["label"] for i in bj["new"]] == ["abc \u202edlrow"])
+
 # the cut: white space folded first, then 160 characters, then escaped (the Markdown may be longer)
 long_label = ("word_with_underscores " * 4 + "\n") * 4
 md = fd.md_text(long_label, 160)

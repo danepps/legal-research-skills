@@ -218,15 +218,17 @@ Text from the files is shown as text (2026-12-29). The lead agent writes finding
 finding's label (or any other value the block prints) could hold a line break, a link or a forged
 heading or list, and the block would carry it as the app's own. In the Markdown block every value
 taken from either file (a finding's label, location, footnote, kind and verdict; each file's date
-and SHA-256; the partial run's footnote list) goes through md_text: every run of white space
-(line breaks included) becomes one space and the ends are trimmed; the label is then cut at 160
-characters, the SHA-256 at 12, as before; then each word (the text between spaces) is written so
-that a CommonMark/GFM reader, with smart punctuation on or off, shows exactly its characters and
-nothing in it is live. A word holding an address or a footnote mark (`://`, `www.`, `mailto:` or
-`xmpp:`, in any case, `[^`, or an `@` with a character after it, even at the word's start, since
-'n.' is written right before a footnote value) is a code span, fenced with
-one backtick more than its longest run of backticks and padded with a space inside each fence
-when it starts or ends with a backtick: an escape keeps none of these from being linked by every
+and SHA-256; the partial run's footnote list) goes through md_text: the explicit bidirectional
+controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) are removed, since unseen
+they reorder how the rest of the line, the script's own text included, displays; every run of
+white space (line breaks included) becomes one space and the ends are trimmed; the label is then
+cut at 160 characters, the SHA-256 at 12, as before; then each word (the text between spaces) is
+written so that a CommonMark/GFM reader, with smart punctuation on or off, shows exactly its
+characters and nothing in it is live. A word holding an address or a footnote mark (`://`,
+`www.`, `mailto:` or `xmpp:`, in any case, `[^`, or an `@` with a character after it, even at the
+word's start, since 'n.' is written right before a footnote value) is a code span, fenced with one
+backtick more than its longest run of backticks and padded with a space inside each fence when it
+starts or ends with a backtick: an escape keeps none of these from being linked by every
 reader, a code span does. In every other word a backslash goes before each of
 \\ ` * _ [ ] < > & | ~ $ ^ # " ' and before every character of a run of two or more '-' or three
 or more '.'; in the first word of a value, also before a leading '+' or '-', and before the '.'
@@ -1658,6 +1660,8 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
 MD_ESCAPE = frozenset("\\`*_[]<>&|~$^#\"'")
 MD_RUNS = {"-": 2, ".": 3}
 _MD_WS = re.compile(r"\s+")
+# explicit bidirectional controls: unseen, they reorder how the rest of the line displays
+_MD_BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _MD_LIVE = re.compile(r"://|www\.|mailto:|xmpp:|\[\^", re.I)
 _MD_LIST = re.compile(r"\d{1,9}[.)]")
 
@@ -1691,12 +1695,13 @@ def _md_word(word, first):
 
 
 def md_text(value, limit=None):
-    """A value from findings.json as Markdown that shows exactly its text, white space folded:
-    every run of white space one space, the ends trimmed, cut at `limit` characters; a word
+    """A value from findings.json as Markdown that shows exactly its text, bidirectional controls
+    removed and white space folded: every run of white space one space, the ends trimmed, cut at
+    `limit` characters; a word
     holding an address or a footnote mark as a code span, every other word escaped. An '@' with
     any character after it makes a code span even at the word's start: line() writes 'n.' right
     before a footnote value, and 'n.@evil.example' is an e-mail address to a GFM reader."""
-    s = _MD_WS.sub(" ", "" if value is None else str(value)).strip()
+    s = _MD_WS.sub(" ", _MD_BIDI.sub("", "" if value is None else str(value))).strip()
     if limit is not None:
         s = s[:limit].rstrip()
     if not s:
