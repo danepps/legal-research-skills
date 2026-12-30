@@ -2,6 +2,50 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.57 (2026-12-29)
+
+What a user will notice, in brief:
+- Cite-check re-runs: the 'Since the last report' block shows each finding's label as plain text,
+  on one line. A label is written by the agents, and until now it was printed as it stood, line
+  breaks included, so a label could show a live link in the block, or start a heading, a list or
+  a link definition of its own inside it. An address in a label now shows in code type and opens
+  nothing. An ordinary label reads as before.
+- Proofread and cite-check: a single roman character between two italic stretches (a comma
+  between two italic case names, say) is now shown, and checked, as roman. It was joined into the
+  italics, so the 'as set' text and the typeface checks treated it as italic. The Codex skills
+  already did this.
+
+Details: `cite-check/scripts/findings_diff.py` passes every value it prints from the two findings
+files into the Markdown block (a finding's label, location, footnote, kind and verdict; each file's
+date and SHA-256; a partial run's footnote list) through one function, `md_text`. Every run of
+white space, line breaks included, becomes one space and the ends are trimmed; the label is then
+cut at 160 characters and the SHA-256 at 12, as before. Then each word is written so that a
+CommonMark or GitHub-flavoured reader, with smart punctuation on or off, shows exactly its
+characters: a word holding `://`, `www.`, `mailto:` or `xmpp:` (in any case), `[^`, or an `@`
+inside it is a code span; in every other word a backslash goes before
+`` \ ` * _ [ ] < > & | ~ $ ^ # " ' ``, before every hyphen of a run of two or more and every full
+stop of a run of three or more (the escapes 1.6.56 gave the 'as set' text), and, in a value's
+first word, before a leading `+` or `-` and the `.` or `)` after leading digits. The `--json`
+output is unchanged. `legal-research/citeform.py` gains `clean_typeface_spans`, the rule of the
+Codex skills' `draft_typeface.clean`: a run with no formatting is kept roman, so `clean_spans`
+(shared with the Codex copies and unchanged) no longer joins two italic stretches across it; a run
+of white space alone is still joined. `cite-check/scripts/extract_cites.py` and
+`proofread/scripts/extract_proof.py` read the typeface through it. The plain text of the draft is
+unchanged. Nothing in the Codex skills changes, so their version stays as it is; the Codex copy of
+the comparison will get the same rule separately.
+
+What was tested, and what was not: `cite-check/scripts/test_findings_diff.py` gains labels holding
+an inline link, an image, an autolink, bare and capitalised addresses, a line break before a link
+definition, a line break before a heading and a list, backticks, emphasis, footnote marks, HTML
+and entities, a table row, smart punctuation and every kind of line break; each comes out as one
+list item showing the label's text with white space folded, read by a small reader in the test
+and, where pandoc is installed, by pandoc's `gfm+smart` reader. A whole hostile comparison run
+through the command line keeps only the script's own headings and items, and its `--json` keeps
+each label as the file has it. New `legal-research/test_typeface_roman_gap.py` checks the function
+and runs both extractors on a small Word file. `run_tests.py` on a Mac (Python 3.15), and the two
+changed test programs also under Python 3.9. No workflow was run with real agents, no Markdown
+reader but pandoc was checked, and nothing was run on Windows or Linux.
+
 ## 1.6.56 (2026-12-27)
 
 What a user will notice, in brief:
