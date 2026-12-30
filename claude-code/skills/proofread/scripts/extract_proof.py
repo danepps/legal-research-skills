@@ -75,6 +75,12 @@ try:                                                         # added 2026-12-18
     from citeform import citation_form_lint, citation_form_rollup   # noqa: E402
 except ImportError:                                          # an older citeform
     citation_form_lint = citation_form_rollup = None
+try:                                                         # added 2026-12-29
+    # a single roman character between two italic stretches stays roman, as in the Codex
+    # packages; the text is clean_spans' own, only the spans differ
+    from citeform import clean_typeface_spans                # noqa: E402
+except ImportError:                                          # an older citeform
+    clean_typeface_spans = clean_spans
 # Rules of citeform's table-driven checks (court parentheticals, case names, months,
 # statutes and constitutions, pages/notes/sections, history phrases, judges).
 CITATION_FORM_RULES = ("cite-court-paren", "cite-case-abbrev", "cite-case-name",
@@ -182,7 +188,7 @@ def parse_docx(src, headers_footers=None, endnotes=None, limitations=None):
         limitations.extend(end_limits)
     if headers_footers is not None:
         headers_footers.extend(collect_headers_footers(
-            optional_xml, lambda p: read_spans(p, _para_style(p)), clean_spans))
+            optional_xml, lambda p: read_spans(p, _para_style(p)), clean_typeface_spans))
 
     # Space after § and ¶: read from the runs, because clean_spans() below turns a
     # non-breaking space into an ordinary one. One field state per part.
@@ -195,7 +201,7 @@ def parse_docx(src, headers_footers=None, endnotes=None, limitations=None):
             if i:
                 spans.append((" ", frozenset()))
             spans += read_spans(p, _para_style(p))
-        text, sp = clean_spans(spans)
+        text, sp = clean_typeface_spans(spans)
         notes_by_id[fn.get(W + "id")] = {
             "text": text, "spans": sp,
             "symspace": symbol_space_hits(fn.findall(W + "p"), fn_fields)}
@@ -211,7 +217,7 @@ def parse_docx(src, headers_footers=None, endnotes=None, limitations=None):
                 if i:
                     spans.append((' ', frozenset()))
                 spans.extend(read_spans(paragraph, _para_style(paragraph)))
-            text, sp = clean_spans(spans)
+            text, sp = clean_typeface_spans(spans)
             endnotes.append(dict(record, text=text, spans=sp, words=len(text.split()),
                                  symspace=symbol_space_hits(
                                      [n for n in visible(node) if n.tag == W + 'p'], en_fields)))
@@ -231,7 +237,7 @@ def parse_docx(src, headers_footers=None, endnotes=None, limitations=None):
         if p.find(".//" + W + "del") is not None:
             has_del = True
         style = _para_style(p)
-        t, sp = clean_spans(read_spans(p, style))
+        t, sp = clean_typeface_spans(read_spans(p, style))
         for ref in p.iter(W + "footnoteReference"):
             order.append(ref.get(W + "id"))
         if t:

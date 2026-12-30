@@ -222,6 +222,21 @@ def clean_spans(spans):
     return clean, merged
 
 
+def clean_typeface_spans(spans):
+    """clean_spans for the typeface view (the marked-up copy, 'as set' and the typeface checks),
+    with a run that has no formatting kept roman (2026-12-29). clean_spans joins two stretches of
+    the same formatting across a gap of one character: right for the space between two italic
+    words, wrong for a roman character there, which came out italic ('<i>Alder,Vale</i>' for an
+    italic 'Alder', a roman comma and an italic 'Vale'). Each run with no formatting goes in as
+    its own 'roman' stretch, which breaks the join, and is left out again; a run of white space
+    alone is skipped by clean_spans as before, so italic words a space apart still join. The same
+    rule as the Codex packages' draft_typeface.clean. clean_spans itself is shared with the
+    Codex copies (bluebook_form.py) and is unchanged."""
+    roman = frozenset({"roman"})
+    text, spans = clean_spans([(t, props or roman) for t, props in spans])
+    return text, [(a, b, props) for a, b, props in spans if props != roman]
+
+
 def shift_spans(text, spans, id2num):
     """Re-base span offsets after [[FN:id]] placeholders are rendered [FN#n].
     Placeholder runs never carry formatting, so no span straddles an edit."""

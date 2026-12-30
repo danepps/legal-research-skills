@@ -797,6 +797,9 @@ def form_layer(src, notes_by_id, notes_by_num, paras, id2num, out_path):
         st = ppr.find(W + "pStyle") if ppr is not None else None
         return st.get(W + "val") if st is not None else ""
 
+    # (2026-12-29) a single roman character between two italic stretches stays roman, as in the
+    # Codex packages; an older citeform without the function joins it as before
+    clean_typeface = getattr(citeform, "clean_typeface_spans", citeform.clean_spans)
     aligned = unaligned = 0
     note_spans, note_marked = {}, {}
     for fn in fn_root.findall(W + "footnote"):
@@ -808,7 +811,7 @@ def form_layer(src, notes_by_id, notes_by_num, paras, id2num, out_path):
             if i:
                 spans.append((" ", frozenset()))
             spans += citeform.runs_spans(p, styles, pstyle(p))
-        text, sp = citeform.clean_spans(spans)
+        text, sp = clean_typeface(spans)
         if text != notes_by_id.get(fid):
             unaligned += 1
             continue
@@ -820,7 +823,7 @@ def form_layer(src, notes_by_id, notes_by_num, paras, id2num, out_path):
     idx = 0
     unaligned_paras = 0
     for p in body_root.iter(W + "p"):
-        text, sp = citeform.clean_spans(citeform.runs_spans(p, styles, pstyle(p)))
+        text, sp = clean_typeface(citeform.runs_spans(p, styles, pstyle(p)))
         if not text:
             continue
         if idx < len(paras) and text == paras[idx]:
