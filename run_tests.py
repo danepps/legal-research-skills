@@ -46,6 +46,27 @@ def is_codex_test(p: Path) -> bool:
     return parts[0] == "codex" or (len(parts) == 1 and p.name.startswith("test_codex_"))
 
 
+# A failing program's lines that name what failed, shown before its tail: a long test program's
+# tail can hold only PASS lines, and then a CI log cannot say which check failed. Standalone test
+# scripts print 'FAIL ...'; unittest prints 'FAIL: test_x (...)' and 'ERROR: test_x (...)'.
+FAIL_LINE = re.compile(r"^(?:FAIL\b|ERROR: )")
+FAIL_LINES_SHOWN = 40
+
+
+def failure_report(output: str, tail_lines: int) -> list[str]:
+    """What to show of a failing program's output: the lines naming a failure (at most
+    FAIL_LINES_SHOWN, in order), then its last tail_lines lines as before."""
+    lines = output.strip().splitlines()
+    named = [ln for ln in lines if FAIL_LINE.match(ln)]
+    out: list[str] = []
+    if named:
+        more = f", the first {FAIL_LINES_SHOWN} shown" if len(named) > FAIL_LINES_SHOWN else ""
+        out.append(f"[{len(named)} line(s) naming a failure{more}]")
+        out += named[:FAIL_LINES_SHOWN]
+        out.append(f"[the last {tail_lines} line(s) of its output]")
+    return out + lines[-tail_lines:]
+
+
 def run_test_programs(skip_codex: bool = False) -> list[str]:
     failures: list[str] = []
     tests = [p for p in walk((".py",)) if p.name.startswith("test_")]
@@ -67,8 +88,8 @@ def run_test_programs(skip_codex: bool = False) -> list[str]:
         if proc.returncode != 0:
             # RUN_TESTS_TAIL_LINES: how much of a failing program's output to show (default 15;
             # the Windows CI job asks for more, as its logs are the only view of a Windows run)
-            tail = (proc.stdout + proc.stderr).strip().splitlines()[-int(os.environ.get("RUN_TESTS_TAIL_LINES") or 15):]
-            failures.append(f"{rel(test)}:\n    " + "\n    ".join(tail))
+            shown = failure_report(proc.stdout + proc.stderr, int(os.environ.get("RUN_TESTS_TAIL_LINES") or 15))
+            failures.append(f"{rel(test)}:\n    " + "\n    ".join(shown))
     print(f"  {len(tests)} test programs, {len(tests) - len(failures)} passed")
     return failures
 
