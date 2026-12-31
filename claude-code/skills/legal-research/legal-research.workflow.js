@@ -21,11 +21,82 @@ export const meta = {
 //          the authorities it cites that no reader opened: the ones it rests on, or every one),
 //          priorMemo:string (optional, 1.6.48; the absolute path of ONE earlier memo, a Markdown file,
 //          that this run follows up: Scope and Draft read it in full as earlier work, never as a source),
-//          pythonCommand:'python3'|'python'|'py -3' (optional, WIN3; the command that starts Python, default python3) }
+//          pythonCommand:'python3'|'python'|'py -3' (optional, WIN3; the command that starts Python, default python3),
+//          settings:object (optional, ST1, 1.6.58; the user's standing choices from the fixed list in
+//          skills/skill_settings.json: audience, length, excludedSources, houseNotes. Absent, null or {}
+//          leaves every prompt exactly as it was; no setting can turn off or weaken a check) }
 // The arguments are checked before any agent starts (1.6.11, 2026-11-23). Arguments that
 // arrived as a string that does not parse used to be replaced with none, and the whole pipeline
 // then ran on the placeholder question below. The proofread workflow failed live that way on
 // the same day. Now the script stops here and says what is wrong.
+// Skill settings (ST1, 1.6.58). The script cannot open files, so the legal-research entry of
+// skills/skill_settings.json is copied here as JSON between the marker lines, and
+// test_skill_settings.py fails if this copy and the file differ in anything (it also runs the
+// check below and skill_settings.py on the same cases and compares the answers). Change both
+// together. The check's messages are skill_settings.py's, word for word.
+// <skill-settings: definition>
+const SETTINGS_DEF = {"version": 1, "settings": [
+  {"name": "audience", "type": "choice", "label": "Audience", "help": "The reader the memo is written for, which sets its register and how much background it gives.", "values": [{"value": "lawProfessor", "label": "Law professor"}, {"value": "practicingLawyer", "label": "Practicing lawyer"}, {"value": "lawStudent", "label": "Law student"}, {"value": "generalReader", "label": "General reader"}], "default": "lawProfessor"},
+  {"name": "length", "type": "choice", "label": "Length", "help": "How long the memo's analysis runs. The checks, the Table of Authorities, the Limits section and the footnotes are the same at every length.", "values": [{"value": "concise", "label": "Concise"}, {"value": "standard", "label": "Standard"}, {"value": "detailed", "label": "Detailed"}], "default": "standard"},
+  {"name": "excludedSources", "type": "hostList", "label": "Excluded sources", "help": "Web hosts the research does not search, open or cite, such as example.com (its subdomains are excluded too). This can only narrow the built-in sources.", "maxItems": 20, "default": []},
+  {"name": "houseNotes", "type": "text", "label": "House notes", "help": "Style preferences for the memo's writing, such as spelling or how to refer to courts. They cannot change what the memo checks, cites or contains.", "maxLength": 600, "maxLineBreaks": 3, "default": ""}
+]}
+// </skill-settings: definition>
+// <skill-settings: check>
+const SETTINGS_HOST = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/
+const SETTINGS_TEXT_CHARS = /[\x00-\x09\x0b-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff`]|={3}|-{3}|<{3}|>{3}/
+const SETTINGS_TEXT_WEB = /[A-Za-z][A-Za-z0-9+.-]*:\/\/|(?:^|[^A-Za-z0-9_])www\./
+const SETTINGS_TEXT_PATH = /(?:^|[ \n\u00a0\u2000-\u200a\u3000"'(\[<{])(?:[\/\\][^ \n]|~[\/\\])|(?:^|[^A-Za-z0-9_])[A-Za-z]:[\/\\]/
+const SETTINGS_TEXT_TOOL = /(?:^|[^A-Za-z0-9_])(?:ToolSearch|WebFetch|WebSearch|Bash|PowerShell)(?:[^A-Za-z0-9_]|$)|mcp__|select:|(?:^|\n) *(?:\$ |#!|sudo |curl |wget |python |python3 |py -3 |powershell |cmd \/c )/
+// { settings, problems }: settings has every setting (the default where none was given) when
+// problems is empty, and is null otherwise.
+const checkSettings = (given) => {
+  const specs = SETTINGS_DEF.settings
+  const names = specs.map((x) => x.name)
+  const out = {}
+  for (const x of specs) out[x.name] = Array.isArray(x.default) ? [...x.default] : x.default
+  if (given == null) return { settings: out, problems: [] }
+  if (typeof given !== 'object' || Array.isArray(given)) return { settings: null, problems: ['settings must be an object of named settings, as in {"audience": "lawStudent"}'] }
+  const problems = []
+  for (const k of Object.keys(given)) if (!names.includes(k)) problems.push(`settings: "${k.slice(0, 40)}" is not a setting (the settings are ${names.join(', ')})`)
+  for (const x of specs) {
+    const name = x.name
+    if (!Object.prototype.hasOwnProperty.call(given, name) || given[name] == null) continue
+    const v = given[name]
+    if (x.type === 'choice') {
+      const allowed = x.values.map((y) => y.value)
+      if (typeof v === 'string' && allowed.includes(v)) out[name] = v
+      else problems.push(`settings.${name} must be one of ${allowed.join(', ')}`)
+    } else if (x.type === 'hostList') {
+      if (!Array.isArray(v)) { problems.push(`settings.${name} must be a list of web host names, such as ["example.com"]`); continue }
+      const hosts = []
+      let bad = false
+      for (const h of v) {
+        if (typeof h !== 'string') { problems.push(`settings.${name}: every entry must be a host name written as a string`); bad = true; continue }
+        if (h.length > 253 || !SETTINGS_HOST.test(h)) { problems.push(`settings.${name}: "${h.slice(0, 60)}" is not a host name (letters, digits, hyphens and dots, with at least one dot; no scheme, path, port, space or wildcard)`); bad = true; continue }
+        const lc = h.toLowerCase()
+        if (!hosts.includes(lc)) hosts.push(lc)
+      }
+      if (hosts.length > x.maxItems) { problems.push(`settings.${name} lists ${hosts.length} hosts; at most ${x.maxItems}`); bad = true }
+      if (!bad) out[name] = hosts
+    } else if (x.type === 'text') {
+      if (typeof v !== 'string') { problems.push(`settings.${name} must be a string`); continue }
+      const t = v.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/^[ \n]+|[ \n]+$/g, '')
+      let bad = false
+      const n = Array.from(t).length
+      if (n > x.maxLength) { problems.push(`settings.${name} is ${n} characters long; at most ${x.maxLength}`); bad = true }
+      const breaks = (t.match(/\n/g) || []).length
+      if (breaks > x.maxLineBreaks) { problems.push(`settings.${name} has ${breaks} line breaks; at most ${x.maxLineBreaks}`); bad = true }
+      if (SETTINGS_TEXT_WEB.test(t)) { problems.push(`settings.${name} contains a web address; it holds style preferences only and may not point to a page`); bad = true }
+      if (SETTINGS_TEXT_PATH.test(t)) { problems.push(`settings.${name} contains a file path; it holds style preferences only and may not point to a file`); bad = true }
+      if (SETTINGS_TEXT_CHARS.test(t)) { problems.push(`settings.${name} contains a character or sequence it may not hold (a control or invisible character, a backtick, or a run of three =, -, < or >)`); bad = true }
+      if (SETTINGS_TEXT_TOOL.test(t)) { problems.push(`settings.${name} reads as an instruction to a tool (it names a tool, or a line starts like a shell command); it holds style preferences only`); bad = true }
+      if (!bad) out[name] = t
+    }
+  }
+  return problems.length ? { settings: null, problems } : { settings: out, problems: [] }
+}
+// </skill-settings: check>
 let A = args
 if (typeof A === 'string') {
   try { A = JSON.parse(A) } catch (e) {
@@ -49,6 +120,9 @@ if (A && typeof A === 'object' && !Array.isArray(A) && A.scratchDir != null && (
 // Markdown file. Whether the file is there and readable is checked by the first agent (this script
 // cannot open files), and a file that is not is an argument problem too, never a silent skip.
 if (A && typeof A === 'object' && !Array.isArray(A) && A.priorMemo != null && (typeof A.priorMemo !== 'string' || !/^(?:[A-Za-z]:)?\/+[^/]/.test(A.priorMemo.trim()) || /["`$\\\n\r]/.test(A.priorMemo) || !/\.(?:md|markdown)$/i.test(A.priorMemo.trim()))) argProblems.push('priorMemo must be the absolute path of one earlier memo, a Markdown file ending in .md or .markdown, with no double quote, backtick, dollar sign, backslash or line break (on Windows, written with forward slashes, as in C:/Users/me/memo.md)')
+// Settings (ST1): checked with the other arguments, so a problem stops the run here and names the setting.
+const SETTINGS_CHECKED = A && typeof A === 'object' && !Array.isArray(A) ? checkSettings(A.settings) : { settings: null, problems: [] }
+argProblems.push(...SETTINGS_CHECKED.problems)
 if (argProblems.length) throw new Error(`legal-research workflow: unusable arguments (${argProblems.join('; ')}). No agent was started. Launch the workflow again with args as a JSON object, as in SKILL.md step 4.`)
 // The Python command (WIN3). Every script line in the prompts below starts with PY, which is
 // python3 unless args.pythonCommand names another. On Windows a python.org install gives python
@@ -71,6 +145,9 @@ const DEEP = A.deep === true || A.deep === 'true' // opt-in heavier mode: more v
 const READ_CITED = A.readCited === 'all' ? 'all' : (A.readCited === true || A.readCited === 'true' || A.readCited === 'loadBearing') ? 'loadBearing' : 'off'
 const PROJECT_DIR = A.projectDir || '' // the user's working directory — enables the local-corpus sweep
 const PRIOR_MEMO = A.priorMemo != null ? A.priorMemo.trim() : '' // an earlier memo this run follows up (1.6.48)
+// The settings in force (ST1): every setting, at its default where none was given. Only a setting
+// that differs from its default changes a prompt, so a run with none is the run it always was.
+const SETTINGS = SETTINGS_CHECKED.settings
 // Run tag for scratch filenames (CLAUDE-07): cite-check chunks and refutation voters run
 // concurrently and share /tmp, so every source dump needs a path unique to this run AND to the
 // authority/voter writing it. Date.now()/Math.random() are unavailable in workflow scripts (they

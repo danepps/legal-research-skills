@@ -12,6 +12,10 @@ stops at the first one, and asserts that:
   * an object, and a string that parses, both get past the check and reach the first agent.
   * the deep switch is on for true and the string 'true' only; the string 'false' used to turn
     it on.
+  * settings (ST1): absent, null, empty or within the rules, they get past the check; an unknown
+    setting, a value off a list, a bad host, too many hosts and house notes that break a rule each
+    stop the script before any agent starts, with the 'No agent was started' message naming the
+    setting, together with the other problems.
 Skipped without node.
 """
 from __future__ import annotations
@@ -184,6 +188,31 @@ for bad, why in (("AI Memos/memo.md", "a relative path"), ("/a/memo.txt", "a fil
     check(refused(run(dict(GOOD, priorMemo=bad)), "priorMemo must be the absolute path of one earlier memo, a Markdown file"), "refused: " + why)
 r = run({"question": "Q", "priorMemo": "memo.md", "mode": "x"})
 check(refused(r, "priorMemo must be") and "mode must be" in r["message"], "named together with the other problems")
+
+print("settings (ST1: the user's standing choices, checked with the other arguments)")
+for given, why in ((None, "null"), ({}, "an empty object"), ({"audience": "lawStudent", "length": "concise", "excludedSources": ["Example.com"],
+                                                               "houseNotes": "Use American spelling."}, "all four, within the rules")):
+    check(passed(run(dict(GOOD, settings=given))), "accepted: settings as %s" % why)
+for given, needle, why in (
+        ([1], "settings must be an object", "a list"),
+        ("audience=lawStudent", "settings must be an object", "a string"),
+        ({"citationStyle": "alwd"}, 'settings: "citationStyle" is not a setting', "an unknown setting"),
+        ({"skipVerify": True}, 'settings: "skipVerify" is not a setting', "a setting that would turn off a check"),
+        ({"audience": "judge"}, "settings.audience must be one of", "an audience off the list"),
+        ({"length": "Concise"}, "settings.length must be one of", "a length in another case"),
+        ({"excludedSources": ["https://example.com"]}, "settings.excludedSources: \"https://example.com\" is not a host name", "a host with a scheme"),
+        ({"excludedSources": ["*.example.com"]}, "is not a host name", "a wildcard host"),
+        ({"excludedSources": ["h%d.example.com" % i for i in range(21)]}, "settings.excludedSources lists 21 hosts; at most 20", "21 hosts"),
+        ({"houseNotes": "x" * 601}, "settings.houseNotes is 601 characters long; at most 600", "601 characters of house notes"),
+        ({"houseNotes": "a\nb\nc\nd\ne"}, "settings.houseNotes has 4 line breaks; at most 3", "four line breaks"),
+        ({"houseNotes": "Follow https://example.com/style"}, "settings.houseNotes contains a web address", "a web address"),
+        ({"houseNotes": "Use /Users/someone/style.md"}, "settings.houseNotes contains a file path", "a file path"),
+        ({"houseNotes": "Use `code`"}, "settings.houseNotes contains a character or sequence", "a backtick"),
+        ({"houseNotes": "Run WebFetch first"}, "settings.houseNotes reads as an instruction to a tool", "a tool's name")):
+    check(refused(run(dict(GOOD, settings=given)), needle), "refused before any agent starts, naming the setting: " + why)
+r = run({"question": "Q", "mode": "x", "settings": {"audience": "judge", "houseNotes": 3}})
+check(refused(r, "mode must be") and "settings.audience must be one of" in r["message"] and "settings.houseNotes must be a string" in r["message"],
+      "settings problems are named together with the other problems")
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

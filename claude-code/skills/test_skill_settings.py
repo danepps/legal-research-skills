@@ -12,11 +12,19 @@ Checks, with no network and no credentials:
   three line breaks, or holds a web address, a file path, a forbidden character or sequence, or
   something that reads as an instruction to a tool, are each refused with a message naming the
   setting; hosts are lower-cased and repeats dropped; all problems are reported at once;
-- the command line (check and show) prints what the module returns.
+- the command line (check and show) prints what the module returns;
+- the legal-research workflow's copy of the definition (the JSON between its
+  '<skill-settings: definition>' marker lines) equals the file's entry, version included, in
+  every name, type, value, label, limit and default; and the workflow's own check (the code
+  between its '<skill-settings: check>' marker lines, run under node) gives the same answer as
+  this module, normalized settings or problems word for word, on every case this test uses
+  (skipped without node).
 """
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,6 +50,19 @@ def check(name, ok, detail=""):
 DEF = ss.load_definition()
 SK = "legal-research"
 DEFAULTS = {"audience": "lawProfessor", "length": "standard", "excludedSources": [], "houseNotes": ""}
+
+
+CASES = []  # every settings object this test checks, run again through the workflow's check below
+_check = ss.check
+
+
+def _recording_check(skill, settings, definition=None):
+    if skill == SK and definition is None:
+        CASES.append(settings)
+    return _check(skill, settings, definition)
+
+
+ss.check = _recording_check
 
 
 def ok_with(settings):
@@ -209,6 +230,79 @@ code, out, err = cli("show", SK)
 check("show: prints the skill's entry", code == 0 and json.loads(out) == ss.skill_entry(SK, DEF), (code, err))
 code, out, err = cli()
 check("no arguments: usage, exit 2, no traceback", code == 2 and "check <skill>" in err and "Traceback" not in err, (code, err))
+
+# ---- the workflow's copy ----------------------------------------------------------------------
+print("the legal-research workflow's copy of the rules")
+WORKFLOW = HERE / "legal-research" / "legal-research.workflow.js"
+
+
+def region(src, name):
+    """The text between the '// <skill-settings: NAME>' and '// </skill-settings: NAME>' lines."""
+    m = re.search(r"^// <skill-settings: %s>\n(.*?)^// </skill-settings: %s>$" % (name, name), src, re.S | re.M)
+    return m.group(1) if m else None
+
+
+def workflow_definition(src):
+    body = region(src, "definition")
+    if body is None or not body.startswith("const SETTINGS_DEF = "):
+        return None
+    return json.loads(body[len("const SETTINGS_DEF = "):])
+
+
+def definition_differences(wf_def, file_def):
+    """What differs between the workflow's copy and the file's entry: [] when they are equal."""
+    want = {"version": file_def["version"], "settings": file_def["skills"][SK]["settings"]}
+    if wf_def is None:
+        return ["the workflow has no '<skill-settings: definition>' region holding const SETTINGS_DEF = {...}"]
+    out = []
+    if wf_def.get("version") != want["version"]:
+        out.append("version: workflow %r, file %r" % (wf_def.get("version"), want["version"]))
+    a, b = wf_def.get("settings") or [], want["settings"]
+    if [x.get("name") for x in a] != [x.get("name") for x in b]:
+        out.append("setting names: workflow %r, file %r" % ([x.get("name") for x in a], [x.get("name") for x in b]))
+    for x, y in zip(a, b):
+        for k in sorted(set(x) | set(y)):
+            if x.get(k) != y.get(k):
+                out.append("%s.%s: workflow %r, file %r" % (y.get("name"), k, x.get(k), y.get(k)))
+    if wf_def != want and not out:
+        out.append("the two differ in something else")
+    return out
+
+
+WF_SRC = WORKFLOW.read_text(encoding="utf-8")
+WF_DEF = workflow_definition(WF_SRC)
+diff = definition_differences(WF_DEF, DEF)
+check("the workflow's copy equals skill_settings.json's legal-research entry, version included", not diff, diff)
+# The comparison itself, on altered copies: each alteration must be reported.
+for what, alter in (("a default", lambda d: d["settings"][1].__setitem__("default", "concise")),
+                    ("a limit", lambda d: d["settings"][3].__setitem__("maxLength", 601)),
+                    ("a value", lambda d: d["settings"][0]["values"].pop()),
+                    ("a name", lambda d: d["settings"][2].__setitem__("name", "excludedHosts")),
+                    ("the version", lambda d: d.__setitem__("version", 2)),
+                    ("a setting added", lambda d: d["settings"].append({"name": "x", "type": "text", "default": ""}))):
+    altered = json.loads(json.dumps(WF_DEF))
+    alter(altered)
+    check("an altered copy is caught: %s" % what, bool(definition_differences(altered, DEF)))
+check("the workflow's check region is there", region(WF_SRC, "check") is not None)
+
+node = shutil.which("node")
+if not node:
+    print("node not found: the workflow's check was not run")
+else:
+    js = ("const CASES = JSON.parse(require('fs').readFileSync(0, 'utf8'));\n" + region(WF_SRC, "definition") + region(WF_SRC, "check")
+          + "\nconsole.log(JSON.stringify(CASES.map((c) => checkSettings(c))));\n")
+    p = subprocess.run([node, "-e", js], input=json.dumps(CASES).encode("utf-8"), capture_output=True, timeout=120)
+    if p.returncode != 0:
+        check("the workflow's check runs under node", False, p.stderr.decode("utf-8", "replace")[-1500:])
+    else:
+        got = json.loads(p.stdout.decode("utf-8"))
+        differ = []
+        for c, g in zip(CASES, got):
+            settings, problems = _check(SK, c)
+            if g != {"settings": settings, "problems": problems}:
+                differ.append({"case": c, "python": [settings, problems], "workflow": g})
+        check("the workflow's check and skill_settings.py give the same answer on all %d cases" % len(CASES),
+              len(got) == len(CASES) and len(CASES) >= 80 and not differ, differ[:3])
 
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)
