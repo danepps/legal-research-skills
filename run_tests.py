@@ -226,6 +226,32 @@ def check_local_source_parity(root: Path = ROOT) -> list[str]:
     return failures
 
 
+def check_skill_settings_parity(root: Path = ROOT) -> list[str]:
+    """The standalone memo package adds only its script path and UTF-8 startup."""
+    failures = []
+    for name in ("skill_settings.json", "skill_settings.py"):
+        try:
+            expected = (root / "claude-code/skills" / name).read_bytes()
+            if name.endswith(".py"):
+                nl = b"\r\n" if b"\r\n" in expected else b"\n"
+                setup = nl.join((
+                    b"# python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it",
+                    b"_here = os.path.dirname(os.path.realpath(__file__))",
+                    b"if _here not in sys.path:",
+                    b"    sys.path.insert(0, _here)", b"", b"",
+                ))
+                expected = expected.replace(b"import json" + nl, b"import json" + nl + b"import os" + nl, 1)
+                expected = expected.replace(b"DEFINITION = ", setup + b"DEFINITION = ", 1)
+                expected = expected.replace(b"    _utf8()" + nl,
+                                            b"    from utf8_stdio import use_utf8" + nl + b"    use_utf8()" + nl, 1)
+            if (root / "codex/legal-research-memo/scripts" / name).read_bytes() != expected:
+                failures.append(f"{name}: shared skill settings differ between the plugins")
+        except OSError as exc:
+            failures.append(f"{name}: cannot compare shared skill settings: {exc}")
+    print(f"  2 shared skill settings files checked, {len(failures)} diverged")
+    return failures
+
+
 SYMBOL_SPACING_FUNCTIONS = ("_symbol_stream", "symbol_space_state", "symbol_space_hits", "symbol_space_convention")
 
 
@@ -357,6 +383,7 @@ def main(argv: list[str] | None = None) -> int:
         ("Test programs", lambda: run_test_programs(skip_codex)),
         ("Python compile", compile_python),
         ("Local-source helper parity", check_local_source_parity),
+        ("Skill settings parity", check_skill_settings_parity),
         ("Symbol-spacing detector parity", check_symbol_spacing_parity),
         ("Bluebook-form parity", check_bluebook_form_parity),
         ("Markdown links", check_markdown_links),

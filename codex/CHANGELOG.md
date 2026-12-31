@@ -1,5 +1,12 @@
 # Codex plugin changes
 
+## 1.7.23 — 2026-12-31
+
+Companion to Claude plugin 1.6.58.
+
+- A launching program can pass three standing settings for a research memo. Choose the audience, set the length of the analysis and give up to 600 characters of house notes on style. Invalid settings stop the run before the initializer creates the run directory.
+- The production details list choices that differ from the defaults. They say when house notes were given without quoting them. Verification, footnotes, authority tables and required disclosures stay intact. Runs without settings work as before.
+
 ## 1.7.22 — 2026-12-30
 
 Companion to Claude plugin 1.6.57.

@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "about": "The settings a user may choose for a skill: a fixed list, each with its type, its allowed values or limits, its default, and a label and a help line for a settings screen. Nothing here is code, and no setting can turn off a check. skill_settings.py checks a settings object against this file; the legal-research workflow carries a copy of its entry, and test_skill_settings.py fails if the two differ.",
+  "skills": {
+    "legal-research": {
+      "settings": [
+        {
+          "name": "audience",
+          "type": "choice",
+          "label": "Audience",
+          "help": "The reader the memo is written for, which sets its register and how much background it gives.",
+          "values": [
+            { "value": "lawProfessor", "label": "Law professor" },
+            { "value": "practicingLawyer", "label": "Practicing lawyer" },
+            { "value": "lawStudent", "label": "Law student" },
+            { "value": "generalReader", "label": "General reader" }
+          ],
+          "default": "lawProfessor"
+        },
+        {
+          "name": "length",
+          "type": "choice",
+          "label": "Length",
+          "help": "How long the memo's analysis runs. The checks, the Table of Authorities, the Limits section and the footnotes are the same at every length.",
+          "values": [
+            { "value": "concise", "label": "Concise" },
+            { "value": "standard", "label": "Standard" },
+            { "value": "detailed", "label": "Detailed" }
+          ],
+          "default": "standard"
+        },
+        {
+          "name": "houseNotes",
+          "type": "text",
+          "label": "House notes",
+          "help": "Style preferences for the memo's writing, such as spelling or how to refer to courts, in letters, digits and plain punctuation (no web addresses, file names or other symbols). They cannot change what the memo checks, cites or contains.",
+          "maxLength": 600,
+          "maxLineBreaks": 3,
+          "webEndings": ["com", "org", "net", "edu", "gov", "mil", "int", "io", "ai", "us", "uk", "ca", "au", "de", "fr", "eu", "info", "biz", "xyz", "dev", "legal", "site", "online", "tech", "tv", "cc", "ly", "gl", "to"],
+          "default": ""
+        }
+      ]
+    }
+  }
+}

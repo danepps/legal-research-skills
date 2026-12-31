@@ -7,6 +7,7 @@ import sys
 import tempfile
 
 from test_validate_schema_v6 import HERE, prepare_audit
+from utf8_stdio import use_utf8
 
 
 def main():
@@ -65,6 +66,38 @@ def main():
         ledger.write_bytes(ledger.read_bytes()+b"\n")
         assert "source ledger or issued link-check block differs" in validate(1)
 
+        # A second run adds a settings disclosure and keeps the same source link.
+        run = root / ".codex-memo" / "runs" / "configured"
+        memo = run / "memo.md"
+        settings = root / "settings.json"
+        settings.write_bytes(json.dumps({"length": "concise", "houseNotes": "Use short sentences."}).encode("utf-8"))
+        command("init_research_run.py", run, "--project-dir", root, "--question", "What rule governs?",
+                "--mode", "doctrinal", "--effort", "standard", "--memo-path", "memo.md", "--settings", settings)
+        manifest, claim = prepare_audit(run, cite, url)
+        line = manifest["settings_line"]
+        assert line == ("Settings (where they differ from the defaults): length: concise; "
+                        "house notes were given (not quoted here).")
+        footer = "Topic: Test\nDate: 2026-12-31\nBy: Test\nProduction details: Sample.\n"
+        draft = f"# Test Memo\n\n## Analysis\n\n{claim['draft_anchor']} {cite}.\n\n" + footer
+        memo.write_bytes(draft.encode("utf-8"))
+        finished = command("memo_links.py", "finish", run, memo, memo)
+        assert finished.endswith(footer + line + "\n") and finished.count(line) == 1
+        assert f"[{cite}]({url})" in finished
+        assert "Use short sentences." not in finished
+        memo.write_bytes(finished.encode("utf-8"))
+        audit_generated_prose()
+        print("settings", validate(0).strip())
+        memo.write_bytes(finished.replace(line, "Incorrect disclosure.").encode("utf-8"))
+        assert "settings_line" in validate(1)
+        memo.write_bytes(finished.replace("## Analysis", "# Update\n\n## Analysis").encode("utf-8"))
+        recounted = command("memo_links.py", "recount", run, memo, "--edited")
+        assert recounted.endswith(footer + line + "\n") and recounted.count(line) == 1
+        assert f"[{cite}]({url})" in recounted
+        memo.write_bytes(recounted.encode("utf-8"))
+        audit_generated_prose()
+        print("settings recount", validate(0).strip())
+
 
 if __name__ == "__main__":
+    use_utf8()
     main()

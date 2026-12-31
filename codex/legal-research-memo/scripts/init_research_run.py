@@ -82,6 +82,7 @@ def main() -> int:
     text_option(parser, "--jurisdiction", default="")
     parser.add_argument("--cutoff", default=date.today().isoformat())
     parser.add_argument("--output-format", default="md")
+    parser.add_argument("--settings", type=Path, metavar="FILE", help="standing skill settings as a JSON object")
     parser.add_argument(
         "--memo-path",
         action="append",
@@ -94,6 +95,14 @@ def main() -> int:
         default=os.environ.get("CODEX_THREAD_ID") or os.environ.get("CODEX_SESSION_ID") or "",
     )
     args = parser.parse_args()
+
+    settings_fields = {}
+    if args.settings is not None:
+        from run_settings import read_settings
+        try:
+            settings_fields = read_settings(args.settings)
+        except ValueError as exc:
+            parser.error(str(exc))
 
     try:
         date.fromisoformat(args.cutoff)
@@ -172,6 +181,7 @@ def main() -> int:
         },
         "created_at": now,
         "updated_at": now,
+        **settings_fields,
     }
     write_json(manifest_path, manifest)
     event = {

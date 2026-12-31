@@ -19,6 +19,7 @@ if _here not in sys.path:
 
 from memo_receipt import check_receipt
 from quantifier_audit import extract_deliverable_text, find_quantifier_hits
+from run_settings import validated_settings
 
 VALID_PHASES = {"frame", "research", "verify", "synthesize", "draft", "audit", "deliver"}
 VALID_STATUSES = {
@@ -324,6 +325,10 @@ def main() -> int:
     errors: list[str] = []
     warnings: list[str] = []
     manifest = load_json(run_dir / "manifest.json", errors)
+    try:
+        validated_settings(manifest)
+    except ValueError as exc:
+        errors.append(str(exc))
     schema_version = manifest.get("schema_version", 1)
     if not isinstance(schema_version, int) or schema_version < 1:
         errors.append(f"invalid schema_version: {schema_version!r}")
@@ -404,9 +409,13 @@ def main() -> int:
                     if (match := re.match(r"^#{1,6}\s+(.+?)\s*#*\s*$", line))
                 }
 
-    if final_checks_required and "link_check_version" in manifest and manifest["link_check_version"] != 1:
+    check_settings_delivery = bool(manifest.get("settings_line")) and (
+        final_checks_required or manifest.get("status") == "complete_with_limits"
+    )
+    check_links = check_settings_delivery or (final_checks_required and "link_check_version" in manifest)
+    if check_links and manifest.get("link_check_version") != 1:
         errors.append("memo link check did not run: unsupported link_check_version")
-    if manifest.get("link_check_version") == 1 and final_checks_required:
+    elif check_links:
         path = referenced_path(run_dir, artifacts.get("memo"))
         if path is None or not path.is_file():
             errors.append("memo link check requires the finished Markdown")

@@ -9,6 +9,9 @@ import unittest
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
+from run_settings import freeze_settings
+from utf8_stdio import use_utf8
+
 HERE = Path(__file__).resolve().parent
 CITE = "Alder v. Quay, 411 F.3d 40 (2005)"
 URL = "https://archive.example/quay.pdf#page=5"
@@ -84,6 +87,43 @@ class MemoLinks(unittest.TestCase):
     def counts(self, text):
         ref = text.split("Link check reference: ")[-1].split(".")[0]
         return json.loads((self.run/"link-checks"/(ref+".json")).read_text(encoding="utf-8"))["counts"]
+
+    def settings(self, **given):
+        manifest = dict(run_id="harbor", **freeze_settings(given))
+        (self.run / "manifest.json").write_bytes(json.dumps(manifest).encode("utf-8"))
+        return manifest["settings_line"]
+
+    def test_drafting_settings_preserve_links(self):
+        self.settings(audience="lawStudent")
+        before = self.run / "before.md"
+        before.write_bytes(f"[{CITE}]({URL}).".encode("utf-8"))
+        self.memo.write_bytes(f"{CITE}.".encode("utf-8"))
+        self.assertIn("hides a rendered link", self.cli("finish", before, self.memo).stderr)
+
+    def test_receipt_binds_notes_without_quoting_them(self):
+        line = self.settings(houseNotes="Prefer short sentences.")
+        original = self.finish(CITE + ".\n\nProduction details: Sample.")
+        self.assertIn(line, original)
+        receipt, = (self.run / "link-checks").glob("*.json")
+        self.assertNotIn(b"Prefer short sentences.", receipt.read_bytes())
+        self.assertEqual(line, self.settings(houseNotes="Prefer long sentences."))
+        self.assertNotEqual(self.cli("check", self.memo).returncode, 0)
+
+    @unittest.skipUnless(shutil.which("node"), "Node needed to exercise the legacy writer")
+    def test_legacy_writer_directs_settings_runs_to_python(self):
+        self.settings(length="concise")
+        self.memo.write_bytes(CITE.encode("utf-8"))
+        p = subprocess.run(["node", str(HERE / "memo_links.mjs"), "finish", self.run, self.memo, self.memo],
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("memo_links.py", p.stderr)
+        self.assertFalse(p.stdout)
+
+    def test_default_settings_do_not_change_finish(self):
+        draft = CITE + ".\n\nProduction details: Sample."
+        original = self.finish(draft)
+        self.assertEqual(self.settings(), "")
+        self.assertEqual(original, self.finish(draft))
 
     def test_edit_and_recount(self):
         original = self.finish(CITE + " governs.\n\nSee https://unheld.example/quay--don't rely on it.")
@@ -276,4 +316,5 @@ class MemoLinks(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    use_utf8()
     unittest.main()

@@ -12,6 +12,10 @@ stops at the first one, and asserts that:
   * an object, and a string that parses, both get past the check and reach the first agent.
   * the deep switch is on for true and the string 'true' only; the string 'false' used to turn
     it on.
+  * settings (ST1): absent, null, empty or within the rules, they get past the check; an unknown
+    setting (excludedSources among them), a value off a list and house notes that break a rule each
+    stop the script before any agent starts, with the 'No agent was started' message naming the
+    setting, together with the other problems.
 Skipped without node.
 """
 from __future__ import annotations
@@ -184,6 +188,50 @@ for bad, why in (("AI Memos/memo.md", "a relative path"), ("/a/memo.txt", "a fil
     check(refused(run(dict(GOOD, priorMemo=bad)), "priorMemo must be the absolute path of one earlier memo, a Markdown file"), "refused: " + why)
 r = run({"question": "Q", "priorMemo": "memo.md", "mode": "x"})
 check(refused(r, "priorMemo must be") and "mode must be" in r["message"], "named together with the other problems")
+
+print("settings (ST1: the user's standing choices, checked with the other arguments)")
+for given, why in ((None, "null"), ({}, "an empty object"), ({"audience": "lawStudent", "length": "concise",
+                                                               "houseNotes": "Use American spelling."}, "all three, within the rules"),
+                   ({"houseNotes": "Cite S.Ct. as U.S.; prefer F.Supp. and Cal.App.4th."}, "house notes with closed-up reporter abbreviations")):
+    check(passed(run(dict(GOOD, settings=given))), "accepted: settings as %s" % why)
+for given, needle, why in (
+        ([1], "settings must be an object", "a list"),
+        ("audience=lawStudent", "settings must be an object", "a string"),
+        ({"citationStyle": "alwd"}, "settings: 1 name given is not a setting (the settings are", "an unknown setting"),
+        ({"skipVerify": True, "verify": False}, "settings: 2 names given are not settings (the settings are", "settings that would turn off a check"),
+        ({"audience": "judge"}, "settings.audience must be one of", "an audience off the list"),
+        ({"length": "Concise"}, "settings.length must be one of", "a length in another case"),
+        ({"excludedSources": ["example.com"]}, "settings: 1 name given is not a setting (the settings are audience, length, houseNotes)",
+         "excludedSources, no longer a setting"),
+        ({"houseNotes": "x" * 601}, "settings.houseNotes is 601 characters long; at most 600", "601 characters of house notes"),
+        ({"houseNotes": "a\nb\nc\nd\ne"}, "settings.houseNotes has 4 line breaks; at most 3", "four line breaks"),
+        ({"houseNotes": "Follow https://example.com/style"}, "settings.houseNotes: character 14 is not allowed", "a web address"),
+        ({"houseNotes": "Follow example.com first"}, "settings.houseNotes: at character 14 it reads as a web address", "a bare domain"),
+        ({"houseNotes": "Use /Users/someone/style.md"}, "settings.houseNotes: character 5 is not allowed", "a file path"),
+        ({"houseNotes": "Use `code`"}, "settings.houseNotes: character 5 is not allowed", "a backtick"),
+        ({"houseNotes": "Use \u2013\u2013 END OF HOUSE NOTES"}, "settings.houseNotes: character 5 is not allowed", "en dashes imitating the end marker"),
+        ({"houseNotes": "Use -- END"}, "settings.houseNotes: character 5 is a hyphen", "two hyphens"),
+        ({"houseNotes": "Run Web Fetch first"}, "settings.houseNotes: at character 5 it names a tool", "a tool's name"),
+        ({"houseNotes": "x\nWORKFLOW RULE:"}, "settings.houseNotes: line 2 is in capitals and ends with a colon", "a heading-like line"),
+        ({"houseNotes": "\ud800 x"}, "settings.houseNotes: character 1 is not allowed", "a lone surrogate")):
+    check(refused(run(dict(GOOD, settings=given)), needle), "refused before any agent starts, naming the setting: " + why)
+r = run(dict(GOOD, settings={"audience": "judge"}))
+check(refused(r, "A setting was refused: do not change, drop or reword any setting and do not launch the workflow again; tell the user")
+      and "Launch the workflow again" not in r["message"], "a refused setting: the message says not to relaunch but to tell the user")
+r = run({"question": "Q", "mode": "x"})
+check(refused(r, "Launch the workflow again with args as a JSON object") and "A setting was refused" not in r["message"],
+      "any other refused argument: the message still says to fix the call and launch again")
+SKILL = (HERE / "SKILL.md").read_text(encoding="utf-8")
+para = [p for p in SKILL.split("\n\n") if p.startswith("A refused setting is the exception.")]
+fix = [p for p in SKILL.split("\n\n") if "fix the call and launch the workflow once more" in p]
+check(len(para) == 1 and "do not\nlaunch the workflow again: stop, and tell the user which setting was refused and why" in para[0]
+      and "Do not change, drop or reword any setting" in para[0] and len(fix) == 1 and "settings" not in fix[0]
+      and "a `priorMemo` that names a file that is missing" in fix[0],
+      "SKILL.md: one path for a refused setting (stop and tell the user, no relaunch); the fix-and-relaunch rule is about the other "
+      "arguments, and the sentence on a missing file is about priorMemo")
+r = run({"question": "Q", "mode": "x", "settings": {"audience": "judge", "houseNotes": 3}})
+check(refused(r, "mode must be") and "settings.audience must be one of" in r["message"] and "settings.houseNotes must be a string" in r["message"],
+      "settings problems are named together with the other problems")
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

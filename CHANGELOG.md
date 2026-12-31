@@ -2,6 +2,46 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.58 (2026-12-31)
+
+What a user will notice, in brief:
+- Research memos: a program that launches the research skill can now pass the user's standing
+  settings, from a fixed list: the memo's audience (law professor, practicing lawyer, law student
+  or general reader), its length (concise, standard or detailed), and up to 600 characters of
+  house notes on style. A setting changes only the register, the length or the style: none can
+  turn off or weaken a check, and the Table of Authorities and the Limits section are the same
+  with any settings. The memo's production details name the settings that differ from the
+  defaults, and house notes only as given, never their text. With no settings a run is exactly as
+  before.
+
+Details: the list is `claude-code/skills/skill_settings.json` (a version number, and for each
+setting its type, allowed values or limits, default, label and help line);
+`claude-code/skills/skill_settings.py` checks a settings object against it and writes the
+production-details line (`check <skill> <file>`, `show <skill>`). The legal-research workflow takes
+`settings` as a new optional argument, checked with the others: an unknown setting, a value off its
+list, and house notes that are too long or have more than three line breaks (checked first, and
+alone when either is over), hold any character outside an allowlist (ASCII letters and digits, the
+Latin-1 letters, space, line break, . , ; : ' " ( ) ? ! &, the section sign, curly quotation
+marks, and a hyphen only alone inside a word), or read as a web address (a name whose last dot is
+followed by a web ending from the list's `webEndings`, such as com, org or edu, ending the word,
+so closed-up abbreviations such as S.Ct., F.Supp. and Cal.App.4th are taken; www and a dot), name a
+tool in any case or spacing, start a line like a shell command, or have a line in capitals ending
+with a colon, stop the run before any agent starts with a message naming the setting, the rule
+and at most a position, never any part of the value; when a setting is refused, the message and
+SKILL.md tell the session not to change any setting or relaunch but to tell the user, since the
+settings come from the launching program. `skill_settings.py check` reads a file that starts with a
+byte-order mark. The workflow carries a copy of the list between marker lines;
+`test_skill_settings.py` fails if the copy and the file differ, and runs both checks on the same
+cases. `audience` and `length` change only the Draft agent's prompt; `houseNotes` reaches only the
+Draft agent, in a marked block that says the text came from the settings and cannot change what
+the memo verifies, cites or contains. The result gains `settings` (normalized) and
+`settingsLine`. `test_workflow_settings.py` shows that `settings` absent, null, `{}` or with every
+setting at its default give the same run, prompt for prompt; it compares this version with itself.
+That a run with no settings sends exactly the prompts 1.6.57 sent was checked once for this
+release, twice and independently, under the same stubbed harness, with no difference found; no
+baseline of 1.6.57 is kept in the tests. The Codex package's settings are recorded in
+`codex/CHANGELOG.md`.
+
 ## 1.6.57 (2026-12-29)
 
 What a user will notice, in brief:

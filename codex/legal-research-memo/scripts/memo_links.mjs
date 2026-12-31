@@ -26,6 +26,9 @@ function main([action, run, input, option, ...extra]) {
   }
   const manifest = JSON.parse(read(path.join(run, 'manifest.json')))
   if (!manifest.run_id) throw Error('missing run identity')
+  if ('settings' in manifest || 'settings_version' in manifest || 'settings_line' in manifest) {
+    throw Error('Use memo_links.py for a run with skill settings.')
+  }
   const ledger = read(path.resolve(run, manifest.artifacts?.source_ledger || 'source-ledger.jsonl'))
   const sources = ledger.split('\n').filter(line => line.trim()).map(line => JSON.parse(line))
   const runKey = digest(JSON.stringify([manifest.run_id, ledger]))

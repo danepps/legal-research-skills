@@ -3,7 +3,8 @@
 
 The test discovers every non-test Python file under ``codex/`` that both has a
 ``__main__`` block and imports a module whose Python file is in the same
-directory. Each discovered program is run with ``--help`` from a fresh empty
+directory. Each discovered program is run with ``--help`` (the shared settings
+checker's read-only ``show legal-research`` instead) from a fresh empty
 directory, with standard input closed and without inherited credentials. The
 ``-I`` pass runs on every supported Python; Python 3.11 and later also run a
 ``-P`` pass. No script work, network access, or credentials are needed.
@@ -11,6 +12,7 @@ directory, with standard input closed and without inherited credentials. The
 from __future__ import annotations
 
 import ast
+import json
 import os
 import shutil
 import subprocess
@@ -64,8 +66,9 @@ def clean_environment(home: Path) -> dict[str, str]:
 
 
 def run_script(path: Path, mode: str, cwd: Path) -> tuple[int, str]:
+    args = ["show", "legal-research"] if path.name == "skill_settings.py" else ["--help"]
     process = subprocess.run(
-        [sys.executable, mode, "-B", str(path), "--help"],
+        [sys.executable, mode, "-B", str(path), *args],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -78,11 +81,17 @@ def run_script(path: Path, mode: str, cwd: Path) -> tuple[int, str]:
     return process.returncode, process.stdout + process.stderr
 
 
-def problem(returncode: int, output: str) -> str:
+def problem(path: Path, returncode: int, output: str) -> str:
     details = []
     if returncode != 0:
         details.append(f"exit {returncode}")
-    if not output.startswith("usage:"):
+    if path.name == "skill_settings.py":
+        try:
+            if not json.loads(output)["settings"]:
+                details.append("empty settings definition")
+        except (ValueError, KeyError, TypeError):
+            details.append("missing settings definition")
+    elif not output.startswith("usage:"):
         details.append("output does not start with 'usage:'")
     if "No module named" in output:
         details.append("output contains 'No module named'")
@@ -140,7 +149,7 @@ def main() -> int:
                 name = path.relative_to(PACKAGE).as_posix()
                 try:
                     returncode, output = run_script(path, mode, cwd)
-                    detail = problem(returncode, output)
+                    detail = problem(path, returncode, output)
                 except subprocess.TimeoutExpired:
                     detail = f"no exit within {TIMEOUT} seconds"
                 if detail:
