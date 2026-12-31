@@ -38,9 +38,11 @@ runs both checks on the same cases. `audience` and `length` change only the Draf
 the source list of every agent that searches, reads or checks, which narrows where it searches,
 reads and cites and says it does not change the verification steps or the commands the prompt
 gives, and one rule to Draft, the call-in and Finalize. The result gains `settings` (normalized), `settingsLine` and `excludedSourceLinks`
-(each link in the finished memo to an excluded host, for the skill to fix or disclose). With
-`settings` absent, null or `{}`, every prompt is byte for byte as in 1.6.57
-(`test_workflow_settings.py`). The Codex package does not have settings yet.
+(each link in the finished memo to an excluded host, for the skill to fix or disclose). `test_workflow_settings.py` shows that `settings` absent, null, `{}` or
+with every setting at its default give the same run, prompt for prompt; it compares this version
+with itself. That a run with no settings sends exactly the prompts 1.6.57 sent was checked once
+for this release, twice and independently, under the same stubbed harness, with no difference
+found; no baseline of 1.6.57 is kept in the tests. The Codex package does not have settings yet.
 
 ## 1.6.57 (2026-12-29)
 

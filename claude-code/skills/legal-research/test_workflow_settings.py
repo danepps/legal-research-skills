@@ -5,12 +5,16 @@ harness (workflow_harness.mjs; no model, no network).
 Settings are the user's standing choices from the fixed list in skills/skill_settings.json:
 audience, length, excludedSources and houseNotes. This test asserts that:
 
-  * with settings absent, null, an empty object, or every setting at its default, every prompt
-    the workflow sends is byte for byte the prompt of a run without settings, in four runs that
-    between them reach every kind of agent: lean caselaw; deep with the refutation panel and the
-    calibration pass; both modes with an earlier memo (the prior-memo check, the Zotero and
-    local-corpus sweeps); and gap fill, later history, the reads after drafting and the
-    session-model call-in.
+  * with settings null, an empty object, or every setting at its default, every prompt the
+    workflow sends is byte for byte the prompt of the same workflow run with no settings argument
+    at all, in four runs that between them reach every kind of agent: lean caselaw; deep with the
+    refutation panel and the calibration pass; both modes with an earlier memo (the prior-memo
+    check, the Zotero and local-corpus sweeps); and gap fill, later history, the reads after
+    drafting and the session-model call-in. This compares the workflow with itself: it shows that
+    absent, null, empty and all-default settings are the same run, not that the run is the one
+    the release before settings made. That second comparison (this workflow with no settings
+    against 1.6.57's, under the same harness) was made once, for the release, twice and
+    independently, and neither found a difference; no baseline of 1.6.57 is kept here.
 
 What each setting does (ST1.3), each compared prompt by prompt with the same run without it:
   * audience: only the Draft agent's prompt changes, and only in its opening line (the reader)
@@ -29,8 +33,8 @@ What each setting does (ST1.3), each compared prompt by prompt with the same run
     byte for byte the prompt without settings once the one EXCLUDED SOURCES paragraph is taken
     out, and the Finalize prompt (which writes the Table of Authorities and the Limits section) is
     the prompt without settings once the memo's EXCLUDED SOURCES rule is taken out;
-  * the result's excludedSourceLinks lists each link in the finished memo to an excluded host or
-    one of its subdomains, and nothing for a host that only ends in the same letters.
+  * the result's excludedSourceLinks lists each link in the finished memo's text to an excluded
+    host or one of its subdomains, and nothing for a host that only ends in the same letters.
   * the 'Links to sources' block never links or prints an address on an excluded host, in the
     workflow or in recount_links.py: a 'Not linked' row and an address row say so in words; and
     the fix SKILL.md prescribes (take the link out of the memo's text by hand, then recount with
@@ -39,6 +43,9 @@ What each setting does (ST1.3), each compared prompt by prompt with the same run
 The memo and the result (ST1.4): the result echoes the settings in force, normalized, every
 setting present; settingsLine names each setting that differs from its default and nothing when
 none does; house notes appear in it only as the words that they were given, never their text.
+(The stubbed agents write a fixed memo, so whether a real Draft agent keeps the notes' text out
+of the memo is not something this test can show; it shows the text reaches no prompt but Draft's
+and no command line, and is not in settingsLine.)
 Skipped without node.
 """
 from __future__ import annotations
@@ -346,8 +353,8 @@ check(r["settings"] == {"audience": "generalReader", "length": "detailed", "excl
       "all four: the normalized settings are echoed", r["settings"])
 check(r["settingsLine"] == "Settings (where they differ from the defaults): audience: general reader; length: detailed; "
       "excluded sources: justia.com, law.example.org; house notes were given (not quoted here)."
-      and "judgement" not in r["settingsLine"] and "judgement" not in r["memo"],
-      "all four: one line names each, house notes only as given, and their text is not in the line or the memo", r["settingsLine"])
+      and "judgement" not in r["settingsLine"] and "serial" not in r["settingsLine"],
+      "all four: one line names each, house notes only as given, and their text is not in the line", r["settingsLine"])
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)
