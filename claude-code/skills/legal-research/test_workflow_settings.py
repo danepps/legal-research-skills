@@ -361,6 +361,29 @@ check(code == 0 and not EXCL.search(rc.get("memo", "x://example.org")) and "exam
       "links-all: the hand fix (links taken out of the text, block untouched) is accepted by recount_links.py --edited, which leaves no "
       "excluded address in the memo and every authority still cited (exit %d)" % code, rc if code else rc["block"][:600])
 
+print("the host of an address, read as a browser reads it (backslashes, userinfo, trailing dots)")
+HOSTOF = r"""
+const fs = require('fs')
+const src = fs.readFileSync(process.argv[1], 'utf8')
+const a = src.indexOf('const linkHostOf'), b = src.indexOf('// The excluded host an address is on')
+const c = src.indexOf('const excludedHostOf'), d = src.indexOf('\n', c)
+const f = new Function('LINKS_EXCLUDED', src.slice(a, b) + src.slice(c, d) + '; return { linkHostOf, excludedHostOf }')(['example.org'])
+const out = {}
+for (const u of JSON.parse(process.argv[2])) out[u] = f.excludedHostOf(u)
+console.log(JSON.stringify(out))
+"""
+HOST_CASES = {
+    "https://example.org\\@evil.net/": "example.org", "https://evil.net\\@example.org/": "",
+    "https:\\\\example.org\\x": "example.org", "https:/example.org/x": "example.org", "https://user:pw@example.org:443/x": "example.org",
+    "https://a@b@example.org/": "example.org", "https://Example.Org../x": "example.org", "HTTPS://WWW.EXAMPLE.ORG./x": "example.org",
+    "https://example%2Eorg/x": "example.org", "https://\uff45\uff58\uff41\uff4d\uff50\uff4c\uff45.org/": "example.org",
+    "https://example.org.evil.net/": "", "https://notexample.org/": "",     "mailto:a@example.org": "", "example.org/x": "",
+}
+p = subprocess.run(["node", "-e", HOSTOF, str(WORKFLOW), json.dumps(list(HOST_CASES))], capture_output=True, text=True, encoding="utf-8")
+got = json.loads(p.stdout) if p.returncode == 0 else {}
+check(got == HOST_CASES, "each address is matched to the excluded host, or not, as a browser would read its host (%d cases)" % len(HOST_CASES),
+      {k: (got.get(k), v) for k, v in HOST_CASES.items() if got.get(k) != v} or p.stderr[-400:])
+
 print("the result: settings echoed, and the production-details line")
 r = BASE["baseline"]
 check(r["hasSettingsKeys"] and r["settings"] == DEFAULTS and r["settingsLine"] == "" and r["excludedSourceLinks"] == [],

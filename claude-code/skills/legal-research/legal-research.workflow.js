@@ -4007,10 +4007,17 @@ const LINKS_NOTE = ''
 // A recount takes them from links.recheck.excluded.
 const LINKS_EXCLUDED = EXCLUDED_HOSTS
 // <recount-links: check>
-// An address's host, lower case, for the excluded-host rule (ST1): '' when it has none.
+// An address's host, lower case, for the excluded-host rule (ST1): '' when it has none. Read as a
+// browser reads a web address: a backslash is a slash; http, https and ftp need no '//'; the host
+// follows the last '@' of the part before the path; percent-escapes and full-width forms are
+// decoded; trailing dots are dropped.
 const linkHostOf = (u) => {
-  const m = String(u || '').trim().match(/^(?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\/(?:[^@\/?#\s]*@)?([^\/?#:\s]+)/) || String(u || '').trim().match(/^(www\.[^\/?#:\s]+)/i)
-  return m ? m[1].toLowerCase().replace(/\.$/, '') : ''
+  const s = String(u || '').trim().replace(/\\/g, '/')
+  const m = s.match(/^(?:(?:https?|ftp):\/*|[A-Za-z][A-Za-z0-9+.-]*:\/\/|\/\/)(?:[^\/?#\s]*@)?([^\/?#:\s@]+)/i) || s.match(/^(www\.[^\/?#:\s]+)/i)
+  if (!m) return ''
+  let h = m[1]
+  try { h = decodeURIComponent(h) } catch (e) { /* a broken escape: the host as written */ }
+  return h.normalize('NFKC').toLowerCase().replace(/\.+$/, '')
 }
 // The excluded host an address is on (itself or a subdomain of it), or ''.
 const excludedHostOf = (u) => { const h = linkHostOf(u); return h ? LINKS_EXCLUDED.find((e) => h === e || h.endsWith(`.${e}`)) || '' : '' }
