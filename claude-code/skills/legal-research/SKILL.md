@@ -411,13 +411,17 @@ checks call or build addresses for (`protectedHosts` in `skill_settings.json`: C
 API and file store, the Caselaw Access Project pages, the Wayback Machine, the Zotero API and
 doi.org) cannot be excluded, nor their subdomains or the domains they belong to, nor an IP
 address or a public suffix such as co.uk. It also adds one rule to the three passes that write
-the memo (Draft, the call-in and Finalize) not to link or give an address on them. `houseNotes` (at most 600 characters and three line
+the memo (Draft, the call-in and Finalize), which is about addresses only: never link or give an
+address on those hosts; an authority read from another copy is cited with that copy's address,
+one whose only address in the run is on an excluded host is still cited, without a link, and
+nothing is left out of the memo because of the setting. Finalize is also told to say in the
+Limits section, in one sentence, which sites the settings excluded. `houseNotes` (at most 600 characters and three line
 breaks, of letters, digits, spaces and plain punctuation only) reaches the Draft agent only,
 inside a block that says the text came from the settings, may not be the reader's own words, and
 is style preferences that cannot change what the memo verifies, cites or contains, and says so
 again after the block's end marker; no other agent sees it and it is never put on a command line. Nothing else changes: the cite-check, the quotation rules, the access
 and read limits, the spending cap, the Table of Authorities and the Limits section are the same
-with any settings, and with no settings, or every one at its default, every prompt is exactly as
+with any settings (but for that one sentence naming excluded sites), and with no settings, or every one at its default, every prompt is exactly as
 before. The result echoes the settings in force (`settings`, normalized) and gives `settingsLine`
 for the production details.
 

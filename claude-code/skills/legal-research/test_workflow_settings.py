@@ -184,7 +184,7 @@ for scenario, extra in RUNS:
     got = harness(scenario, dict(extra, settings={"excludedSources": ["Justia.com", "law.example.org", "justia.com"]}))
     s0, s1 = prompt_of(base, "Scope"), prompt_of(got, "Scope")
     EXCL_SRC = s1[len(s0):] if s1.startswith(s0) else None
-    EXCL_MEMO = block(prompt_of(got, "Draft"), "EXCLUDED SOURCES (the user's setting; for these hosts", "by its own citation, with no link.")
+    EXCL_MEMO = block(prompt_of(got, "Draft"), "EXCLUDED SOURCES (from the settings; it is about addresses", "because of this setting.")
     check(bool(EXCL_SRC) and EXCL_SRC.startswith("\nEXCLUDED SOURCES (from the settings; it narrows the sources above)")
           and "\n  justia.com, law.example.org\n" in EXCL_SRC and "blocked_domains" in EXCL_SRC,
           "%s: Scope's source list ends with the EXCLUDED SOURCES paragraph, hosts lower-cased and repeats dropped" % scenario)
@@ -196,7 +196,8 @@ for scenario, extra in RUNS:
     for l, a, b in zip(base["labels"], base["allPrompts"], got["allPrompts"]):
         if l in MEMO_WRITERS:
             sep = "\n\n" if l == "Draft" else "\n"
-            if not EXCL_MEMO or b.count(EXCL_MEMO) != 1 or b.replace(sep + EXCL_MEMO, "", 1) != a:
+            lim = " Say, in one sentence, that the settings excluded these sites from the research: justia.com, law.example.org." if l == "Finalize" else ""
+            if not EXCL_MEMO or b.count(EXCL_MEMO) != 1 or b.replace(sep + EXCL_MEMO, "", 1).replace(lim, "", 1) != a or (lim and b.count(lim) != 1):
                 bad.append(l)
         elif SOURCES_TAIL in a and (not EXCL_SRC or b.count(EXCL_SRC) != 1 or b.replace(EXCL_SRC, "", 1) != a):
             bad.append(l)
@@ -226,9 +227,28 @@ for scenario, extra in RUNS:
           "%s: all %d Verify-stage prompts (%s) are the prompts without settings plus the one EXCLUDED SOURCES paragraph"
           % (scenario, len(vlabels), ", ".join(sorted(set(l.split(":")[0] for l in vlabels)))), (vlabels, same, leak))
     f0, f1 = prompt_of(base, "Finalize"), prompt_of(got, "Finalize")
-    m = block(f1, "EXCLUDED SOURCES (the user's setting; for these hosts", "by its own citation, with no link.")
-    check(m and f1.replace("\n" + m, "", 1) == f0,
-          "%s: the Finalize prompt (Table of Authorities, Limits section) is the prompt without settings plus the memo's EXCLUDED SOURCES rule" % scenario)
+    m = block(f1, "EXCLUDED SOURCES (from the settings; it is about addresses", "because of this setting.")
+    lim = " Say, in one sentence, that the settings excluded these sites from the research: justia.com."
+    check(m and f1.count(lim) == 1 and f1.replace("\n" + m, "", 1).replace(lim, "", 1) == f0,
+          "%s: the Finalize prompt (Table of Authorities, Limits section) is the prompt without settings plus the memo's EXCLUDED SOURCES rule "
+          "and the Limits section's one sentence naming the excluded sites" % scenario)
+
+print("the memo's EXCLUDED SOURCES rule is about addresses, and the Limits section names the excluded sites")
+check(EXCL_MEMO and "never links or gives an address on these web hosts or on their subdomains:\n  justia.com, law.example.org\n" in EXCL_MEMO
+      and "An authority read\nfrom another copy is cited as usual, with that copy's address." in EXCL_MEMO
+      and "An authority whose only address in\nthis run is on one of them is still cited, by its own citation, without a link." in EXCL_MEMO
+      and "Nothing is left\nout of the memo because of this setting." in EXCL_MEMO
+      and "Do not cite" not in EXCL_MEMO and "overrid" not in EXCL_MEMO.lower(),
+      "the rule: no link or address on the hosts; another copy cited with its address; an authority with only such an address still "
+      "cited without a link; nothing left out; no 'do not cite'", EXCL_MEMO)
+for scenario, _ in RUNS:
+    f0 = prompt_of(BASE[scenario], "Finalize")
+    check("excluded these sites" not in f0 and "EXCLUDED SOURCES" not in f0,
+          "%s: with no excluded sources the Finalize prompt's Limits instruction has no such sentence" % scenario)
+for scenario, extra in RUNS:
+    d = harness(scenario, dict(extra, settings={"audience": "lawStudent", "length": "concise", "houseNotes": "Use the serial comma."}))
+    check(prompt_of(d, "Finalize") == prompt_of(BASE[scenario], "Finalize"),
+          "%s: the other three settings leave the Finalize prompt, and so the Limits instruction, as without settings" % scenario)
 
 print("the EXCLUDED SOURCES paragraph narrows searching, reading and citing, and leaves the checks' steps alone")
 check(EXCL_SRC and "overrid" not in EXCL_SRC.lower()

@@ -11,7 +11,10 @@ What a user will notice, in brief:
   does not search, open or cite (the sites the run's own checks use cannot be excluded), and up to
   600 characters of house notes on style. A setting
   changes only the register, the length, the sources or the style: none can turn off or weaken a
-  check, and the Table of Authorities and the Limits section are the same with any settings. The
+  check, and the Table of Authorities and the Limits section are the same with any settings,
+  but that the Limits section names the excluded sites when there are any. An excluded site is
+  never linked, but nothing is left out of the memo because of it: an authority found only there
+  is still cited, without a link. The
   memo's production details name the settings that differ from the defaults, and house notes
   only as given, never their text. With no settings a run is exactly as before.
 
@@ -37,7 +40,10 @@ runs both checks on the same cases. `audience` and `length` change only the Draf
 `houseNotes` reaches only the Draft agent, in a marked block; `excludedSources` adds one paragraph to
 the source list of every agent that searches, reads or checks, which narrows where it searches,
 reads and cites and says it does not change the verification steps or the commands the prompt
-gives, and one rule to Draft, the call-in and Finalize. The result gains `settings` (normalized), `settingsLine` and `excludedSourceLinks`
+gives, and one rule to Draft, the call-in and Finalize: never link or give an address on those hosts,
+cite an authority read from another copy with that copy's address, still cite (without a link)
+one whose only address is on an excluded host, and leave nothing out because of the setting; and
+Finalize's Limits instruction gains one sentence naming the excluded sites. The result gains `settings` (normalized), `settingsLine` and `excludedSourceLinks`
 (each link in the finished memo to an excluded host, for the skill to fix or disclose). `test_workflow_settings.py` shows that `settings` absent, null, `{}` or
 with every setting at its default give the same run, prompt for prompt; it compares this version
 with itself. That a run with no settings sends exactly the prompts 1.6.57 sent was checked once
