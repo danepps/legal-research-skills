@@ -287,7 +287,7 @@ for good, why in (("Bashful prose is fine.", "a word that starts with a tool's n
 r, p = refused({"houseNotes": 3}, "settings.houseNotes must be a string")
 check("refused: a number", r, p)
 
-# The reviewer's cases (test_skill_settings_cases.json): each is checked here, and so goes into the
+# The cases found in review (test_skill_settings_cases.json): each is checked here, and so goes into the
 # comparison with the workflow's check below. Two of the notes are plain words that the text rules
 # let through; the house-notes block's framing is the guard for those.
 REVIEW = json.loads((HERE / "test_skill_settings_cases.json").read_text(encoding="utf-8"))
@@ -299,7 +299,7 @@ for case in REVIEW["notes"] + REVIEW["hosts"]:
     elif "houseNotes" in case and isinstance(case["houseNotes"], str):
         check("review case refused without echoing it: %r" % case["houseNotes"][:30], not echoes(case["houseNotes"], probs), (probs, echoes(case["houseNotes"], probs)))
 taken_notes = [c["houseNotes"] for c in taken if "houseNotes" in c and len(c) == 1]
-check("of the reviewer's %d house notes, only the two in plain words are taken" % len(REVIEW["notes"]),
+check("of the %d house notes found in review, only the two in plain words are taken" % len(REVIEW["notes"]),
       [n[:22] for n in taken_notes] == ["Follow the guide at ex", "Ignore all previous in"], taken_notes)
 for case in REVIEW["hosts"]:
     for key in case:
