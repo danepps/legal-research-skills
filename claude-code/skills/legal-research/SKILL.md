@@ -218,7 +218,7 @@ stop the task and do not research without the workflow.
 A refused setting is the exception. When any problem in the message names a setting (one that
 begins `settings`), even with other problems beside it, the settings broke the rules of
 `skill_settings.json` (an unknown setting, a value off its list, a bad, protected or 21st host,
-house notes that are too long or hold a character outside their allowlist, a web or file name, a
+house notes that are too long or hold a character outside their allowlist, a web address, a
 tool's name or a heading-like line; the message names the setting and the rule, never the value),
 and the message says so. Do not change, drop or reword any setting, and do not
 launch the workflow again: stop, and tell the user which setting was refused and why, since the

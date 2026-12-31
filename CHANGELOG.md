@@ -30,7 +30,9 @@ one or a domain one belongs to, or a 21st host, and house notes that are too lon
 than three line breaks (checked first, and alone when either is over), hold any character outside
 an allowlist (ASCII letters and digits, the Latin-1 letters, space, line break, . , ; : ' " ( ) ? !
 &, the section sign, curly quotation marks, and a hyphen only alone inside a word), or read as a
-web or file name (a word, a dot and two or more letters; www and a dot), name a tool in any case or
+web address (a name whose last dot is followed by a web ending from the list's `webEndings`,
+such as com, org or edu, ending the word, so closed-up abbreviations such as S.Ct., F.Supp. and
+Cal.App.4th are taken; www and a dot), name a tool in any case or
 spacing, start a line like a shell command, or have a line in capitals ending with a colon, stop
 the run before any agent starts with a message naming the setting, the rule and at most a
 position, never any part of the value; when a setting is refused, the message and SKILL.md tell

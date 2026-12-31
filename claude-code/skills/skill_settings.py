@@ -35,8 +35,8 @@ definition is checked against the file by test_skill_settings.py):
   U+00FF but for the multiplication and division signs), space, line break, . , ; : ' " ( ) ? ! &,
   the section sign, curly single and double quotation marks, and a hyphen only alone between two
   letters or digits. Any other character is refused. Then, on text that passed the allowlist:
-  a word, a dot and two or more letters with no space after the dot (a web or file name), www and
-  a dot, a tool's name in any case and with spaces inside (web fetch, web search, tool search,
+  a name whose last dot is followed by one of the definition's webEndings (com, org, edu and the
+  like) that ends the word, www and a dot, a tool's name in any case and with spaces inside (web fetch, web search, tool search,
   bash, powershell, the read, write, edit or agent tool, mcp, select:), a line that starts like a
   shell command, and a line in capitals that ends with a colon (like the prompts' headings). The
   text is placed in one prompt, inside a marked block, and never in a shell command.
@@ -61,7 +61,15 @@ PUBLIC_SUFFIX = re.compile(r"(?:ac|co|com|edu|gob|gov|govt|ltd|mil|net|nic|nom|o
 # allowlist, so they never see a character outside it.
 TEXT_ALLOWED = re.compile("[A-Za-z0-9\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff \n.,;:'\"()?!&\u00a7\u2018\u2019\u201c\u201d-]")
 TEXT_HYPHEN = re.compile("-(?:[^A-Za-z0-9\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff]|$)|(?:^|[^A-Za-z0-9\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff])-")
-TEXT_NAME = re.compile("[a-z0-9\u00df-\u00f6\u00f8-\u00ff]\\.[a-z\u00df-\u00f6\u00f8-\u00ff]{2}|www *\\.")
+# A web name: a letter or digit, a dot and a web ending from the definition's webEndings that ends
+# the word (so 'S.Ct.', 'F.Supp.' and 'Cal.App.4th' are not one). An apostrophe and letters after
+# the ending continue the word ('Gov't', 'Int'l'), but a possessive 's' does not ('example.com's').
+# Built from the list by text_name.
+WORD = "a-z0-9\u00df-\u00f6\u00f8-\u00ff"
+
+
+def text_name(endings: list) -> "re.Pattern":
+    return re.compile("[%s]\\.(?:%s)(?![%s]|['\u2019](?!s(?![%s]))[%s])|www *\\." % (WORD, "|".join(endings), WORD, WORD, WORD))
 TEXT_TOOL = re.compile("w *e *b *f *e *t *c *h|w *e *b *s *e *a *r *c *h|t *o *o *l *s *e *a *r *c *h|p *o *w *e *r *s *h *e *l *l"
                        "|(?:^|[^a-z0-9\u00df-\u00f6\u00f8-\u00ff])(?:b *a *s *h|m *c *p)(?:[^a-z0-9\u00df-\u00f6\u00f8-\u00ff]|$)"
                        "|(?:^|[^a-z0-9\u00df-\u00f6\u00f8-\u00ff])(?:read|write|edit|agent|notebook *edit) *tool|s *e *l *e *c *t *:"
@@ -108,10 +116,10 @@ def _text(name: str, spec: dict, value, problems: list) -> str | None:
             name, (m.start() if m.group(0)[0] == "-" else m.start() + 1) + 1))
         return None
     low, bad = t.lower(), False
-    m = TEXT_NAME.search(low)
+    m = text_name(spec["webEndings"]).search(low)
     if m:
-        problems.append("settings.%s: at character %d it reads as a web or file name (a word, a dot and two or more letters "
-                        "with no space after the dot, or www and a dot); it holds style preferences only" % (name, m.start() + 1))
+        problems.append("settings.%s: at character %d it reads as a web address (a name whose last dot is followed by a web "
+                        "ending such as com or org, or www and a dot); it holds style preferences only" % (name, m.start() + 1))
         bad = True
     m = TEXT_TOOL.search(low)
     if m:

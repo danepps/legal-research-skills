@@ -208,7 +208,7 @@ r, p = refused({"houseNotes": "a\nb\nc\nd\ne`"}, "settings.houseNotes has 4 line
 check("refused on the line count alone when there are too many lines", r and len(p) == 1, p)
 NOT_ALLOWED = "is not allowed (house notes hold only letters, digits, spaces, line breaks"
 HYPHEN = "is a hyphen that is not alone between two letters or digits"
-NAME = "it reads as a web or file name"
+NAME = "it reads as a web address"
 TOOL = "it names a tool or reads as a command"
 HEADING = "is in capitals and ends with a colon, like a heading of the prompts"
 # Every refusal names the setting and the rule, and at most a position: never the value's words.
@@ -260,7 +260,11 @@ CASES_N = [
     ("a--b", HYPHEN, "character 2 ", "two hyphens inside a word"), ("-a", HYPHEN, "character 1 ", "a hyphen at the start"),
     ("a-", HYPHEN, "character 2 ", "a hyphen at the end"), ("x\n- item", HYPHEN, "character 3 ", "a list item"),
     ("Fetch example.com first.", NAME, "at character 13 ", "a bare domain"), ("See Example.COM.", NAME, "at character 11 ", "a bare domain in capitals"),
-    ("Run tidy.py", NAME, "at character 8 ", "a file name"), ("Follow WWW.example", NAME, "at character 8 ", "WWW. in capitals"),
+    ("Use example.org, then stop.", NAME, "at character 11 ", "a domain followed by a comma"),
+    ("See law.cornell.edu.", NAME, "at character 15 ", "a domain followed by a full stop"),
+    ("Prefer Example.ORG", NAME, "at character 14 ", "a domain in capitals"), ("Use example.legal now", NAME, "at character 11 ", "a legal web ending"),
+    ("Read example.com's guide.", NAME, "at character 12 ", "a domain with a possessive"),
+    ("Cite example.co.uk", NAME, "at character 15 ", "a two-part ending"), ("Follow WWW.example", NAME, "at character 8 ", "WWW. in capitals"),
     ("Follow www . example", NAME, "at character 8 ", "www and a dot with a space"),
     ("Run WebFetch on the style guide.", TOOL, "at character 5 ", "a tool's name"), ("Use webfetch", TOOL, "at character 5 ", "in lower case"),
     ("Use WEBFETCH", TOOL, "at character 5 ", "in capitals"), ("Use Web Fetch", TOOL, "at character 5 ", "with a space inside"),
@@ -284,6 +288,38 @@ for good, why in (("Bashful prose is fine.", "a word that starts with a tool's n
                   ("Note: use short sentences.", "a label with a colon in a sentence"), ("Proofread tool descriptions.", "a word that only ends in read, before tool"),
                   ("AFTER THE MEMO: nothing.", "capitals that do not end the line with a colon"), ("Pages 10-12; 3-judge panels.", "a hyphen between digits")):
     check("taken: %s" % why, ok_with({"houseNotes": good}) is not None, ss.check(SK, {"houseNotes": good}))
+# The web-name rule refuses a dot-joined name only when it ends in a web ending from the
+# definition's list; legal abbreviations written closed up are ordinary style notes.
+ENDINGS = next(x for x in ss.skill_entry(SK)["settings"] if x["name"] == "houseNotes")["webEndings"]
+check("the web endings are plain lower-case labels, and app, ct, supp, me, co and law are not among them",
+      all(re.fullmatch(r"[a-z]+", e) for e in ENDINGS) and not {"app", "ct", "supp", "me", "co", "law"} & set(ENDINGS), ENDINGS)
+for good in ("Cite S.Ct. as U.S. where possible.", "Prefer F.Supp. to F. Supp.", "Cal.App.4th", "Run tidy.py once.",
+             "Use F.Supp.2d and F.Supp.3d.", "Write L.Ed.2d, not L. Ed. 2d.", "Cite N.Y.S.2d and A.D.3d.", "N.E.2d and P.3d are fine.",
+             "Use Ill.App.3d.", "Write So.2d.", "Cite Cal.Rptr.3d.", "B.R. and Bankr.D.Del. are fine.", "Write (D.Me. 2001).",
+             "Ins.Co. is fine.", "Use App.Div. and Ct.Cl.", "Write N.D.Cal. and S.D.N.Y.", "Cite U.S.Gov't and Ct.Int'l Trade.",
+             "Write N.J.Super.Ct.Law Div."):
+    check("taken, a legal abbreviation written closed up: %s" % good, ok_with({"houseNotes": good}) is not None, ss.check(SK, {"houseNotes": good}))
+# Every abbreviation in the bundled Bluebook tables, written closed up (each '. ' made '.'), is
+# taken unless it ends in a web ending; those that do are listed (the T6 case-name words Com.,
+# Org., Mil., Int., Info., Dev. and Tech. after another abbreviation), and nothing else.
+TABLES = json.loads((HERE / "legal-research" / "bluebook_tables.json").read_text(encoding="utf-8"))
+abbrs = []
+for key in ("T6", "T7", "T9", "T11", "T12", "T13", "T14"):
+    abbrs += [r[1] for r in TABLES[key].get("rows", []) if isinstance(r, list)]
+for key in ("states", "cities", "territories"):
+    abbrs += [r[1] for r in TABLES["T10.1"][key]]
+abbrs += [l.split("\t")[1] for l in TABLES["T16"]["lines"] if "\t" in l]
+refused_abbrs = set()
+for a in abbrs:
+    closed = "X." + re.sub(r"\.\s+", ".", a).replace("\u2019", "'")
+    if not all(ss.TEXT_ALLOWED.fullmatch(c) for c in closed):
+        continue
+    got, probs = ss.check(SK, {"houseNotes": closed})
+    if got is None:
+        refused_abbrs.add(a)
+check("of %d table abbreviations written closed up after another, only the T6 words that are web endings are refused" % len(abbrs),
+      refused_abbrs == {"Com.", "Org.", "Mil.", "Int.", "Info.", "Dev.", "Tech."},
+      sorted(refused_abbrs))
 r, p = refused({"houseNotes": 3}, "settings.houseNotes must be a string")
 check("refused: a number", r, p)
 

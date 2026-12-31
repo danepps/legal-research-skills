@@ -39,7 +39,7 @@ const SETTINGS_DEF = {"version": 1, "settings": [
   {"name": "audience", "type": "choice", "label": "Audience", "help": "The reader the memo is written for, which sets its register and how much background it gives.", "values": [{"value": "lawProfessor", "label": "Law professor"}, {"value": "practicingLawyer", "label": "Practicing lawyer"}, {"value": "lawStudent", "label": "Law student"}, {"value": "generalReader", "label": "General reader"}], "default": "lawProfessor"},
   {"name": "length", "type": "choice", "label": "Length", "help": "How long the memo's analysis runs. The checks, the Table of Authorities, the Limits section and the footnotes are the same at every length.", "values": [{"value": "concise", "label": "Concise"}, {"value": "standard", "label": "Standard"}, {"value": "detailed", "label": "Detailed"}], "default": "standard"},
   {"name": "excludedSources", "type": "hostList", "label": "Excluded sources", "help": "Web hosts the research does not search, open or cite, such as example.com (its subdomains are excluded too). This can only narrow the built-in sources; the sites the run's own checks use cannot be excluded.", "maxItems": 20, "protectedHosts": ["www.courtlistener.com", "storage.courtlistener.com", "static.case.law", "archive.org", "api.zotero.org", "doi.org"], "default": []},
-  {"name": "houseNotes", "type": "text", "label": "House notes", "help": "Style preferences for the memo's writing, such as spelling or how to refer to courts, in letters, digits and plain punctuation (no web addresses, file names or other symbols). They cannot change what the memo checks, cites or contains.", "maxLength": 600, "maxLineBreaks": 3, "default": ""}
+  {"name": "houseNotes", "type": "text", "label": "House notes", "help": "Style preferences for the memo's writing, such as spelling or how to refer to courts, in letters, digits and plain punctuation (no web addresses, file names or other symbols). They cannot change what the memo checks, cites or contains.", "maxLength": 600, "maxLineBreaks": 3, "webEndings": ["com", "org", "net", "edu", "gov", "mil", "int", "io", "ai", "us", "uk", "ca", "au", "de", "fr", "eu", "info", "biz", "xyz", "dev", "legal", "site", "online", "tech", "tv", "cc", "ly", "gl", "to"], "default": ""}
 ]}
 // </skill-settings: definition>
 // <skill-settings: check>
@@ -49,7 +49,11 @@ const SETTINGS_HOST = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-
 // only on text that passed it (TEXT_NAME and TEXT_TOOL on the lower-cased text).
 const SETTINGS_TEXT_ALLOWED = /^[A-Za-z0-9\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff \n.,;:'"()?!&\u00a7\u2018\u2019\u201c\u201d-]$/
 const SETTINGS_TEXT_HYPHEN = /-(?:[^A-Za-z0-9\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff]|$)|(?:^|[^A-Za-z0-9\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff])-/
-const SETTINGS_TEXT_NAME = /[a-z0-9\u00df-\u00f6\u00f8-\u00ff]\.[a-z\u00df-\u00f6\u00f8-\u00ff]{2}|www *\./
+// A web name: a letter or digit, a dot and a web ending from the definition's webEndings that ends
+// the word (so 'S.Ct.', 'F.Supp.' and 'Cal.App.4th' are not one). An apostrophe and letters after
+// the ending continue the word ('Gov't', 'Int'l'), but a possessive 's' does not ('example.com's').
+const SETTINGS_WORD = 'a-z0-9\u00df-\u00f6\u00f8-\u00ff'
+const settingsTextName = (endings) => new RegExp(`[${SETTINGS_WORD}]\\.(?:${endings.join('|')})(?![${SETTINGS_WORD}]|['\u2019](?!s(?![${SETTINGS_WORD}]))[${SETTINGS_WORD}])|www *\\.`)
 const SETTINGS_TEXT_TOOL = /w *e *b *f *e *t *c *h|w *e *b *s *e *a *r *c *h|t *o *o *l *s *e *a *r *c *h|p *o *w *e *r *s *h *e *l *l|(?:^|[^a-z0-9\u00df-\u00f6\u00f8-\u00ff])(?:b *a *s *h|m *c *p)(?:[^a-z0-9\u00df-\u00f6\u00f8-\u00ff]|$)|(?:^|[^a-z0-9\u00df-\u00f6\u00f8-\u00ff])(?:read|write|edit|agent|notebook *edit) *tool|s *e *l *e *c *t *:|(?:^|\n) *(?:sudo|curl|wget|python3?|py|node|npm|npx|pip3?|git|rm|cd|cat|sh|zsh|cmd|powershell|pwsh)(?: |$|\n)/
 const SETTINGS_TEXT_HEADING = /(?:^|\n)[^a-z\u00df-\u00f6\u00f8-\u00ff\n]*[A-Z\u00c0-\u00d6\u00d8-\u00de][^a-z\u00df-\u00f6\u00f8-\u00ff\n]*: *(?:\n|$)/
 // { settings, problems }: settings has every setting (the default where none was given) when
@@ -104,8 +108,8 @@ const checkSettings = (given) => {
       if (hy) { problems.push(`settings.${name}: character ${(hy[0][0] === '-' ? hy.index : hy.index + 1) + 1} is a hyphen that is not alone between two letters or digits`); continue }
       const low = t.toLowerCase()
       let bad = false
-      const nm = SETTINGS_TEXT_NAME.exec(low)
-      if (nm) { problems.push(`settings.${name}: at character ${nm.index + 1} it reads as a web or file name (a word, a dot and two or more letters with no space after the dot, or www and a dot); it holds style preferences only`); bad = true }
+      const nm = settingsTextName(x.webEndings).exec(low)
+      if (nm) { problems.push(`settings.${name}: at character ${nm.index + 1} it reads as a web address (a name whose last dot is followed by a web ending such as com or org, or www and a dot); it holds style preferences only`); bad = true }
       const tl = SETTINGS_TEXT_TOOL.exec(low)
       if (tl) { problems.push(`settings.${name}: at character ${tl.index + 1} it names a tool or reads as a command; it holds style preferences only`); bad = true }
       const hd = SETTINGS_TEXT_HEADING.exec(t)
@@ -158,7 +162,7 @@ const SETTINGS_CHECKED = A && typeof A === 'object' && !Array.isArray(A) ? check
 argProblems.push(...SETTINGS_CHECKED.problems)
 // A refused setting is not fixed by relaunching (M4): the settings come from the launching program,
 // and only the user can change them there.
-if (argProblems.length) throw new Error(`legal-research workflow: unusable arguments (${argProblems.join('; ')}). No agent was started. ${SETTINGS_CHECKED.problems.length ? 'A setting was refused: do not change, drop or reword any setting and do not launch the workflow again; tell the user which setting was refused and why (SKILL.md, after step 4).' : 'Launch the workflow again with args as a JSON object, as in SKILL.md step 4.'}`)
+if (argProblems.length) throw new Error(`legal-research workflow: unusable arguments (${argProblems.join('; ')}). No agent was started. ${SETTINGS_CHECKED.problems.length ? 'A setting was refused: do not change, drop or reword any setting and do not launch the workflow again; tell the user which setting was refused and why (SKILL.md step 4).' : 'Launch the workflow again with args as a JSON object, as in SKILL.md step 4.'}`)
 // The Python command (WIN3). Every script line in the prompts below starts with PY, which is
 // python3 unless args.pythonCommand names another. On Windows a python.org install gives python
 // and py -3, and python3 there is usually the Microsoft Store alias, which does not start Python:
