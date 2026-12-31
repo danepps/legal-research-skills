@@ -23,10 +23,15 @@ production-details line (`check <skill> <file>`, `show <skill>`). The legal-rese
 list, a host that is not a bare host name, an IP address, a public suffix such as co.uk, a host the
 bundled checks call or build addresses for (the list's `protectedHosts`: www.courtlistener.com,
 storage.courtlistener.com, static.case.law, archive.org, api.zotero.org, doi.org), a subdomain of
-one or a domain one belongs to, or a 21st host, and house notes that are too long, have
-more than three line breaks, or hold a web address, a file path, a control or invisible character,
-a backtick, a run of three `=`, `-`, `<` or `>`, or a tool's name or a command-like line, stop the
-run before any agent starts with the message naming the setting. The workflow carries a copy of
+one or a domain one belongs to, or a 21st host, and house notes that are too long or have more
+than three line breaks (checked first, and alone when either is over), hold any character outside
+an allowlist (ASCII letters and digits, the Latin-1 letters, space, line break, . , ; : ' " ( ) ? !
+&, the section sign, curly quotation marks, and a hyphen only alone inside a word), or read as a
+web or file name (a word, a dot and two or more letters; www and a dot), name a tool in any case or
+spacing, start a line like a shell command, or have a line in capitals ending with a colon, stop
+the run before any agent starts with a message naming the setting, the rule and at most a
+position, never any part of the value. `skill_settings.py check` reads a file that starts with a
+byte-order mark. The workflow carries a copy of
 the list between marker lines; `test_skill_settings.py` fails if the copy and the file differ, and
 runs both checks on the same cases. `audience` and `length` change only the Draft agent's prompt;
 `houseNotes` reaches only the Draft agent, in a marked block; `excludedSources` adds one paragraph to

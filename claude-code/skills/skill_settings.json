@@ -42,7 +42,7 @@
           "name": "houseNotes",
           "type": "text",
           "label": "House notes",
-          "help": "Style preferences for the memo's writing, such as spelling or how to refer to courts. They cannot change what the memo checks, cites or contains.",
+          "help": "Style preferences for the memo's writing, such as spelling or how to refer to courts, in letters, digits and plain punctuation (no web addresses, file names or other symbols). They cannot change what the memo checks, cites or contains.",
           "maxLength": 600,
           "maxLineBreaks": 3,
           "default": ""

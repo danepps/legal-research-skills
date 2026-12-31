@@ -211,9 +211,9 @@ checks its arguments before it starts any agent: if they arrive as a string that
 or `question` is missing, or `mode` or `outputStyle` is not one of the values above, it fails at
 once with a message naming the problem and nothing has been spent. A `priorMemo` that is not an
 absolute `.md` path is refused the same way, and so are `settings` that break the rules of
-`skill_settings.json` (an unknown setting, a value off its list, a bad or 21st host, house notes
-that are too long or hold a web address, a file path or a tool's name; the message names the
-setting): pass the settings on as the launching program gave them and tell the user which one was
+`skill_settings.json` (an unknown setting, a value off its list, a bad, protected or 21st host,
+house notes that are too long or hold a character outside their allowlist, a web or file name, a
+tool's name or a heading-like line; the message names the setting and the rule, never the value): pass the settings on as the launching program gave them and tell the user which one was
 refused, rather than changing it yourself; one that names a file that is missing or cannot be
 read stops the run after its one check agent, before Scope, with the reason. When that happens, fix the
 call and launch the workflow once more; do not stop the task and do not research without the
@@ -412,9 +412,10 @@ API and file store, the Caselaw Access Project pages, the Wayback Machine, the Z
 doi.org) cannot be excluded, nor their subdomains or the domains they belong to, nor an IP
 address or a public suffix such as co.uk. It also adds one rule to the three passes that write
 the memo (Draft, the call-in and Finalize) not to link or give an address on them. `houseNotes` (at most 600 characters and three line
-breaks) reaches the Draft agent only, inside a block that says they are style preferences that
-cannot change what the memo verifies, cites or contains; no other agent sees them and they are
-never put on a command line. Nothing else changes: the cite-check, the quotation rules, the access
+breaks, of letters, digits, spaces and plain punctuation only) reaches the Draft agent only,
+inside a block that says the text came from the settings, may not be the reader's own words, and
+is style preferences that cannot change what the memo verifies, cites or contains, and says so
+again after the block's end marker; no other agent sees it and it is never put on a command line. Nothing else changes: the cite-check, the quotation rules, the access
 and read limits, the spending cap, the Table of Authorities and the Limits section are the same
 with any settings, and with no settings, or every one at its default, every prompt is exactly as
 before. The result echoes the settings in force (`settings`, normalized) and gives `settingsLine`
