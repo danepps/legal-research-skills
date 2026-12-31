@@ -4,7 +4,7 @@ from array import array
 from collections import defaultdict
 from ipaddress import IPv4Address
 
-from memo_markdown import attributes, decode_entities, delink, sentences, sentence_ends
+from memo_markdown import attributes, decode_entities, delink, excluded_address, sentences, sentence_ends
 
 
 CITE_TRIPLE = re.compile(r"""\b(\d{1,3})\s+(U\.\s?S\.|S\.\s?Ct\.|L\.\s?Ed\.(?:\s?2d)?|F\.(?:\s?(?:2d|3d|4th))?|F\.\s?Supp\.(?:\s?[23]d)?|F\.\s?App'?x|B\.R\.|So\.(?:\s?[23]d)?|P\.(?:\s?[23]d)?|A\.(?:\s?[23]d)?|N\.[EW]\.(?:\s?[23]d)?|S\.[EW]\.(?:\s?[23]d)?|N\.Y\.S\.(?:\s?[23]d)?|Cal\.\s?(?:App\.\s?)?[2-5]th)\s+(?:\([^)]{1,20}\)\s+)?(\d{1,5})\b""")
@@ -394,7 +394,7 @@ class Work:
 
 
 class Authorities:
-    def __init__(self, sources):
+    def __init__(self, sources, excluded=()):
         for i, source in enumerate(sources, 1):
             if not isinstance(source, dict) or not isinstance(source.get("citation"), str) or not source["citation"].strip():
                 raise ValueError(f"source ledger row {i} needs an identifying citation")
@@ -405,9 +405,13 @@ class Authorities:
                 raise ValueError(f"source ledger row {i} has an unreadable address")
         self.works = [Work(s) for s in sources]
         urls = defaultdict(dict)
+        excluded_citations = set()
         for src, work in zip(sources, self.works):
             for candidate in (src.get("location"), src.get("url"), src.get("record_url"), *(src.get("urls") or [])):
                 url = (candidate or "").strip()
+                if excluded_address(url, excluded):
+                    excluded_citations.add(delink(work.citation))
+                    continue
                 k = address_key(url)
                 if k:
                     urls[delink(work.citation)].setdefault(k, url)
@@ -415,6 +419,7 @@ class Authorities:
         self.names, self.titles = defaultdict(list), defaultdict(list)
         for work in self.works:
             work.urls = urls[delink(work.citation)]
+            work.excluded_only = not work.urls and delink(work.citation) in excluded_citations
             for k in work.urls:
                 self.owners[k].add(work)
             for label, index in [*((n, self.names) for n in work.names), (work.title, self.titles)]:

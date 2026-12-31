@@ -32,6 +32,10 @@ python3 "<skill-dir>/scripts/init_research_run.py" --question-file "<preflight-d
 
 Run the initializer from the project root or pass `--project-dir "PROJECT"`. Omit `RUN_DIR` to use the unique hidden default. Pass an explicit hidden `RUN_DIR` only when resuming an established project convention.
 
+Only when the launching program supplies standing settings, append `--settings "<preflight-dir>/settings.json"` with the path to its unchanged JSON object. Keep all values off the command line. A refusal stops initialization before the run directory exists. Report the setting and reason to the user, without the value. Do not edit the settings or relaunch.
+
+In schema v6 the optional fields `settings`, `settings_version` and `settings_line` travel together. They hold the normalized choices, definition version and production disclosure. Leave all three unchanged through checkpoints and resume. Read only the host list for research and checking. Reserve the other choices for drafting. Keep the manifest private.
+
 Maintain these core files:
 
 ```text
@@ -103,7 +107,7 @@ On resume:
 
 Run `python3 "<skill-dir>/scripts/validate_research_run.py" "RUN_DIR"` for checkpoint integrity during research. Pending coverage and final claim-to-prose mapping do not make an otherwise valid pre-draft checkpoint fail. The validator enforces those completion checks with `--require-ready`, when the run is marked `complete`, or when the respective completion gate is marked `pass`; do not mark `draft_claim_map` passed before the final memo exists. Missing or unreadable required logs remain validation errors. A disputed material claim still requires directly verified supporting or adverse evidence.
 
-If state and artifacts conflict, prefer the underlying verified source, repair the manifest, record the repair, and continue.
+If state and artifacts conflict, prefer the underlying verified source, repair the manifest, record the repair, and continue. This permission never extends to refused or inconsistent settings. Stop and report those.
 
 ## Completion gates
 

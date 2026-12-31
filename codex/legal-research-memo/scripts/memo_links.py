@@ -15,8 +15,9 @@ if _here not in sys.path:
 
 from memo_authorities import Authorities
 from memo_link_check import HEADER, MARKER, check_memo, validate_rows
-from memo_markdown import preserve_links
+from memo_markdown import check_excluded_addresses, excluded_address, preserve_links
 from memo_receipt import block_span, compact_json, digest, issued_block, ledger_identity, verify_hash
+from run_settings import validated_settings, with_settings_line
 
 
 def publish(run, ref, receipt, draft_block):
@@ -51,20 +52,33 @@ def run_command(args):
     manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
     if not manifest.get("run_id"):
         raise ValueError("missing run identity")
+    excluded = validated_settings(manifest).get("excludedSources", [])
+    settings_line = manifest.get("settings_line")
     ledger_text, key = ledger_identity(run, manifest)
     sources = [json.loads(line) for line in ledger_text.split("\n") if line.strip()]
-    ledger = Authorities(sources)
+    ledger = Authorities(sources, excluded)
     saved = args.input.read_text(encoding="utf-8")
     if args.action == "finish":
         candidate = args.candidate.read_text(encoding="utf-8")
         if MARKER in candidate or HEADER in candidate:
             raise ValueError("candidate already contains a link check or its reserved marker")
-        preserve_links(saved, candidate)
         original = digest(candidate)
+        candidate = with_settings_line(candidate, settings_line)
+        check_excluded_addresses(candidate, excluded)
+        preserve_links(saved, candidate, excluded)
         result = check_memo(candidate, ledger, key+original, add_links=True)
         memo = result["memo"]
+        if settings_line:
+            # Keep the production block last. Recount already preserves text
+            # following the issued block.
+            authored = memo[:memo.rfind("\n"+HEADER)].rstrip("\n")
+            footer = re.search(r"^Topic: .+\nDate: .+\nBy: .+\nProduction details: .*\n[^\n]+\Z", authored, re.M)
+            if footer:
+                body = authored[:footer.start()].rstrip("\n")
+                memo = "\n\n".join(filter(None, (body, result["block"], footer[0]))) + "\n"
         removals = len(result["removed"])
     else:
+        check_excluded_addresses(saved, excluded)
         receipt, start, end = issued_block(run, key, saved)
         if args.action == "recount":
             validate_rows(saved[start:end], ledger)
@@ -83,7 +97,7 @@ def run_command(args):
         if removals:
             note += f" The initial link check removed {removals} address(es)."
         text = before+("\n\n"+MARKER+"\n\n"+tail if tail else "")
-        result = check_memo(text, ledger, key+original, note)
+        result = check_memo(with_settings_line(text, settings_line), ledger, key+original, note)
         memo = result["memo"]
         if tail:
             at, stop = memo.find(MARKER), memo.rfind("\n"+HEADER)
@@ -91,6 +105,11 @@ def run_command(args):
                 raise ValueError("could not locate the recounted sections")
             after = re.sub(r"^(?:[ \t]*\n)+", "", memo[at+len(MARKER):stop]).rstrip("\n")
             memo = "\n\n".join(filter(None, (memo[:at].rstrip("\n"), result["block"], after)))+"\n"
+    # A rewrite can uncover a shorter address (e.g. before a prose dash).
+    # Never publish it in a removal row or in the receipt.
+    if any(excluded_address(r["url"], excluded) for r in result["removed"]):
+        raise ValueError("settings.excludedSources: remove the excluded address from the draft and keep the citation.")
+    check_excluded_addresses(memo, excluded)
     start, end, ref = block_span(memo)
     if ref != result["ref"] or memo[start:end] != result["block"]:
         raise ValueError("the rendered link-check block differs from the issued block")

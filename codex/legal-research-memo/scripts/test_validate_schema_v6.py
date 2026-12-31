@@ -3,13 +3,15 @@
 
 from __future__ import annotations
 
-import os
+import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+from utf8_stdio import use_utf8
 
 HERE = Path(__file__).resolve().parent
 INITIALIZER = HERE / "init_research_run.py"
@@ -17,7 +19,79 @@ VALIDATOR = HERE / "validate_research_run.py"
 
 
 def write_json(path: Path, value: object) -> None:
-    path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+    path.write_bytes((json.dumps(value, indent=2) + "\n").encode("utf-8"))
+
+
+def check_original_manifest(path):
+    # Byte baseline from the pre-settings initializer. Preserve key order, spacing,
+    # final newline and the host platform's original text-mode line endings.
+    raw = path.read_bytes()
+    data = json.loads(raw)
+    assert data["provenance"]["skill_sha256"] == hashlib.sha256((HERE.parent / "SKILL.md").read_bytes()).hexdigest()
+    for key in ("run_id", "created_at", "skill_sha256"):
+        value = data.get(key) or data["provenance"][key]
+        raw = raw.replace(value.encode("ascii"), f"<{key}>".encode("ascii"))
+    assert raw.count(b"\n") == raw.count(os.linesep.encode("ascii"))
+    fingerprint = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
+    assert fingerprint == "24553155d59a7d2b013ae51c5a98af92ac5b65b284c7730ec5b429e3575ad473", fingerprint
+
+
+def check_settings(root):
+    run = root / "settings run"
+    settings = root / "standing settings.json"
+
+    def invoke(script, *args):
+        return subprocess.run([sys.executable, "-I", "-S", str(script), str(run), *args],
+                              capture_output=True, text=True, encoding="utf-8")
+
+    def initialize(raw):
+        settings.write_bytes(raw)
+        return invoke(INITIALIZER, "--question", "What rule governs?", "--mode", "doctrinal",
+                      "--effort", "standard", "--settings", str(settings))
+
+    for name, value, secret in (
+        ("unexpected", "private", "private"),
+        ("audience", "private", "private"),
+        ("length", "private", "private"),
+        ("excludedSources", ["www.courtlistener.com"], "courtlistener.com"),
+        ("excludedSources", [f"private{i}.test" for i in range(21)], "private"),
+        ("houseNotes", "private/path", "private"),
+        ("houseNotes", "See private.legal", "private"),
+        ("houseNotes", "Use Web Fetch on private", "private"),
+    ):
+        p = initialize(json.dumps({name: value}).encode("utf-8"))
+        label = "settings." + name if name != "unexpected" else "name given is not a setting"
+        assert p.returncode and label in p.stderr and secret not in p.stderr + p.stdout, p
+        assert not run.exists()
+    for raw in (b'{"houseNotes":"private', b'\xffprivate'):
+        p = initialize(raw)
+        assert p.returncode and "settings" in p.stderr and "private" not in p.stderr + p.stdout, p
+        assert not run.exists()
+
+    given = {"audience": "lawStudent", "excludedSources": ["Site.Test", "site.test"],
+             "houseNotes": " Cite S.Ct.\r\nPrefer F.Supp. "}
+    p = initialize(b"\xef\xbb\xbf" + json.dumps(given).encode("utf-8"))
+    assert p.returncode == 0 and "F.Supp." not in p.stdout, p
+    path = run / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    assert manifest["schema_version"] == 6 and manifest["settings_version"] == 1
+    assert manifest["settings"] == dict(given, length="standard", excludedSources=["site.test"],
+                                        houseNotes="Cite S.Ct.\nPrefer F.Supp.")
+    assert manifest["settings_line"] == ("Settings (where they differ from the defaults): audience: law student; "
+                                         "excluded sources: site.test; house notes were given (not quoted here).")
+    assert invoke(VALIDATOR).returncode == 0
+    for key, value in (("settings_line", "private"), ("settings_version", True), ("settings_version", 2),
+                       ("settings", dict(manifest["settings"], length="private")),
+                       ("settings", dict(manifest["settings"], excludedSources=["SITE.TEST"])),
+                       ("settings", dict(manifest["settings"], houseNotes="private/path")),
+                       ("settings", None)):
+        write_json(path, dict(manifest, **{key: value}))
+        p = invoke(VALIDATOR)
+        assert p.returncode and "settings" in p.stdout and "private" not in p.stdout + p.stderr, p
+    for key in ("settings", "settings_version", "settings_line"):
+        write_json(path, {k: v for k, v in manifest.items() if k != key})
+        assert invoke(VALIDATOR).returncode != 0
+    print("schema-v6 settings tests passed")
 
 
 def prepare_audit(run, citation="Test Authority", location="local:test"):
@@ -92,6 +166,7 @@ def prepare_audit(run, citation="Test Authority", location="local:test"):
 def main() -> int:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
+        check_settings(root)
         run = root / ".codex-memo" / "runs" / "test"
         memo = run / "memo.md"
         process = subprocess.run(
@@ -109,12 +184,15 @@ def main() -> int:
                 "standard",
                 "--memo-path",
                 "memo.md",
+                "--session-id", "session",
+                "--cutoff", "2026-12-31",
             ],
             capture_output=True,
             text=True, encoding="utf-8",
             check=False,
         )
         assert process.returncode == 0, process.stderr
+        check_original_manifest(run / "manifest.json")
         initial = subprocess.run(
             [sys.executable, str(VALIDATOR), str(run)],
             capture_output=True, text=True, encoding="utf-8", check=False,
@@ -245,4 +323,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    use_utf8()
     raise SystemExit(main())

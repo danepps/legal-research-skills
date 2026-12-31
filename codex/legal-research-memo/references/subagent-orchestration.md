@@ -16,6 +16,8 @@ The lead agent should first:
 
 Do not fan out an unclear question. A strong lead prompt and a narrow research lane are more valuable than many loosely instructed agents.
 
+When `excludedSources` is nonempty, give its host list and the [source exclusions](source-protocol.md#source-exclusions) to every worker who searches, reads, verifies or cites, including critics and recovery workers. Send no other settings. Keep the manifest and the settings file out of worker context, including inherited history that would expose house notes.
+
 Set a default ceiling of 12 workers over the run, including queued workers but excluding the lead. Host concurrency may be lower. Treat the ceiling as capacity, not a quota: assign one worker to each independent coverage cell or source class and leave the remaining slots unused. Prohibit recursive fan-out and duplicate generalist lanes.
 
 ### Stage 1: Parallel research lanes

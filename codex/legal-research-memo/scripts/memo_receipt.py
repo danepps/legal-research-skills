@@ -21,7 +21,12 @@ def digest_json(value):
 def ledger_identity(run, manifest):
     ledger = run / ((manifest.get("artifacts") or {}).get("source_ledger") or "source-ledger.jsonl")
     text = ledger.read_bytes().decode("utf-8")
-    return text, digest_json([manifest["run_id"], text])
+    identity = [manifest["run_id"], text]
+    if manifest.get("settings_line"):
+        # Bind all the choices, even a change from one set of house notes to
+        # another with the same disclosure. Keep their text out of the receipt.
+        identity.extend([manifest["settings_version"], sorted(manifest["settings"].items())])
+    return text, digest_json(identity)
 
 
 def block_span(saved):
@@ -48,6 +53,12 @@ def verify_hash(receipt, saved):
 
 def check_receipt(run, manifest, memo):
     saved = memo.read_text(encoding="utf-8")
+    if manifest.get("settings_line"):
+        from memo_markdown import check_excluded_addresses
+        from run_settings import validated_settings, with_settings_line
+        settings = validated_settings(manifest)
+        check_excluded_addresses(saved, settings["excludedSources"])
+        with_settings_line(saved, manifest["settings_line"], require_footer=True)
     _, key = ledger_identity(run, manifest)
     receipt, _, _ = issued_block(run, key, saved)
     verify_hash(receipt, saved)

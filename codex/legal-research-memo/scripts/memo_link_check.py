@@ -373,7 +373,8 @@ def code_span(url):
 
 
 def unlinked_row(w):
-    reason = ("not-used" if w.urls else "local-file" if re.match(r"(?:/|~/|file:|[A-Za-z]:[\\/])", w.location.strip()) else
+    reason = ("excluded" if w.excluded_only else "not-used" if w.urls else
+              "local-file" if re.match(r"(?:/|~/|file:|[A-Za-z]:[\\/])", w.location.strip()) else
               "zotero-only" if w.zotero else "no-address")
     return {"citation": no_address(one_line(delink(w.citation), 300)), "reason": reason, "url": next(iter(w.urls.values()), "")}
 
@@ -381,6 +382,7 @@ def unlinked_row(w):
 def row_text(row):
     url = row["url"]
     reasons = {"no-address": "the run holds no address for it.", "local-file": "a local file.",
+               "excluded": "the settings exclude the sites where the run found this authority.",
                "zotero-only": "known from the Zotero library's record only, which gives no address.",
                "not-used": f"not linked in the text; the run's address for it is [{host_of(url)}]({link_dest(url)})."}
     return f"- {block_text(row['citation'])}: {reasons[row['reason']]}"

@@ -3,12 +3,16 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import re
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
+
+import run_tests
 
 ROOT = Path(__file__).resolve().parent
 PACKAGE = ROOT / "codex"
@@ -67,6 +71,28 @@ class CodexPluginTests(unittest.TestCase):
             names = re.findall(r"\$legal-research:([a-z-]+)", prompt)
             self.assertTrue(names, prompt)
             self.assertTrue(set(names).issubset(EXPECTED_SKILLS), prompt)
+
+    def test_skill_settings_parity_catches_drift(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run_tests.check_skill_settings_parity(), [])
+            for changed, old, new in (
+                ("skill_settings.json", b'"webEndings":', b'"webEndings" :'),
+                ("skill_settings.py", b"HOST_MAX = 253", b"HOST_MAX = 254"),
+                ("skill_settings.py", b"    use_utf8()", b"    print(1)"),
+            ):
+                with self.subTest(file=changed, edit=new), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    for folder in ("claude-code/skills", "codex/legal-research-memo/scripts"):
+                        (root / folder).mkdir(parents=True)
+                        for name in ("skill_settings.json", "skill_settings.py"):
+                            data = (ROOT / folder / name).read_bytes()
+                            if folder.startswith("codex/") and name == changed:
+                                self.assertIn(old, data)
+                                data = data.replace(old, new, 1)
+                            (root / folder / name).write_bytes(data)
+                    failures = run_tests.check_skill_settings_parity(root)
+                    self.assertEqual(len(failures), 1)
+                    self.assertIn(changed, failures[0])
 
     def test_package_survives_copy_without_repository_siblings(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
