@@ -175,7 +175,7 @@ for scenario, extra in RUNS:
     s0, s1 = prompt_of(base, "Scope"), prompt_of(got, "Scope")
     EXCL_SRC = s1[len(s0):] if s1.startswith(s0) else None
     EXCL_MEMO = block(prompt_of(got, "Draft"), "EXCLUDED SOURCES (the user's setting; for these hosts", "by its own citation, with no link.")
-    check(bool(EXCL_SRC) and EXCL_SRC.startswith("\nEXCLUDED SOURCES (the user's setting; it narrows the sources above")
+    check(bool(EXCL_SRC) and EXCL_SRC.startswith("\nEXCLUDED SOURCES (from the settings; it narrows the sources above)")
           and "\n  justia.com, law.example.org\n" in EXCL_SRC and "blocked_domains" in EXCL_SRC,
           "%s: Scope's source list ends with the EXCLUDED SOURCES paragraph, hosts lower-cased and repeats dropped" % scenario)
     want = sorted(l for l, p in zip(base["labels"], base["allPrompts"]) if SOURCES_TAIL in p or l in MEMO_WRITERS)
@@ -220,16 +220,36 @@ for scenario, extra in RUNS:
     check(m and f1.replace("\n" + m, "", 1) == f0,
           "%s: the Finalize prompt (Table of Authorities, Limits section) is the prompt without settings plus the memo's EXCLUDED SOURCES rule" % scenario)
 
+print("the EXCLUDED SOURCES paragraph narrows searching, reading and citing, and leaves the checks' steps alone")
+check(EXCL_SRC and "overrid" not in EXCL_SRC.lower()
+      and "This narrows where\nyou search, read and cite, and nothing else: it does not change the verification steps or the\ncommands these instructions tell you to run, which you run as written." in EXCL_SRC,
+      "the paragraph overrides nothing and says it does not change the verification steps or the commands to run", EXCL_SRC)
+got = harness("baseline", {"settings": {"excludedSources": ["justia.com"]}})
+base = BASE["baseline"]
+step0 = []
+for l, ph, a, b in zip(base["labels"], base["allPhases"], base["allPrompts"], got["allPrompts"]):
+    if ph == "Verify" and "STEP 0" in a:
+        i = a.index("STEP 0")
+        j = a.find("\n\nThen, for EACH authority", i)
+        sec = a[i:j if j > 0 else len(a)]
+        step0.append((l, sec in b and b.count("STEP 0") == a.count("STEP 0")))
+check(step0 and all(ok for _, ok in step0),
+      "with a host excluded, the STEP 0 case lookup in each Verify prompt that has it (%d) is word for word as without settings" % len(step0), step0)
+
 print("excludedSourceLinks in the result")
 r = harness("links-keys", {"settings": {"excludedSources": ["example.org"]}})
 kept = [k["url"] for k in r["links"]["kept"]]
 want = [u for u in kept if re.match(r"https?://example\.org(/|$)", u, re.I)]
 check(len(want) >= 2 and [x["url"] for x in r["excludedSourceLinks"]] == want and all(x["host"] == "example.org" for x in r["excludedSourceLinks"]),
       "every link the memo keeps to the excluded host is listed, http and capitals included (%d of %d)" % (len(want), len(kept)), r["excludedSourceLinks"])
-r = harness("links-verdict", {"settings": {"excludedSources": ["courtlistener.com"]}})
-check([(x["host"], x["url"]) for x in r["excludedSourceLinks"]] == [("courtlistener.com", "https://www.courtlistener.com/opinion/777/alpha-v-beta/")],
+# (courtlistener.com, used here before, is now a protected host and cannot be excluded.)
+os.environ["LINKS_SPEC"] = json.dumps({"memo": "# Memo\n\n## Discussion\n[Alpha v. Beta](https://www.Example.net/alpha), 1 F.4th 1 (9th Cir. 2021), held the rule.\n",
+                                       "cites": ["Alpha v. Beta, 1 F.4th 1 (9th Cir. 2021)"], "verdictUrls": {"Alpha v. Beta": "https://www.Example.net/alpha"}})
+r = harness("links-spec", {"settings": {"excludedSources": ["example.net"]}})
+del os.environ["LINKS_SPEC"]
+check([(x["host"], x["url"]) for x in r["excludedSourceLinks"]] == [("example.net", "https://www.Example.net/alpha")],
       "a link to a subdomain (www.) of an excluded host is listed under that host", r["excludedSourceLinks"])
-r2 = harness("links-keys", {"settings": {"excludedSources": ["ample.org", "courtlistener.com.example"]}})
+r2 = harness("links-keys", {"settings": {"excludedSources": ["ample.org", "example.org.example"]}})
 check(r2["excludedSourceLinks"] == [], "a host that only ends in the same letters, or contains the host's name, is not matched", r2["excludedSourceLinks"])
 r3 = harness("links-keys", {})
 check(r3["excludedSourceLinks"] == [], "with no settings the list is empty")

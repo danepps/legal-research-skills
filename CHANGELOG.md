@@ -8,7 +8,8 @@ What a user will notice, in brief:
 - Research memos: a program that launches the research skill can now pass the user's standing
   settings, from a fixed list: the memo's audience (law professor, practicing lawyer, law student
   or general reader), its length (concise, standard or detailed), up to 20 web hosts the research
-  does not search, open or cite, and up to 600 characters of house notes on style. A setting
+  does not search, open or cite (the sites the run's own checks use cannot be excluded), and up to
+  600 characters of house notes on style. A setting
   changes only the register, the length, the sources or the style: none can turn off or weaken a
   check, and the Table of Authorities and the Limits section are the same with any settings. The
   memo's production details name the settings that differ from the defaults, and house notes
@@ -19,15 +20,19 @@ setting its type, allowed values or limits, default, label and help line);
 `claude-code/skills/skill_settings.py` checks a settings object against it and writes the
 production-details line (`check <skill> <file>`, `show <skill>`). The legal-research workflow takes
 `settings` as a new optional argument, checked with the others: an unknown setting, a value off its
-list, a host that is not a bare host name or a 21st host, and house notes that are too long, have
+list, a host that is not a bare host name, an IP address, a public suffix such as co.uk, a host the
+bundled checks call or build addresses for (the list's `protectedHosts`: www.courtlistener.com,
+storage.courtlistener.com, static.case.law, archive.org, api.zotero.org, doi.org), a subdomain of
+one or a domain one belongs to, or a 21st host, and house notes that are too long, have
 more than three line breaks, or hold a web address, a file path, a control or invisible character,
 a backtick, a run of three `=`, `-`, `<` or `>`, or a tool's name or a command-like line, stop the
 run before any agent starts with the message naming the setting. The workflow carries a copy of
 the list between marker lines; `test_skill_settings.py` fails if the copy and the file differ, and
 runs both checks on the same cases. `audience` and `length` change only the Draft agent's prompt;
 `houseNotes` reaches only the Draft agent, in a marked block; `excludedSources` adds one paragraph to
-the source list of every agent that searches, reads or checks, and one rule to Draft, the call-in
-and Finalize. The result gains `settings` (normalized), `settingsLine` and `excludedSourceLinks`
+the source list of every agent that searches, reads or checks, which narrows where it searches,
+reads and cites and says it does not change the verification steps or the commands the prompt
+gives, and one rule to Draft, the call-in and Finalize. The result gains `settings` (normalized), `settingsLine` and `excludedSourceLinks`
 (each link in the finished memo to an excluded host, for the skill to fix or disclose). With
 `settings` absent, null or `{}`, every prompt is byte for byte as in 1.6.57
 (`test_workflow_settings.py`). The Codex package does not have settings yet.

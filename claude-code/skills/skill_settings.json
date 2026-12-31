@@ -33,8 +33,9 @@
           "name": "excludedSources",
           "type": "hostList",
           "label": "Excluded sources",
-          "help": "Web hosts the research does not search, open or cite, such as example.com (its subdomains are excluded too). This can only narrow the built-in sources.",
+          "help": "Web hosts the research does not search, open or cite, such as example.com (its subdomains are excluded too). This can only narrow the built-in sources; the sites the run's own checks use cannot be excluded.",
           "maxItems": 20,
+          "protectedHosts": ["www.courtlistener.com", "storage.courtlistener.com", "static.case.law", "archive.org", "api.zotero.org", "doi.org"],
           "default": []
         },
         {

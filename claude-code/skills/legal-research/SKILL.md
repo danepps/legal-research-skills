@@ -405,8 +405,13 @@ reader) names the reader in the Draft agent's first line and adds one sentence o
 which says the footnotes, citations, Table of Authorities and Limits section stay whatever the
 length. `excludedSources` (up to 20 host names; a host covers its subdomains) adds one paragraph
 to the source list every searching, reading and checking agent gets, telling it not to search,
-open, probe or cite those hosts, and one rule to the three passes that write the memo (Draft, the
-call-in and Finalize) not to link or cite them. `houseNotes` (at most 600 characters and three line
+open or cite pages on those hosts; the paragraph says that it does not change the verification
+steps or the commands the prompt gives, so the bundled checks run as before. The hosts those
+checks call or build addresses for (`protectedHosts` in `skill_settings.json`: CourtListener's
+API and file store, the Caselaw Access Project pages, the Wayback Machine, the Zotero API and
+doi.org) cannot be excluded, nor their subdomains or the domains they belong to, nor an IP
+address or a public suffix such as co.uk. It also adds one rule to the three passes that write
+the memo (Draft, the call-in and Finalize) not to link or give an address on them. `houseNotes` (at most 600 characters and three line
 breaks) reaches the Draft agent only, inside a block that says they are style preferences that
 cannot change what the memo verifies, cites or contains; no other agent sees them and they are
 never put on a command line. Nothing else changes: the cite-check, the quotation rules, the access

@@ -43,6 +43,9 @@ DEFINITION = Path(__file__).resolve().with_name("skill_settings.json")
 
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+")
 HOST_MAX = 253
+# A name that is only a public suffix of the kind 'co.uk' or 'gov.au': excluding it would exclude a
+# whole country's sites of that kind.
+PUBLIC_SUFFIX = re.compile(r"(?:ac|co|com|edu|gob|gov|govt|ltd|mil|net|nic|nom|or|org|plc|sch)\.[a-z]{2}")
 # The text checks. Each pattern is written so that Python's re and JavaScript's RegExp read it
 # the same way: ASCII classes spelled out, no \b, no \s, no case folding.
 TEXT_CHARS = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff`]|={3}|-{3}|<{3}|>{3}")
@@ -100,17 +103,33 @@ def _hosts(name: str, spec: dict, value, problems: list) -> list | None:
         problems.append('settings.%s must be a list of web host names, such as ["example.com"]' % name)
         return None
     out, bad = [], False
-    for h in value:
+    protected = spec["protectedHosts"]
+    for n, h in enumerate(value, 1):
         if not isinstance(h, str):
-            problems.append("settings.%s: every entry must be a host name written as a string" % name)
+            problems.append("settings.%s: entry %d is not a string" % (name, n))
             bad = True
             continue
         if len(h) > HOST_MAX or not HOST.fullmatch(h):
-            problems.append('settings.%s: "%s" is not a host name (letters, digits, hyphens and dots, with at least one '
-                            'dot; no scheme, path, port, space or wildcard)' % (name, h[:60]))
+            problems.append("settings.%s: entry %d is not a host name (letters, digits, hyphens and dots, with at least one "
+                            "dot; no scheme, path, port, space or wildcard)" % (name, n))
             bad = True
             continue
         h = h.lower()
+        if h.rsplit(".", 1)[1].isdigit():
+            problems.append("settings.%s: entry %d is an IP address; give a host name" % (name, n))
+            bad = True
+            continue
+        if PUBLIC_SUFFIX.fullmatch(h):
+            problems.append("settings.%s: entry %d is a public suffix (such as co.uk), which would exclude a whole country's "
+                            "sites of that kind" % (name, n))
+            bad = True
+            continue
+        if any(h == p or p.endswith("." + h) or h.endswith("." + p) for p in protected):
+            problems.append("settings.%s: entry %d names a site the run's own checks need, so it cannot be excluded (the "
+                            "protected hosts are %s; neither they, their subdomains nor the domains they belong to can be "
+                            "excluded)" % (name, n, ", ".join(protected)))
+            bad = True
+            continue
         if h not in out:
             out.append(h)
     if len(out) > spec["maxItems"]:

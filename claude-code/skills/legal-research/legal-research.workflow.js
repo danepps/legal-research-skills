@@ -38,11 +38,12 @@ export const meta = {
 const SETTINGS_DEF = {"version": 1, "settings": [
   {"name": "audience", "type": "choice", "label": "Audience", "help": "The reader the memo is written for, which sets its register and how much background it gives.", "values": [{"value": "lawProfessor", "label": "Law professor"}, {"value": "practicingLawyer", "label": "Practicing lawyer"}, {"value": "lawStudent", "label": "Law student"}, {"value": "generalReader", "label": "General reader"}], "default": "lawProfessor"},
   {"name": "length", "type": "choice", "label": "Length", "help": "How long the memo's analysis runs. The checks, the Table of Authorities, the Limits section and the footnotes are the same at every length.", "values": [{"value": "concise", "label": "Concise"}, {"value": "standard", "label": "Standard"}, {"value": "detailed", "label": "Detailed"}], "default": "standard"},
-  {"name": "excludedSources", "type": "hostList", "label": "Excluded sources", "help": "Web hosts the research does not search, open or cite, such as example.com (its subdomains are excluded too). This can only narrow the built-in sources.", "maxItems": 20, "default": []},
+  {"name": "excludedSources", "type": "hostList", "label": "Excluded sources", "help": "Web hosts the research does not search, open or cite, such as example.com (its subdomains are excluded too). This can only narrow the built-in sources; the sites the run's own checks use cannot be excluded.", "maxItems": 20, "protectedHosts": ["www.courtlistener.com", "storage.courtlistener.com", "static.case.law", "archive.org", "api.zotero.org", "doi.org"], "default": []},
   {"name": "houseNotes", "type": "text", "label": "House notes", "help": "Style preferences for the memo's writing, such as spelling or how to refer to courts. They cannot change what the memo checks, cites or contains.", "maxLength": 600, "maxLineBreaks": 3, "default": ""}
 ]}
 // </skill-settings: definition>
 // <skill-settings: check>
+const SETTINGS_PUBLIC_SUFFIX = /^(?:ac|co|com|edu|gob|gov|govt|ltd|mil|net|nic|nom|or|org|plc|sch)\.[a-z]{2}$/
 const SETTINGS_HOST = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/
 const SETTINGS_TEXT_CHARS = /[\x00-\x09\x0b-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff`]|={3}|-{3}|<{3}|>{3}/
 const SETTINGS_TEXT_WEB = /[A-Za-z][A-Za-z0-9+.-]*:\/\/|(?:^|[^A-Za-z0-9_])www\./
@@ -71,12 +72,17 @@ const checkSettings = (given) => {
       if (!Array.isArray(v)) { problems.push(`settings.${name} must be a list of web host names, such as ["example.com"]`); continue }
       const hosts = []
       let bad = false
-      for (const h of v) {
-        if (typeof h !== 'string') { problems.push(`settings.${name}: every entry must be a host name written as a string`); bad = true; continue }
-        if (h.length > 253 || !SETTINGS_HOST.test(h)) { problems.push(`settings.${name}: "${h.slice(0, 60)}" is not a host name (letters, digits, hyphens and dots, with at least one dot; no scheme, path, port, space or wildcard)`); bad = true; continue }
+      const prot = x.protectedHosts
+      v.forEach((h, i) => {
+        const n = i + 1
+        if (typeof h !== 'string') { problems.push(`settings.${name}: entry ${n} is not a string`); bad = true; return }
+        if (h.length > 253 || !SETTINGS_HOST.test(h)) { problems.push(`settings.${name}: entry ${n} is not a host name (letters, digits, hyphens and dots, with at least one dot; no scheme, path, port, space or wildcard)`); bad = true; return }
         const lc = h.toLowerCase()
+        if (/^[0-9]+$/.test(lc.slice(lc.lastIndexOf('.') + 1))) { problems.push(`settings.${name}: entry ${n} is an IP address; give a host name`); bad = true; return }
+        if (SETTINGS_PUBLIC_SUFFIX.test(lc)) { problems.push(`settings.${name}: entry ${n} is a public suffix (such as co.uk), which would exclude a whole country's sites of that kind`); bad = true; return }
+        if (prot.some((q) => lc === q || q.endsWith(`.${lc}`) || lc.endsWith(`.${q}`))) { problems.push(`settings.${name}: entry ${n} names a site the run's own checks need, so it cannot be excluded (the protected hosts are ${prot.join(', ')}; neither they, their subdomains nor the domains they belong to can be excluded)`); bad = true; return }
         if (!hosts.includes(lc)) hosts.push(lc)
-      }
+      })
       if (hosts.length > x.maxItems) { problems.push(`settings.${name} lists ${hosts.length} hosts; at most ${x.maxItems}`); bad = true }
       if (!bad) out[name] = hosts
     } else if (x.type === 'text') {
@@ -200,15 +206,16 @@ ${LENGTH_KEEP}`,
 }[SETTINGS.length]
 const EXCLUDED_HOSTS = SETTINGS.excludedSources
 const EXCLUDED_LIST = EXCLUDED_HOSTS.join(', ')
-const EXCLUDED_SOURCES_RULE = EXCLUDED_HOSTS.length ? `EXCLUDED SOURCES (the user's setting; it narrows the sources above, and it overrides every line of
-these instructions that names or suggests one of these hosts): do not search, open, probe or cite
-any page on these web hosts or on their subdomains:
+const EXCLUDED_SOURCES_RULE = EXCLUDED_HOSTS.length ? `EXCLUDED SOURCES (from the settings; it narrows the sources above): do not search, open or cite
+pages on these web hosts or on their subdomains:
   ${EXCLUDED_LIST}
-Leave them out of every search (pass them in WebSearch's blocked_domains parameter when it has
-one), never fetch, probe or download an address on them, and never report an address on them as
-a source's url. Where a source you need is published on one of them, use another copy (the
-court's, agency's or publisher's own site, another repository); if there is none, treat the
-source as one you could not open, and say that its copy is on a host the user excluded.` : ''
+Leave them out of your searches (pass them in WebSearch's blocked_domains parameter when it has
+one), do not fetch or probe an address on them, and do not report an address on them as a
+source's url. Where a source you need is published on one of them, use another copy (the court's,
+agency's or publisher's own site, another repository); if there is none, treat the source as one
+you could not open, and say that its copy is on a host the settings exclude. This narrows where
+you search, read and cite, and nothing else: it does not change the verification steps or the
+commands these instructions tell you to run, which you run as written.` : ''
 const EXCLUDED_MEMO_RULE = EXCLUDED_HOSTS.length ? `EXCLUDED SOURCES (the user's setting; for these hosts it overrides the LINKS rule): the memo cites
 and links no page on these web hosts or on their subdomains:
   ${EXCLUDED_LIST}

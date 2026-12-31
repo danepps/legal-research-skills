@@ -148,9 +148,36 @@ for bad, why in (("https://example.com", "a scheme"), ("example.com/page", "a pa
                  ("example..com", "an empty part"), ("example.com\n", "a final line break")):
     r, p = refused({"excludedSources": [bad]}, "is not a host name")
     check("refused: a host with %s" % why, r and p[0].startswith("settings.excludedSources:"), p)
-for bad, why in ((["example.com", 3], "a number among the hosts"), ([None], "null")):
-    r, p = refused({"excludedSources": bad}, "every entry must be a host name written as a string")
+for bad, why, n in ((["example.com", 3], "a number among the hosts", 2), ([None], "null", 1)):
+    r, p = refused({"excludedSources": bad}, "settings.excludedSources: entry %d is not a string" % n)
     check("refused: %s" % why, r, p)
+# The hosts the run's own checks call or build addresses for (H2): never excluded, nor a subdomain
+# of one, nor a domain one belongs to; and no IP address or public suffix.
+PROTECTED = next(x for x in ss.skill_entry("legal-research")["settings"] if x["name"] == "excludedSources")["protectedHosts"]
+check("the protected hosts are listed", PROTECTED == ["www.courtlistener.com", "storage.courtlistener.com", "static.case.law", "archive.org",
+                                                      "api.zotero.org", "doi.org"], PROTECTED)
+NEED = "names a site the run's own checks need, so it cannot be excluded"
+NEED_MSG = ("settings.excludedSources: entry 2 " + NEED + " (the protected hosts are " + ", ".join(PROTECTED)
+            + "; neither they, their subdomains nor the domains they belong to can be excluded)")
+for host in PROTECTED:
+    parts = host.split(".")
+    parents = [".".join(parts[i:]) for i in range(1, len(parts) - 1)]
+    for given, why in [(host, "itself"), (host.upper(), "in capitals"), ("a." + host, "a subdomain")] + [(p, "a parent, " + p) for p in parents]:
+        r, p = refused({"excludedSources": ["example.com", given]}, "settings.excludedSources: entry 2 " + NEED)
+        # The message is the same whatever the entry: it names the list from the definition, never the value given.
+        check("refused: protected host %s, %s" % (host, why), r and p == [NEED_MSG], p)
+for given in ("courtlistener.com", "case.law", "zotero.org", "web.archive.org", "wayback.archive.org"):
+    r, p = refused({"excludedSources": [given]}, NEED)
+    check("refused: %s (a protected host's domain or subdomain)" % given, r, p)
+for given in ("1.2.3.4", "999.999.999.999", "10.0.0.1"):
+    r, p = refused({"excludedSources": [given]}, "settings.excludedSources: entry 1 is an IP address")
+    check("refused: an IP address, " + given, r, p)
+for given in ("co.uk", "gov.au", "com.br", "ac.jp", "CO.UK"):
+    r, p = refused({"excludedSources": [given]}, "settings.excludedSources: entry 1 is a public suffix")
+    check("refused: a public suffix, " + given, r, p)
+for given in ("courtlistener.com.evil.net", "notcourtlistener.com", "example.law", "co.uk.example.com", "123.com"):
+    r, p = ss.check("legal-research", {"excludedSources": [given]})
+    check("accepted: %s (not a protected host, its parent or subdomain; not an address or suffix)" % given, p == [], p)
 for bad, why in (("example.com", "a string, not a list"), ({"a": "example.com"}, "an object")):
     r, p = refused({"excludedSources": bad}, "settings.excludedSources must be a list of web host names")
     check("refused: %s" % why, r, p)
