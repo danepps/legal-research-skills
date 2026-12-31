@@ -96,6 +96,20 @@ const checkSettings = (given) => {
   }
   return problems.length ? { settings: null, problems } : { settings: out, problems: [] }
 }
+// The line the memo's production details carry (ST1.4): each setting that differs from its
+// default, by its label; house notes are named, never quoted. '' when every setting is at its
+// default. skill_settings.py's settings_line writes the same line.
+const settingsLine = (st) => {
+  const parts = []
+  for (const x of SETTINGS_DEF.settings) {
+    const v = st[x.name]
+    if (JSON.stringify(v) === JSON.stringify(x.default)) continue
+    if (x.type === 'choice') parts.push(`${x.label.toLowerCase()}: ${x.values.find((y) => y.value === v).label.toLowerCase()}`)
+    else if (x.type === 'hostList') parts.push(`${x.label.toLowerCase()}: ${v.join(', ')}`)
+    else if (x.type === 'text') parts.push(`${x.label.toLowerCase()} were given (not quoted here)`)
+  }
+  return parts.length ? `Settings (where they differ from the defaults): ${parts.join('; ')}.` : ''
+}
 // </skill-settings: check>
 let A = args
 if (typeof A === 'string') {
@@ -148,6 +162,8 @@ const PRIOR_MEMO = A.priorMemo != null ? A.priorMemo.trim() : '' // an earlier m
 // The settings in force (ST1): every setting, at its default where none was given. Only a setting
 // that differs from its default changes a prompt, so a run with none is the run it always was.
 const SETTINGS = SETTINGS_CHECKED.settings
+const SETTINGS_LINE = settingsLine(SETTINGS)
+if (SETTINGS_LINE) log(SETTINGS_LINE)
 // What each setting changes (ST1.3). Each piece below is '' while its setting is at its default.
 // audience and length change only the Draft agent's prompt; houseNotes reaches only the Draft
 // agent, in a marked block, and never a shell command; excludedSources narrows SOURCES (every
@@ -5518,6 +5534,12 @@ return {
   outputStyle: OUTPUT,
   deep: DEEP,
   readCited: READ_CITED,
+  // The settings in force (ST1.4): every setting, normalized, at its default where none was given
+  // (house notes included, for the run record), and the one line for the memo's production
+  // details naming the settings that differ from their defaults ('' when none does). House notes
+  // appear in that line only as the words that they were given.
+  settings: SETTINGS,
+  settingsLine: SETTINGS_LINE,
   // The earlier memo this run followed up (args.priorMemo, 1.6.48), present only when one was given:
   // its path and SHA-256 as prior_memo.py printed them (an agent copied them; the script checks only
   // the hash's form), its title, how many of its authorities joined the candidates, how many of

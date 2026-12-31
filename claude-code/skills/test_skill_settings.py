@@ -12,13 +12,15 @@ Checks, with no network and no credentials:
   three line breaks, or holds a web address, a file path, a forbidden character or sequence, or
   something that reads as an instruction to a tool, are each refused with a message naming the
   setting; hosts are lower-cased and repeats dropped; all problems are reported at once;
+- the production-details line names only the settings that differ from their defaults, and
+  house notes only as given, never their text;
 - the command line (check and show) prints what the module returns;
 - the legal-research workflow's copy of the definition (the JSON between its
   '<skill-settings: definition>' marker lines) equals the file's entry, version included, in
   every name, type, value, label, limit and default; and the workflow's own check (the code
   between its '<skill-settings: check>' marker lines, run under node) gives the same answer as
-  this module, normalized settings or problems word for word, on every case this test uses
-  (skipped without node).
+  this module, normalized settings or problems word for word, on every case this test uses,
+  and writes the same production-details line (skipped without node).
 """
 from __future__ import annotations
 
@@ -204,6 +206,18 @@ check("five settings, five or more problems, each naming its setting",
       and all(any(("settings.%s" % n) in p or ('"%s"' % n) in p for p in problems) for n in ("audience", "length", "excludedSources", "houseNotes", "extra")),
       problems)
 
+# ---- the production-details line --------------------------------------------------------------
+print("the production-details line")
+check("no line when every setting is at its default", ss.settings_line(SK, DEFAULTS) == "")
+ALL4 = {"audience": "practicingLawyer", "length": "detailed", "excludedSources": ["example.com", "news.example.org"],
+        "houseNotes": "Use the serial comma."}
+line = ss.settings_line(SK, ok_with(ALL4))
+check("each setting that differs is named, by its label, and house notes are not quoted",
+      line == "Settings (where they differ from the defaults): audience: practicing lawyer; length: detailed; "
+              "excluded sources: example.com, news.example.org; house notes were given (not quoted here)." and "serial" not in line, line)
+check("only the settings that differ are named",
+      ss.settings_line(SK, ok_with({"length": "concise", "audience": "lawProfessor"})) == "Settings (where they differ from the defaults): length: concise.")
+
 # ---- the command line -------------------------------------------------------------------------
 print("the command line")
 _tmp = tempfile.TemporaryDirectory(prefix="skill-settings-")  # removed when the program ends
@@ -303,6 +317,16 @@ else:
                 differ.append({"case": c, "python": [settings, problems], "workflow": g})
         check("the workflow's check and skill_settings.py give the same answer on all %d cases" % len(CASES),
               len(got) == len(CASES) and len(CASES) >= 80 and not differ, differ[:3])
+    # The production-details line (ST1.4), on every case both accept.
+    accepted = [s for s in (_check(SK, c)[0] for c in CASES) if s is not None]
+    js = (region(WF_SRC, "definition") + region(WF_SRC, "check")
+          + "\nconsole.log(JSON.stringify(JSON.parse(require('fs').readFileSync(0, 'utf8')).map((s) => settingsLine(s))));\n")
+    p = subprocess.run([node, "-e", js], input=json.dumps(accepted).encode("utf-8"), capture_output=True, timeout=120)
+    lines = json.loads(p.stdout.decode("utf-8")) if p.returncode == 0 else None
+    want = [ss.settings_line(SK, s) for s in accepted]
+    check("the workflow's settingsLine and settings_line give the same line on all %d accepted cases" % len(accepted),
+          lines == want and len(accepted) >= 20, p.stderr.decode("utf-8", "replace")[-800:] if lines is None else
+          [(a, b) for a, b in zip(lines, want) if a != b][:3])
 
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)

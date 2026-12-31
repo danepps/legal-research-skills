@@ -170,7 +170,7 @@ def settings_line(skill: str, normalized: dict, definition: dict | None = None) 
         elif spec["type"] == "hostList":
             parts.append("%s: %s" % (spec["label"].lower(), ", ".join(value)))
         elif spec["type"] == "text":
-            parts.append("%s were given (their text is in the run record, not here)" % spec["label"].lower())
+            parts.append("%s were given (not quoted here)" % spec["label"].lower())
     return ("Settings (where they differ from the defaults): " + "; ".join(parts) + ".") if parts else ""
 
 

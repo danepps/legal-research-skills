@@ -31,6 +31,10 @@ What each setting does (ST1.3), each compared prompt by prompt with the same run
     the prompt without settings once the memo's EXCLUDED SOURCES rule is taken out;
   * the result's excludedSourceLinks lists each link in the finished memo to an excluded host or
     one of its subdomains, and nothing for a host that only ends in the same letters.
+
+The memo and the result (ST1.4): the result echoes the settings in force, normalized, every
+setting present; settingsLine names each setting that differs from its default and nothing when
+none does; house notes appear in it only as the words that they were given, never their text.
 Skipped without node.
 """
 from __future__ import annotations
@@ -224,6 +228,21 @@ r2 = harness("links-keys", {"settings": {"excludedSources": ["ample.org", "court
 check(r2["excludedSourceLinks"] == [], "a host that only ends in the same letters, or contains the host's name, is not matched", r2["excludedSourceLinks"])
 r3 = harness("links-keys", {})
 check(r3["excludedSourceLinks"] == [], "with no settings the list is empty")
+
+print("the result: settings echoed, and the production-details line")
+r = BASE["baseline"]
+check(r["hasSettingsKeys"] and r["settings"] == DEFAULTS and r["settingsLine"] == "" and r["excludedSourceLinks"] == [],
+      "with no settings: every default echoed, no line, no excluded links", (r["settings"], r["settingsLine"]))
+r = harness("baseline", {"settings": {"length": "concise", "audience": "lawProfessor"}})
+check(r["settings"] == dict(DEFAULTS, length="concise") and r["settingsLine"] == "Settings (where they differ from the defaults): length: concise.",
+      "a setting at its default is echoed and not named; one that differs is named", r["settingsLine"])
+r = harness("baseline", {"settings": dict(ALL4, excludedSources=["Justia.com", "law.example.org", "justia.com"])})
+check(r["settings"] == {"audience": "generalReader", "length": "detailed", "excludedSources": ["justia.com", "law.example.org"], "houseNotes": HOUSE},
+      "all four: the normalized settings are echoed", r["settings"])
+check(r["settingsLine"] == "Settings (where they differ from the defaults): audience: general reader; length: detailed; "
+      "excluded sources: justia.com, law.example.org; house notes were given (not quoted here)."
+      and "judgement" not in r["settingsLine"] and "judgement" not in r["memo"],
+      "all four: one line names each, house notes only as given, and their text is not in the line or the memo", r["settingsLine"])
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

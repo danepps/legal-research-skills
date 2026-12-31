@@ -550,6 +550,9 @@ try {
     finalMemoSection: finalPrompt.slice(finalPrompt.indexOf('=== DRAFT MEMO ===')),
     // Settings (ST1): the links to excluded hosts the run reports.
     excludedSourceLinks: out.excludedSourceLinks,
+    settings: out.settings,
+    settingsLine: out.settingsLine,
+    hasSettingsKeys: ['settings', 'settingsLine', 'excludedSourceLinks'].every((k) => Object.prototype.hasOwnProperty.call(out, k)),
   }))
 } catch (e) {
   console.log(JSON.stringify({ scenario, threw: String(e), agentsBeforeCrash: labels.length }))
