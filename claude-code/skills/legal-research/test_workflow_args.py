@@ -13,7 +13,7 @@ stops at the first one, and asserts that:
   * the deep switch is on for true and the string 'true' only; the string 'false' used to turn
     it on.
   * settings (ST1): absent, null, empty or within the rules, they get past the check; an unknown
-    setting, a value off a list, a bad host, too many hosts and house notes that break a rule each
+    setting (excludedSources among them), a value off a list and house notes that break a rule each
     stop the script before any agent starts, with the 'No agent was started' message naming the
     setting, together with the other problems.
 Skipped without node.
@@ -190,8 +190,8 @@ r = run({"question": "Q", "priorMemo": "memo.md", "mode": "x"})
 check(refused(r, "priorMemo must be") and "mode must be" in r["message"], "named together with the other problems")
 
 print("settings (ST1: the user's standing choices, checked with the other arguments)")
-for given, why in ((None, "null"), ({}, "an empty object"), ({"audience": "lawStudent", "length": "concise", "excludedSources": ["Example.com"],
-                                                               "houseNotes": "Use American spelling."}, "all four, within the rules"),
+for given, why in ((None, "null"), ({}, "an empty object"), ({"audience": "lawStudent", "length": "concise",
+                                                               "houseNotes": "Use American spelling."}, "all three, within the rules"),
                    ({"houseNotes": "Cite S.Ct. as U.S.; prefer F.Supp. and Cal.App.4th."}, "house notes with closed-up reporter abbreviations")):
     check(passed(run(dict(GOOD, settings=given))), "accepted: settings as %s" % why)
 for given, needle, why in (
@@ -201,13 +201,8 @@ for given, needle, why in (
         ({"skipVerify": True, "verify": False}, "settings: 2 names given are not settings (the settings are", "settings that would turn off a check"),
         ({"audience": "judge"}, "settings.audience must be one of", "an audience off the list"),
         ({"length": "Concise"}, "settings.length must be one of", "a length in another case"),
-        ({"excludedSources": ["https://example.com"]}, "settings.excludedSources: entry 1 is not a host name", "a host with a scheme"),
-        ({"excludedSources": ["courtlistener.com"]}, "settings.excludedSources: entry 1 names a site the run's own checks need", "the case-lookup site"),
-        ({"excludedSources": ["example.com", "static.case.law"]}, "settings.excludedSources: entry 2 names a site the run's own checks need", "the Caselaw Access Project pages"),
-        ({"excludedSources": ["1.2.3.4"]}, "settings.excludedSources: entry 1 is an IP address", "an IP address"),
-        ({"excludedSources": ["co.uk"]}, "settings.excludedSources: entry 1 is a public suffix", "a public suffix"),
-        ({"excludedSources": ["*.example.com"]}, "is not a host name", "a wildcard host"),
-        ({"excludedSources": ["h%d.example.com" % i for i in range(21)]}, "settings.excludedSources lists 21 hosts; at most 20", "21 hosts"),
+        ({"excludedSources": ["example.com"]}, "settings: 1 name given is not a setting (the settings are audience, length, houseNotes)",
+         "excludedSources, no longer a setting"),
         ({"houseNotes": "x" * 601}, "settings.houseNotes is 601 characters long; at most 600", "601 characters of house notes"),
         ({"houseNotes": "a\nb\nc\nd\ne"}, "settings.houseNotes has 4 line breaks; at most 3", "four line breaks"),
         ({"houseNotes": "Follow https://example.com/style"}, "settings.houseNotes: character 14 is not allowed", "a web address"),

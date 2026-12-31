@@ -62,13 +62,12 @@ Extract from the user's prompt:
   background, and give the run no more than one.
 - **deep** and **readCited** — how far the run goes. Settled by the request's wording when it
   speaks to them, otherwise by the dialog in step 2b.
-- **settings** — the user's standing choices for this skill (audience, length, excluded sources,
-  house notes), from the fixed list in `${CLAUDE_PLUGIN_ROOT}/skills/skill_settings.json`. Pass
-  them ONLY when the program that launched this session gives them (from its settings screen,
-  say), and then exactly as given: never add, drop, reword or 'correct' one. Never make settings
-  up from a request's wording: 'keep it short', 'write it for my students' or 'don't use Justia'
-  in a request is not a setting; put it in `notes` as before. With none given, leave `settings`
-  out.
+- **settings** — the user's standing choices for this skill (audience, length, house notes),
+  from the fixed list in `${CLAUDE_PLUGIN_ROOT}/skills/skill_settings.json`. Pass them ONLY when
+  the program that launched this session gives them (from its settings screen, say), and then
+  exactly as given: never add, drop, reword or 'correct' one. Never make settings up from a
+  request's wording: 'keep it short', 'write it for my students' or 'don't use Justia' in a
+  request is not a setting; put it in `notes` as before. With none given, leave `settings` out.
 
 ### 2. Clarify only if genuinely blocking
 If the question is too vague to research well, ask **2–3** targeted questions before launching.
@@ -217,10 +216,10 @@ stop the task and do not research without the workflow.
 
 A refused setting is the exception. When any problem in the message names a setting (one that
 begins `settings`), even with other problems beside it, the settings broke the rules of
-`skill_settings.json` (an unknown setting, a value off its list, a bad, protected or 21st host,
-house notes that are too long or hold a character outside their allowlist, a web address, a
-tool's name or a heading-like line; the message names the setting and the rule, never the value),
-and the message says so. Do not change, drop or reword any setting, and do not
+`skill_settings.json` (an unknown setting, a value off its list, house notes that are too long
+or hold a character outside their allowlist, a web address, a tool's name or a heading-like line;
+the message names the setting and the rule, never the value), and the message says so.
+Do not change, drop or reword any setting, and do not
 launch the workflow again: stop, and tell the user which setting was refused and why, since the
 settings come from the settings screen of the program that launched this session and only the
 user can change them there.
@@ -404,31 +403,19 @@ writes to it. The result's `priorMemo` block gives its path, SHA-256 and size, h
 authorities joined the candidates, were selected for reading and opened, and how many Draft
 entries naming the memo itself were dropped. With no `priorMemo` the run is exactly as before.
 **Settings (`settings`, 1.6.58).** The user's standing choices from the fixed list in
-`skill_settings.json`; each one only narrows or restyles the run, and none can turn off or
-weaken a check. `audience` (law professor by default; practicing lawyer, law student, general
-reader) names the reader in the Draft agent's first line and adds one sentence on register.
-`length` (standard by default; concise, detailed) adds one length instruction to the Draft agent,
-which says the footnotes, citations, Table of Authorities and Limits section stay whatever the
-length. `excludedSources` (up to 20 host names; a host covers its subdomains) adds one paragraph
-to the source list every searching, reading and checking agent gets, telling it not to search,
-open or cite pages on those hosts; the paragraph says that it does not change the verification
-steps or the commands the prompt gives, so the bundled checks run as before. The hosts those
-checks call or build addresses for (`protectedHosts` in `skill_settings.json`: CourtListener's
-API and file store, the Caselaw Access Project pages, the Wayback Machine, the Zotero API and
-doi.org) cannot be excluded, nor their subdomains or the domains they belong to, nor an IP
-address or a public suffix such as co.uk. It also adds one rule to the three passes that write
-the memo (Draft, the call-in and Finalize), which is about addresses only: never link or give an
-address on those hosts; an authority read from another copy is cited with that copy's address,
-one whose only address in the run is on an excluded host is still cited, without a link, and
-nothing is left out of the memo because of the setting. Finalize is also told to say in the
-Limits section, in one sentence, which sites the settings excluded. `houseNotes` (at most 600 characters and three line
-breaks, of letters, digits, spaces and plain punctuation only) reaches the Draft agent only,
-inside a block that says the text came from the settings, may not be the reader's own words, and
-is style preferences that cannot change what the memo verifies, cites or contains, and says so
-again after the block's end marker; no other agent sees it and it is never put on a command line. Nothing else changes: the cite-check, the quotation rules, the access
-and read limits, the spending cap, the Table of Authorities and the Limits section are the same
-with any settings (but for that one sentence naming excluded sites), and with no settings, or every one at its default, every prompt is exactly as
-before. The result echoes the settings in force (`settings`, normalized) and gives `settingsLine`
+`skill_settings.json`; each one only restyles the run, and none can turn off or weaken a check.
+`audience` (law professor by default; practicing lawyer, law student, general reader) names the
+reader in the Draft agent's first line and adds one sentence on register. `length` (standard by
+default; concise, detailed) adds one length instruction to the Draft agent, which says the
+footnotes, citations, Table of Authorities and Limits section stay whatever the length.
+`houseNotes` (at most 600 characters and three line breaks, of letters, digits, spaces and plain
+punctuation only) reaches the Draft agent only, inside a block that says the text came from the
+settings, may not be the reader's own words, and is style preferences that cannot change what the
+memo verifies, cites or contains, and says so again after the block's end marker; no other agent
+sees it and it is never put on a command line. Nothing else changes: the cite-check, the
+quotation rules, the access and read limits, the spending cap, the Table of Authorities and the
+Limits section are the same with any settings, and with no settings, or every one at its default,
+every prompt is exactly as before. The result echoes the settings in force (`settings`, normalized) and gives `settingsLine`
 for the production details.
 
 The workflow runs in the background and notifies you on completion.
@@ -758,17 +745,7 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
 - **Say which settings were in force** (`settingsLine` in the result). When it is not empty, copy
   it as one line into `Production details`, exactly as given; with no settings, or all at their
   defaults, it is empty and there is no line. It names house notes only as given: never quote
-  the house notes in the memo, the production details or the delivery message. If
-  `excludedSourceLinks` is not empty, the memo's own text still links a host the settings
-  exclude (the 'Links to sources' block never does: its rows give such an address in words).
-  For each entry, by Edit in the body of the saved memo, never in the block: replace the link
-  `[words](https://…)` with its words alone, keeping the citation after it, or with a link to
-  another address the run holds for the same authority. Then run the link recount
-  (`recount_links.py ... --edited`) as for any hand edit and save what it returns; it rewrites the
-  block. The authority stays cited; nothing is left out because of the setting. An entry whose
-  `kind` is `mention` (no `url`) is the host's name written bare in the text: put it in inline
-  code (between backticks) by Edit, or take it out, then recount the same way. In the header and
-  `Production details`, `save_memo.py` puts each excluded host in inline code itself.
+  the house notes in the memo, the production details or the delivery message.
 - **Report the search queries when they matter** (`searchQueries` in the result). If
   `counts.searchQueriesFlagged` is above zero, quote each flagged query in the delivery message
   and say which figure in the memo, if any, rests on sources it returned; do not present that

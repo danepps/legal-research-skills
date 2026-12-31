@@ -548,11 +548,10 @@ try {
     surveyPrompts: prompts.filter((x) => x.label.startsWith('survey')).map((x) => ({ label: x.label, prompt: x.prompt })),
     limitsCoverage: (finalPrompt.match(/open it with the read coverage[\s\S]*?another source's description\./) || [''])[0].replace(/\s+/g, ' '),
     finalMemoSection: finalPrompt.slice(finalPrompt.indexOf('=== DRAFT MEMO ===')),
-    // Settings (ST1): the links to excluded hosts the run reports.
-    excludedSourceLinks: out.excludedSourceLinks,
+    // Settings (ST1): the settings in force and the production-details line.
     settings: out.settings,
     settingsLine: out.settingsLine,
-    hasSettingsKeys: ['settings', 'settingsLine', 'excludedSourceLinks'].every((k) => Object.prototype.hasOwnProperty.call(out, k)),
+    hasSettingsKeys: ['settings', 'settingsLine'].every((k) => Object.prototype.hasOwnProperty.call(out, k)),
   }))
 } catch (e) {
   console.log(JSON.stringify({ scenario, threw: String(e), agentsBeforeCrash: labels.length }))

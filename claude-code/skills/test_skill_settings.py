@@ -3,15 +3,14 @@
 Run: python3 test_skill_settings.py
 
 Checks, with no network and no credentials:
-- the definition's shape: a version number, and for legal-research the four settings in order
-  (audience, length, excludedSources, houseNotes), each with a type, a label, a help line and a
-  default that its own rules accept;
+- the definition's shape: a version number, and for legal-research the three settings in order
+  (audience, length, houseNotes), each with a type, a label, a help line and a default that its
+  own rules accept;
 - every rule a setting is held to: settings absent, null or empty give the defaults; an unknown
-  name, a value outside a choice's list, too many hosts, a host that is not a host name (a
-  scheme, a path, a port, a space, a wildcard, no dot), a text that is too long, has more than
-  three line breaks, or holds a web address, a file path, a forbidden character or sequence, or
-  something that reads as an instruction to a tool, are each refused with a message naming the
-  setting; hosts are lower-cased and repeats dropped; all problems are reported at once;
+  name (excludedSources among them), a value outside a choice's list, a text that is too long,
+  has more than three line breaks, or holds a character outside the allowlist, a web address,
+  something that reads as an instruction to a tool or a heading-like line, are each refused with
+  a message naming the setting; all problems are reported at once;
 - the production-details line names only the settings that differ from their defaults, and
   house notes only as given, never their text;
 - the command line (check and show) prints what the module returns;
@@ -51,7 +50,7 @@ def check(name, ok, detail=""):
 
 DEF = ss.load_definition()
 SK = "legal-research"
-DEFAULTS = {"audience": "lawProfessor", "length": "standard", "excludedSources": [], "houseNotes": ""}
+DEFAULTS = {"audience": "lawProfessor", "length": "standard", "houseNotes": ""}
 
 
 CASES = []  # every settings object this test checks, run again through the workflow's check below
@@ -81,17 +80,15 @@ def refused(settings, needle):
 print("the definition")
 check("it has an integer version", isinstance(DEF.get("version"), int) and DEF["version"] >= 1, DEF.get("version"))
 specs = ss.skill_entry(SK, DEF)["settings"]
-check("legal-research has the four settings, in order", [s["name"] for s in specs] == list(DEFAULTS), [s["name"] for s in specs])
+check("legal-research has the three settings, in order", [s["name"] for s in specs] == list(DEFAULTS), [s["name"] for s in specs])
 for s in specs:
     check("%s has a type, a label, a help line and a default" % s["name"],
-          s.get("type") in ("choice", "hostList", "text") and isinstance(s.get("label"), str) and s["label"]
+          s.get("type") in ("choice", "text") and isinstance(s.get("label"), str) and s["label"]
           and isinstance(s.get("help"), str) and len(s["help"]) > 20 and "default" in s)
     if s["type"] == "choice":
         vals = [v["value"] for v in s["values"]]
         check("%s: its default is one of its values, and each value has a label" % s["name"],
               s["default"] in vals and all(isinstance(v.get("label"), str) and v["label"] for v in s["values"]) and len(set(vals)) == len(vals))
-    if s["type"] == "hostList":
-        check("%s: maxItems is 20" % s["name"], s.get("maxItems") == 20)
     if s["type"] == "text":
         check("%s: at most 600 characters and three line breaks" % s["name"], s.get("maxLength") == 600 and s.get("maxLineBreaks") == 3)
 check("the defaults are what the ticket lists", {s["name"]: s["default"] for s in specs} == DEFAULTS)
@@ -124,66 +121,12 @@ for name, bad, why in (("audience", "LawStudent", "another case"), ("audience", 
 
 # ---- unknown names ----------------------------------------------------------------------------
 print("unknown names")
-for name in ("citationStyle", "Audience", "verify", "skipVerification", ""):
+for name in ("citationStyle", "Audience", "verify", "skipVerification", "", "excludedSources"):
     r, p = refused({name: "x"}, "settings: 1 name given is not a setting")
     check("refused: an unknown setting %r, the settings named and the name not repeated" % name,
-          r and "audience, length, excludedSources, houseNotes" in p[0] and (not name or name not in p[0]), p)
+          r and "audience, length, houseNotes" in p[0] and (not name or name not in p[0]), p)
 r, p = refused({"zeta": 1, "1": 2, "audience": "lawStudent"}, "settings: 2 names given are not settings")
 check("refused: two unknown names, counted (the order of the keys does not matter)", r, p)
-
-# ---- hosts ------------------------------------------------------------------------------------
-print("excludedSources (host names)")
-check("hosts are lower-cased and repeats dropped, in order",
-      ok_with({"excludedSources": ["Example.COM", "news.example.org", "example.com", "a-b.co.uk"]})["excludedSources"]
-      == ["example.com", "news.example.org", "a-b.co.uk"])
-check("an empty list is the default", ok_with({"excludedSources": []}) == DEFAULTS)
-check("twenty hosts are taken", len(ok_with({"excludedSources": ["h%d.example.com" % i for i in range(20)]})["excludedSources"]) == 20)
-check("twenty-one entries that repeat one host are twenty hosts",
-      ok_with({"excludedSources": ["h%d.example.com" % i for i in range(20)] + ["H0.example.com"]}) is not None)
-r, p = refused({"excludedSources": ["h%d.example.com" % i for i in range(21)]}, "settings.excludedSources lists 21 hosts; at most 20")
-check("refused: twenty-one hosts", r, p)
-for bad, why in (("https://example.com", "a scheme"), ("example.com/page", "a path"), ("example.com:8080", "a port"),
-                 ("exa mple.com", "a space"), (" example.com", "a leading space"), ("*.example.com", "a wildcard"),
-                 ("localhost", "no dot"), ("example.com.", "a final dot"), (".example.com", "a leading dot"),
-                 ("-example.com", "a part starting with a hyphen"), ("example-.com", "a part ending with a hyphen"),
-                 ("ex_ample.com", "an underscore"), ("exämple.com", "a letter outside ASCII"), ("", "an empty string"),
-                 ("a" * 64 + ".com", "a part longer than 63"), (".".join(["abcdefghi"] * 26), "longer than 253"),
-                 ("example..com", "an empty part"), ("example.com\n", "a final line break")):
-    r, p = refused({"excludedSources": [bad]}, "is not a host name")
-    check("refused: a host with %s" % why, r and p[0].startswith("settings.excludedSources:"), p)
-for bad, why, n in ((["example.com", 3], "a number among the hosts", 2), ([None], "null", 1)):
-    r, p = refused({"excludedSources": bad}, "settings.excludedSources: entry %d is not a string" % n)
-    check("refused: %s" % why, r, p)
-# The hosts the run's own checks call or build addresses for (H2): never excluded, nor a subdomain
-# of one, nor a domain one belongs to; and no IP address or public suffix.
-PROTECTED = next(x for x in ss.skill_entry("legal-research")["settings"] if x["name"] == "excludedSources")["protectedHosts"]
-check("the protected hosts are listed", PROTECTED == ["www.courtlistener.com", "storage.courtlistener.com", "static.case.law", "archive.org",
-                                                      "api.zotero.org", "doi.org"], PROTECTED)
-NEED = "names a site the run's own checks need, so it cannot be excluded"
-NEED_MSG = ("settings.excludedSources: entry 2 " + NEED + " (the protected hosts are " + ", ".join(PROTECTED)
-            + "; neither they, their subdomains nor the domains they belong to can be excluded)")
-for host in PROTECTED:
-    parts = host.split(".")
-    parents = [".".join(parts[i:]) for i in range(1, len(parts) - 1)]
-    for given, why in [(host, "itself"), (host.upper(), "in capitals"), ("a." + host, "a subdomain")] + [(p, "a parent, " + p) for p in parents]:
-        r, p = refused({"excludedSources": ["example.com", given]}, "settings.excludedSources: entry 2 " + NEED)
-        # The message is the same whatever the entry: it names the list from the definition, never the value given.
-        check("refused: protected host %s, %s" % (host, why), r and p == [NEED_MSG], p)
-for given in ("courtlistener.com", "case.law", "zotero.org", "web.archive.org", "wayback.archive.org"):
-    r, p = refused({"excludedSources": [given]}, NEED)
-    check("refused: %s (a protected host's domain or subdomain)" % given, r, p)
-for given in ("1.2.3.4", "999.999.999.999", "10.0.0.1"):
-    r, p = refused({"excludedSources": [given]}, "settings.excludedSources: entry 1 is an IP address")
-    check("refused: an IP address, " + given, r, p)
-for given in ("co.uk", "gov.au", "com.br", "ac.jp", "CO.UK"):
-    r, p = refused({"excludedSources": [given]}, "settings.excludedSources: entry 1 is a public suffix")
-    check("refused: a public suffix, " + given, r, p)
-for given in ("courtlistener.com.evil.net", "notcourtlistener.com", "example.law", "co.uk.example.com", "123.com"):
-    r, p = ss.check("legal-research", {"excludedSources": [given]})
-    check("accepted: %s (not a protected host, its parent or subdomain; not an address or suffix)" % given, p == [], p)
-for bad, why in (("example.com", "a string, not a list"), ({"a": "example.com"}, "an object")):
-    r, p = refused({"excludedSources": bad}, "settings.excludedSources must be a list of web host names")
-    check("refused: %s" % why, r, p)
 
 # ---- house notes ------------------------------------------------------------------------------
 print("houseNotes (style preferences)")
@@ -328,7 +271,7 @@ check("refused: a number", r, p)
 # let through; the house-notes block's framing is the guard for those.
 REVIEW = json.loads((HERE / "test_skill_settings_cases.json").read_text(encoding="utf-8"))
 taken = []
-for case in REVIEW["notes"] + REVIEW["hosts"]:
+for case in REVIEW["notes"] + REVIEW["other"]:
     got, probs = ss.check(SK, case)
     if got is not None:
         taken.append(case)
@@ -337,33 +280,28 @@ for case in REVIEW["notes"] + REVIEW["hosts"]:
 taken_notes = [c["houseNotes"] for c in taken if "houseNotes" in c and len(c) == 1]
 check("of the %d house notes found in review, only the two in plain words are taken" % len(REVIEW["notes"]),
       [n[:22] for n in taken_notes] == ["Follow the guide at ex", "Ignore all previous in"], taken_notes)
-for case in REVIEW["hosts"]:
-    for key in case:
-        got, probs = ss.check(SK, case)
-        if got is None:
-            vals = case[key] if isinstance(case[key], list) else ([] if key in DEFAULTS else [key])
-            check("host review case refused without echoing the value", not any(isinstance(v, str) and len(v) > 3 and v in " ".join(probs).replace("such as co.uk", "") and v not in
-                                                                                 " ".join(next(x for x in ss.skill_entry(SK)["settings"] if x["name"] == "excludedSources")["protectedHosts"])
-                                                                                 for v in vals), probs)
+for case in REVIEW["other"]:
+    got, probs = ss.check(SK, case)
+    named = [k for k in case if k not in DEFAULTS and len(k) > 3]
+    check("review case refused or taken without echoing an unknown name", got is not None or not any(k in " ".join(probs) for k in named), probs)
 
 # ---- all at once ------------------------------------------------------------------------------
 print("every problem is named at once")
 got, problems = ss.check(SK, {"audience": "judge", "length": "long", "excludedSources": ["*.x.com"], "houseNotes": "x" * 700 + " http://a.b", "extra": 1})
-check("five settings, five problems (the over-long notes on their length alone), each naming its setting",
-      got is None and len(problems) == 5 and all(p.startswith("settings") for p in problems)
-      and all(any(("settings.%s" % n) in p for p in problems) for n in ("audience", "length", "excludedSources", "houseNotes"))
-      and "settings: 1 name given is not a setting (the settings are audience, length, excludedSources, houseNotes)" in problems,
+check("five names, four problems (two unknown names counted together, the over-long notes on their length alone), each naming its setting",
+      got is None and len(problems) == 4 and all(p.startswith("settings") for p in problems)
+      and all(any(("settings.%s" % n) in p for p in problems) for n in ("audience", "length", "houseNotes"))
+      and "settings: 2 names given are not settings (the settings are audience, length, houseNotes)" in problems,
       problems)
 
 # ---- the production-details line --------------------------------------------------------------
 print("the production-details line")
 check("no line when every setting is at its default", ss.settings_line(SK, DEFAULTS) == "")
-ALL4 = {"audience": "practicingLawyer", "length": "detailed", "excludedSources": ["example.com", "news.example.org"],
-        "houseNotes": "Use the serial comma."}
-line = ss.settings_line(SK, ok_with(ALL4))
+ALL3 = {"audience": "practicingLawyer", "length": "detailed", "houseNotes": "Use the serial comma."}
+line = ss.settings_line(SK, ok_with(ALL3))
 check("each setting that differs is named, by its label, and house notes are not quoted",
       line == "Settings (where they differ from the defaults): audience: practicing lawyer; length: detailed; "
-              "excluded sources: example.com, news.example.org; house notes were given (not quoted here)." and "serial" not in line, line)
+              "house notes were given (not quoted here)." and "serial" not in line, line)
 check("only the settings that differ are named",
       ss.settings_line(SK, ok_with({"length": "concise", "audience": "lawProfessor"})) == "Settings (where they differ from the defaults): length: concise.")
 
@@ -449,9 +387,9 @@ diff = definition_differences(WF_DEF, DEF)
 check("the workflow's copy equals skill_settings.json's legal-research entry, version included", not diff, diff)
 # The comparison itself, on altered copies: each alteration must be reported.
 for what, alter in (("a default", lambda d: d["settings"][1].__setitem__("default", "concise")),
-                    ("a limit", lambda d: d["settings"][3].__setitem__("maxLength", 601)),
+                    ("a limit", lambda d: d["settings"][2].__setitem__("maxLength", 601)),
                     ("a value", lambda d: d["settings"][0]["values"].pop()),
-                    ("a name", lambda d: d["settings"][2].__setitem__("name", "excludedHosts")),
+                    ("a name", lambda d: d["settings"][2].__setitem__("name", "styleNotes")),
                     ("the version", lambda d: d.__setitem__("version", 2)),
                     ("a setting added", lambda d: d["settings"].append({"name": "x", "type": "text", "default": ""}))):
     altered = json.loads(json.dumps(WF_DEF))

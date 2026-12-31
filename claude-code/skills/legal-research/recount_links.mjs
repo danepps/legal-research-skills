@@ -81,9 +81,6 @@ const refuse = (why) => { console.error(why); process.exit(3) }
 // reference line. The forms below are those sentences with their numbers and words left open;
 // test_workflow_pipeline.py recounts blocks holding every part to keep the two in step. Returns
 // the lines that fit no form where they stand ([] when every line does).
-// A row whose address is on a host the run's settings excluded (ST1) gives it in words, 'an address
-// on a site the settings exclude', and a 'Not linked' row then says that the run's only address
-// for the authority is on such a site; the hosts come from links.recheck.excluded.
 // A row must also be one the block could write for this run (seventh review: the row forms take
 // any backticked text, so a bullet typed under a list was taken for a row and lost): rowOk(kind,
 // line), the workflow's blockRowOk, checks a 'Not linked' row against the rows the run's
@@ -101,8 +98,8 @@ function blockStray(block, rowOk) {
     String.raw`\*\*Links to sources\.\*\* As changed by hand, the memo cites no authority listed for this run's cite-check, and the check found no link to count\.`,
   ].map(whole)
   const HEAD_ROWS = whole(String.raw`\*\*Links to sources\.\*\* (?:(?:Of the \d+ (?:authority|authorities) this memo cites, \d+ (?:is|are) linked in its text\.|This memo cites no authority listed for this run's cite-check\.) )?(?:\d+ citations? in the text match(?:es)? no authority listed for this run's cite-check, so (?:it is|they are) not in that count and (?:was|were) not checked for a link\. )?(?:${VOUCH}\. )?${CAVEAT} Not linked:`)
-  const NOT_LINKED_ROW = whole(String.raw`- .+: (?:the run holds no address for it\.|known from the Zotero library's record only, which gives no address\.|a local file\.|not linked in the text; the tool made the address of its Caselaw Access Project page, \[[^\]\n]*\]\([^\s()]*\), from the U\.S\. Reports citation a checker of this run confirmed\.|not linked in the text; the run's address for it is \[[^\]\n]*\]\([^\s()]*\)\.|not linked in the text; the run's only address for it is on a site the settings exclude\.)`)
-  const CODE_ROW = (word) => whole(String.raw`- (?:\x60.*\x60|an address on a site the settings exclude)(?: \(${word}: .*\))?`)
+  const NOT_LINKED_ROW = whole(String.raw`- .+: (?:the run holds no address for it\.|known from the Zotero library's record only, which gives no address\.|a local file\.|not linked in the text; the tool made the address of its Caselaw Access Project page, \[[^\]\n]*\]\([^\s()]*\), from the U\.S\. Reports citation a checker of this run confirmed\.|not linked in the text; the run's address for it is \[[^\]\n]*\]\([^\s()]*\)\.)`)
+  const CODE_ROW = (word) => whole(String.raw`- \x60.*\x60(?: \(${word}: .*\))?`)
   const LIST_PARTS = [
     [whole(String.raw`${N} taken out of the memo because (?:its words name|their words name) an authority listed for this run and the run does not hold (?:its address|their addresses) for that authority: it holds (?:it|them) for a different source, or only because the question gave (?:it|them):`), CODE_ROW('on'), 'on'],
     [whole(String.raw`${N} taken out of the memo because (?:its address is not one|their addresses are not ones) this run holds\. (?:It|They) may be right; nothing in the run's record vouches for (?:it|them):`), CODE_ROW('after'), 'after'],
@@ -251,7 +248,6 @@ const pool = [], readFindings = [], gapFindings = []
 const LINKS_PRIOR = PRIOR
 const LINKS_REF = String(RECHECK.ref || '')
 const LINKS_NOTE = NOTE
-const LINKS_EXCLUDED = (Array.isArray(RECHECK.excluded) ? RECHECK.excluded : []).filter((h) => typeof h === 'string' && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(h))
 `
 const body = `${prelude}
 ${regions('helpers')}

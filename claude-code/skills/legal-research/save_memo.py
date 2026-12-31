@@ -57,21 +57,6 @@ def find_result(data):
 LABEL = re.compile(r"^([A-Za-z][A-Za-z ]{0,30}):(\s|$)")
 
 
-def code_hosts(text: str, hosts) -> str:
-    """text with each mention of an excluded host (the settings' excludedSources), or a subdomain of
-    one, with or without a scheme and path, put in inline code where it is not in inline code
-    already. The settings line (settingsLine) names the hosts, and a GFM reader would make a bare
-    'www.example.org' in the footer a link to the excluded site, added after the link check (ST1).
-    With no hosts the text is returned as it is."""
-    hosts = [h for h in (hosts or []) if isinstance(h, str) and re.fullmatch(r"[a-z0-9.-]+", h)]
-    if not hosts or not text:
-        return text
-    alt = "|".join(re.escape(h) for h in sorted(hosts, key=len, reverse=True))
-    pat = re.compile(r"(`+).*?\1|(?<![A-Za-z0-9.@/:-])((?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[A-Za-z0-9-]+\.)*(?:%s)(?!\.?[A-Za-z0-9-])"
-                     r"(?:[/?#][^\s<>`]*[^\s<>`.,;:!?)\]'\"])?)" % alt, re.I | re.S)
-    return pat.sub(lambda m: m.group(0) if m.group(1) else "`%s`" % m.group(2), text)
-
-
 def with_header_footer(memo: str, header: str, footer: str):
     """Returns (text, the memo's own header lines that the header replaced)."""
     text = memo.rstrip("\n") + "\n"
@@ -170,10 +155,7 @@ def main(argv=None) -> int:
         print(json.dumps({"saved": False, "error": "destination already exists; choose another name: %s" % dest}))
         return 2
 
-    # The hosts the settings excluded go in inline code in the header and footer (ST1); with no
-    # settings, or none excluded, both are used as given.
-    excluded = ((result.get("settings") or {}).get("excludedSources") or []) if isinstance(result.get("settings"), dict) else []
-    text, replaced = with_header_footer(result["memo"], code_hosts(header, excluded), code_hosts(footer, excluded))
+    text, replaced = with_header_footer(result["memo"], header, footer)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with open(dest, "x", encoding="utf-8") as fh:
         fh.write(text)

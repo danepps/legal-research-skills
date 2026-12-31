@@ -2,8 +2,7 @@
 """Check a skill's settings against skill_settings.json (ticket ST1).
 
 A user adjusts how a skill works by choosing values for a short, fixed list of settings that
-skill_settings.json defines: a choice from a list, a short list of web host names, or one short
-text of style preferences. Nothing a user supplies is code, and no setting can turn off a check.
+skill_settings.json defines: a choice from a list, or one short text of style preferences. Nothing a user supplies is code, and no setting can turn off a check.
 This module loads the definition and checks a settings object against it, returning the
 normalized settings (every setting present, the default where none was given) or a list of
 problems, each naming the setting.
@@ -21,14 +20,8 @@ definition is checked against the file by test_skill_settings.py):
 - settings absent or null: every setting at its default. Anything else must be an object.
 - an unknown setting name is refused; a setting given as null takes its default.
 - a refusal never repeats any part of the value given: it names the setting, the rule broken and
-  at most a position (an entry's number, a character's or a line's).
+  at most a position (a character's or a line's).
 - choice: exactly one of the listed values.
-- hostList: a list of host names, at most maxItems after lower-casing and dropping repeats.
-  A host is letters, digits, hyphens and dots, with at least one dot, each part starting and
-  ending with a letter or digit: no scheme, path, port, space or wildcard. It also excludes its
-  subdomains. Refused too: an IP address, a public suffix such as co.uk, and a host in the
-  definition's protectedHosts (the sites the bundled checks call), a subdomain of one or a
-  domain one belongs to.
 - text: line breaks become "\\n" and spaces and line breaks at either end are dropped. The length
   and the number of line breaks are checked first, and nothing else is looked at when either is
   over its limit. Then an allowlist: ASCII letters and digits, the Latin-1 letters (U+00C0 to
@@ -50,11 +43,6 @@ from pathlib import Path
 
 DEFINITION = Path(__file__).resolve().with_name("skill_settings.json")
 
-HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+")
-HOST_MAX = 253
-# A name that is only a public suffix of the kind 'co.uk' or 'gov.au': excluding it would exclude a
-# whole country's sites of that kind.
-PUBLIC_SUFFIX = re.compile(r"(?:ac|co|com|edu|gob|gov|govt|ltd|mil|net|nic|nom|or|org|plc|sch)\.[a-z]{2}")
 # The text checks (M1). Each pattern is written so that Python's re and JavaScript's RegExp read it
 # the same way: classes spelled out, no flags, no \b, no \s. The patterns after the allowlist run
 # on the lower-cased text (TEXT_HEADING on the text as given), and only once it has passed the
@@ -134,51 +122,11 @@ def _text(name: str, spec: dict, value, problems: list) -> str | None:
     return None if bad else t
 
 
-def _hosts(name: str, spec: dict, value, problems: list) -> list | None:
-    if not isinstance(value, list):
-        problems.append('settings.%s must be a list of web host names, such as ["example.com"]' % name)
-        return None
-    out, bad = [], False
-    protected = spec["protectedHosts"]
-    for n, h in enumerate(value, 1):
-        if not isinstance(h, str):
-            problems.append("settings.%s: entry %d is not a string" % (name, n))
-            bad = True
-            continue
-        if len(h) > HOST_MAX or not HOST.fullmatch(h):
-            problems.append("settings.%s: entry %d is not a host name (letters, digits, hyphens and dots, with at least one "
-                            "dot; no scheme, path, port, space or wildcard)" % (name, n))
-            bad = True
-            continue
-        h = h.lower()
-        if h.rsplit(".", 1)[1].isdigit():
-            problems.append("settings.%s: entry %d is an IP address; give a host name" % (name, n))
-            bad = True
-            continue
-        if PUBLIC_SUFFIX.fullmatch(h):
-            problems.append("settings.%s: entry %d is a public suffix (such as co.uk), which would exclude a whole country's "
-                            "sites of that kind" % (name, n))
-            bad = True
-            continue
-        if any(h == p or p.endswith("." + h) or h.endswith("." + p) for p in protected):
-            problems.append("settings.%s: entry %d names a site the run's own checks need, so it cannot be excluded (the "
-                            "protected hosts are %s; neither they, their subdomains nor the domains they belong to can be "
-                            "excluded)" % (name, n, ", ".join(protected)))
-            bad = True
-            continue
-        if h not in out:
-            out.append(h)
-    if len(out) > spec["maxItems"]:
-        problems.append("settings.%s lists %d hosts; at most %d" % (name, len(out), spec["maxItems"]))
-        bad = True
-    return None if bad else out
-
-
 def check(skill: str, settings, definition: dict | None = None) -> tuple[dict | None, list]:
     """(normalized settings, []) or (None, problems). Each problem names its setting."""
     specs = skill_entry(skill, definition)["settings"]
     names = [s["name"] for s in specs]
-    out = {s["name"]: (list(s["default"]) if isinstance(s["default"], list) else s["default"]) for s in specs}
+    out = {s["name"]: s["default"] for s in specs}
     if settings is None:
         return out, []
     if not isinstance(settings, dict):
@@ -199,10 +147,6 @@ def check(skill: str, settings, definition: dict | None = None) -> tuple[dict | 
                 out[name] = value
             else:
                 problems.append("settings.%s must be one of %s" % (name, ", ".join(allowed)))
-        elif spec["type"] == "hostList":
-            got = _hosts(name, spec, value, problems)
-            if got is not None:
-                out[name] = got
         elif spec["type"] == "text":
             got = _text(name, spec, value, problems)
             if got is not None:
@@ -223,8 +167,6 @@ def settings_line(skill: str, normalized: dict, definition: dict | None = None) 
         if spec["type"] == "choice":
             label = next(v["label"] for v in spec["values"] if v["value"] == value)
             parts.append("%s: %s" % (spec["label"].lower(), label.lower()))
-        elif spec["type"] == "hostList":
-            parts.append("%s: %s" % (spec["label"].lower(), ", ".join(value)))
         elif spec["type"] == "text":
             parts.append("%s were given (not quoted here)" % spec["label"].lower())
     return ("Settings (where they differ from the defaults): " + "; ".join(parts) + ".") if parts else ""
