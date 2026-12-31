@@ -47,9 +47,14 @@ reads and cites and says it does not change the verification steps or the comman
 gives, and one rule to Draft, the call-in and Finalize: never link or give an address on those hosts,
 cite an authority read from another copy with that copy's address, still cite (without a link)
 one whose only address is on an excluded host, and leave nothing out because of the setting; and
-Finalize's Limits instruction gains one sentence naming the excluded sites. The result gains `settings` (normalized), `settingsLine` and `excludedSourceLinks`
-(each link in the finished memo to an excluded host, for the skill to fix or disclose). `test_workflow_settings.py` shows that `settings` absent, null, `{}` or
-with every setting at its default give the same run, prompt for prompt; it compares this version
+Finalize's Limits instruction gains one sentence naming the excluded sites, each in inline code.
+`save_memo.py` puts each excluded host (or subdomain, with or without a scheme) in the header and
+footer it adds into inline code, so the settings line in `Production details` never becomes a
+link to an excluded site; with no excluded hosts both are written as given. The result gains
+`settings` (normalized), `settingsLine` and `excludedSourceLinks` (each link in the finished
+memo's text to an excluded host, kind `link`, and each bare mention of one outside inline code,
+kind `mention`, for the skill to fix). `test_workflow_settings.py` shows that `settings` absent,
+null, `{}` or with every setting at its default give the same run, prompt for prompt; it compares this version
 with itself. That a run with no settings sends exactly the prompts 1.6.57 sent was checked once
 for this release, twice and independently, under the same stubbed harness, with no difference
 found; no baseline of 1.6.57 is kept in the tests. The Codex package does not have settings yet.

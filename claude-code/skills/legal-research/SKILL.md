@@ -765,7 +765,10 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   `[words](https://…)` with its words alone, keeping the citation after it, or with a link to
   another address the run holds for the same authority. Then run the link recount
   (`recount_links.py ... --edited`) as for any hand edit and save what it returns; it rewrites the
-  block. The authority stays cited; nothing is left out because of the setting.
+  block. The authority stays cited; nothing is left out because of the setting. An entry whose
+  `kind` is `mention` (no `url`) is the host's name written bare in the text: put it in inline
+  code (between backticks) by Edit, or take it out, then recount the same way. In the header and
+  `Production details`, `save_memo.py` puts each excluded host in inline code itself.
 - **Report the search queries when they matter** (`searchQueries` in the result). If
   `counts.searchQueriesFlagged` is above zero, quote each flagged query in the delivery message
   and say which figure in the memo, if any, rests on sources it returned; do not present that

@@ -196,7 +196,7 @@ for scenario, extra in RUNS:
     for l, a, b in zip(base["labels"], base["allPrompts"], got["allPrompts"]):
         if l in MEMO_WRITERS:
             sep = "\n\n" if l == "Draft" else "\n"
-            lim = " Say, in one sentence, that the settings excluded these sites from the research: justia.com, law.example.org." if l == "Finalize" else ""
+            lim = " Say, in one sentence, that the settings excluded these sites from the research, writing each site's name in inline code, between backticks, exactly as here (so that no reader turns it into a link): `justia.com`, `law.example.org`." if l == "Finalize" else ""
             if not EXCL_MEMO or b.count(EXCL_MEMO) != 1 or b.replace(sep + EXCL_MEMO, "", 1).replace(lim, "", 1) != a or (lim and b.count(lim) != 1):
                 bad.append(l)
         elif SOURCES_TAIL in a and (not EXCL_SRC or b.count(EXCL_SRC) != 1 or b.replace(EXCL_SRC, "", 1) != a):
@@ -228,7 +228,7 @@ for scenario, extra in RUNS:
           % (scenario, len(vlabels), ", ".join(sorted(set(l.split(":")[0] for l in vlabels)))), (vlabels, same, leak))
     f0, f1 = prompt_of(base, "Finalize"), prompt_of(got, "Finalize")
     m = block(f1, "EXCLUDED SOURCES (from the settings; it is about addresses", "because of this setting.")
-    lim = " Say, in one sentence, that the settings excluded these sites from the research: justia.com."
+    lim = " Say, in one sentence, that the settings excluded these sites from the research, writing each site's name in inline code, between backticks, exactly as here (so that no reader turns it into a link): `justia.com`."
     check(m and f1.count(lim) == 1 and f1.replace("\n" + m, "", 1).replace(lim, "", 1) == f0,
           "%s: the Finalize prompt (Table of Authorities, Limits section) is the prompt without settings plus the memo's EXCLUDED SOURCES rule "
           "and the Limits section's one sentence naming the excluded sites" % scenario)
@@ -383,6 +383,49 @@ p = subprocess.run(["node", "-e", HOSTOF, str(WORKFLOW), json.dumps(list(HOST_CA
 got = json.loads(p.stdout) if p.returncode == 0 else {}
 check(got == HOST_CASES, "each address is matched to the excluded host, or not, as a browser would read its host (%d cases)" % len(HOST_CASES),
       {k: (got.get(k), v) for k, v in HOST_CASES.items() if got.get(k) != v} or p.stderr[-400:])
+
+print("excluded hosts never bare: the footer save_memo.py writes, and bare mentions in the memo's text")
+SAVE = HERE / "save_memo.py"
+
+
+def outside_code(text, host):
+    """Each mention of host (any case) that is not inside a code span."""
+    plain = re.sub(r"(`+).*?\1", " ", text, flags=re.S)
+    return re.findall(r"(?i)(?<![A-Za-z0-9-])%s(?![A-Za-z0-9-])" % re.escape(host), plain)
+
+
+for hosts, why in ((["www.example.org"], "a www. host"), (["example.org"], "a host without www."),
+                   (["www.example.org", "news.example.net"], "two hosts")):
+    r = harness("baseline", {"settings": {"excludedSources": hosts}})
+    line = r["settingsLine"]
+    of, mf = TMP / ("save-%d.json" % len(why)), TMP / ("saved-%d.md" % len(why))
+    of.write_text(json.dumps({"result": r}), encoding="utf-8")
+    (TMP / "footer.txt").write_text("Production details: test run\n" + line + "\nSkill: legal-research\n", encoding="utf-8")
+    p = subprocess.run([sys.executable, "-I", str(SAVE), str(of), str(mf), "--footer-file", str(TMP / "footer.txt")],
+                       capture_output=True, text=True, encoding="utf-8")
+    saved = mf.read_text(encoding="utf-8") if p.returncode == 0 else ""
+    foot = saved[saved.rfind("\n---\n"):]
+    bare = [h for h in hosts if outside_code(foot, h)]
+    check(p.returncode == 0 and line and all(("`%s`" % h) in foot for h in hosts) and not bare and r["memo"].rstrip("\n") in saved,
+          "save_memo.py with %s: the settings line in the footer gives each host in inline code, and no host is outside a code span" % why,
+          (p.returncode, p.stdout[-300:], foot))
+# With no excluded hosts the footer is written as given.
+r = BASE["baseline"]
+of, mf = TMP / "save-none.json", TMP / "saved-none.md"
+of.write_text(json.dumps({"result": r}), encoding="utf-8")
+FOOT = "Production details: test run\nSee www.example.org for nothing.\n"
+(TMP / "footer-none.txt").write_text(FOOT, encoding="utf-8")
+p = subprocess.run([sys.executable, "-I", str(SAVE), str(of), str(mf), "--footer-file", str(TMP / "footer-none.txt")], capture_output=True, text=True, encoding="utf-8")
+check(p.returncode == 0 and mf.read_text(encoding="utf-8").endswith("\n---\n\n" + FOOT), "with no excluded hosts the footer is written exactly as given", p.stdout[-300:])
+# Bare mentions in the memo's text are listed as kind 'mention'; ones in inline code or in a link are not.
+SPEC = {"memo": "# Memo\n\n## Discussion\nAlpha v. Beta, 1 F.4th 1 (9th Cir. 2021), held the rule; see [Alpha](https://www.example.net/alpha), Example.net, "
+                "`example.net`, news.example.net, notexample.net and example.net.uk.\n",
+        "cites": ["Alpha v. Beta, 1 F.4th 1 (9th Cir. 2021)"], "verdictUrls": {"Alpha v. Beta": "https://www.example.net/alpha"}}
+r = harness_spec(SPEC, {"settings": {"excludedSources": ["example.net"]}})
+got = [(x["kind"], x["words"]) for x in r["excludedSourceLinks"]]
+check(got == [("link", "Alpha"), ("mention", "example.net"), ("mention", "news.example.net")],
+      "excludedSourceLinks: the link, and each bare mention outside inline code and links (any case, subdomains too), as kind 'mention'", got)
+check(harness_spec(SPEC, {})["excludedSourceLinks"] == [], "with no excluded hosts nothing is listed")
 
 print("the result: settings echoed, and the production-details line")
 r = BASE["baseline"]
