@@ -31,6 +31,10 @@ What each setting does (ST1.3), each compared prompt by prompt with the same run
     the prompt without settings once the memo's EXCLUDED SOURCES rule is taken out;
   * the result's excludedSourceLinks lists each link in the finished memo to an excluded host or
     one of its subdomains, and nothing for a host that only ends in the same letters.
+  * the 'Links to sources' block never links or prints an address on an excluded host, in the
+    workflow or in recount_links.py: a 'Not linked' row and an address row say so in words; and
+    the fix SKILL.md prescribes (take the link out of the memo's text by hand, then recount with
+    --edited) is accepted by the recount, end to end, and leaves no excluded address in the memo.
 
 The memo and the result (ST1.4): the result echoes the settings in force, normalized, every
 setting present; settingsLine names each setting that differs from its default and nothing when
@@ -45,6 +49,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -228,6 +233,83 @@ r2 = harness("links-keys", {"settings": {"excludedSources": ["ample.org", "court
 check(r2["excludedSourceLinks"] == [], "a host that only ends in the same letters, or contains the host's name, is not matched", r2["excludedSourceLinks"])
 r3 = harness("links-keys", {})
 check(r3["excludedSourceLinks"] == [], "with no settings the list is empty")
+
+print("the links block and the recount: no address on an excluded host, and the hand fix is accepted")
+RECOUNT = HERE / "recount_links.py"
+_tmp = tempfile.TemporaryDirectory(prefix="st1-recount-")  # removed when the program ends
+TMP = Path(_tmp.name)
+
+
+def block_of(memo):
+    i = memo.rfind("\n**Links to sources.**")
+    return memo[i + 1:] if i >= 0 else ""
+
+
+def recount(out, memo, tag, edited):
+    of, mf = TMP / ("out-%s.json" % tag), TMP / ("memo-%s.md" % tag)
+    of.write_text(json.dumps(out), encoding="utf-8")
+    mf.write_text(memo, encoding="utf-8")
+    p = subprocess.run([sys.executable, str(RECOUNT), str(of), str(mf)] + (["--edited"] if edited else []), capture_output=True,
+                       text=True, encoding="utf-8")
+    return p.returncode, (json.loads(p.stdout) if p.returncode == 0 else (p.stdout + p.stderr)[-600:])
+
+
+EXCL = re.compile(r"https?://(?:[^/\s)]*\.)?example\.org", re.I)
+# links-plain: the memo links nothing; the run holds example.org addresses and, for these U.S.
+# Reports cites, the Caselaw Access Project pages: the rows fall back to those.
+r = harness("links-plain", {"settings": {"excludedSources": ["example.org"]}})
+b = block_of(r["memo"])
+check(b and "example.org" not in b and "static.case.law" in b and r["excludedSourceLinks"] == [],
+      "links-plain: the 'Not linked' rows offer another address the run holds, never one on the excluded host; nothing reported", b[:600])
+code, rc = recount(r, r["memo"], "plain", False)
+check(code == 0 and rc["block"] == b.rstrip() and not rc["bodyChanged"], "links-plain: the saved memo recounts to the same block (exit %d)" % code, rc)
+# A cite whose only address is on the excluded host (a checker's address): its row says so in words.
+SPEC = {"memo": "# Memo\n\n## Discussion\nAlpha v. Beta, 1 F.4th 1 (9th Cir. 2021), held the rule.\n",
+        "cites": ["Alpha v. Beta, 1 F.4th 1 (9th Cir. 2021)"], "verdictUrls": {"Alpha v. Beta": "https://example.org/alpha"}}
+
+
+def harness_spec(spec, extra):
+    os.environ["LINKS_SPEC"] = json.dumps(spec)
+    try:
+        return harness("links-spec", extra)
+    finally:
+        del os.environ["LINKS_SPEC"]
+
+
+r0, r = harness_spec(SPEC, {}), harness_spec(SPEC, {"settings": {"excludedSources": ["example.org"]}})
+b0, b = block_of(r0["memo"]), block_of(r["memo"])
+ROW = "- Alpha v. Beta, 1 F.4th 1 (9th Cir. 2021): not linked in the text; the run's only address for it is on a site the settings exclude."
+check("[example.org](https://example.org/alpha)" in b0 and ROW in b.splitlines() and "example.org" not in b,
+      "a cite whose only address is on the excluded host: its row gives the reason in words, with no address", b)
+code, rc = recount(r, r["memo"], "spec", False)
+check(code == 0 and rc["block"] == b.rstrip(), "that memo recounts to the same block (exit %d)" % code, rc)
+code, rc = recount(r, r["memo"].replace("held the rule", "held the rule, as edited"), "spec-ed", True)
+check(code == 0 and ROW in rc["block"].splitlines() and "example.org" not in rc["memo"],
+      "and after a hand edit, recount_links.py --edited writes the same row and no address on the excluded host (exit %d)" % code, rc)
+# links: an invented address the run does not hold is taken out; with its host excluded, its row gives it in words.
+r = harness("links", {"settings": {"excludedSources": ["example.net"]}})
+b = block_of(r["memo"])
+check(b and "example.net" not in b and "- an address on a site the settings exclude" in b,
+      "links: an address taken out of the memo on an excluded host is listed in words, not printed", b[-700:])
+code, rc = recount(r, r["memo"], "links", False)
+check(code == 0 and rc["block"] == b.rstrip(), "links: the saved memo recounts to the same block (exit %d)" % code, rc)
+code, rc = recount(r, r["memo"].replace("# ", "# Edited: ", 1), "links-ed", True)
+check(code == 0 and "example.net" not in rc["block"], "links: after a hand edit the recount accepts the block and prints no excluded address (exit %d)" % code, rc)
+# links-all: the memo's own text links example.org; the skill takes the links out by hand and recounts.
+r = harness("links-all", {"settings": {"excludedSources": ["example.org"]}})
+memo = r["memo"]
+b = block_of(memo)
+body = memo[:len(memo) - len(b)]
+listed = [x["url"] for x in r["excludedSourceLinks"]]
+in_text = [m.group(1) for m in re.finditer(r"\]\((https?://[^)\s]+)\)", body) if EXCL.match(m.group(1))]
+check(listed and sorted(listed) == sorted(in_text) and "example.org" not in b,
+      "links-all: excludedSourceLinks lists exactly the memo text's links to the excluded host (%d), and the block holds none" % len(listed), (listed, in_text))
+fixed = re.sub(r"\[([^\]]*)\]\((https?://[^)\s]+)\)", lambda m: m.group(1) if EXCL.match(m.group(2)) else m.group(0), body) + b
+code, rc = recount(r, fixed + "\n---\n\nProduction details\n\nSettings (where they differ from the defaults): excluded sources: example.org.\n", "all", True)
+check(code == 0 and not EXCL.search(rc.get("memo", "x://example.org")) and "example.org" not in rc["block"]
+      and rc["counts"]["sourcesLinked"] == 0 and rc["counts"]["sourcesCited"] == r["counts"]["sourcesCited"],
+      "links-all: the hand fix (links taken out of the text, block untouched) is accepted by recount_links.py --edited, which leaves no "
+      "excluded address in the memo and every authority still cited (exit %d)" % code, rc if code else rc["block"][:600])
 
 print("the result: settings echoed, and the production-details line")
 r = BASE["baseline"]

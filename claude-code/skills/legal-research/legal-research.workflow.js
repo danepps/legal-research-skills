@@ -3977,7 +3977,17 @@ const LINKS_PRIOR = { removed: [], other: [], relative: [], html: [] }
 // after a hand edit adds to the block's account (the count of what the run's own check took out).
 const LINKS_REF = ''
 const LINKS_NOTE = ''
+// And (ST1) the hosts the settings exclude: the block never links or prints an address on one.
+// A recount takes them from links.recheck.excluded.
+const LINKS_EXCLUDED = EXCLUDED_HOSTS
 // <recount-links: check>
+// An address's host, lower case, for the excluded-host rule (ST1): '' when it has none.
+const linkHostOf = (u) => {
+  const m = String(u || '').trim().match(/^(?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\/(?:[^@\/?#\s]*@)?([^\/?#:\s]+)/) || String(u || '').trim().match(/^(www\.[^\/?#:\s]+)/i)
+  return m ? m[1].toLowerCase().replace(/\.$/, '') : ''
+}
+// The excluded host an address is on (itself or a subdomain of it), or ''.
+const excludedHostOf = (u) => { const h = linkHostOf(u); return h ? LINKS_EXCLUDED.find((e) => h === e || h.endsWith(`.${e}`)) || '' : '' }
 // One model of what a reader sees (1.6.44, second review). gfmScan reads the memo as a GitHub-
 // flavoured Markdown renderer does, and every decision below is made on what it returns:
 //  - blocks: block quotes, list items, footnote definitions, fenced and indented code, HTML blocks,
@@ -5291,11 +5301,15 @@ const linkRows = linkAuthorities.map((t) => {
 })
 // The block's 'Not linked' row for an authority: why the run has no link for it.
 function unlinkedRowOf(t) {
-  const hs = heldFor(t)
+  // An address on a host the settings exclude is never offered (ST1); an authority whose only
+  // addresses are on one gets the row that says so, in words.
+  const held = heldFor(t)
+  const hs = held.filter((e) => !excludedHostOf(e.url))
   const citation = noAddr(oneLine(delinkText(t.citation), 300))
   if (hs.length) return { t, linked: false, citation, reason: 'not-used', url: hs.sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier])[0].url }
   // A confirmed U.S. Reports cite: the run holds its Caselaw Access Project page (1.6.44 review).
-  if (capUrlOf.has(t)) return { t, linked: false, citation, reason: 'not-used', url: capUrlOf.get(t), cap: true }
+  if (capUrlOf.has(t) && !excludedHostOf(capUrlOf.get(t))) return { t, linked: false, citation, reason: 'not-used', url: capUrlOf.get(t), cap: true }
+  if (held.length || capUrlOf.has(t)) return { t, linked: false, citation, reason: 'excluded', url: '' }
   const known = knownOf(t)
   if (known.some((c) => localPath(c.url)) || localPath(t.url)) return { t, linked: false, citation, reason: 'local-file', url: '' }
   if (known.some((c) => c.zoteroKey)) return { t, linked: false, citation, reason: 'zotero-only', url: '' }
@@ -5308,6 +5322,7 @@ const REASON_WORDS = {
   'no-address': () => 'the run holds no address for it.',
   'zotero-only': () => "known from the Zotero library's record only, which gives no address.",
   'local-file': () => 'a local file.',
+  excluded: () => "not linked in the text; the run's only address for it is on a site the settings exclude.",
   'not-used': (r) => (r.cap
     ? `not linked in the text; the tool made the address of its Caselaw Access Project page, [${hostOf(r.url)}](${linkDest(r.url)}), from the U.S. Reports citation a checker of this run confirmed.`
     : `not linked in the text; the run's address for it is [${hostOf(r.url)}](${linkDest(r.url)}).`),
@@ -5316,6 +5331,9 @@ const REASON_WORDS = {
 // its brackets and angle brackets escaped, so no reference definition in the memo can make a
 // bracketed word in it a link.
 const blockText = (s) => noAddr(s).replace(/([[\]<>])/g, '\\$1')
+// An address row's address as the block writes it: in code, or, on a host the settings exclude, in words (ST1).
+const EXCLUDED_ROW = 'an address on a site the settings exclude'
+const rowAddr = (u) => (excludedHostOf(u) ? EXCLUDED_ROW : codeOf(u))
 const codeOf = (u) => { const s = String(u).replace(/[\s\u0000-\u001f\u007f]+/g, '').slice(0, 300); const run = Math.max(0, ...(s.match(/`+/g) || []).map((x) => x.length)); const f = '`'.repeat(run + 1); return run ? `${f} ${s} ${f}` : `${f}${s}${f}` }
 // Whether a row of a block an earlier recount wrote is one the block could write for this run
 // (seventh review, for recount_links.mjs: a row was accepted by its shape, so a bullet holding any
@@ -5327,6 +5345,8 @@ const codeOf = (u) => { const s = String(u).replace(/[\s\u0000-\u001f\u007f]+/g,
 // memo's as it was then and are not compared.
 const blockRowOk = (kind, line) => {
   if (kind === 'not-linked') return tagged.some((t) => { const r = unlinkedRowOf(t); return line === `- ${blockText(r.citation)}: ${REASON_WORDS[r.reason](r)}` })
+  const ex = String(line).match(/^- an address on a site the settings exclude(?:$| \((on|after): .*\)$)/)
+  if (ex) return LINKS_EXCLUDED.length > 0 && (!ex[1] || ex[1] === (kind === 'after' ? 'after' : 'on'))
   const m = String(line).match(/^- (`+)(.*?)\1(?:$| \((on|after): .*\)$)/)
   if (!m || (m[3] && m[3] !== (kind === 'after' ? 'after' : 'on'))) return false
   const s = m[1].length > 1 ? m[2].replace(/^ /, '').replace(/ $/, '') : m[2]
@@ -5352,6 +5372,8 @@ const recheckCore = LINKS_REF ? null : {
   authorities: tagged.map((t) => ({ citation: noAddr(t.citation), url: t.url || '', verdict: (t.v && t.v.verdict) || '', examined: !(t.v && t.v.examined === false), urls: [t.v && t.v.url, ...((t.v && Array.isArray(t.v.urls)) ? t.v.urls : [])].filter(Boolean) })),
   held: heldList.map((e) => ({ url: e.url, tier: e.tier, citation: noAddr(e.citation) })),
   known: [...surveyed, ...pool, ...readFindings, ...gapFindings].filter((c) => c && c.citation && (localPath(c.url) || c.zoteroKey)).map((c) => ({ citation: noAddr(c.citation), local: localPath(c.url), zotero: !!c.zoteroKey })),
+  // The hosts the settings excluded (ST1), only when there are any, so a run without them records what it always did.
+  ...(LINKS_EXCLUDED.length ? { excluded: [...LINKS_EXCLUDED] } : {}),
 }
 const fnv64 = (s) => {
   let h1 = 0x811c9dc5, h2 = 0x4bd1e994
@@ -5370,9 +5392,9 @@ const linkBlockCore = (() => {
   const R = linksRelative.length
   const H = htmlKept.length
   const one = (n, a, b) => (n === 1 ? a : b)
-  const unheldPart = K ? `${K} ${one(K, 'link was', 'links were')} taken out of the memo because ${one(K, 'its address is not one', 'their addresses are not ones')} this run holds. ${one(K, 'It', 'They')} may be right; nothing in the run's record vouches for ${one(K, 'it', 'them')}:\n${linksRemoved.map((r) => `- ${codeOf(r.url)}${r.before ? ` (after: ${blockText(r.before)})` : ''}`).join('\n')}` : ''
-  const otherPart = J ? `${J} ${one(J, 'link was', 'links were')} taken out of the memo because ${one(J, 'its words name', 'their words name')} an authority listed for this run and the run does not hold ${one(J, 'its address', 'their addresses')} for that authority: it holds ${one(J, 'it', 'them')} for a different source, or only because the question gave ${one(J, 'it', 'them')}:\n${linksOther.map((r) => `- ${codeOf(r.url)}${r.words ? ` (on: ${blockText(r.words)})` : ''}`).join('\n')}` : ''
-  const untiedPart = U ? `${U} ${one(U, 'link was', 'links were')} kept that the check could not tie to a listed source: ${one(U, 'its words and the citation after them name', 'their words and the citations after them name')} no authority listed for this run, or leave a doubt which one, or the run holds ${one(U, 'its address', 'their addresses')} for no source. ${one(U, 'It is', 'They are')} not counted as linking any authority:\n${linksUntied.map((r) => `- ${codeOf(r.url)}${r.words ? ` (on: ${blockText(r.words)})` : ''}`).join('\n')}` : ''
+  const unheldPart = K ? `${K} ${one(K, 'link was', 'links were')} taken out of the memo because ${one(K, 'its address is not one', 'their addresses are not ones')} this run holds. ${one(K, 'It', 'They')} may be right; nothing in the run's record vouches for ${one(K, 'it', 'them')}:\n${linksRemoved.map((r) => `- ${rowAddr(r.url)}${r.before ? ` (after: ${blockText(r.before)})` : ''}`).join('\n')}` : ''
+  const otherPart = J ? `${J} ${one(J, 'link was', 'links were')} taken out of the memo because ${one(J, 'its words name', 'their words name')} an authority listed for this run and the run does not hold ${one(J, 'its address', 'their addresses')} for that authority: it holds ${one(J, 'it', 'them')} for a different source, or only because the question gave ${one(J, 'it', 'them')}:\n${linksOther.map((r) => `- ${rowAddr(r.url)}${r.words ? ` (on: ${blockText(r.words)})` : ''}`).join('\n')}` : ''
+  const untiedPart = U ? `${U} ${one(U, 'link was', 'links were')} kept that the check could not tie to a listed source: ${one(U, 'its words and the citation after them name', 'their words and the citations after them name')} no authority listed for this run, or leave a doubt which one, or the run holds ${one(U, 'its address', 'their addresses')} for no source. ${one(U, 'It is', 'They are')} not counted as linking any authority:\n${linksUntied.map((r) => `- ${rowAddr(r.url)}${r.words ? ` (on: ${blockText(r.words)})` : ''}`).join('\n')}` : ''
   const htmlPart = H ? `${H} ${one(H, 'link was', 'links were')} written as an HTML anchor to an address the run holds and ${one(H, 'was', 'were')} rewritten as a Markdown link, judged like any other.` : ''
   const relativePart = R ? `${R} ${one(R, 'link was', 'links were')} reduced to ${one(R, 'its', 'their')} words because ${one(R, 'its destination is a relative path', 'their destinations are relative paths')}, which a published memo has no base address to resolve against. ${one(R, 'It is', 'They are')} not in the lists above.` : ''
   const unlistedWords = M ? `${M} ${one(M, 'citation', 'citations')} in the text ${one(M, 'matches', 'match')} no authority listed for this run's cite-check, so ${one(M, 'it is', 'they are')} not in that count and ${one(M, 'was', 'were')} not checked for a link.` : ''
@@ -5497,15 +5519,11 @@ const lastPass = neutralise(memo, true)
 if (lastPass.n) log(`Links: the last pass made ${lastPass.n} link form${lastPass.n === 1 ? '' : 's'} inert.`)
 memo = lastPass.text
 // Excluded sources still linked (ST1.3). The prompts tell every agent to leave the hosts the user
-// excluded alone, but nothing here takes a link out on that ground: each link the finished memo
-// renders whose host is an excluded host or one of its subdomains is listed in the result as
-// excludedSourceLinks, and the skill fixes or discloses it before delivering.
-const hostOfUrl = (u) => {
-  const m = String(u || '').trim().match(/^(?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\/(?:[^@\/?#\s]*@)?([^\/?#:\s]+)/) || String(u || '').trim().match(/^(www\.[^\/?#:\s]+)/i)
-  return m ? m[1].toLowerCase().replace(/\.$/, '') : ''
-}
-const excludedHostOf = (u) => { const h = hostOfUrl(u); return h ? EXCLUDED_HOSTS.find((e) => h === e || h.endsWith(`.${e}`)) || '' : '' }
-const excludedSourceLinks = EXCLUDED_HOSTS.length ? lastPass.kept.map((k) => ({ host: excludedHostOf(k.url), url: k.url, words: oneLine(k.words, 80) })).filter((x) => x.host) : []
+// excluded alone, but nothing here takes a link out of the memo's text on that ground: each link
+// in the text whose host is an excluded host or one of its subdomains is listed in the result as
+// excludedSourceLinks, and the skill takes it out by hand and recounts. The block never holds one
+// (its rows give such an address in words), so a link it generated is not looked at.
+const excludedSourceLinks = EXCLUDED_HOSTS.length ? lastPass.kept.filter((k) => !k.generated).map((k) => ({ host: excludedHostOf(k.url), url: k.url, words: oneLine(k.words, 80) })).filter((x) => x.host) : []
 if (excludedSourceLinks.length) log(`Excluded sources: the memo still links ${excludedSourceLinks.length} address${excludedSourceLinks.length === 1 ? '' : 'es'} on a host the user excluded (${[...new Set(excludedSourceLinks.map((x) => x.host))].join(', ')}); excludedSourceLinks lists ${excludedSourceLinks.length === 1 ? 'it' : 'them'}, to be fixed or disclosed.`)
 
 // Exit state (ported from the Codex deep-research-cli contract): make degradation machine-visible

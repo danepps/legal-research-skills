@@ -743,11 +743,13 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   it as one line into `Production details`, exactly as given; with no settings, or all at their
   defaults, it is empty and there is no line. It names house notes only as given: never quote
   the house notes in the memo, the production details or the delivery message. If
-  `excludedSourceLinks` is not empty, the finished memo still links a host the user excluded:
-  for each entry, take the link out (keeping the citation) or cite the same authority from
-  another address the run holds, by Edit, and run the link recount (`recount_links.py ... --edited`) as for any hand edit; if
-  the memo's point rests on a document published only on that host, say so in the delivery
-  message and in Limits rather than hiding it.
+  `excludedSourceLinks` is not empty, the memo's own text still links a host the settings
+  exclude (the 'Links to sources' block never does: its rows give such an address in words).
+  For each entry, by Edit in the body of the saved memo, never in the block: replace the link
+  `[words](address)` with its words alone, keeping the citation after it, or with a link to
+  another address the run holds for the same authority. Then run the link recount
+  (`recount_links.py ... --edited`) as for any hand edit and save what it returns; it rewrites the
+  block. The authority stays cited; nothing is left out because of the setting.
 - **Report the search queries when they matter** (`searchQueries` in the result). If
   `counts.searchQueriesFlagged` is above zero, quote each flagged query in the delivery message
   and say which figure in the memo, if any, rests on sources it returned; do not present that
