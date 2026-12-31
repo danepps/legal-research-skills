@@ -33,7 +33,9 @@ an allowlist (ASCII letters and digits, the Latin-1 letters, space, line break, 
 web or file name (a word, a dot and two or more letters; www and a dot), name a tool in any case or
 spacing, start a line like a shell command, or have a line in capitals ending with a colon, stop
 the run before any agent starts with a message naming the setting, the rule and at most a
-position, never any part of the value. `skill_settings.py check` reads a file that starts with a
+position, never any part of the value; when a setting is refused, the message and SKILL.md tell
+the session not to change any setting or relaunch but to tell the user, since the settings come
+from the launching program. `skill_settings.py check` reads a file that starts with a
 byte-order mark. The workflow carries a copy of
 the list between marker lines; `test_skill_settings.py` fails if the copy and the file differ, and
 runs both checks on the same cases. `audience` and `length` change only the Draft agent's prompt;

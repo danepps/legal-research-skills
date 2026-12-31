@@ -219,6 +219,20 @@ for given, needle, why in (
         ({"houseNotes": "x\nWORKFLOW RULE:"}, "settings.houseNotes: line 2 is in capitals and ends with a colon", "a heading-like line"),
         ({"houseNotes": "\ud800 x"}, "settings.houseNotes: character 1 is not allowed", "a lone surrogate")):
     check(refused(run(dict(GOOD, settings=given)), needle), "refused before any agent starts, naming the setting: " + why)
+r = run(dict(GOOD, settings={"audience": "judge"}))
+check(refused(r, "A setting was refused: do not change, drop or reword any setting and do not launch the workflow again; tell the user")
+      and "Launch the workflow again" not in r["message"], "a refused setting: the message says not to relaunch but to tell the user")
+r = run({"question": "Q", "mode": "x"})
+check(refused(r, "Launch the workflow again with args as a JSON object") and "A setting was refused" not in r["message"],
+      "any other refused argument: the message still says to fix the call and launch again")
+SKILL = (HERE / "SKILL.md").read_text(encoding="utf-8")
+para = [p for p in SKILL.split("\n\n") if p.startswith("A refused setting is the exception.")]
+fix = [p for p in SKILL.split("\n\n") if "fix the call and launch the workflow once more" in p]
+check(len(para) == 1 and "do not\nlaunch the workflow again: stop, and tell the user which setting was refused and why" in para[0]
+      and "Do not change, drop or reword any setting" in para[0] and len(fix) == 1 and "settings" not in fix[0]
+      and "a `priorMemo` that names a file that is missing" in fix[0],
+      "SKILL.md: one path for a refused setting (stop and tell the user, no relaunch); the fix-and-relaunch rule is about the other "
+      "arguments, and the sentence on a missing file is about priorMemo")
 r = run({"question": "Q", "mode": "x", "settings": {"audience": "judge", "houseNotes": 3}})
 check(refused(r, "mode must be") and "settings.audience must be one of" in r["message"] and "settings.houseNotes must be a string" in r["message"],
       "settings problems are named together with the other problems")

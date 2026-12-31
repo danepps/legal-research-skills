@@ -210,14 +210,20 @@ Pass `args` as a JSON object, exactly as shown, never as a JSON-encoded string. 
 checks its arguments before it starts any agent: if they arrive as a string that does not parse,
 or `question` is missing, or `mode` or `outputStyle` is not one of the values above, it fails at
 once with a message naming the problem and nothing has been spent. A `priorMemo` that is not an
-absolute `.md` path is refused the same way, and so are `settings` that break the rules of
+absolute `.md` path is refused the same way; a `priorMemo` that names a file that is missing or
+cannot be read stops the run after its one check agent, before Scope, with the reason. When either
+happens, or any other argument is refused, fix the call and launch the workflow once more; do not
+stop the task and do not research without the workflow.
+
+A refused setting is the exception. When any problem in the message names a setting (one that
+begins `settings`), even with other problems beside it, the settings broke the rules of
 `skill_settings.json` (an unknown setting, a value off its list, a bad, protected or 21st host,
 house notes that are too long or hold a character outside their allowlist, a web or file name, a
-tool's name or a heading-like line; the message names the setting and the rule, never the value): pass the settings on as the launching program gave them and tell the user which one was
-refused, rather than changing it yourself; one that names a file that is missing or cannot be
-read stops the run after its one check agent, before Scope, with the reason. When that happens, fix the
-call and launch the workflow once more; do not stop the task and do not research without the
-workflow.
+tool's name or a heading-like line; the message names the setting and the rule, never the value),
+and the message says so. Do not change, drop or reword any setting, and do not
+launch the workflow again: stop, and tell the user which setting was refused and why, since the
+settings come from the settings screen of the program that launched this session and only the
+user can change them there.
 
 Lean by default: ~4 search-only survey vectors (plus a Zotero-library sweep in scholarship modes
 and a local-corpus sweep of `projectDir` — prior memos and downloaded sources are maps and leads,

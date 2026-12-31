@@ -156,7 +156,9 @@ if (A && typeof A === 'object' && !Array.isArray(A) && A.priorMemo != null && (t
 // Settings (ST1): checked with the other arguments, so a problem stops the run here and names the setting.
 const SETTINGS_CHECKED = A && typeof A === 'object' && !Array.isArray(A) ? checkSettings(A.settings) : { settings: null, problems: [] }
 argProblems.push(...SETTINGS_CHECKED.problems)
-if (argProblems.length) throw new Error(`legal-research workflow: unusable arguments (${argProblems.join('; ')}). No agent was started. Launch the workflow again with args as a JSON object, as in SKILL.md step 4.`)
+// A refused setting is not fixed by relaunching (M4): the settings come from the launching program,
+// and only the user can change them there.
+if (argProblems.length) throw new Error(`legal-research workflow: unusable arguments (${argProblems.join('; ')}). No agent was started. ${SETTINGS_CHECKED.problems.length ? 'A setting was refused: do not change, drop or reword any setting and do not launch the workflow again; tell the user which setting was refused and why (SKILL.md, after step 4).' : 'Launch the workflow again with args as a JSON object, as in SKILL.md step 4.'}`)
 // The Python command (WIN3). Every script line in the prompts below starts with PY, which is
 // python3 unless args.pythonCommand names another. On Windows a python.org install gives python
 // and py -3, and python3 there is usually the Microsoft Store alias, which does not start Python:
