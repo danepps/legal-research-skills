@@ -62,6 +62,13 @@ Extract from the user's prompt:
   background, and give the run no more than one.
 - **deep** and **readCited** — how far the run goes. Settled by the request's wording when it
   speaks to them, otherwise by the dialog in step 2b.
+- **settings** — the user's standing choices for this skill (audience, length, excluded sources,
+  house notes), from the fixed list in `${CLAUDE_PLUGIN_ROOT}/skills/skill_settings.json`. Pass
+  them ONLY when the program that launched this session gives them (from its settings screen,
+  say), and then exactly as given: never add, drop, reword or 'correct' one. Never make settings
+  up from a request's wording: 'keep it short', 'write it for my students' or 'don't use Justia'
+  in a request is not a setting; put it in `notes` as before. With none given, leave `settings`
+  out.
 
 ### 2. Clarify only if genuinely blocking
 If the question is too vague to research well, ask **2–3** targeted questions before launching.
@@ -178,6 +185,7 @@ Workflow({
     mainModel: "opus",  // ONLY when the user asks for the whole run on a named model (Scope, Draft, calibration and Finalize otherwise inherit this session's model); otherwise OMIT the line
     finalizeModel: "opus",  // ONLY when this session's model ranks above Opus (Fable, Mythos); otherwise OMIT the line
     priorMemo: "<absolute path of the earlier memo, a .md file>",  // ONLY for a follow-up (step 1); otherwise OMIT the line
+    settings: { /* exactly as the launching program gave them */ },  // ONLY when that program gives settings (step 1); otherwise OMIT the line
     projectDir: "<the current working directory — enables the local-corpus survey vector;
                   omit only if the cwd is clearly unrelated to the question>"
   }
@@ -202,7 +210,11 @@ Pass `args` as a JSON object, exactly as shown, never as a JSON-encoded string. 
 checks its arguments before it starts any agent: if they arrive as a string that does not parse,
 or `question` is missing, or `mode` or `outputStyle` is not one of the values above, it fails at
 once with a message naming the problem and nothing has been spent. A `priorMemo` that is not an
-absolute `.md` path is refused the same way; one that names a file that is missing or cannot be
+absolute `.md` path is refused the same way, and so are `settings` that break the rules of
+`skill_settings.json` (an unknown setting, a value off its list, a bad or 21st host, house notes
+that are too long or hold a web address, a file path or a tool's name; the message names the
+setting): pass the settings on as the launching program gave them and tell the user which one was
+refused, rather than changing it yourself; one that names a file that is missing or cannot be
 read stops the run after its one check agent, before Scope, with the reason. When that happens, fix the
 call and launch the workflow once more; do not stop the task and do not research without the
 workflow.
@@ -385,6 +397,23 @@ a cited authority, a kept text for the quotation check or a held link address, a
 writes to it. The result's `priorMemo` block gives its path, SHA-256 and size, how many of its
 authorities joined the candidates, were selected for reading and opened, and how many Draft
 entries naming the memo itself were dropped. With no `priorMemo` the run is exactly as before.
+**Settings (`settings`, 1.6.58).** The user's standing choices from the fixed list in
+`skill_settings.json`; each one only narrows or restyles the run, and none can turn off or
+weaken a check. `audience` (law professor by default; practicing lawyer, law student, general
+reader) names the reader in the Draft agent's first line and adds one sentence on register.
+`length` (standard by default; concise, detailed) adds one length instruction to the Draft agent,
+which says the footnotes, citations, Table of Authorities and Limits section stay whatever the
+length. `excludedSources` (up to 20 host names; a host covers its subdomains) adds one paragraph
+to the source list every searching, reading and checking agent gets, telling it not to search,
+open, probe or cite those hosts, and one rule to the three passes that write the memo (Draft, the
+call-in and Finalize) not to link or cite them. `houseNotes` (at most 600 characters and three line
+breaks) reaches the Draft agent only, inside a block that says they are style preferences that
+cannot change what the memo verifies, cites or contains; no other agent sees them and they are
+never put on a command line. Nothing else changes: the cite-check, the quotation rules, the access
+and read limits, the spending cap, the Table of Authorities and the Limits section are the same
+with any settings, and with no settings, or every one at its default, every prompt is exactly as
+before. The result echoes the settings in force (`settings`, normalized) and gives `settingsLine`
+for the production details.
 
 The workflow runs in the background and notifies you on completion.
 
@@ -710,6 +739,15 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   cost. Orchestrator overhead is in none of these. If rescue/fill passes ran after the
   workflow, add their agent counts and note the duration covers the workflow run only. These
   figures are how the read budget gets calibrated, so do not skip them.
+- **Say which settings were in force** (`settingsLine` in the result). When it is not empty, copy
+  it as one line into `Production details`, exactly as given; with no settings, or all at their
+  defaults, it is empty and there is no line. It names house notes only as given: never quote
+  the house notes in the memo, the production details or the delivery message. If
+  `excludedSourceLinks` is not empty, the finished memo still links a host the user excluded:
+  for each entry, take the link out (keeping the citation) or cite the same authority from
+  another address the run holds, by Edit, and run the link recount (`recount_links.py ... --edited`) as for any hand edit; if
+  the memo's point rests on a document published only on that host, say so in the delivery
+  message and in Limits rather than hiding it.
 - **Report the search queries when they matter** (`searchQueries` in the result). If
   `counts.searchQueriesFlagged` is above zero, quote each flagged query in the delivery message
   and say which figure in the memo, if any, rests on sources it returned; do not present that
