@@ -77,7 +77,7 @@ class CodexPluginTests(unittest.TestCase):
             self.assertEqual(run_tests.check_skill_settings_parity(), [])
             for changed, old, new in (
                 ("skill_settings.json", b'"webEndings":', b'"webEndings" :'),
-                ("skill_settings.py", b"HOST_MAX = 253", b"HOST_MAX = 254"),
+                ("skill_settings.py", b"if unknown:", b"if unknown > 1:"),
                 ("skill_settings.py", b"    use_utf8()", b"    print(1)"),
             ):
                 with self.subTest(file=changed, edit=new), tempfile.TemporaryDirectory() as tmp:
@@ -87,7 +87,7 @@ class CodexPluginTests(unittest.TestCase):
                         for name in ("skill_settings.json", "skill_settings.py"):
                             data = (ROOT / folder / name).read_bytes()
                             if folder.startswith("codex/") and name == changed:
-                                self.assertIn(old, data)
+                                self.assertEqual(data.count(old), 1)
                                 data = data.replace(old, new, 1)
                             (root / folder / name).write_bytes(data)
                     failures = run_tests.check_skill_settings_parity(root)

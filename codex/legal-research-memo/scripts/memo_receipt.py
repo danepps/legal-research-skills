@@ -54,10 +54,8 @@ def verify_hash(receipt, saved):
 def check_receipt(run, manifest, memo):
     saved = memo.read_text(encoding="utf-8")
     if manifest.get("settings_line"):
-        from memo_markdown import check_excluded_addresses
         from run_settings import validated_settings, with_settings_line
-        settings = validated_settings(manifest)
-        check_excluded_addresses(saved, settings["excludedSources"])
+        validated_settings(manifest)
         with_settings_line(saved, manifest["settings_line"], require_footer=True)
     _, key = ledger_identity(run, manifest)
     receipt, _, _ = issued_block(run, key, saved)

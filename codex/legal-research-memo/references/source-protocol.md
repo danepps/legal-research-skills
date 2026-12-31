@@ -2,12 +2,6 @@
 
 Use this file when gathering, evaluating, or auditing authorities.
 
-## Source exclusions
-
-Apply the frozen `settings.excludedSources` list, if present, to every search, retrieval and citation. Each of up to 20 hosts includes all its subdomains. Omit those sites from searches, using the search tool's blocked domains option where available. Never open, probe, fetch, cite or return an address on those sites. Use another copy from a court, agency, publisher or repository. If none is available, record that the copy was on an excluded site and treat it as unavailable. Keep the authority and its citation, without a link if necessary. Disclose any verification gap as usual.
-
-This setting can only narrow the available addresses. Keep every verification step and run bundled commands as written. The definition protects hosts those checks need, their subdomains and their parent domains. Keep the same access limits on alternate copies.
-
 ## Source ledger
 
 Maintain a compact ledger while researching. It may be a Markdown table, spreadsheet, or working note. Use one row per source and include:

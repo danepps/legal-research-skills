@@ -13,11 +13,8 @@ def freeze_settings(given):
     definition = skill_settings.load_definition()
     settings, problems = skill_settings.check(SKILL, given, definition)
     if problems:
-        # The shared checker lists all protected hosts in its explanation. A listed
-        # example could itself be the refused value, so omit those examples here.
-        reasons = [re.split(r" \(the protected hosts are | \(such as |, such as |, as in ", p, maxsplit=1)[0]
-                   for p in problems]
-        raise ValueError("\n".join(reasons))
+        # Omit the example object in case it repeats the refused value.
+        raise ValueError("\n".join(p.partition(", as in ")[0] for p in problems))
     return {
         "settings": settings,
         "settings_version": definition["version"],
@@ -48,8 +45,6 @@ def with_settings_line(text, line, *, require_footer=False):
     """Insert the disclosure at finish. At delivery it must already be in the footer."""
     if not line:
         return text
-    # Bare www names otherwise become links in GitHub-flavored Markdown.
-    display = f"`{line}`" if "www." in line else line
     footer = re.search(r"^Production details:.*$", text, re.M)
     if not footer:
         if require_footer:
@@ -59,10 +54,8 @@ def with_settings_line(text, line, *, require_footer=False):
     prefix = line.partition(":")[0] + ":"
     count = text.count(prefix)
     current = following[1:].partition("\n")[0]
-    if count == 1 and current == display:
+    if count == 1 and current == line:
         return text
-    if not require_footer and count == 1 and current == line:
-        return text[:footer.end()] + "\n" + display + following[1 + len(line):]
     if require_footer or count:
         raise ValueError("the memo must give the exact settings_line just after Production details")
-    return text[:footer.end()] + "\n" + display + following
+    return text[:footer.end()] + "\n" + line + following

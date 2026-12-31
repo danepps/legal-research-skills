@@ -39,11 +39,11 @@ For standard or deep work that may cross turns, contexts, or tool limits, use [r
 
 ## Standing skill settings
 
-Only the launching program supplies settings. If it gives a settings file, pass its path with `--settings "<preflight-dir>/settings.json"` to the initializer. If it gives an object, save it unchanged as UTF-8 JSON in that file first. Initialize before research or starting any worker, even for a short run with settings. Otherwise omit the option. Never infer settings from the request. Handle requests about brevity, audience or sources as part of the assignment as usual.
+Only the launching program supplies settings. If it gives a settings file, pass its path with `--settings "<preflight-dir>/settings.json"` to the initializer. If it gives an object, save it unchanged as UTF-8 JSON in that file first. Initialize before research or starting any worker, even for a short run with settings. Otherwise omit the option. Never infer settings from the request. Handle requests about audience, length or style as part of the assignment as usual.
 
 The initializer checks the fixed list in `scripts/skill_settings.json`. On any settings refusal, stop. Tell the user which setting and rule failed, without repeating the value. For an unknown name, report the count and allowed names. Never change, drop or reword a setting or retry without it. Use the frozen settings on resume. No setting weakens verification, quotation rules, access, reading, writing or spending limits, completion gates or production details.
 
-Apply `excludedSources` throughout research, checking, drafting and delivery. Only the lead drafting the memo uses `audience`, `length` and `houseNotes`. Keep house notes out of commands, worker prompts, the memo and delivery messages.
+Only the lead drafting the memo uses `audience`, `length` and `houseNotes`. Keep house notes out of commands, worker prompts, the memo and delivery messages.
 
 ## Operating rules
 
@@ -84,8 +84,6 @@ For a standard or deep question, create a research matrix before drafting. Each 
 When the autonomous-run protocol applies, initialize or resume the run before broad research. Treat the manifest as operational state, not as a substitute for the memo or source ledger.
 
 ### 2. Build the authority map
-
-Before each search, retrieval or citation, apply the [source exclusions](references/source-protocol.md#source-exclusions) to the lead and every worker, including verification and recovery passes. Run all bundled checks and commands as written.
 
 Search in this order for ordinary U.S. doctrinal work unless the assignment requires a different order:
 
@@ -156,15 +154,11 @@ For deep or high-stakes work, mark the three to five load-bearing authorities an
 
 Use the [drafting settings](references/memo-architecture.md#drafting-settings) here alone. Put nonempty house notes inside the marked block there with its safeguards on both sides. Length changes the analysis alone. Preserve all verification, citations, pinpoints, footnotes, the Table of Authorities with its Validation column, and Limits.
 
-In every writing and editing pass, the exclusion rule governs addresses. Never link or write out an address on an excluded host or subdomain, even if a source record gives it. Cite an authority read elsewhere as usual with that copy's address. If the run has only an excluded address, keep the full citation without a link. Omit nothing because of the setting. When the list is nonempty, name the excluded sites in one sentence in Limits. Give bare host names as inline code to avoid automatic links.
-
 For every standard or deep run, build the analytical skeleton in the claim ledger before writing prose. For each dispositive or material claim that will appear in the memo, identify its memo section and analytical role (`conclusion`, `rule_or_synthesis`, `application_or_inference`, `counterauthority`, or `limitation`), and confirm its supporting and adverse source IDs. Mark an unsupported load-bearing line `open` or `unresolved`; retrieve support, narrow it, or omit it instead of smoothing it into prose.
 
-Before finishing edits, keep the preceding Markdown draft in the hidden run. Record each source’s citation and permitted opened or reported web addresses in source-ledger.jsonl (location, url, record_url or a urls list). Link the authority’s identifying words when a permitted address is available. After all edits and the production footer, run the offline link check with the two saved drafts:
+Before finishing edits, keep the preceding Markdown draft in the hidden run. Record each source’s citation and actual opened or reported web addresses in source-ledger.jsonl (location, url, record_url or a urls list). Link the authority’s identifying words as you draft. After all edits and the production footer, run the offline link check with the two saved drafts:
 
     python3 "<skill-dir>/scripts/memo_links.py" finish "RUN_DIR" "BEFORE.md" "CANDIDATE.md"
-
-For a `settings.excludedSources` report, fix each indicated line in the authored text. Keep the citation and the link's words, and remove the address or substitute a permitted copy held for that authority. Repeat the failed check. Never edit generated rows. Only permitted addresses count as available for the linking rules below.
 
 Save stdout as the canonical Markdown only after success. A refused edit needs revision against BEFORE.md. The generated Links to sources block gives the finished counts and lists removals and untied or missing links. If a cited work has an available address that the checker could not place, link its full citation and repeat from the draft. Preserve the hidden link-check receipts. Compare rendered Markdown and HTML anchor words and destinations. A pin can change inside the link while the reporter volume, reporter and first page stay fixed. Keep every reference to a linked footnote with its sentence. A moved sentence needs at least half its words in common with its earlier context and a strictly better match than any competing sentence. An ambiguous move needs revision. Credit a title link only when an author named before it belongs to the work, including a matching first initial when supplied. A descriptive parenthetical such as “pre-2001 law” supplies no date. Compare the whole edition phrase. Paperback, hardcover, reprint, Kindle and e-book describe formats.
 
@@ -192,7 +186,7 @@ For a standard doctrinal memo, default to this sequence unless the user requests
 
 For targeted work, lead with the answer and use only the rule, authority, application, caveat, and status note needed. For scholarly mode, adapt the sequence to: research problem; thesis or provisional claim; historiography and literature gap; sources and method; periodized or conceptually organized analysis; rival interpretations; contribution; and limits or further research. Retain a short answer only when it clarifies the thesis; otherwise use an abstract or opening argument.
 
-Lead with the conclusion. Use descriptive headings and topic sentences. Quote sparingly in the body and more fully only when the precise language matters; use footnotes or parenthetical explanations to make the authority traceable. Every named scholar, work, case, or source-specific characterization in the prose must have a nearby citation or footnote and a ledger entry. Include a direct clickable link for each cited web source with a permitted address, alongside the full citation when available. Do not rely on an uncited remembered attribution. A formal memo should use Bluebook-style citations unless the user specifies another style, but do not guess at a reporter, edition, pinpoint, or short cite. Preserve a verified citation even if formatting is imperfect, and flag the formatting issue. Before delivery, check that selected bibliographies and tables of authorities contain complete citations for every listed work.
+Lead with the conclusion. Use descriptive headings and topic sentences. Quote sparingly in the body and more fully only when the precise language matters; use footnotes or parenthetical explanations to make the authority traceable. Every named scholar, work, case, or source-specific characterization in the prose must have a nearby citation or footnote and a ledger entry. Include a direct clickable source link for each cited web source, alongside the full citation when available. Do not rely on an uncited remembered attribution. A formal memo should use Bluebook-style citations unless the user specifies another style, but do not guess at a reporter, edition, pinpoint, or short cite. Preserve a verified citation even if formatting is imperfect, and flag the formatting issue. Before delivery, check that selected bibliographies and tables of authorities contain complete citations for every listed work.
 
 For project files, publish to `<project>/AI Memos/[topic]-[YYYY-MM-DD]-Codex-[exact lead model label].md` unless the user specifies another destination or name. Use a few plain words for `[topic]` without any of `< > : " / \ | ? *`. Use the user's local date after the content audit passes, and distinguish that date from the research cutoff. Record the published path in the run manifest. State the tools or source universe used when it affects completeness or confidence.
 

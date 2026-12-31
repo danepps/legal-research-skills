@@ -1,11 +1,9 @@
 """Read the rendered Markdown spans used by both the finishing guard and the link check."""
 import re
 import string
-import unicodedata
 from array import array
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, field
-from urllib.parse import unquote
 
 
 MD_LINK = re.compile(r"""(!?)\[(?!\^)((?:\\.|[^\\[\]\n]|\n(?![ \t]*\n)|\[(?:\\.|[^\\[\]\n])*\](?!\())*)\]\(\s*(<(?:\\.|[^\\<>\n])*>|(?:\\.|[^\\\s()<>]|\((?:\\.|[^\\\s()<>])*\))+)(?:\s+(?:"(?:\\.|[^\\"\n])*"|'(?:\\.|[^\\'\n])*'|\((?:\\.|[^\\()\n])*\)|“[^”\n]*”|‘[^’\n]*’))?\s*\)""")
@@ -637,71 +635,6 @@ def sentences(text):
         yield text[start:]
 
 
-def link_host_of(url):
-    """Match the workflow's linkHostOf, including forms the ledger won't accept."""
-    s = url.strip().replace("\\", "/")
-    m = (re.match(r"(?:(?:https?|ftp):/*|[a-z][a-z0-9+.-]*://|//)(?:[^/?#\s]*@)?([^/?#:\s@]+)", s, re.I)
-         or re.match(r"(www\.[^/?#:\s]+)", s, re.I))
-    if not m:
-        return ""
-    host = m[1]
-    if not re.search(r"%(?![0-9a-fA-F]{2})", host):
-        try:
-            host = unquote(host, errors="strict")
-        except UnicodeDecodeError:
-            pass
-    return unicodedata.normalize("NFKC", host).lower().rstrip(".")
-
-
-def excluded_address(url, excluded):
-    if not excluded:
-        return False
-    host = link_host_of(url)
-    return any(host == h or host.endswith("." + h) for h in excluded)
-
-
-def check_excluded_addresses(text, excluded):
-    """Report locations only. Check authored text before rewriting and the whole output afterward."""
-    if not excluded:
-        return
-    scan = Scan(text)
-    hits = set()
-    for t in scan.tokens:
-        destinations = []
-        if t.dest:
-            destinations.append(decode_md(bare_dest(t.dest)))
-        for name, raw in t.attrs:
-            if name in URL_ATTRS:
-                value = decode_entities(raw)
-                if name == "srcset":
-                    destinations.extend(part.split()[0] for part in value.split(",") if part.strip())
-                else:
-                    destinations.append(value)
-        if any(excluded_address(url, excluded) for url in destinations):
-            hits.add(t.unit.at(t.start))
-    # Literal addresses, including code and the generated removal rows. A bare
-    # host name in code is permissible in Limits and the settings disclosure.
-    literal = re.compile(r"""(?<![\w+.-])(?:(?:https?|ftp):[/\\]*|[a-z][a-z0-9+.-]{0,31}:[/\\]{2}|[/\\]{2}|www\.)[^\s<>"'\x60|\[\]]+""", re.I)
-    code = bytearray(len(text))
-    for a, b in scan.code:
-        code[a:b] = b"\1" * (b-a)
-    for m in literal.finditer(text):
-        url = m[0].rstrip(".,;:!?)*_~”’")
-        if code[m.start()] and url in excluded:
-            continue
-        if excluded_address(url, excluded):
-            hits.add(m.start())
-    if hits:
-        lines = set()
-        start, number = 0, 1
-        for at in sorted(hits):
-            number += text.count("\n", start, at)
-            lines.add(number)
-            start = at
-        raise ValueError("settings.excludedSources: excluded link or address on line(s) "
-                         + ", ".join(map(str, sorted(lines))) + ". Remove the address and keep the citation.")
-
-
 def rendered_links(scan):
     for t in scan.tokens:
         if not t.unit.renders:
@@ -756,14 +689,11 @@ def alike(left, right):
     return 2 * len(left & right) / (len(left)+len(right)) if left and right else 0
 
 
-def preserve_links(before, after, excluded=()):
+def preserve_links(before, after):
     if before == after:
         return
     old, new = Scan(before), Scan(after)
     original, proposed = list(rendered_links(old)), list(rendered_links(new))
-    if excluded:
-        # The lead must be able to remove a refused link from the preceding draft.
-        original = [link for link in original if not excluded_address(link[1], excluded)]
     pos = 0
     for words, address, _ in proposed:
         if pos < len(original):

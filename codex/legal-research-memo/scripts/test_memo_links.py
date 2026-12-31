@@ -93,79 +93,12 @@ class MemoLinks(unittest.TestCase):
         (self.run / "manifest.json").write_bytes(json.dumps(manifest).encode("utf-8"))
         return manifest["settings_line"]
 
-    def test_excluded_addresses(self):
-        self.settings(excludedSources=["archive.example"])
-        for link in (f"[{CITE}]({URL})", "[rule](//sub.archive.example/private)",
-                     "[rule](https://a@b@Sub.%61RCHIVE.example...:8080/private)",
-                     r"[rule](https:\\archive.example\private)", "[rule](ftp:archive.example/private)",
-                     "[rule](https://ａｒｃｈｉｖｅ.example/private)", "[rule][x]\n\n[x]: https://archive.example/private",
-                     '<a href="https://archive&#46;example/private">rule</a>',
-                     "![image](https://archive.example/private)", "https://archive.example/private",
-                     "www.archive.example/private", "WWW.archive.example"):
-            with self.subTest(link=link):
-                self.memo.write_bytes(("# Analysis\n\n" + link + "\n").encode("utf-8"))
-                p = self.cli("finish", self.memo, self.memo)
-                self.assertNotEqual(p.returncode, 0)
-                self.assertIn("settings.excludedSources", p.stderr)
-                self.assertIn("line(s) 3", p.stderr)
-                self.assertNotIn("archive", p.stderr.lower())
-                self.assertNotIn("private", p.stderr)
-                self.assertFalse(p.stdout)
-                self.assertFalse((self.run / "link-checks").exists())
-
-    def test_excluded_only_keeps_citation_and_recounts(self):
-        line = self.settings(excludedSources=["archive.example"], houseNotes="Prefer short sentences.")
+    def test_drafting_settings_preserve_links(self):
+        self.settings(audience="lawStudent")
         before = self.run / "before.md"
         before.write_bytes(f"[{CITE}]({URL}).".encode("utf-8"))
-        self.memo.write_bytes(f"{CITE}.\n\nProduction details: Sample.\n".encode("utf-8"))
-        p = self.cli("finish", before, self.memo)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn(CITE, p.stdout)
-        self.assertIn("the settings exclude", p.stdout)
-        self.assertIn("Production details: Sample.\n" + line, p.stdout)
-        self.assertNotIn("short sentences", p.stdout)
-        self.assertNotIn(URL, p.stdout)
-        self.assertEqual(self.counts(p.stdout)["sourcesUnlinked"], 1)
-        self.memo.write_bytes(p.stdout.encode("utf-8"))
-        recount = self.cli("recount", self.memo, "--edited")
-        self.assertEqual(recount.returncode, 0, recount.stderr)
-        self.assertNotIn(URL, recount.stdout)
-        self.assertEqual(recount.stdout.count(line), 1)
-        self.memo.write_bytes((recount.stdout + "\n[bad](" + URL + ")\n").encode("utf-8"))
-        for args in (("recount", self.memo, "--edited"), ("check", self.memo)):
-            p = self.cli(*args)
-            self.assertNotEqual(p.returncode, 0)
-            self.assertIn("settings.excludedSources", p.stderr)
-            self.assertNotIn(URL, p.stderr)
-            self.assertFalse(p.stdout)
-
-    def test_allowed_copy_and_host_boundary(self):
-        self.settings(excludedSources=["archive.example"])
-        other = "https://notarchive.example/decision"
-        self.ledger.write_bytes(json.dumps({"citation": CITE, "location": URL, "urls": [other]}).encode("utf-8"))
-        output = self.finish(CITE + ".")
-        self.assertIn(f"[{CITE}]({other})", output)
-        self.assertNotIn(URL, output)
-        self.assertEqual(self.counts(output)["sourcesLinked"], 1)
-        output = self.finish(f"[{CITE}]({other}).")
-        self.assertEqual(self.counts(output)["sourcesLinked"], 1)
-
-    def test_disclose_www_host_without_autolinking(self):
-        line = self.settings(excludedSources=["www.archive.example"])
-        result = self.finish("Limits. The settings excluded `www.archive.example`.\n\nProduction details: Sample.")
-        self.assertIn(f"`{line}`", result)
-        self.assertEqual(self.cli("recount", self.memo).stdout, result)
-
-    def test_link_repair_preserves_other_links(self):
-        self.settings(excludedSources=["other.example"])
-        before = self.run / "before.md"
-        before.write_bytes(f"[Copy](https://other.example/rule) and [{CITE}]({URL}).".encode("utf-8"))
-        self.memo.write_bytes(f"Copy and {CITE}.".encode("utf-8"))
+        self.memo.write_bytes(f"{CITE}.".encode("utf-8"))
         self.assertIn("hides a rendered link", self.cli("finish", before, self.memo).stderr)
-        self.memo.write_bytes(f"Copy and [{CITE}]({URL}).".encode("utf-8"))
-        p = self.cli("finish", before, self.memo)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn(URL, p.stdout)
 
     def test_receipt_binds_notes_without_quoting_them(self):
         line = self.settings(houseNotes="Prefer short sentences.")
@@ -178,7 +111,7 @@ class MemoLinks(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "Node needed to exercise the legacy writer")
     def test_legacy_writer_directs_settings_runs_to_python(self):
-        self.settings(excludedSources=["archive.example"])
+        self.settings(length="concise")
         self.memo.write_bytes(CITE.encode("utf-8"))
         p = subprocess.run(["node", str(HERE / "memo_links.mjs"), "finish", self.run, self.memo, self.memo],
                            capture_output=True, text=True, encoding="utf-8")

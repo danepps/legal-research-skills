@@ -34,7 +34,7 @@ Run the initializer from the project root or pass `--project-dir "PROJECT"`. Omi
 
 Only when the launching program supplies standing settings, append `--settings "<preflight-dir>/settings.json"` with the path to its unchanged JSON object. Keep all values off the command line. A refusal stops initialization before the run directory exists. Report the setting and reason to the user, without the value. Do not edit the settings or relaunch.
 
-In schema v6 the optional fields `settings`, `settings_version` and `settings_line` travel together. They hold the normalized choices, definition version and production disclosure. Leave all three unchanged through checkpoints and resume. Read only the host list for research and checking. Reserve the other choices for drafting. Keep the manifest private.
+In schema v6 the optional fields `settings`, `settings_version` and `settings_line` travel together. They hold the normalized choices, definition version and production disclosure. Leave all three unchanged through checkpoints and resume. Reserve the choices for drafting. Keep the manifest private.
 
 Maintain these core files:
 

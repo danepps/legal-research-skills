@@ -4,8 +4,7 @@
 
 Companion to Claude plugin 1.6.58.
 
-- A launching program can pass standing settings for a research memo. Choose the audience and length of the analysis, exclude up to 20 web hosts and give up to 600 characters of house notes on style. Invalid settings stop the run before research begins.
-- The research skips excluded sites and their subdomains. The memo keeps each citation, uses an allowed copy where available and names the excluded sites in Limits. The link check flags any excluded addresses for removal.
+- A launching program can pass three standing settings for a research memo. Choose the audience, set the length of the analysis and give up to 600 characters of house notes on style. Invalid settings stop the run before the initializer creates the run directory.
 - The production details list choices that differ from the defaults. They say when house notes were given without quoting them. Verification, footnotes, authority tables and required disclosures stay intact. Runs without settings work as before.
 
 ## 1.7.22 — 2026-12-30

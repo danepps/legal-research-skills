@@ -49,40 +49,39 @@ def check_settings(root):
         return invoke(INITIALIZER, "--question", "What rule governs?", "--mode", "doctrinal",
                       "--effort", "standard", "--settings", str(settings))
 
-    for name, value, secret in (
-        ("unexpected", "private", "private"),
-        ("audience", "private", "private"),
-        ("length", "private", "private"),
-        ("excludedSources", ["www.courtlistener.com"], "courtlistener.com"),
-        ("excludedSources", [f"private{i}.test" for i in range(21)], "private"),
-        ("houseNotes", "private/path", "private"),
-        ("houseNotes", "See private.legal", "private"),
-        ("houseNotes", "Use Web Fetch on private", "private"),
+    for name in ("unexpected", "excludedSources"):
+        p = initialize(json.dumps({name: ["private.example"]}).encode("utf-8"))
+        assert p.returncode and "1 name given is not a setting (the settings are audience, length, houseNotes)" in p.stderr, p
+        assert name not in p.stderr + p.stdout and "private" not in p.stderr + p.stdout, p
+        assert not run.exists()
+    for name, value in (
+        ("audience", "private"),
+        ("length", "private"),
+        ("houseNotes", "private/path"),
+        ("houseNotes", "See private.legal"),
+        ("houseNotes", "Use Web Fetch on private"),
     ):
         p = initialize(json.dumps({name: value}).encode("utf-8"))
-        label = "settings." + name if name != "unexpected" else "name given is not a setting"
-        assert p.returncode and label in p.stderr and secret not in p.stderr + p.stdout, p
+        assert p.returncode and "settings." + name in p.stderr and "private" not in p.stderr + p.stdout, p
         assert not run.exists()
     for raw in (b'{"houseNotes":"private', b'\xffprivate'):
         p = initialize(raw)
         assert p.returncode and "settings" in p.stderr and "private" not in p.stderr + p.stdout, p
         assert not run.exists()
 
-    given = {"audience": "lawStudent", "excludedSources": ["Site.Test", "site.test"],
-             "houseNotes": " Cite S.Ct.\r\nPrefer F.Supp. "}
+    given = {"audience": "lawStudent", "houseNotes": " Cite S.Ct.\r\nPrefer F.Supp. "}
     p = initialize(b"\xef\xbb\xbf" + json.dumps(given).encode("utf-8"))
     assert p.returncode == 0 and "F.Supp." not in p.stdout, p
     path = run / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
     assert manifest["schema_version"] == 6 and manifest["settings_version"] == 1
-    assert manifest["settings"] == dict(given, length="standard", excludedSources=["site.test"],
-                                        houseNotes="Cite S.Ct.\nPrefer F.Supp.")
+    assert manifest["settings"] == dict(given, length="standard", houseNotes="Cite S.Ct.\nPrefer F.Supp.")
     assert manifest["settings_line"] == ("Settings (where they differ from the defaults): audience: law student; "
-                                         "excluded sources: site.test; house notes were given (not quoted here).")
+                                         "house notes were given (not quoted here).")
     assert invoke(VALIDATOR).returncode == 0
     for key, value in (("settings_line", "private"), ("settings_version", True), ("settings_version", 2),
                        ("settings", dict(manifest["settings"], length="private")),
-                       ("settings", dict(manifest["settings"], excludedSources=["SITE.TEST"])),
+                       ("settings", dict(manifest["settings"], houseNotes=given["houseNotes"])),
                        ("settings", dict(manifest["settings"], houseNotes="private/path")),
                        ("settings", None)):
         write_json(path, dict(manifest, **{key: value}))

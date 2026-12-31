@@ -74,7 +74,6 @@ Use this as a final pass. Mark each item complete, not applicable, or needing fo
 
 ## Deliverable
 
-- [ ] For nonempty exclusions, one sentence in Limits names the sites. The memo contains no links or written addresses on those hosts or their subdomains. Every affected authority remains cited. The final link check or recount passed.
 - [ ] The production block includes the exact `settings_line` once when nonempty and no settings line otherwise. House notes appear only as a statement that they were given.
 - [ ] Headings, topic sentences, citations, and cross-references are internally consistent.
 - [ ] After the last substantive correction, the Short Answer or Introduction, Analysis, Conclusion, and Limits agree on material conclusions, qualifications, confidence, dates, and counts. Unsupported analysis was corrected against the verified claim record, then summaries were aligned; valid analysis was not weakened to preserve an earlier summary.
