@@ -2,10 +2,11 @@
 """Check a skill's settings against skill_settings.json (ticket ST1).
 
 A user adjusts how a skill works by choosing values for a short, fixed list of settings that
-skill_settings.json defines: a choice from a list, or one short text of style preferences. Nothing a user supplies is code, and no setting can turn off a check.
-This module loads the definition and checks a settings object against it, returning the
-normalized settings (every setting present, the default where none was given) or a list of
-problems, each naming the setting.
+skill_settings.json defines: a choice from a list, or one short text of style preferences.
+Nothing a user supplies is code, and no setting can turn off a check. This module loads the
+definition and checks a settings object against it, returning the normalized settings (every
+setting present, the default where none was given) or a list of problems, each naming the
+setting.
 
     skill_settings.py check <skill> <settings.json>   check the JSON object in the file
     skill_settings.py show <skill>                     print the skill's entry of the definition
