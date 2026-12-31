@@ -257,7 +257,7 @@ LINK_DRAFTS['links-reasons'] = {
 }
 async function agent(prompt, opts) {
   const L = opts.label || opts.phase
-  prompts.push({ label: L, prompt })
+  prompts.push({ label: L, prompt, phase: opts.phase })
   labels.push(L)
   calls[L] = (calls[L] || 0) + 1
   optsByLabel[L] = { model: opts.model, effort: opts.effort }
@@ -459,6 +459,8 @@ try {
     scriptCommands: prompts.flatMap((x) => [...x.prompt.matchAll(/(py -3|python3|python) "[^"\n]*\.py"/g)].map((m) => m[1])),
     // every prompt in order, only when LR_ALL_PROMPTS is set (the output is large)
     allPrompts: process.env.LR_ALL_PROMPTS ? prompts.map((x) => x.prompt) : undefined,
+    // and each one's phase (ST1), in the same order
+    allPhases: process.env.LR_ALL_PROMPTS ? prompts.map((x) => x.phase) : undefined,
     vectorCap: Number(((prompts.find((x) => x.label === 'Scope') || {}).prompt || '').match(/Produce up to (\d+)/)?.[1] || 0),
     triageAsks: ((prompts.find((x) => x.label === 'triage') || {}).prompt || '').match(/choose the\s+(\d+) sources[\s\S]*up to (\d+) BACKUPS/)?.slice(1).map(Number) || null,
     readCitations: prompts.filter((x) => x.label.startsWith('read')).map((x) => x.prompt.match(/SOURCE TO READ: (.+)/)[1]),
@@ -546,6 +548,8 @@ try {
     surveyPrompts: prompts.filter((x) => x.label.startsWith('survey')).map((x) => ({ label: x.label, prompt: x.prompt })),
     limitsCoverage: (finalPrompt.match(/open it with the read coverage[\s\S]*?another source's description\./) || [''])[0].replace(/\s+/g, ' '),
     finalMemoSection: finalPrompt.slice(finalPrompt.indexOf('=== DRAFT MEMO ===')),
+    // Settings (ST1): the links to excluded hosts the run reports.
+    excludedSourceLinks: out.excludedSourceLinks,
   }))
 } catch (e) {
   console.log(JSON.stringify({ scenario, threw: String(e), agentsBeforeCrash: labels.length }))
