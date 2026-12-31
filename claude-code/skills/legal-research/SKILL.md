@@ -762,7 +762,7 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   `excludedSourceLinks` is not empty, the memo's own text still links a host the settings
   exclude (the 'Links to sources' block never does: its rows give such an address in words).
   For each entry, by Edit in the body of the saved memo, never in the block: replace the link
-  `[words](address)` with its words alone, keeping the citation after it, or with a link to
+  `[words](https://…)` with its words alone, keeping the citation after it, or with a link to
   another address the run holds for the same authority. Then run the link recount
   (`recount_links.py ... --edited`) as for any hand edit and save what it returns; it rewrites the
   block. The authority stays cited; nothing is left out because of the setting.
