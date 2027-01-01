@@ -2371,7 +2371,8 @@ def run_verifier():
         try:
             result = module.check_quote(raw, views, src["firstPage"], quote, pin, fold_view=fold_view)
         except Exception as exc:  # noqa: BLE001 - one quotation's failure stays in its own row
-            return {"status": "error", "error": "the quote verifier failed on this quotation (%s: %s)" % (type(exc).__name__, str(exc)[:160])}
+            # The type only: an exception's message can carry the source's text into the addendum.
+            return {"status": "error", "error": "the quote verifier failed on this quotation (%s)" % type(exc).__name__}
         return dict(result, pageMarks=marker)
     return check_one
 

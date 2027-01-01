@@ -718,8 +718,10 @@ with tempfile.TemporaryDirectory() as d:
     out = json.loads(p.stdout or "{}")
     by_note = {r["citedTo"]: r for r in out.get("rows", [])}
     r = by_note.get("n.1", {})
-    check(r.get("status") == "error" and "RuntimeError: invented failure" in r.get("note", ""),
-          "(b) that quotation is reported as an error, with the exception named (%s, %s)" % (r.get("status"), r.get("note")))
+    check(r.get("status") == "error" and r.get("note") == "the quote verifier failed on this quotation (RuntimeError)",
+          "(b) that quotation is reported as an error, naming the exception's type only (%s, %s)" % (r.get("status"), r.get("note")))
+    check("invented failure" not in p.stdout + memo.read_text(encoding="utf-8"),
+          "(b) and the exception's message, which could carry source text, is in neither the summary nor the addendum")
     r = by_note.get("n.2", {})
     check(r.get("status") == "verbatim" and r.get("page") == 61 and out.get("checked") == 1,
           "(b) and the next quotation is still checked (%s, %s, checked %s)" % (r.get("status"), r.get("page"), out.get("checked")))
