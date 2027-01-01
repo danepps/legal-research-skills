@@ -1,6 +1,6 @@
 ---
 name: proofread
-description: Proofread an article draft's prose — typos, grammar, missing/doubled words, editing residue, and internal consistency (hyphenation, capitalization, defined terms, Part/TOC/note cross-references) — returning a location-ordered report with verbatim Cmd+F find-strings. Trigger when the user wants a draft proofread ("proofread this", "proofing pass on <file>", "check the draft for typos/consistency"). Input: .docx (canonical) or markdown. NOT a cite-checker (that's /cite-check), NOT a Bluebook linter, NOT a substantive editor. For an explicit request to shorten a brief, cut words or meet a word limit, use the separate Edit for length mode.
+description: Proofread an article draft's prose — typos, grammar, missing/doubled words, editing residue, and internal consistency (hyphenation, capitalization, defined terms, Part/TOC/note cross-references) — returning a location-ordered report with verbatim Cmd+F find-strings. Trigger when the user wants a draft proofread ("proofread this", "proofing pass on <file>", "check the draft for typos/consistency"). Input: .docx (canonical) or markdown. NOT a cite-checker (that's /cite-check), NOT a Bluebook linter, NOT a substantive editor. For an explicit request to shorten a brief, cut words or meet a word limit, use the separate Edit for length mode. Use Reply review when asked to compare a reply with an opposing brief, find unanswered arguments or check changes from the opening.
 ---
 
 # Proofread
@@ -29,6 +29,8 @@ straight double quotation marks from an argument. Paths, ids and URLs stay on th
 in double quotes, except a path that holds the draft's own name (the draft, and files named after
 it): a `$` or a backtick in a file name is changed there too, so write that path the same way to
 a file and pass it with `--src-file` or `--dst-file`, as the commands below do.
+
+**Reply review.** To check a draft reply against an opposing brief and optional opening brief, follow [Reply review](references/reply-review.md) and return after that comparison. This separate mode needs an explicit request. A host asking for ordinary Proofread must still receive ordinary Proofread.
 
 **Edit for length.** For an explicit request to shorten a brief, follow [Edit for length](references/edit-for-length.md) and return after that review. Use the folder containing this SKILL.md as the skill directory. Do not infer this mode from style suggestions or an ordinary host proofreading request. If both reviews were requested, run each separately. The instructions below govern ordinary proofreading.
 

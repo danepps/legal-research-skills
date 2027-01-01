@@ -2,6 +2,10 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.61 (2027-01-01)
+
+- Ask Proofread for **Reply review** to compare a draft reply with the opposing brief and, optionally, the opening. Inspect passages side by side, see which arguments still need a decision and print your selections. The review leaves the briefs unchanged.
+
 ## 1.6.60 (2027-01-01)
 
 - Ask Proofread to **edit for length** to get ranked cuts against a word budget. Review each suggestion, see how many words your choices could save and keep the original untouched. Ordinary proofreading is unchanged. Recount in your filing editor.

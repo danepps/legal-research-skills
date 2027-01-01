@@ -1,5 +1,9 @@
 # Codex plugin changes
 
+## 1.7.27 — 2027-01-01
+
+- Ask Proofread for **Reply review** to compare a draft reply with the opposing brief and, optionally, the opening. Inspect passages side by side, see which arguments still need a decision and print your selections. The review leaves the briefs unchanged.
+
 ## 1.7.26 — 2027-01-01
 
 - Internal Proofread adds [Edit for length](internal-proofread/references/edit-for-length.md) on explicit request. Review suggested cuts individually and see estimated savings and any shortfall. Give an amount to cut, the current count and limit, or ask for opportunities without a target. No change to ordinary proofreading, no source edits and no certification.
