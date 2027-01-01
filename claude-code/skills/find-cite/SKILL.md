@@ -99,6 +99,12 @@ string that does not parse stops it at once with an error that begins `find-cite
 names every problem; nothing has been spent. Fix the call and launch once more. Do not fall back
 to searching or fetching yourself.
 
+`projectMemory` (optional) is the path of a read-only copy of the user's own project notes,
+passed only by a host application. Pass it through unchanged when the host's instructions give
+it, and do not read it yourself. If the workflow refuses it, stop and tell the user; do not
+launch again without it. In an ordinary session leave it out: do not look for a memory.md, and
+do not build one from the conversation.
+
 **What it does** (minutes, not tens of minutes):
 1. **Scope**: resolve `auto` (rule, else one Haiku classifier with no tools).
 2. **Search**: one search-only sweep per lane (Haiku for cases, Sonnet for scholarship), returning

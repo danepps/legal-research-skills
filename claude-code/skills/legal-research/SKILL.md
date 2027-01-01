@@ -224,6 +224,12 @@ launch the workflow again: stop, and tell the user which setting was refused and
 settings come from the settings screen of the program that launched this session and only the
 user can change them there.
 
+`projectMemory` (optional) is the path of a read-only copy of the user's own project notes,
+passed only by a host application. Pass it through unchanged when the host's instructions give
+it, and do not read it yourself. If the workflow refuses it, stop and tell the user; do not
+launch again without it. In an ordinary session leave it out: do not look for a memory.md, and
+do not build one from the conversation.
+
 Lean by default: ~4 search-only survey vectors (plus a Zotero-library sweep in scholarship modes
 and a local-corpus sweep of `projectDir` — prior memos and downloaded sources are maps and leads,
 never citable authority). Scope also classifies the question (doctrinal vs. scholarly; historical
