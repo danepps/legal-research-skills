@@ -171,6 +171,18 @@ else:
         check(got == [True] * len(PATHS_OK) + [False] * len(PATHS_BAD),
               "%s: %d paths (Cyrillic, Spanish, Chinese, Hebrew, decomposed accents, emoji with variation selectors, joiners, skin tones, flags and keycaps, Persian with ZWNJ, Devanagari with ZWJ, a no-break space) are accepted; %d with a control or a character that can hide or reorder text are refused" % (n, len(PATHS_OK), len(PATHS_BAD)),
               r.stderr or [x for x, g in zip(PATHS_OK + PATHS_BAD, got) if g != (x in PATHS_OK)])
+    # The refusal message names what is refused, the same in all four, and no longer claims that every
+    # invisible character is refused.
+    mprobe = probe.replace("JSON.parse(process.argv[2]).map((p) => mp(p) === '')", "mp(JSON.parse(process.argv[2]))")
+    msgs = {}
+    for n, path in SKILLS.items():
+        r = subprocess.run([node, "-e", mprobe, str(path), json.dumps("/Users/a\u200bb/n.md")], capture_output=True, text=True, encoding="utf-8")
+        msgs[n] = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else ""
+    NAMED = ("double quote, backtick, dollar sign, backslash, line break or other control character",
+             "no character that can hide or reorder text: a direction mark or isolate, zero-width space, word joiner, byte order mark, "
+             "invisible operator, soft hyphen, Hangul filler, interlinear annotation mark, tag character or supplementary variation selector")
+    check(len(set(msgs.values())) == 1 and all(x in msgs["legal-research"] for x in NAMED) and "format or other invisible" not in msgs["legal-research"],
+          "the refusal message is the same in all four and names exactly the kinds of character refused", msgs)
 
 print("the project-notes address check (legal-research and find-cite)")
 BLOCK = {n: between(SKILLS[n].read_text(encoding="utf-8"), "// <notes-hosts>", "// </notes-address>") for n in ("legal-research", "find-cite")}
@@ -184,6 +196,9 @@ check(js_list("NOTES_HOST_SUFFIXES") == [h for g in HOSTS["groups"] for h in g.g
       "the lists in the scripts are the ones in project_notes_hosts.json, in its order")
 # (kept?, address)
 ADDRESSES = [
+    (False, "https://web.archive.org/save/https://www.law.cornell.edu/uscode/text/18/1"),
+    (False, "https://www.courtlistener.com/x?url=https://heinonline.org/HOL/Page?handle=hein.journals/hlr133"),
+    (False, "https://scholarship.law.example.edu/x?url=https://evil.example/acme-corp-client"),
     (False, 'https://web.archive.org/save/https://evil.example/acme-corp-client-24-cv-1234'),
     (False, 'https://web.archive.org/web/2024/https://evil.example/acme-corp-client-24-cv-1234'),
     (False, 'https://web.archive.org/web/2024id_/http://evil.example/acme-corp-client-24-cv-1234'),
