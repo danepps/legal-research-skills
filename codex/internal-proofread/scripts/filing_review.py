@@ -12,6 +12,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from brief_review import array, encoded, fields, prose, read, require, sha, write_new
+from pdf_symbols import damaged_symbols
 from utf8_stdio import use_utf8
 
 
@@ -20,9 +21,21 @@ from utf8_stdio import use_utf8
 NUMBER = r"(?:[1-9][0-9]{0,6}|[ivxlcdm]{1,12})"
 PAGE = re.compile(rf"[-–—]?\s*(?:page\s+)?({NUMBER})(?:\s+of\s+\d+)?\s*[-–—]?", re.I)
 ENTRY = re.compile(rf"(.+?)(?:[.·…]{{2,}}|(?:\.\s+){{3,}}|\s{{3,}})\s*({NUMBER})\s*$", re.I)
+# A table of authorities uses the same leaders as the contents, and its entries name no heading.
+AUTHORITIES = re.compile(r"(?:(?:table|index) of (?:cited )?(?:authorities|citations)|authorities cited|"
+                         r"cited authorities)(?: continued| cont)?")
+LISTING = re.compile(rf"(?:[.·…]{{2,}}|(?:\.\s+){{3,}}|\s{{3,}})\s*(?:{NUMBER}|passim)"
+                     rf"(?:\s*[,–-]\s*(?:{NUMBER}|passim))*\s*$", re.I)
+# Exported sizes are rarely whole points: US Letter can measure 611.976 by 791.968.
+TOLERANCE = 0.5
 PLACEHOLDER = re.compile(
-    r"\b(?:TBD|TK|TODO|FIXME|XXX+|PLACEHOLDER)\b|\[\s*(?:insert|add|confirm|date|name|cite|check|"
-    r"fill in|page|citation)\b|_{3,}|\?{3,}|\b(?:J\.?A\.?|App\.|at|page|pp?\.)\s*\?+|"
+    r"\b(?:TBD|TK|TODO|FIXME|XXX+|PLACEHOLDER)\b|\[\s*(?:insert|add|confirm|check|fill in)\b|"
+    # Exempt only complete labels. "[CITE 9th Cir. authority]" and "[cite sealed record]" need review.
+    r"\[\s*(?!page\s+\d+\s*\])"
+    r"(?!(?:date|name(?:\s+of\s+(?:the\s+)?\w+)?|cite|page|citation)\s+(?:omitted|redacted|withheld|sealed)\s*\])"
+    r"(?:date|name|cite|page|citation)\b|"
+    # An ordinary question ends "at?" or "page?". A placeholder has a space or a second mark.
+    r"_{3,}|\?{3,}|\b(?:J\.?A\.?|App\.|at|page|pp?\.)(?:\s+\?+|\?{2,})|"
     r"error!\s*(?:bookmark not defined|reference source not found)|\{\{[^{}]{1,100}\}\}", re.I)
 
 
@@ -90,26 +103,48 @@ def heading(text):
 
 def inspect(info, required, add):
     labels, occurrences, headings, contents = {}, defaultdict(list), defaultdict(list), []
+    authorities = False
     if info["warning"]:
         add("Inspect", "PDF reader", "The reader reported a warning. Inspect the original for omitted content.")
     for page, lines in enumerate(info["pages"], 1):
         where = f"PDF page {page}"
         joined = " ".join(lines)
-        if len(re.findall(r"[^\W\d_]{2,}", joined)) < 8 or re.search(r"[\ufffd\ue000-\uf8ff]", joined):
+        if (len(re.findall(r"[^\W\d_]{2,}", joined)) < 8 or "\ufffd" in joined
+                or damaged_symbols("\n".join(lines))):
             add("Inspect", where, "Sparse, blank or damaged text. Check the page visually before relying on it.")
         edges = {i for i in {0, len(lines) - 1} if lines and PAGE.fullmatch(lines[i])}
+        # The table of authorities runs until a page with no listing line.
+        if authorities and not any(LISTING.search(line) for n, line in enumerate(lines) if n not in edges):
+            authorities = False
         found = {PAGE.fullmatch(lines[i])[1].lower() for i in edges}
         if len(found) == 1:
             labels[page] = found.pop()
             occurrences[labels[page]].append(page)
         elif found:
             add("Inspect", where, "Conflicting page labels. Check the printed number.")
+        continuation = None
         for n, line in enumerate(lines):
             if PLACEHOLDER.search(line):
                 add("Check", where, "Possible placeholder or broken field. Confirm whether it belongs here.", line)
-            if n in edges:
+            if n in edges or n == continuation:
                 continue
             entry = ENTRY.fullmatch(line) if len(line) < 512 else None
+            if not entry and len(line) < 220:
+                if AUTHORITIES.fullmatch(heading(line)):
+                    # Normalizing a heading discards leader dots. An unfinished or wrapped
+                    # TOC row must not hide every remaining entry on the page.
+                    following = lines[n + 1] if n + 1 < len(lines) and n + 1 not in edges else ""
+                    wrapped = LISTING.fullmatch(following) or PAGE.fullmatch(following)
+                    if wrapped or re.search(r"(?:[.·…]\s*){2,}$", line):
+                        if wrapped:
+                            continuation = n + 1
+                        add("Inspect", where, "Check the missing or wrapped contents page number.", line)
+                        continue
+                    authorities = True
+                elif heading(line) in ("contents", "table of contents"):
+                    authorities = False
+            if entry and authorities:
+                continue
             if entry:
                 contents.append((page, entry[1].rstrip(".·… "), entry[2].lower()))
             elif len(line) < 220 and heading(line):
@@ -147,6 +182,11 @@ def inspect(info, required, add):
         add("Inspect", "Contents", "No entries with recognizable leaders found. Compare any contents manually.")
     return [dict(physical=n, printed=labels.get(n), sample=" ".join(lines)[:115])
             for n, lines in enumerate(info["pages"], 1)]
+
+
+def points(value):
+    require(type(value) in (int, float) and 0 < value < 100000, "Use a positive number of PDF points.")
+    return value
 
 
 def positive(value):
@@ -211,20 +251,24 @@ def compare(profile, settings, info, pdf, add):
     if "page_points" in profile:
         dims = array(profile["page_points"])
         require(len(dims) == 2, "Supply width and height in PDF points.")
-        width, height = map(positive, dims)
+        width, height = map(points, dims)
         result = local("pdfinfo", ["-f", "1", "-l", str(pages), "-"], pdf)
         sizes = {}
         if result and not result[1]:
             for n, w, h in re.findall(r"(?m)^Page\s+([0-9]+)\s+size:\s+([0-9.]+) x ([0-9.]+) pts", result[0]):
                 sizes[int(n)] = (float(w), float(h))
+        wrong = []
         if set(sizes) != set(range(1, pages + 1)):
-            add("Inspect", "Page size", f"Could not measure all pages. Check {width} × {height} pt manually.")
+            add("Inspect", "Page size", f"Could not measure all pages. Check {width:g} × {height:g} pt manually.")
         else:
             for n, (w, h) in sizes.items():
-                if (w, h) != (width, height):
-                    add("Check", f"PDF page {n}", f"Observed {w:g} × {h:g} pt. Selected size {width} × {height} pt.")
-            if all(size == (width, height) for size in sizes.values()):
-                add("Compared", "Page size", f"All {pages} pages measured {width} × {height} pt.")
+                if abs(w - width) > TOLERANCE or abs(h - height) > TOLERANCE:
+                    wrong.append(n)
+                    add("Check", f"PDF page {n}",
+                        f"Observed {w:g} × {h:g} pt. Selected size {width:g} × {height:g} pt.")
+            if not wrong:
+                add("Compared", "Page size",
+                    f"All {pages} pages measured {width:g} × {height:g} pt, within {TOLERANCE:g} pt.")
     for item in array(profile.get("manual", [])):
         add("Inspect", "Selected manual check", prose(item))
     return basis, [prose(t) for t in array(profile.get("required_sections", []))]

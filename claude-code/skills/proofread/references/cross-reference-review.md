@@ -44,6 +44,8 @@ A numeric page finding needs evidence on every page in the pin, distinct from an
 
 Write `review.json`. Use the digest from **scan.json**. Give each supplied document a unique descriptive label and role (`draft`, `brief` or `appendix`). Cover every extracted block once using disjoint inclusive ranges, `read` for inspected material or `skip` with a reason. Large volumes can have skipped ranges between reviewed pages. Never claim a search was exhaustive if it was not.
 
+Keep every page of a range or list together. For `JA 100; 101`, supply `"pin":"100; 101"` on the finding only if both pages unambiguously refer to the same source. Supply evidence for both pages. If the scope is unclear, use uncertain or unverified.
+
 Each X finding uses either a scanner `candidate` ID or a manual `call` with `at`, exact `text` and, if repeated within the block, a 1-based `occurrence`. For a longer or split match, dismiss the incomplete suggestion with a specific reason and use exact manual calls without overlap. For a manual numeric pin include `"pin":"22–24"` with the complete page expression as printed in the call. Put `pin` on the finding alongside `call`. Use only the reference itself for a manual call. The report supplies the surrounding paragraph automatically.
 
 - Use `internal` for section, note, page and direction checks, `roadmap` for statements about what the brief does or where, `brief` for a different brief and `appendix` for a supplied record or appendix. Use `doc` equal to `draft` or the selected D ID. For unavailable external material only, use `doc: null` and `unverified`.

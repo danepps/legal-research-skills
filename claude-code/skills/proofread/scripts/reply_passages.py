@@ -5,6 +5,7 @@ import shutil
 import subprocess
 
 import length_passages
+from pdf_symbols import damaged_symbols
 
 
 def _pdf(data):
@@ -27,23 +28,31 @@ def _pdf(data):
     pages = result.stdout.split(b"\f")
     if not pages[-1].strip():
         pages.pop()
-    passages = []
+    passages, symbols = [], []
     for number, raw in enumerate(pages, 1):
         text = raw.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
-        damaged = re.search(r"[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f\ue000-\uf8ff\ufffd]", text)
+        damaged = re.search(r"[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f\ufffd]", text)
+        uncertain = damaged_symbols(text)
+        if not uncertain and "\uf0b7" in text:
+            symbols.append(number)
         words = re.findall(r"[^\W\d_]{2,}", text)
         if not words or re.fullmatch(r"\s*(?:page\s*)?\d+(?:\s+of\s+\d+)?\s*", text, re.I):
             limits.append(f"PDF page {number} has no readable prose. Inspect it manually.")
             partial = True
             continue
-        if damaged or len(words) < 10:
-            limits.append(f"PDF page {number} contains sparse or damaged text. Inspect the original.")
+        if damaged or uncertain or len(words) < 10:
+            check = "Check uncertain symbol-font text in the original." if uncertain else "Inspect the original."
+            limits.append(f"PDF page {number} contains sparse or damaged text. {check}")
             partial = True
         for index, block in enumerate(re.split(r"\n[ \t]*\n+", text.strip()), 1):
             line = " ".join(block.split())
             if line:
                 passages.append(dict(id=f"P{number}.{index}", location=f"PDF page {number}, block {index}",
                                      text=line))
+    if symbols:
+        limits.append("Symbol-font characters with no standard meaning, often list bullets, appear on PDF page"
+                      f"{'s' if len(symbols) > 1 else ''} {', '.join(map(str, symbols))}. "
+                      "Check them in the original.")
     return passages, limits, partial
 
 
