@@ -14,6 +14,8 @@ sources only (no node needed):
   * each script's header holds the line "// host-arg: projectMemory" exactly once, at the start of
     a line, and the script echoes projectMemory in its result;
   * each SKILL.md holds the sentence about projectMemory from the fixture once (line wrapping aside);
+  * with node, the path check accepts paths in Cyrillic, Spanish and Chinese and refuses one holding
+    any format or default-ignorable character (tag characters, soft hyphen, Hangul fillers and more);
   * legal-research and find-cite carry the same host list and address check (the lines from
     '// <notes-hosts>' to '// </notes-address>'), and the list is the one in project_notes_hosts.json;
   * with node, that check keeps each ordinary address below (case reporters, government sites,
@@ -134,6 +136,29 @@ check("is a lead to find and read" not in para and "and say so in your output" n
 check(TEXT["sentences"].keys() == {"legal-research:Scope", "legal-research:survey", "legal-research:Draft", "find-cite",
                                    "cite-check:Report", "proofread:consistency:usage"},
       "the fixture holds a sentence for each agent that receives the notes, and no other")
+
+print("the path check, run (node)")
+PATHS_OK = ["/Users/Андрей/Проект/project-memory.md", "/Users/josé/Año 2026/notes.md", "C:/Users/李/笔记/notes.md",
+            "/Users/someone/Project X/.dubitante/runs/r1/work/project-memory/project-memory.md"]
+PATHS_BAD = ["/Users/a\u00adb/n.md", "/Users/a\u034fb/n.md", "/Users/a\u3164b/n.md", "/Users/a\uffa0b/n.md", "/Users/a\u115fb/n.md",
+             "/Users/a\u1160b/n.md", "/Users/a\ufe00b/n.md", "/Users/a\U000e01efb/n.md", "/Users/a\U000e0001b/n.md", "/Users/a\U000e007fb/n.md",
+             "/Users/a\u180fb/n.md", "/Users/a\u2064b/n.md", "/Users/a\ufff9b/n.md", "/Users/a\u17b5b/n.md", "/Users/a\U0001bca3b/n.md",
+             "/Users/a\u200db/n.md", "/Users/a\u061cb/n.md", "/Users/a\u2066b/n.md", "/Users/a\ufeffb/n.md", "/Users/a\u0085b/n.md",
+             "/Users/a\u2029b/n.md", "/Users/a\U0001d173b/n.md", "/Users/a\u0600b/n.md", "/Users/a\U000110bdb/n.md"]
+node = shutil.which("node")
+if not node:
+    print("  node not found: the path check was not run")
+else:
+    probe = ("const s = require('fs').readFileSync(process.argv[1], 'utf8');"
+             "const i = s.indexOf('const memoryProblem = '); const j = s.indexOf('\\n}\\n', i) + 3;"
+             "const mp = new Function('return ' + s.slice(i + 'const memoryProblem = '.length, j))();"
+             "console.log(JSON.stringify(JSON.parse(process.argv[2]).map((p) => mp(p) === '')))")
+    for n, path in SKILLS.items():
+        r = subprocess.run([node, "-e", probe, str(path), json.dumps(PATHS_OK + PATHS_BAD)], capture_output=True, text=True, encoding="utf-8")
+        got = json.loads(r.stdout) if r.returncode == 0 else []
+        check(got == [True] * len(PATHS_OK) + [False] * len(PATHS_BAD),
+              "%s: paths in Cyrillic, Spanish and Chinese are accepted; %d with a format or default-ignorable character are refused" % (n, len(PATHS_BAD)),
+              r.stderr or [x for x, g in zip(PATHS_OK + PATHS_BAD, got) if g != (x in PATHS_OK)])
 
 print("the project-notes address check (legal-research and find-cite)")
 BLOCK = {n: between(SKILLS[n].read_text(encoding="utf-8"), "// <notes-hosts>", "// </notes-address>") for n in ("legal-research", "find-cite")}

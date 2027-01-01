@@ -48,7 +48,7 @@ const memoryProblem = (v) => {
   if (typeof v !== 'string') return 'projectMemory must be a string: the absolute path of the project notes file, ending in .md'
   const t = v.trim()
   if (!t) return ''
-  if (!/^(?:[A-Za-z]:)?\/+[^/]/.test(t) || !/\.md$/.test(t) || /["`$\\\u0000-\u001f\u007f-\u009f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(t)) return 'projectMemory must be the absolute path of the project notes file, ending in .md, with no double quote, backtick, dollar sign, backslash, line break, other control character, direction mark or zero-width character (on Windows, written with forward slashes, as in C:/Users/me/project-memory.md)'
+  if (!/^(?:[A-Za-z]:)?\/+[^/]/.test(t) || !/\.md$/.test(t) || /["`$\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u.test(t)) return 'projectMemory must be the absolute path of the project notes file, ending in .md, with no double quote, backtick, dollar sign, backslash, line break, other control character, or format or other invisible character such as a direction mark, zero-width character, soft hyphen or variation selector (on Windows, written with forward slashes, as in C:/Users/me/project-memory.md)'
   return ''
 }
 const MEMORY_PROBLEM = isObj(A) ? memoryProblem(A.projectMemory) : ''

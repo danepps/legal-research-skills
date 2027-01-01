@@ -19,13 +19,16 @@ What a user will notice, in brief:
   exactly as before.
 
 Details: the four workflows take `projectMemory`, optional: the absolute path of the notes copy,
-ending `.md`, with no double quote, backtick, dollar sign, backslash, line break, other control
-character (C1 controls included), direction mark or zero-width character (a Windows path is
-written with forward slashes). It is trimmed; null, empty or blank counts as absent. The script
-never opens the file and passes only the path. A value that breaks these rules stops the run
-before any agent starts, with a message that names the rule but not the value and tells the
-session not to change, drop or reword it and not to launch again, but to tell the user.
-find-cite adds `projectMemory` to its known arguments.
+ending `.md`, with no double quote, backtick, dollar sign, backslash, line break or other control
+character (C1 controls included), and no format or other default-ignorable character (Unicode
+general category Cf and the Default_Ignorable_Code_Point property: direction marks, zero-width
+characters, the soft hyphen, the combining grapheme joiner, Hangul fillers, variation selectors,
+tag characters and the like); a Windows path is written with forward slashes. The check is
+`` /["`$\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u ``, the same in all four. It is
+trimmed; null, empty or blank counts as absent. The script never opens the file and passes only
+the path. A value that breaks these rules stops the run before any agent starts, with a message
+that names the rule but not the value and tells the session not to change, drop or reword it and
+not to launch again, but to tell the user. find-cite adds `projectMemory` to its known arguments.
 
 An agent that receives the path gets it in one PROJECT NOTES paragraph, the same in all four,
 then one sentence on what that agent may use the notes for. The paragraph says: read the file
