@@ -357,11 +357,32 @@ def markdown_sections(text: str) -> tuple[dict[str, list[tuple[int, int]]], list
     return sections, excluded
 
 
+def publish_memo(destination: Path, content: bytes) -> None:
+    """Write only checked bytes to a new Markdown file, never over a prior draft."""
+    if destination.suffix.lower() not in (".md", ".markdown"):
+        raise ValueError("choose a Markdown destination")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(destination, "xb", opener=lambda name, flags: os.open(name, flags, 0o600))
+    try:
+        with handle:
+            handle.write(content)
+    except OSError:
+        destination.unlink(missing_ok=True)
+        raise
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--require-ready", action="store_true")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--publish", type=Path, help="require readiness and write the checked memo to a new Markdown file")
+    output.add_argument("--publish-limited", type=Path, help="write a checked complete_with_limits memo to a new Markdown file")
     args = parser.parse_args()
+    if args.publish_limited and args.require_ready:
+        parser.error("--publish-limited cannot certify unqualified readiness")
+    destination = args.publish or args.publish_limited
+    require_ready = args.require_ready or args.publish is not None
 
     run_dir = args.run_dir.expanduser().resolve()
     errors: list[str] = []
@@ -390,7 +411,7 @@ def main() -> int:
             and gates_input[name].get("status") == "pass"
         )
 
-    final_checks_required = args.require_ready or manifest.get("status") == "complete"
+    final_checks_required = require_ready or manifest.get("status") == "complete"
     strict_coverage = (
         schema_version >= 3
         and manifest.get("effort") in {"standard", "deep"}
@@ -420,10 +441,19 @@ def main() -> int:
         errors.append("invalid effort")
     if manifest.get("mode") not in ("doctrinal", "scholarly", "hybrid"):
         errors.append("invalid mode")
-    if manifest.get("phase") not in VALID_PHASES:
-        errors.append(f"invalid phase: {manifest.get('phase')!r}")
-    if manifest.get("status") not in VALID_STATUSES:
-        errors.append(f"invalid status: {manifest.get('status')!r}")
+    phase = manifest.get("phase")
+    status = manifest.get("status")
+    if not isinstance(phase, str) or phase not in VALID_PHASES:
+        errors.append(f"invalid phase: {phase!r}")
+    if not isinstance(status, str) or status not in VALID_STATUSES:
+        errors.append(f"invalid status: {status!r}")
+    if args.publish_limited and status != "complete_with_limits":
+        errors.append("--publish-limited requires status=complete_with_limits")
+    if require_ready:
+        if status not in ("active", "complete"):
+            errors.append("delivery requires an active or complete run")
+        if phase not in ("audit", "deliver"):
+            errors.append("delivery requires the audit or deliver phase")
 
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, dict):
@@ -452,8 +482,11 @@ def main() -> int:
             if memo_path.suffix.lower() in {".md", ".markdown"}:
                 sections, excluded = markdown_sections(memo_text)
 
-    delivery = final_checks_required or manifest.get("status") == "complete_with_limits"
-    check_links = delivery and ("link_check_version" in manifest or bool(manifest.get("settings_line")))
+    delivery = final_checks_required or status == "complete_with_limits"
+    checked_memo = None
+    check_links = delivery and (
+        destination is not None or "link_check_version" in manifest or bool(manifest.get("settings_line"))
+    )
     version = manifest.get("link_check_version")
     if check_links and (type(version) is not int or version != 1):
         errors.append("memo link check did not run: unsupported link_check_version")
@@ -461,9 +494,11 @@ def main() -> int:
         path = referenced_path(run_dir, artifacts.get("memo"))
         if path is None or not path.is_file():
             errors.append("memo link check requires the finished Markdown")
+        elif destination is not None and path.suffix.lower() not in (".md", ".markdown"):
+            errors.append("publication requires a Markdown memo")
         else:
             try:
-                check_receipt(run_dir, manifest, path)
+                checked_memo = check_receipt(run_dir, manifest, path)
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 errors.append(f"memo link check: {exc}")
 
@@ -751,11 +786,7 @@ def main() -> int:
         if "artifact:memo" not in gate_evidence:
             errors.append("completion gate draft_claim_map requires artifact:memo evidence")
 
-    enforce_quantifier_audit = (
-        args.require_ready
-        or manifest.get("status") in {"complete", "complete_with_limits"}
-        or gate_statuses.get("quantifier_audit") == "pass"
-    )
+    enforce_quantifier_audit = delivery or gate_statuses.get("quantifier_audit") == "pass"
     if enforce_quantifier_audit:
         errors.extend(quantifier_audit_errors)
     else:
@@ -776,8 +807,11 @@ def main() -> int:
         outstanding[field] = entries
         if entries:
             warnings.append(f"{field}: {'; '.join(entries)}")
+    # Ordinary checkpoints can skip final checks (including the link receipt).
+    # Only a full audit or an already complete run can certify delivery.
     ready = (
-        bool(claims)
+        final_checks_required
+        and bool(claims)
         and not errors
         and not material_open
         and not any(outstanding.values())
@@ -802,14 +836,14 @@ def main() -> int:
     if not claims:
         warnings.append("claim ledger is empty")
 
-    status = manifest.get("status")
     if status == "complete":
         if not ready:
             errors.append("manifest is marked complete but readiness checks do not pass")
-        if manifest.get("phase") != "deliver" or "audit" not in manifest.get("completed_phases", []):
+        completed = string_list(manifest.get("completed_phases"))
+        if phase != "deliver" or not completed or "audit" not in completed:
             errors.append("complete status requires phase=deliver and a completed audit phase")
     if status == "complete_with_limits":
-        if manifest.get("phase") != "deliver":
+        if phase != "deliver":
             errors.append("complete_with_limits requires phase=deliver")
         unresolved = manifest.get("unresolved")
         if not isinstance(unresolved, list) or not unresolved:
@@ -821,8 +855,20 @@ def main() -> int:
         if schema_version >= 4 and gate_statuses.get("quantifier_audit") != "pass":
             errors.append("schema v4-and-newer complete_with_limits requires quantifier_audit=pass")
     ready = ready and not errors
-    if args.require_ready and not ready:
+    if require_ready and not ready:
         errors.append("run is not ready for complete delivery")
+
+    if destination and not errors:
+        if checked_memo is None:
+            errors.append("publication requires a checked Markdown memo")
+        else:
+            try:
+                publish_memo(destination.expanduser(), checked_memo)
+            except (OSError, ValueError, RuntimeError) as exc:
+                errors.append(f"could not publish memo: {exc}")
+            else:
+                print("published=complete_with_limits" if args.publish_limited else "published=complete")
+        ready = ready and not errors
 
     for warning in warnings:
         print(f"WARNING: {warning}")

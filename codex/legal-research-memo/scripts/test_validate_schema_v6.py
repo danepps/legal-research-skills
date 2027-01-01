@@ -236,6 +236,70 @@ def main() -> int:
         )
         assert valid.returncode == 0, valid.stdout + valid.stderr
 
+        def check_state(state, *, strict, code, ready):
+            write_json(manifest_path, state)
+            cmd = [sys.executable, str(VALIDATOR), str(run)]
+            if strict:
+                cmd.append("--require-ready")
+            result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+            assert result.returncode == code and f"ready={ready}" in result.stdout, result
+
+        # Keep interrupted runs resumable even when all evidence gates passed.
+        for status in ("failed", "needs_input", "source_unavailable", "budget_exhausted"):
+            stopped = dict(manifest, status=status)
+            check_state(stopped, strict=False, code=0, ready="no")
+            check_state(stopped, strict=True, code=1, ready="no")
+        for phase in ("frame", "research", "verify", "synthesize", "draft"):
+            check_state(dict(manifest, phase=phase), strict=True, code=1, ready="no")
+        check_state(manifest, strict=False, code=0, ready="no")
+        check_state(dict(manifest, phase="deliver"), strict=True, code=0, ready="yes")
+        final = dict(manifest, status="complete", phase="deliver", completed_phases=["audit"])
+        check_state(final, strict=False, code=0, ready="yes")
+        for invalid in (None, "pre-audit", [], ["audit", 1]):
+            check_state(dict(final, completed_phases=invalid), strict=True, code=1, ready="no")
+
+        destination = root / "AI Memos" / "New memo.md"
+
+        def publish(state, output=destination, *, limited=False, succeeds=False):
+            write_json(manifest_path, state)
+            before = output.read_bytes() if output.exists() else None
+            option = "--publish-limited" if limited else "--publish"
+            p = subprocess.run([sys.executable, str(VALIDATOR), str(run), option, str(output)],
+                               capture_output=True, text=True, encoding="utf-8")
+            if succeeds:
+                label = "complete_with_limits" if limited else "complete"
+                assert p.returncode == 0 and f"published={label}\n" in p.stdout, p
+                assert output.read_bytes() == memo.read_bytes()
+            else:
+                assert p.returncode == 1 and "ready=no" in p.stdout and "published=" not in p.stdout, p
+                after = output.read_bytes() if output.exists() else None
+                assert after == before
+
+        publish(dict(manifest, status="failed"))
+        publish(dict(manifest, blockers=["Coverage missing."]))
+        publish({k: v for k, v in manifest.items() if k != "link_check_version"})
+        publish(manifest, limited=True)
+        publish(manifest, output=root / "memo.docx")
+        original_memo = memo.read_bytes()
+        memo.write_bytes(original_memo + b"\nA late edit.\n")
+        publish(manifest)
+        memo.write_bytes(original_memo.replace(b"\n", b"\r\n"))
+        publish(manifest, succeeds=True)
+        # Rechecking the delivery checkpoint should read the visible copy.
+        checkpoint = subprocess.run(
+            [sys.executable, str(HERE / "checkpoint_run.py"), str(run), "--phase", "deliver",
+             "--complete-phase", "audit", "--status", "complete", "--event", "Published memo",
+             "--artifact", f"memo={destination}"], capture_output=True, text=True, encoding="utf-8",
+        )
+        assert checkpoint.returncode == 0, checkpoint
+        published = json.loads(manifest_path.read_text(encoding="utf-8"))
+        check_state(published, strict=False, code=0, ready="yes")
+        destination.write_bytes(b"User edit")
+        check_state(published, strict=False, code=1, ready="no")
+        publish(manifest)
+        memo.write_bytes(original_memo)
+        write_json(manifest_path, manifest)
+
         def check_rejection(message):
             result = subprocess.run([sys.executable, str(VALIDATOR), str(run)],
                                     capture_output=True, text=True, encoding="utf-8")
@@ -320,7 +384,12 @@ def main() -> int:
         limited = subprocess.run([sys.executable, str(VALIDATOR), str(run)], capture_output=True, text=True, encoding="utf-8")
         assert limited.returncode == 0, limited.stdout + limited.stderr
         assert 'ready=no' in limited.stdout
+        restricted = root / "AI Memos" / "Limited.md"
+        publish(manifest, restricted)
+        publish(dict(manifest, unresolved=[]), restricted, limited=True)
+        publish(manifest, restricted, limited=True, succeeds=True)
         memo.write_bytes(checked_memo + b"\nLater edit.\n")
+        publish(manifest, root / "AI Memos" / "Stale.md", limited=True)
         check_rejection("memo link check:")
         memo.write_bytes(checked_memo)
         manifest.update(status='active', phase='audit', blockers=[], unresolved=[])
