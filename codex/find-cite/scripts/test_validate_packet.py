@@ -37,6 +37,26 @@ def main() -> int:
         errors = validate(dict(packet, breadth=breadth), False)
         assert any(error.startswith("breadth:") for error in errors)
 
+    pair = deepcopy(packet)
+    pair["requested_count"] = 2
+    other = deepcopy(pair["authorities"][0])
+    pair["authorities"].append(other)
+    other.update(id="A2", rank=2, citation="*Short Name*, 1 U. S. 1, 4 (1900) (dissenting)")
+    assert any("duplicate citation" in error for error in validate(pair, True))
+    for citation in ("Historical Authority, 1 U.S. 5 (1900) (quoting 1 U.S. 1)",
+                     "Unreported Order, No. 01 (quoting 1 U.S. 1)",
+                     "Unreported Order, No. 01, aff’d, 1 U.S. 1 (1900)"):
+        other["citation"] = citation
+        assert not validate(pair, True)
+    malformed = deepcopy(packet)
+    malformed["status"] = []
+    first = malformed["authorities"][0]
+    first["support"]["mode"] = {}
+    first["case_context"]["opinion_part"] = []
+    assert len(validate(malformed, True)) >= 3
+    first["type"] = {}
+    assert any("unsupported authority type" in error for error in validate(malformed, True))
+
     historical = deepcopy(packet)
     authority = historical["authorities"][0]
     authority["case_context"].update(current_validity_required=False, current_validity_checked=False,

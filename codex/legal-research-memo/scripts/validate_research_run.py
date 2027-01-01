@@ -17,6 +17,7 @@ _here = os.path.dirname(os.path.realpath(__file__))
 if _here not in sys.path:
     sys.path.insert(0, _here)
 
+from memo_markdown import ATX, Scan
 from memo_receipt import check_receipt
 from quantifier_audit import extract_deliverable_text, find_quantifier_hits
 from run_settings import validated_settings
@@ -308,11 +309,52 @@ def evidence_pointer_valid(
     if kind == "event":
         return any(row.get("event") == identifier or row.get("phase") == identifier for row in events)
     if kind == "artifact" and identifier in artifacts:
-        path = Path(str(artifacts[identifier])).expanduser()
-        if not path.is_absolute():
-            path = run_dir / path
-        return path.resolve().exists()
+        path = referenced_path(run_dir, artifacts[identifier])
+        return path is not None and path.is_file()
     return False
+
+
+def markdown_sections(text: str) -> tuple[dict[str, list[tuple[int, int]]], list[tuple[int, int]]]:
+    """Index the actual heading tree once. A parent includes its subsections."""
+    scan = Scan(text)
+    sections: dict[str, list[tuple[int, int]]] = {}
+    stack: list[tuple[int, str, int]] = []
+
+    def close(level: int, end: int) -> None:
+        while stack and stack[-1][0] >= level:
+            _, name, start = stack.pop()
+            sections.setdefault(name, []).append((start, end))
+
+    excluded = list(scan.code)
+    for unit in scan.units:
+        if unit.note:
+            excluded.append((unit.offset, unit.at(len(unit.text))))
+            continue
+        for token in unit.tokens:
+            if token.kind in ("comment", "def", "tag", "close"):
+                excluded.append((unit.at(token.start), unit.at(token.end)))
+        if unit.kind != "heading":
+            continue
+        start = text.rfind("\n", 0, unit.offset) + 1
+        end = unit.at(len(unit.text))
+        if unit.atx:
+            match = ATX.match(text[start:unit.offset])
+            if not match:
+                continue  # A heading inside a quotation or list.
+            level = len(match[1])
+        else:
+            if text[start:unit.offset].strip():
+                continue
+            underline = text.find("\n", end) + 1
+            level = 1 if text[underline:underline + 4].lstrip().startswith("=") else 2
+            end = text.find("\n", underline)
+            if end < 0:
+                end = len(text)
+        close(level, start)
+        excluded.append((start, end))
+        stack.append((level, unit.text.strip(), end))
+    close(1, len(text))
+    return sections, excluded
 
 
 def main() -> int:
@@ -330,7 +372,7 @@ def main() -> int:
     except ValueError as exc:
         errors.append(str(exc))
     schema_version = manifest.get("schema_version", 1)
-    if not isinstance(schema_version, int) or schema_version < 1:
+    if type(schema_version) is not int or schema_version < 1:
         errors.append(f"invalid schema_version: {schema_version!r}")
         schema_version = 1
     required_gates = (
@@ -374,6 +416,10 @@ def main() -> int:
     for field in ("schema_version", "question", "mode", "effort", "cutoff", "status", "phase", "next_action"):
         if field not in manifest:
             errors.append(f"manifest missing field: {field}")
+    if manifest.get("effort") not in ("targeted", "standard", "deep"):
+        errors.append("invalid effort")
+    if manifest.get("mode") not in ("doctrinal", "scholarly", "hybrid"):
+        errors.append("invalid mode")
     if manifest.get("phase") not in VALID_PHASES:
         errors.append(f"invalid phase: {manifest.get('phase')!r}")
     if manifest.get("status") not in VALID_STATUSES:
@@ -390,7 +436,8 @@ def main() -> int:
     sources = unique_index(load_jsonl(source_path, errors), "source", errors)
     events = load_jsonl(event_path, errors)
     memo_text = ""
-    memo_headings: set[str] = set()
+    sections: dict[str, list[tuple[int, int]]] | None = None
+    excluded: list[tuple[int, int]] = []
     if claim_map_required:
         memo_path = referenced_path(run_dir, artifacts.get("memo"))
         if memo_path is None:
@@ -403,17 +450,12 @@ def main() -> int:
             except (OSError, ValueError, KeyError) as exc:
                 errors.append(f"cannot read memo for claim-map validation: {exc}")
             if memo_path.suffix.lower() in {".md", ".markdown"}:
-                memo_headings = {
-                    match.group(1).strip()
-                    for line in memo_text.splitlines()
-                    if (match := re.match(r"^#{1,6}\s+(.+?)\s*#*\s*$", line))
-                }
+                sections, excluded = markdown_sections(memo_text)
 
-    check_settings_delivery = bool(manifest.get("settings_line")) and (
-        final_checks_required or manifest.get("status") == "complete_with_limits"
-    )
-    check_links = check_settings_delivery or (final_checks_required and "link_check_version" in manifest)
-    if check_links and manifest.get("link_check_version") != 1:
+    delivery = final_checks_required or manifest.get("status") == "complete_with_limits"
+    check_links = delivery and ("link_check_version" in manifest or bool(manifest.get("settings_line")))
+    version = manifest.get("link_check_version")
+    if check_links and (type(version) is not int or version != 1):
         errors.append("memo link check did not run: unsupported link_check_version")
     elif check_links:
         path = referenced_path(run_dir, artifacts.get("memo"))
@@ -495,7 +537,10 @@ def main() -> int:
         elif any(claim_id not in claims for claim_id in claim_ids):
             missing = sorted(claim_id for claim_id in claim_ids if claim_id not in claims)
             errors.append(f"source {source_id} refers to unknown claims: {', '.join(missing)}")
-        if source.get("verification") in DIRECT_VERIFICATION and not str(source.get("pinpoint", "")).strip():
+        if source.get("verification") in DIRECT_VERIFICATION and not (
+            isinstance(source.get("pinpoint"), str) and source["pinpoint"].strip()
+            or type(source.get("pinpoint")) is int and source["pinpoint"] > 0
+        ):
             errors.append(f"directly verified source {source_id} lacks a pinpoint")
         if schema_version >= 3:
             valid_source_roles = (
@@ -566,6 +611,7 @@ def main() -> int:
                 source_id
                 for source_id in evidence_ids
                 if source_id in sources and sources[source_id].get("verification") in DIRECT_VERIFICATION
+                and (not claim_map_required or claim_id in (string_list(sources[source_id].get("claim_ids")) or []))
             ]
             if not direct:
                 errors.append(f"material claim {claim_id} lacks directly verified support")
@@ -588,19 +634,26 @@ def main() -> int:
                 memo_section = claim.get("memo_section")
                 if not isinstance(memo_section, str) or not memo_section.strip():
                     errors.append(f"included material claim {claim_id} lacks memo_section")
-                elif memo_headings and memo_section.strip() not in memo_headings:
+                elif sections is not None and memo_section.strip() not in sections:
                     errors.append(
                         f"claim {claim_id} memo_section is not a Markdown heading in the memo"
                     )
                 anchor = claim.get("draft_anchor")
                 if not isinstance(anchor, str) or not anchor.strip():
                     errors.append(f"included material claim {claim_id} lacks draft_anchor")
-                elif memo_text.count(anchor.strip()) != 1:
-                    errors.append(
-                        f"claim {claim_id} draft_anchor must occur exactly once in the memo"
-                    )
+                else:
+                    anchor = anchor.strip()
+                    pos = memo_text.find(anchor)
+                    end = pos + len(anchor)
+                    if pos < 0 or memo_text.find(anchor, pos + 1) >= 0:
+                        errors.append(f"claim {claim_id} draft_anchor must occur exactly once in the memo")
+                    elif sections is not None and isinstance(memo_section, str):
+                        spans = sections.get(memo_section.strip(), [])
+                        if (not any(a <= pos and end <= b for a, b in spans)
+                                or any(a < end and pos < b for a, b in excluded)):
+                            errors.append(f"claim {claim_id} draft_anchor must be in the body of its memo_section")
 
-    if claim_map_required and claims and not any(
+    if claim_map_required and not any(
         claim.get("importance") == "dispositive"
         and claim.get("included_in_memo") is True
         for claim in claims.values()
@@ -608,24 +661,25 @@ def main() -> int:
         errors.append("schema v6 standard/deep run lacks an included dispositive claim")
 
     if strict_coverage:
-        for cell in planned_coverage:
-            cell_claims = {
-                claim_id
-                for claim_id, claim in claims.items()
-                if claim.get("importance") in {"dispositive", "material"}
-                and cell in (string_list(claim.get("coverage_cells", [])) or [])
-            }
-            if not cell_claims:
-                errors.append(f"coverage cell {cell} lacks a material claim")
+        # Join on the same claim, source and cell. Two unrelated one-way
+        # ledger entries cannot establish coverage for each other.
+        covered: set[str] = set()
+        material_cells: set[str] = set()
+        for cid, claim in claims.items():
+            if claim.get("importance") not in {"dispositive", "material"}:
                 continue
-            cell_sources = [
-                source_id
-                for source_id, source in sources.items()
-                if source.get("verification") in DIRECT_VERIFICATION
-                and cell in (string_list(source.get("coverage_cells", [])) or [])
-                and bool(cell_claims & set(string_list(source.get("claim_ids", [])) or []))
-            ]
-            if not cell_sources:
+            cells = set(string_list(claim.get("coverage_cells")) or [])
+            material_cells.update(cells)
+            for field in ("supporting_source_ids", "adverse_source_ids"):
+                for sid in string_list(claim.get(field)) or []:
+                    source = sources.get(sid, {})
+                    if (source.get("verification") in DIRECT_VERIFICATION
+                            and cid in (string_list(source.get("claim_ids")) or [])):
+                        covered.update(cells.intersection(string_list(source.get("coverage_cells")) or []))
+        for cell in planned_coverage:
+            if cell not in material_cells:
+                errors.append(f"coverage cell {cell} lacks a material claim")
+            elif cell not in covered:
                 errors.append(f"coverage cell {cell} lacks directly verified source support")
 
     quantifier_hit_count = 0
@@ -651,7 +705,9 @@ def main() -> int:
             gate_statuses[gate] = value["status"]
             if gate in non_waivable_gates and value["status"] == "not_applicable":
                 errors.append(f"completion gate {gate} may not be not_applicable")
-            if value["status"] in {"pass", "blocked"} and not str(value.get("note", "")).strip():
+            if value["status"] in {"pass", "blocked"} and not (
+                isinstance(value.get("note"), str) and value["note"].strip()
+            ):
                 errors.append(f"completion gate {gate} requires a note when {value['status']}")
             if schema_version >= 2 and value["status"] == "pass":
                 evidence = string_list(value.get("evidence"))
@@ -764,6 +820,7 @@ def main() -> int:
             errors.append("complete_with_limits requires limitations_disclosed=pass")
         if schema_version >= 4 and gate_statuses.get("quantifier_audit") != "pass":
             errors.append("schema v4-and-newer complete_with_limits requires quantifier_audit=pass")
+    ready = ready and not errors
     if args.require_ready and not ready:
         errors.append("run is not ready for complete delivery")
 

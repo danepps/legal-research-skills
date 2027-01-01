@@ -236,7 +236,42 @@ def main() -> int:
         )
         assert valid.returncode == 0, valid.stdout + valid.stderr
 
+        def check_rejection(message):
+            result = subprocess.run([sys.executable, str(VALIDATOR), str(run)],
+                                    capture_output=True, text=True, encoding="utf-8")
+            assert result.returncode == 1 and message in result.stdout and "ready=no" in result.stdout, result
+
+        from validate_research_run import markdown_sections
+        for heading in ("## Analysis", "Analysis\n--------"):
+            nested = heading + "\n\n### Application\n\nResult here.\n\n## Limits\n\nOther text."
+            ranges, excluded = markdown_sections(nested)
+            start, end = ranges["Analysis"][0]
+            token = nested.index("Result here.")
+            assert start <= token < end <= nested.index("## Limits")
+            assert not any(lo <= token < hi for lo, hi in excluded)
         checked_memo = memo.read_bytes()
+        for text in (
+            "## Analysis\n\n## Different\n\n" + claim["draft_anchor"],
+            "## Analysis\n\nSee here. <!-- " + claim["draft_anchor"] + " -->",
+            "## Analysis\n\nOne note.[^1]\n\n[^1]: " + claim["draft_anchor"],
+            "## Analysis\n\nExample `" + claim["draft_anchor"] + "`",
+            "## Analysis\n\n```\n" + claim["draft_anchor"] + "\n```",
+            "```\n## Analysis\n```\n" + claim["draft_anchor"],
+        ):
+            memo.write_text(text, encoding="utf-8")
+            check_rejection("draft_anchor must be in the body")
+        memo.write_bytes(checked_memo)
+        sources = run / "source-ledger.jsonl"
+        original = sources.read_bytes()
+        source = json.loads(original)
+        sources.write_bytes(json.dumps(dict(source, pinpoint=None)).encode("utf-8"))
+        check_rejection("lacks a pinpoint")
+        sources.write_bytes(json.dumps(dict(source, claim_ids=[])).encode("utf-8"))
+        check_rejection("lacks directly verified support")
+        sources.write_bytes(original)
+        write_json(manifest_path, dict(manifest, status="complete", phase="draft"))
+        check_rejection("complete status requires")
+        write_json(manifest_path, manifest)
         memo.write_bytes(checked_memo + b"\nA later edit.\n")
         stale = subprocess.run([sys.executable, str(VALIDATOR), str(run), "--require-ready"],
                                env={**os.environ, "PATH": str(root / "empty-path")}, capture_output=True, text=True, encoding="utf-8")
@@ -285,6 +320,9 @@ def main() -> int:
         limited = subprocess.run([sys.executable, str(VALIDATOR), str(run)], capture_output=True, text=True, encoding="utf-8")
         assert limited.returncode == 0, limited.stdout + limited.stderr
         assert 'ready=no' in limited.stdout
+        memo.write_bytes(checked_memo + b"\nLater edit.\n")
+        check_rejection("memo link check:")
+        memo.write_bytes(checked_memo)
         manifest.update(status='active', phase='audit', blockers=[], unresolved=[])
         write_json(manifest_path, manifest)
 
