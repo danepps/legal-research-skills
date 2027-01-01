@@ -33,9 +33,11 @@ change the memo's body; fix a differing pin by hand after looking at the page.
 "needs_review" is a possible OCR or layout match only. Check the original before quoting. It is
 given when the words match only with the letters a typeface joins (fi, fl, ffi) dropped, or only
 across a page break or a blank line; either can hide a real difference ("fight" for "flight"),
-so it is never reported as verbatim. The row still gives the page the words were found on (for a
-passage across a page break, the page of its first half, where known) and the pin judged
-against that page, so the reader knows which page to inspect.
+so it is never reported as verbatim. For lost joined letters the row gives the page the words
+were found on and the pin judged against it. For a passage across a page break it gives the page
+of the passage's first half as a pointer, only when that half stands in one place in the text,
+and does not judge the pin ("not judged: check it on the page found"); such a row is never in
+pinDiffers.
 What a result means. "verbatim" / "normalized" / "altered" are the verifier's tiers (exact;
 typographic differences only; exact once the memo's marked ellipses and [brackets] are honored).
 'Verbatim' means the quoted words appear, word for word, in the text named in the 'checked against'
@@ -130,6 +132,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 BUNDLED_VERIFIER = HERE.parent / "cite-check" / "scripts" / "verify_quotes.py"
 VERIFIER = BUNDLED_VERIFIER
+# The pin of a 'Check the original' row for a passage across a page break: not judged.
+SPLIT_PIN = "not judged: check it on the page found"
 FETCH_PAGE = HERE / "fetch_page.py"
 
 REPORTER = r"(U\.\s?S\.|S\.\s?Ct\.|L\.\s?Ed\.(?:\s?2d)?|F\.(?:\s?(?:2d|3d|4th))?|F\.\s?Supp\.(?:\s?[23]d)?|Op\.\s?O\.\s?L\.\s?C\.|Op\.\s?Att'?y\s?Gen\.)"
@@ -2404,20 +2408,28 @@ def split_match(text, quote):
     only when both halves are word for word and the gap holds a form feed or a blank line, so words
     the memo left out of a running sentence are still a mismatch. (Second live run: a sentence of
     Kupperman v. House, 436 F. Supp. 3d 186, split by the footnote at the foot of slip op. 12.)
-    Returns the quotation's first half (its own text, up to the last word before the gap), so the
-    page it is on can be found, or None."""
+    Returns (first half, several), or None. The first half is the quotation's own text up to the
+    last word before the gap, taken from the split with the smallest gap, so the page it is on can
+    be looked for; `several` is True when the first half of a qualifying split stands in more than
+    one place in the text (a dissent using the same opening words two pages earlier), and then no
+    page can be told (2027-01-01 review)."""
     words = re.findall(r"[A-Za-z0-9]+", quote)
     if len(words) < 8:
         return None
     ends = [m.end() for m in re.finditer(r"[A-Za-z0-9]+", quote)]
     pat = lambda ws: r"[^A-Za-z0-9]+".join(map(re.escape, ws))
+    found = {}  # where the first half starts -> (gap length, cut)
     for cut in range(len(words) - 3, 3, -1):
         for m in re.finditer(pat(words[:cut]), text, re.I):
             for m2 in re.finditer(pat(words[cut:]), text[m.end(): m.end() + 2500], re.I):
                 gap = text[m.end(): m.end() + m2.start()]
                 if "\f" in gap or re.search(r"\n[ \t]*\n", gap):
-                    return quote[:ends[cut - 1]]
-    return None
+                    found[m.start()] = min(found.get(m.start(), (len(gap), cut)), (len(gap), cut))
+                    break
+    if not found:
+        return None
+    _, cut = min(found.values())
+    return quote[:ends[cut - 1]], len(found) > 1
 
 
 def verify_once(src, quote, workdir, pin=None):
@@ -2525,14 +2537,20 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                 continue
             own_pin = pin if pin_owners == {k} else None
             r = verify(src, q["quote"], workdir, check_one, own_pin)
-            first = split_match(text_of(src["path"]), q["quote"]) if r.get("status") == "not_found" else None
-            if first:
-                # The page is the first half's, where the verifier finds it (2027-01-01): the reader
-                # is told where to look, though the match itself stays unproved.
+            split = split_match(text_of(src["path"]), q["quote"]) if r.get("status") == "not_found" else None
+            if split:
+                # The page is the first half's, where the verifier finds it in one place only
+                # (2027-01-01): a pointer to where to look, never a judgment of the pin, since the
+                # match itself stays unproved. A first half that stands in more than one place
+                # gives no page.
+                first, several = split
                 f = verify(src, first, workdir, check_one, own_pin)
                 found = f.get("status") in ("verbatim", "normalized", "altered")
+                once = found and not several and f.get("occurrences", 1) == 1
                 r = {"status": "needs_review", "note": "a gap breaks the passage; check the original for omitted words",
-                     "page": f.get("page") if found else None, "pageMarks": f.get("pageMarks") if found else None}
+                     "page": f.get("page") if once else None, "pageMarks": f.get("pageMarks") if once else None,
+                     "warnings": [w if once or not w.startswith("multiple_matches") else w.split(" — ")[0]
+                                  for w in (f.get("warnings") or [])] if found else [], "split": True}
             if r.get("status") in ("needs_review", "error"):
                 # An OCR guess, a paragraph gap or a failed check cannot prove wording. Continue:
                 # another cited source may supply a real match. A needs_review keeps the page the
@@ -2547,6 +2565,8 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                         this.update(page=None, pageBasis="the run's copy has page breaks but no printed page numbers, so no page is reported")
                     if r.get("warnings"):
                         this["warnings"] = r["warnings"]
+                    if r.get("split"):
+                        this["_split"] = True
                 if pending is None or (pending["status"] == "error" and this["status"] == "needs_review"):
                     pending, pending_key = this, k
                 continue
@@ -2593,6 +2613,10 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                 row["pin"] = "page unknown"
             elif not pins:
                 row["pin"] = "no pin in the memo"
+            elif row.get("_split"):
+                # Only the first half of a passage across a page break was found: its page says
+                # where to look, and the pin is not judged against it (2027-01-01 review).
+                row["pin"] = SPLIT_PIN
             elif pin_owners != {k} and pins_for and pins_for.get(k):
                 # Several sources, each with its own pin: judged against this source's pin alone.
                 row["pin"] = "matches" if any(a <= page <= b for a, b in pins_for[k]) else "differs"
@@ -2600,6 +2624,7 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                 row["pin"] = "pin not tied to this source"
             else:
                 row["pin"] = "matches" if any(a <= page <= b for a, b in pins) else "differs"
+        row.pop("_split", None)
         # A quotation's pin is a page. A range of five pages or more does not tell a reader where to look.
         if pins and min(b - a for a, b in pins) >= 4:
             row["pinWide"] = "%d-%d" % min(pins, key=lambda r: r[1] - r[0])
