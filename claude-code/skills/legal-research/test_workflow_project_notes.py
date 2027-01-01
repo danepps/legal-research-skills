@@ -93,7 +93,10 @@ if not node:
 def harness(scenario, extra, **more_env):
     # The stand-in survey addresses sit on a host on the project-notes list, so that with the notes
     # they pass the address check and every prompt but the notes holders' stays comparable.
-    env = dict(os.environ, LR_ALL_PROMPTS="1", LR_SURVEY_BASE="https://www.courtlistener.com/opinion/", **more_env)
+    # Scope's stand-in tags v4 [OTHER-SIDE] in every run (LR_OTHER_SIDE_V4), so the notes add no vector
+    # there; the section on the [OTHER-SIDE] lane below turns that off to test the added vector.
+    env = dict(os.environ, LR_ALL_PROMPTS="1", LR_SURVEY_BASE="https://www.courtlistener.com/opinion/", LR_OTHER_SIDE_V4="1")
+    env.update(more_env)
     p = subprocess.run([node, str(HARNESS), str(WORKFLOW), scenario, "0", json.dumps(extra)], capture_output=True,
                        text=True, encoding="utf-8", env=env)
     if p.returncode != 0:
@@ -165,8 +168,20 @@ RUNS = (
     ("seeded-query", {}),
 )
 ALLOWED = lambda label: label in ("Scope", "Draft") or label.startswith("survey:")
-# The [OTHER-SIDE] vector's scout never gets the notes: in seeded-query, Scope's stand-in tags v4 so.
-OTHER_SIDE = {"seeded-query": ("survey:v4",)}
+# The [OTHER-SIDE] vector's scout never gets the notes: Scope's stand-in tags v4 so (LR_OTHER_SIDE_V4).
+OTHER_SIDE = {s: ("survey:v4",) for s, _ in RUNS}
+USER_JURISDICTION = "not specified — infer the most relevant U.S. jurisdiction(s)"
+OWN_QUERIES = ("YOUR QUERIES: none are suggested for this vector. Write your own, aimed at the strongest authority\n"
+               "against the answer the QUESTION seems to expect.")
+SUGGESTED_RULE = ("\n  This applies to the SUGGESTED QUERIES too: if one contains a guessed answer, reword it before\n"
+                  "  you run it.")
+
+
+def other_side_from(base_prompt):
+    """The [OTHER-SIDE] scout's prompt with the notes, from its prompt without them (v4 as tagged here)."""
+    head = "JURISDICTION: federal\nYOUR VECTOR: v4 — g [OTHER-SIDE]\nSUGGESTED QUERIES: q\n"
+    assert base_prompt.count(head) == 1 and base_prompt.count(SUGGESTED_RULE) == 1
+    return base_prompt.replace(head, "JURISDICTION: %s\nYOUR VECTOR: g [OTHER-SIDE]\n%s\n" % (USER_JURISDICTION, OWN_QUERIES)).replace(SUGGESTED_RULE, "")
 # Prefixes of labels that must never see the path (the ticket's list, and the rest of the run's).
 FORBIDDEN = ("prior-memo", "triage", "read:", "named-retry:", "gapfill", "calibrate:", "verify:", "refute:",
              "history-read:", "finalize:", "cited-read", "Finalize")
@@ -208,7 +223,7 @@ for scenario, extra in RUNS:
           "%s: the path is in exactly %s" % (scenario, ", ".join(holders)), (holders, wanted))
     bad = [l for l in holders if l.startswith(FORBIDDEN)]
     check(not bad, "%s: no forbidden agent (%s) holds the path" % (scenario, ", ".join(FORBIDDEN)), bad)
-    same = [l for l, a, b in zip(base["labels"], base["allPrompts"], got["allPrompts"]) if not ALLOWED_HERE(l) and a != b]
+    same = [l for l, a, b in zip(base["labels"], base["allPrompts"], got["allPrompts"]) if not ALLOWED(l) and a != b]
     check(not same, "%s: every other prompt is byte for byte the prompt without it" % scenario, same)
     for label, old, new in zip(base["labels"], base["allPrompts"], got["allPrompts"]):
         if not ALLOWED_HERE(label):
@@ -227,8 +242,10 @@ for scenario, extra in RUNS:
                      "legal-research:survey": lambda l: l.startswith("survey:") and ALLOWED_HERE(l)})
     for label in OTHER_SIDE.get(scenario, ()):
         i_o = got["labels"].index(label) if label in got["labels"] else -1
-        check(i_o >= 0 and "[OTHER-SIDE]" in got["allPrompts"][i_o] and got["allPrompts"][i_o] == base["allPrompts"][base["labels"].index(label)],
-              "%s: the [OTHER-SIDE] scout (%s) gets no notes: its prompt is byte for byte the prompt without them" % (scenario, label))
+        o_new, o_old = got["allPrompts"][i_o], base["allPrompts"][base["labels"].index(label)]
+        check(i_o >= 0 and GOOD not in o_new and "SUGGESTED QUERIES" not in o_new and o_new == other_side_from(o_old),
+              "%s: the [OTHER-SIDE] scout (%s) gets no notes, no suggested queries and no label beyond the tag, the user's "
+              "jurisdiction and the words to write its own queries; nothing else in its prompt changes" % (scenario, label))
     check(got["hasProjectMemoryKey"] and got["projectMemory"] == {"path": GOOD}, "%s: the result echoes the trimmed path" % scenario,
           got.get("projectMemory"))
 
@@ -271,6 +288,51 @@ check(len(gap) == 1 and gap[0].startswith("%d addresses reported by the Survey a
       "the %d dropped addresses, and not the local sweep's path inside projectDir, are counted once in the run's limits, and the run ends with limits" % len(DROPPED), (gap, noted.get("exitState")))
 check("project-notes address check" not in json.dumps(plain.get("degradation")) and plain["exitState"] == "complete", "without the notes, nothing is dropped and the run ends as before")
 check(not any(PLANT[k] in json.dumps(noted.get("degradation")) for k in PLANT), "the limits line names no address")
+
+print("the [OTHER-SIDE] lane, with the notes")
+def gaps(out):
+    d = out.get("degradation") or {}
+    return d.get("coverageGaps", []) if isinstance(d, dict) else list(d)
+def prompts(out, label):
+    return [p for l, p in zip(out["labels"], out["allPrompts"]) if l == label]
+ADDED_GOAL = "YOUR VECTOR: [OTHER-SIDE] the strongest authority against the answer the QUESTION seems to expect\n"
+# Scope's text for that vector (label, queries) and its jurisdiction never reach the scout.
+PLANT_ENV = {"LR_OTHER_SIDE_V4": "plant"}
+pl_plain = ran(harness("baseline", {"jurisdiction": "Ninth Circuit"}, **PLANT_ENV))
+pl_noted = ran(harness("baseline", {"jurisdiction": "Ninth Circuit", "projectMemory": GOOD}, **PLANT_ENV))
+OS_LABEL = "survey:v4 SCOPE-LABEL-PLANT"
+o_plain, o_noted = prompts(pl_plain, OS_LABEL), prompts(pl_noted, OS_LABEL)
+check(len(o_plain) == 1 and all(t in o_plain[0] for t in ("SCOPE-LABEL-PLANT", "SCOPE-QUERY-PLANT one", "SCOPE-JURIS-PLANT")),
+      "without the notes, the scout's prompt holds Scope's label, queries and jurisdiction, as before (so the next check can fail)")
+check(len(o_noted) == 1 and not any(t in o_noted[0] for t in ("SCOPE-LABEL-PLANT", "SCOPE-QUERY-PLANT", "SCOPE-JURIS-PLANT", GOOD))
+      and "JURISDICTION: Ninth Circuit\nYOUR VECTOR: g [OTHER-SIDE]\n" + OWN_QUERIES in o_noted[0],
+      "with the notes, the scout gets none of Scope's label text, queries or jurisdiction: the user's jurisdiction, the goal and the words to write its own queries")
+check(all("SCOPE-JURIS-PLANT" in p for p in prompts(pl_noted, "survey:v1")), "the other scouts still get Scope's jurisdiction and queries")
+check(not any("vector to authority against" in g for g in gaps(pl_noted)), "a plan with an [OTHER-SIDE] vector gets none added, and nothing in the limits")
+# Scope gives no [OTHER-SIDE] vector: the script adds one.
+NO_OS = {"LR_OTHER_SIDE_V4": ""}
+for name, extra, where in (("a lean run, at the usual 4 vectors", {}, "one more than the usual 4 vectors"),
+                           ("a deep run, with room under its 6", {"deep": True}, "within the usual number of vectors")):
+    plain = ran(harness("baseline", extra, **NO_OS))
+    noted = ran(harness("baseline", dict(extra, projectMemory=GOOD), **NO_OS))
+    added = prompts(noted, "survey:other-side")
+    vec = lambda out: [l for l in out["labels"] if re.match(r"survey:(v\d|other-side)", l)]
+    check("survey:other-side" not in plain["labels"] and not any("vector to authority against" in g for g in gaps(plain)),
+          "%s: without the notes, no vector is added" % name)
+    check(vec(noted) == vec(plain) + ["survey:other-side"] and len(added) == 1 and ADDED_GOAL in added[0] and OWN_QUERIES in added[0]
+          and "SUGGESTED QUERIES" not in added[0] and GOOD not in added[0] and "JURISDICTION: %s\n" % USER_JURISDICTION in added[0],
+          "%s: with the notes, an [OTHER-SIDE] vector is added after Scope's, and its scout gets no notes and writes its own queries" % name, vec(noted))
+    line = [g for g in gaps(noted) if "vector to authority against" in g]
+    check(len(line) == 1 and where in line[0] and noted["exitState"] == "complete_with_limits",
+          "%s: the limits say it was added, %s" % (name, where), line)
+# A retried [OTHER-SIDE] scout gets the same prompt the second time.
+for name, env, label in (("the added scout", dict(NO_OS, LR_SURVEY_FAIL_ONCE="survey:other-side"), "survey:other-side"),
+                         ("Scope's [OTHER-SIDE] scout", {"LR_SURVEY_FAIL_ONCE": "survey:v4"}, "survey:v4")):
+    noted = ran(harness("baseline", {"projectMemory": GOOD}, **env))
+    tries = prompts(noted, label)
+    check(len(tries) == 2 and tries[0] == tries[1] and GOOD not in tries[0] and "SUGGESTED QUERIES" not in tries[0] and OWN_QUERIES in tries[0]
+          and not any("survey agent" in g and label.split(":")[1] in g for g in gaps(noted)),
+          "%s dies once and is retried with the same prompt: no notes, no suggested queries" % name, len(tries))
 
 print("house notes and project notes together")
 HOUSE = "Spell it judgment, never judgement; call the circuit courts by number."

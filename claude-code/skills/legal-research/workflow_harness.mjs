@@ -255,6 +255,14 @@ LINK_DRAFTS['links-reasons'] = {
   memo: LINK_DRAFTS.links.memo.replace('agrees.', 'agrees, as do Robin Hart, *An Invented Treatise on Remedies* 4 (1991), and the *Notes on Invented Remedies*.'),
   cites: [...LINK_DRAFTS.links.cites, ZOTERO_ITEM, LOCAL_ITEM],
 }
+// LR_OTHER_SIDE_V4 (M2-P): '1' tags v4's goal [OTHER-SIDE] in every scenario; 'plant' also gives v4,
+// and Scope's jurisdiction, text that the [OTHER-SIDE] scout must not be shown. Unset: unchanged.
+function scopeWith(p) {
+  const OS4 = process.env.LR_OTHER_SIDE_V4 || ''
+  if (!OS4) return p
+  return { ...p, jurisdiction: OS4 === 'plant' ? 'SCOPE-JURIS-PLANT' : p.jurisdiction, searchVectors: p.searchVectors.map((v) => v.label !== 'v4' ? v
+    : { ...v, goal: 'g [OTHER-SIDE]', ...(OS4 === 'plant' ? { label: 'v4 SCOPE-LABEL-PLANT', queries: ['SCOPE-QUERY-PLANT one', 'SCOPE-QUERY-PLANT two'] } : {}) }) }
+}
 async function agent(prompt, opts) {
   const L = opts.label || opts.phase
   prompts.push({ label: L, prompt, phase: opts.phase })
@@ -269,10 +277,12 @@ async function agent(prompt, opts) {
     return { opened: true, sha256: '3F'.repeat(32), bytes: 2048, title: 'Earlier Memo on Remedies', question: 'Is the remedy available?',
       authorities: ['Case v2-3, 102 U.S. 23 (1990)', 'Prior Only v. Case, 600 U.S. 1 (2020)', 'Earlier Memo on Remedies', 'Prior Only v. Case, 600 U.S. 1 (2020)'] }
   }
-  if (opts.phase === 'Scope') return { mustRead: has('must-read') ? [{ source: 'Named Opinion A (O.L.C. 1995)', kind: 'other' }, { source: candidate('v3', 9) }] : has('prior-memo-must') ? [{ source: PRIOR, kind: 'other' }] : [], issues: has('many-issues') ? ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'] : ['i1', 'i2'], jurisdiction: 'federal', methodClass: 'doctrinal', historical: false,
-    searchVectors: [1, 2, 3, 4].map((n) => ({ label: 'v' + n, kind: 'caselaw', goal: has('seeded-query') && n === 4 ? 'g [OTHER-SIDE]' : 'g', queries: has('seeded-query') && n === 2 ? ['therapist fees Seattle "$250" "$300"', 'fee survey'] : ['q'] })) }
+  if (opts.phase === 'Scope') return scopeWith({ mustRead: has('must-read') ? [{ source: 'Named Opinion A (O.L.C. 1995)', kind: 'other' }, { source: candidate('v3', 9) }] : has('prior-memo-must') ? [{ source: PRIOR, kind: 'other' }] : [], issues: has('many-issues') ? ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'] : ['i1', 'i2'], jurisdiction: 'federal', methodClass: 'doctrinal', historical: false,
+    searchVectors: [1, 2, 3, 4].map((n) => ({ label: 'v' + n, kind: 'caselaw', goal: has('seeded-query') && n === 4 ? 'g [OTHER-SIDE]' : 'g', queries: has('seeded-query') && n === 2 ? ['therapist fees Seattle "$250" "$300"', 'fee survey'] : ['q'] })) })
   if (L.startsWith('survey')) {
     const v = L.split(':')[1]
+    // LR_SURVEY_FAIL_ONCE (M2-P): the survey with this label dies on its first call, so it is retried.
+    if (process.env.LR_SURVEY_FAIL_ONCE === L && calls[L] === 1) return null
     if (has('dead-survey') && v === 'v1') return null
     if (v === 'local-corpus' && PRIOR_MODE) return { candidates: [
       { kind: 'other', citation: 'Local memo: Earlier Memo on Remedies', url: PRIOR, why: 'a prior AI memo: a map, not authority', authority: 'low' },
