@@ -604,6 +604,13 @@ check(r["counts"]["citedReadPartial"] == 2 and "PARTIAL" in r["finalReadAfterSec
 r = run("cited-wrong-book", extra={"readCited": "all"})
 check(r["counts"]["citedReadInFull"] == 0 and r["exitState"] == "complete_with_limits" and "wrong book" not in r["finalReadAfterSection"],
       "a different source without a reporter cannot confirm the draft or supply a quotation")
+# The same work written another way is still that work (review of 2027-01-01): a statute with its
+# year and no space after the section sign, a verdict whose echoed citation names no other
+# authority of its chunk.
+r = run("was-read+subsection-respelled")
+check("[1] [READ IN FULL THIS RUN]" in r["verifyPrompts"][0], "a statute a reader wrote with its year and other spacing is the statute the draft cites")
+r = run("respelled-decision")
+check(r["counts"]["notCheckedAgentFailure"] == 0, "a verdict keeps its index when its echoed citation is no other authority of the chunk")
 
 print("the research process stays out of the body")
 r = run("gapfill", extra=OPUS)

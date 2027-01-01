@@ -2011,6 +2011,23 @@ def parse_memo(text, by_url=None, info=None):
         n["own"] = list(dict.fromkeys(keys))
         n["keys"] = list(dict.fromkeys(keys + keys_in(inner, None)))
         n["pins"] = page_ranges(P(lead))
+        # A string cite gives each source its own pin ("Alpha, 500 U.S. 10, 12; see also Gamma,
+        # 501 U.S. 40, 44"). pinsFor: the pins of each part that names exactly one of the note's
+        # own sources. It is kept only when every pin of the note is placed that way; a part with
+        # a pin and no source of its own, or with two, leaves the note's pins untied as before.
+        placed, count = {}, 0
+        for part in parts_of(lead):
+            ranges = page_ranges(P(part))
+            if not ranges:
+                continue
+            named = keys_in(part, None)
+            named = [k for k in dict.fromkeys(named + [k for k in by_cite(part) if k not in named]) if k in keys]
+            if len(named) != 1:
+                placed = None
+                break
+            placed.setdefault(named[0], []).extend(ranges)
+            count += len(ranges)
+        n["pinsFor"] = placed if placed and count == len(n["pins"]) else None
         n["urls"] = urls_in(n["raw"])
         n["urlsFor"] = urls_for(n["raw"], previous)
         if lender:
@@ -2443,6 +2460,7 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
     rows = []
     for q in quotes:
         cand, pins, cited, pin_owners = [], [], [], set()
+        pins_for = {}  # a source -> its own pins, when every footnote's pins could be placed
         for fid in q["notes"]:
             n = notes.get(fid)
             if n:
@@ -2450,6 +2468,11 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                 pins += n["pins"]
                 if n["pins"]:
                     pin_owners.update(n["own"] or [None])
+                    if pins_for is not None and n.get("pinsFor"):
+                        for key, ranges in n["pinsFor"].items():
+                            pins_for.setdefault(key, []).extend(ranges)
+                    else:
+                        pins_for = None
                 cited.append("n.%s" % fid)
         # A cite written into the paragraph is a source only for a quotation with no footnote (a
         # table cell, a sentence with none): a paragraph names other cases as it goes ("In Alpha v.
@@ -2535,6 +2558,9 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                 row["pin"] = "page unknown"
             elif not pins:
                 row["pin"] = "no pin in the memo"
+            elif pin_owners != {k} and pins_for and pins_for.get(k):
+                # Several sources, each with its own pin: judged against this source's pin alone.
+                row["pin"] = "matches" if any(a <= page <= b for a, b in pins_for[k]) else "differs"
             elif pin_owners != {k}:
                 row["pin"] = "pin not tied to this source"
             else:

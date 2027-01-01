@@ -580,6 +580,33 @@ raise SystemExit(2)
         cmq.VERIFIER = prev
 
 
+print("A string cite: each source's own pin is the one its quotation is judged by")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    passage = "the agency disclosed its reasons in full"
+    alpha, gamma = d / "alpha.txt", d / "gamma.txt"
+    alpha.write_text("<<pg. 10>> Alpha begins. <<pg. 12>> " + passage + ". " + PAD, encoding="utf-8")
+    gamma.write_text("<<pg. 40>> Gamma begins. <<pg. 44>> nothing on the point is said here. " + PAD, encoding="utf-8")
+    manifest = [{"citation": "Alpha v. Beta, 500 U.S. 10 (1991)", "file": str(alpha)},
+                {"citation": "Gamma v. Delta, 501 U.S. 40 (1992)", "file": str(gamma)}]
+    body = 'The court said "' + passage + '."[^1]\n\n[^1]: '
+    for note, want, what in (
+            ("Alpha v. Beta, 500 U.S. 10, 12 (1991); see also Gamma v. Delta, 501 U.S. 40, 44 (1992).", "matches",
+             "the right pin beside another source's pin matches"),
+            ("Alpha v. Beta, 500 U.S. 10, 19 (1991); see also Gamma v. Delta, 501 U.S. 40, 44 (1992).", "differs",
+             "a wrong pin beside another source's pin is reported"),
+            ("Alpha v. Beta, 500 U.S. 10, 19 (1991); see also Gamma v. Delta, 501 U.S. 40, 12 (1992).", "differs",
+             "the other source's pin does not stand in for this one's"),
+            ("Alpha v. Beta, 500 U.S. 10 (1991); see also Gamma v. Delta, 501 U.S. 40, 12 (1992).", "pin not tied to this source",
+             "a source with no pin of its own is not judged by the other's"),
+            ("Alpha v. Beta, 500 U.S. 10 (1991); Gamma v. Delta, 501 U.S. 40 (1992); id. at 12.", "pin not tied to this source",
+             "a pin in a part that names no source stays untied")):
+        out, _ = _run_case_once(d, body + note, manifest, None)
+        r = (out.get("rows") or [{}])[0]
+        check(r.get("page") == 12 and r.get("pin") == want and len(out.get("pinDiffers") or []) == (want == "differs"),
+              "%s (%s)" % (what, r.get("pin")))
+
+
 print("T18: the quoted case is not checked against the quoting case's copy")
 with tempfile.TemporaryDirectory() as d:
     d = Path(d)

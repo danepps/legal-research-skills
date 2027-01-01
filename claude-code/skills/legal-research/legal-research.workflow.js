@@ -2741,7 +2741,22 @@ const citeKeys = (s) => [...String(s || '').matchAll(CITE_TRIPLE)].map((m) => `$
 const readKeys = (citation) => {
   const own = ownCite(citation).replace(/[*_]/g, '').replace(/\s+/g, ' ').trim().replace(/\.$/, '')
   // Parenthetical case distinguishes statutory subsections such as (A) and (a).
-  return own ? [`text:${own.normalize('NFC')}`, ...citeKeys(own)] : []
+  return own ? [`text:${own.normalize('NFC')}`, ...looseKeys(own.normalize('NFC')), ...citeKeys(own)] : []
+}
+// The same work written another way, for a source with no reporter cite (a statute, a rule, an
+// article, a book, an unreported decision). Two agents seldom write one of those identically:
+// "42 U.S.C. § 1983" and "42 U.S.C. §1983 (2018)", an article with and without its pinpoint or
+// its italics. The loose key drops a closing parenthetical that holds a year, then (where there
+// is no section sign) a closing pinpoint, and ignores case, spacing and punctuation everywhere
+// except inside a parenthetical attached to what precedes it, so § 101(a) and § 101(A) stay
+// apart. A parenthetical that names an edition is kept, so two editions stay apart. An
+// unreported decision is also known by its Westlaw number.
+const looseKeys = (own) => {
+  let t = own.replace(/\s*\((?![^()]*\bed\.)(?:[^()]*\s)?\d{4}\)$/, '')
+  if (!/§|\bsec(?:tion|\.)/i.test(t)) t = t.replace(/,\s*(?:at\s+)?\d{1,5}(?:\s*[-–]\s*\d{1,5})?(?:\s*n\.\s*\d+)?$/, '')
+  const loose = t.split(/(?<=\S)(\([^()\s]*\))/).map((part, i) => i % 2 ? part : part.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9§']+/g, '')).join('')
+  const wl = own.match(/\b(\d{4})\s+WL\s+(\d{3,})\b/)
+  return [...(loose.replace(/[()]/g, '') ? [`loose:${loose}`] : []), ...(wl ? [`wl:${wl[1]} ${wl[2]}`] : [])]
 }
 // Some short orders share a reporter page. Conflicting years or party names
 // require a separate check even if the volume, reporter and first page agree.
@@ -2753,7 +2768,8 @@ const sameSource = (a, b) => {
   if (!keys.some((k) => rest.includes(k))) return false
   const year = (s) => s.match(/\((?:[^()]*\s)?(\d{4})\)/)?.[1]
   if (year(name) && year(other) && year(name) !== year(other)) return false
-  const parties = (s) => s.slice('text:'.length).toLowerCase().split(/,\s*\d/)[0].split(/\s+v\.?\s+/)
+  // "U.S. v. Smith" and "United States v. Smith" are one caption.
+  const parties = (s) => s.slice('text:'.length).toLowerCase().replace(/\bu\.\s?s\.(?=\s|,|$)/g, 'united states').split(/,\s*\d/)[0].split(/\s+v\.?\s+/)
   const x = parties(name), y = parties(other)
   if (x.length !== 2 || y.length !== 2) return true
   return x.every((side, i) => {
@@ -3021,7 +3037,10 @@ const chunkJob = (ch) => async () => {
       : v.citation && sameSource(c.citation, v.citation))
     if (matches.length !== 1) continue
     const c = matches[0]
-    const conflict = v.citation && !sameSource(c.citation, v.citation)
+    // An echoed citation that is another authority of this chunk is a swap, and no verdict is
+    // taken from it. One that is none of them is this authority written another way or with a
+    // correction in the wrong field, and the echoed index stands.
+    const conflict = v.citation && !sameSource(c.citation, v.citation) && ch.some((o) => o !== c && sameSource(o.citation, v.citation))
     decisions.set(c.gi, conflict || decisions.has(c.gi) ? null : { ...v, index: c.gi })
   }
   return [...decisions.values()].filter(Boolean)

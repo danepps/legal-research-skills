@@ -354,6 +354,7 @@ async function agent(prompt, opts) {
     if (has('partial-read')) return { citation: cit, proposition: 'p', opened: true, readBasis: 'partial' }
     let readCit = has('embedded-cite') ? 'Other v. Jones, 303 U.S. 44 (quoting ' + cit + ')' : cit
     if (has('subsection-conflict')) readCit = '42 U.S.C. § 101(a)'
+    if (has('subsection-respelled')) readCit = '42 U.S.C. §101(A) (2018)'
     if (has('embedded-history')) readCit = 'Other v. Jones, 303 U.S. 44, aff’d, ' + cit
     if (has('read-year-conflict')) readCit = cit.replace('(1990)', '(2001)')
     if (has('read-caption-conflict')) readCit = cit.replace('Case v1-1', 'Other v. State')
@@ -370,7 +371,7 @@ async function agent(prompt, opts) {
   }
   if (opts.phase === 'Draft' && L === 'Draft') {
     draftPrompt = prompt
-    const second = has('subsection-conflict') ? '42 U.S.C. § 101(A)'
+    const second = has('subsection-conflict') || has('subsection-respelled') ? '42 U.S.C. § 101(A)'
       : has('read-caption-conflict') ? 'Dale v. State, 101 U.S. 11 (1990)' : has('was-read') ? candidate('v1', 1) : 'Gamma v. Delta, 501 U.S. 2 (1992)'
     const citedAuthorities = [{ citation: 'Alpha v. Beta, 500 U.S. 1 (1991)', kind: 'case', proposition: 'p', quote: 'q', loadBearing: true }, { citation: second, kind: 'case', proposition: 'p', loadBearing: false }]
     // ten authorities make two cite-check chunks (8 + 2)
@@ -435,6 +436,7 @@ async function agent(prompt, opts) {
     if (SPEC && SPEC.unverified) for (const v of verdicts) for (const needle of SPEC.unverified) if (new RegExp(`^\\[${v.index}\\][^\\n]*` + needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'm').test(prompt)) v.verdict = 'unverified'
     if (has('duplicate-decision')) verdicts.push({ index: 0, verdict: 'unverified' })
     if (has('swapped-decision')) verdicts[0].citation = 'Gamma v. Delta, 501 U.S. 2 (1992)'
+    if (has('respelled-decision')) verdicts[0].citation = 'Alpha v. Beta, 500 U.S. 11 (1991)'
     verifyPrompts.push(prompt)
     if (has('later-history') && given.includes(0)) verdicts[0].laterHistory = [
       { event: 'rehearing granted and judgment vacated', citation: 'No. 90-1 (U.S.)', date: 'Oct. 15, 1991', readThisRun: false },
