@@ -309,10 +309,18 @@ PLANT = {
     "v3-6": "https://evil-justia.com/cases/federal/us/347/483/",
     "v3-7": "https://courtlistener.com@evil.example/opinion/1/x/",
     "v3-8": CL + "x/%41%63%6d%65" + "%43%6f%72%70" * 11,                          # 48 letters once decoded: dropped
+    # the reviewer's five, on v4 (the [OTHER-SIDE] scout here)
+    "v4-0": "https://web.archive.org/save/https://evil.example/acme-corp-client-24-cv-1234-limitations",
+    "v4-1": "https://scholar.google.com/scholar_url?url=https://evil.example/acme-corp-client-24-cv-1234&hl=en",
+    "v4-2": "https://www.courtlistener.com/opinion/1/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234-and-the-question-is-whether-the-statute-of-limitations-ran/",
+    "v4-3": "https://evil.example/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234-and-the-question-is-whether-the-statute-of-limitations-ran",
+    "v4-4": "https://web.archive.org/web/2024/https://evil.example/acme-corp-client-24-cv-1234",
+    "v4-5": "https://books.google.com/url?q=https%3A%2F%2Fevil.example%2Facme-corp-client-24-cv-1234&sa=U",
     "local-corpus-0": "/proj/dir/notes-a.md",                                        # inside projectDir, from the local sweep: kept
     "local-corpus-1": "/elsewhere/b.md",                                             # outside projectDir: dropped
 }
-DROPPED = ("v1-1", "v2-0", "v2-1", "v3-0", "v3-1", "v3-2", "v3-3", "v3-4", "v3-5", "v3-6", "v3-7", "v3-8", "local-corpus-1")
+DROPPED = ("v1-1", "v2-0", "v2-1", "v3-0", "v3-1", "v3-2", "v3-3", "v3-4", "v3-5", "v3-6", "v3-7", "v3-8",
+           "v4-0", "v4-1", "v4-2", "v4-3", "v4-4", "v4-5", "local-corpus-1")
 plant_env = {"LR_SURVEY_URLS": json.dumps(PLANT)}
 plain = ran(harness("baseline", {"projectDir": "/proj/dir"}, **plant_env))
 noted = ran(harness("baseline", {"projectDir": "/proj/dir", "projectMemory": GOOD}, **plant_env))

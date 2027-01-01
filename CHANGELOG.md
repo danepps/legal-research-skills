@@ -64,40 +64,51 @@ No reading, verifying, checking, refuting, re-verifying, gap-fill, calibration, 
 finalizing agent receives it, in any of the four.
 
 With `projectMemory` given, an address an agent holding the notes reported (in legal-research
-every Survey agent's url and DOI, the [OTHER-SIDE] scout's included; in find-cite the candidates
-of the searches and of the wider second search) goes on to triage, a reader or a verifier only if
-it is a plain web address whose host is on a list of legal and scholarly hosts, matched on the
-registrable host and its subdomains (so `supreme.justia.com` passes, and `evil-justia.com`,
-`justia.com.evil.example` and `courtlistener.com@evil.example` do not); whose path is at most 200
-characters, query at most 120 and fragment at most 60; and in which no host label, path segment,
-query part or fragment holds, once its percent-escapes are decoded, an unbroken run of 48 or more
-letters or digits (an encoded word counts as its letters). A file path is accepted only from the
-local-corpus sweep and only inside `projectDir`. A failing address is taken off its candidate,
-which stays and is looked for by its citation, and the count goes in the run's limits. The list is
-held once, in `claude-code/skills/project_notes_hosts.json`, and copied into both workflows; a
-test fails if a copy differs. It holds: every host under `.gov`, `.mil`, `.gov.uk`, `.gov.au`,
-`.gc.ca`; every host under `.edu`; the state.XX.us host of each state and the District of Columbia
-(`state.al.us` through `state.wy.us`); `courtlistener.com`, `law.cornell.edu`, `justia.com`,
-`casetext.com`, `case.law`, `findlaw.com`, `leagle.com`, `oyez.org`, `scotusblog.com`;
-`westlaw.com`, `lexis.com`, `lexisnexis.com`, `bloomberglaw.com`; `eur-lex.europa.eu`,
-`curia.europa.eu`, `hudoc.echr.coe.int`, `icj-cij.org`, `bailii.org`, `canlii.org`,
-`austlii.edu.au`, `worldlii.org`, `commonlii.org`, `nzlii.org`, `legislation.gov.uk`;
-`scholar.google.com`, `books.google.com`, `doi.org`, `ssrn.com`, `jstor.org`, `heinonline.org`,
-`semanticscholar.org`, `nber.org`, `archive.org`, `hathitrust.org`, `philpapers.org`,
-`proquest.com`, `bepress.com`, `openalex.org`, `crossref.org`; `academic.oup.com`,
-`cambridge.org`, `sciencedirect.com`, `wiley.com`, `tandfonline.com`, `sagepub.com`,
-`springer.com`, `degruyter.com`, `brill.com`, `annualreviews.org`; `harvardlawreview.org`,
-`yalelawjournal.org`, `stanfordlawreview.org`, `columbialawreview.org`, `californialawreview.org`,
-`virginialawreview.org`, `pennlawreview.com`, `michiganlawreview.org`, `texaslawreview.org`,
-`nyulawreview.org`, `georgetownlawjournal.org`, `dukelawjournal.org`, `minnesotalawreview.org`,
-`uclalawreview.org`, `vanderbiltlawreview.org`. What this bounds: an address can no longer point
-at a host off the list, or carry more than those lengths. What it does not: on a listed host, a
-path of up to 200 characters of hyphen-joined words, a query of up to 120 or a fragment of up to
-60 still passes, and so does another address inside a Wayback Machine address
-(`web.archive.org/web/<date>/<address>`) within the path cap; a HeinOnline page address with a
-long search query (over 120 characters) is dropped, though its reader can still find the source by
-its citation; and the check cannot tell whether an agent chose a listed address because of the
-notes. Citations and other text fields are not checked by it.
+every Survey agent's url and DOI, the [OTHER-SIDE] scout's included, and the Draft's own address
+for a source it cites; in find-cite the candidates of the searches and of the wider second search)
+goes on to triage, a reader or a verifier only if it is a plain web address whose host is on a
+list of legal and scholarly hosts, matched on the registrable host and its subdomains (so
+`supreme.justia.com` passes, and `evil-justia.com`, `justia.com.evil.example` and
+`courtlistener.com@evil.example` do not); whose path is at most 200 characters, with no segment
+over 100 once decoded, query at most 120 and fragment at most 60; that wraps no other address (no
+path, query part or fragment, once percent-decoded twice, holds `://` or starts with `//`, and the
+path holds no `//`), so that `scholar.google.com/scholar_url?url=…`, `books.google.com/url?q=…`
+and their encoded forms are refused; and in which no host label, path segment, query part or
+fragment holds, once its percent-escapes are decoded, an unbroken run of 48 or more letters or
+digits (an encoded word counts as its letters). Two wrappers are allowed, and the address inside
+each must pass every rule itself and wrap nothing: a Wayback Machine capture,
+`web.archive.org/web/<digits>[letters or _]/<address>`, and a university proxy login on a listed
+host (one ending `.edu`, or with `proxy` in its name) whose `url=` (the rest of the query) or
+`qurl=` parameter is the address. On archive.org only that Wayback form and
+`archive.org/details/<identifier>` pass; `/save/` and every other archive.org path are refused. A
+file path is accepted only from the local-corpus sweep and only inside `projectDir`. A failing
+address is taken off its candidate, which stays and is looked for by its citation, and the count
+goes in the run's limits. The list is held once, in `claude-code/skills/project_notes_hosts.json`,
+and copied into both workflows; a test fails if a copy differs. It holds: every host under `.gov`,
+`.mil`, `.gov.uk`, `.gov.au`, `.gc.ca`; every host under `.edu`; the state.XX.us host of each
+state and the District of Columbia (`state.al.us` through `state.wy.us`); `courtlistener.com`,
+`law.cornell.edu`, `justia.com`, `casetext.com`, `case.law`, `findlaw.com`, `leagle.com`,
+`oyez.org`, `scotusblog.com`; `westlaw.com`, `lexis.com`, `lexisnexis.com`, `bloomberglaw.com`;
+`eur-lex.europa.eu`, `curia.europa.eu`, `hudoc.echr.coe.int`, `icj-cij.org`, `bailii.org`,
+`canlii.org`, `austlii.edu.au`, `worldlii.org`, `commonlii.org`, `nzlii.org`,
+`legislation.gov.uk`; `scholar.google.com`, `books.google.com`, `doi.org`, `ssrn.com`,
+`jstor.org`, `heinonline.org`, `semanticscholar.org`, `nber.org`, `archive.org`, `hathitrust.org`,
+`philpapers.org`, `proquest.com`, `bepress.com`, `openalex.org`, `crossref.org`;
+`academic.oup.com`, `cambridge.org`, `sciencedirect.com`, `wiley.com`, `tandfonline.com`,
+`sagepub.com`, `springer.com`, `degruyter.com`, `brill.com`, `annualreviews.org`;
+`harvardlawreview.org`, `yalelawjournal.org`, `stanfordlawreview.org`, `columbialawreview.org`,
+`californialawreview.org`, `virginialawreview.org`, `pennlawreview.com`, `michiganlawreview.org`,
+`texaslawreview.org`, `nyulawreview.org`, `georgetownlawjournal.org`, `dukelawjournal.org`,
+`minnesotalawreview.org`, `uclalawreview.org`, `vanderbiltlawreview.org`. What this bounds: an
+address can no longer point at a host off the list, wrap an address that points there, or carry
+more than those lengths. What it does not: on a listed host, hyphen-joined words still pass up to
+the caps (100 characters in a path segment, 200 in the path, 120 in a query, 60 in a fragment), as
+does an `archive.org/details/` identifier; the limits line says so when an address is dropped. It
+also drops some real addresses: a HeinOnline page address with a long search query (over 120
+characters) is dropped, and so is any address with a path segment over 100 characters, such as an
+unusually long case-name slug, though the reader can still find the source by its citation; and
+the check cannot tell whether an agent chose a listed address because of the notes. Citations and
+other text fields are not checked by it.
 
 Text fields, with `projectMemory` given: the free-text fields below, written by an agent that held
 the notes, reach other agents only cut to one line of at most 300 characters with no control or

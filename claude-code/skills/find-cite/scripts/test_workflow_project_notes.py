@@ -261,7 +261,7 @@ print("addresses from the searches, with the notes")
 CL = "https://www.law.cornell.edu/"
 PLANTED = {C1: "https://www.courtlistener.com/opinion/485/mathews/?page=62",  # ordinary, on a listed host: kept
            C2: CL + "x?data=" + "Zm9vYmFy" * 6,                              # a 48-character query run: dropped
-           C4: 'https://example.org/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234-and-the-question-is-whether-the-statute-ran',  # the hyphen-joined message: dropped
+           C4: 'https://www.courtlistener.com/opinion/1/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234-and-the-question-is-whether-the-statute-ran',  # the hyphen-joined message on a listed host, in a 113-character segment: dropped
            "Extra v. One, 1 U.S. 1 (1801)": CL + "p?" + "a=1&" * 31,           # a 124-character query: dropped
            "Extra v. Two, 2 U.S. 2 (1802)": "/Users/someone/Project X/notes.md"}    # a file path: dropped
 DROPPED_FC = [k for k in PLANTED if k != C1]
@@ -291,7 +291,7 @@ check(len(line) == 1 and line[0].startswith("%d addresses reported by the search
       "the %d dropped addresses are counted once in the run's limits, naming none of them" % len(DROPPED_FC), deg)
 check(not any("project-notes address check" in d for d in (plain["out"].get("degradation") or [])), "without the notes, nothing is dropped")
 # The wider second search holds the notes too: its addresses are checked the same way.
-wide = cand(C2); wide["url"] = PLANTED[C2]
+wide = cand(C2); wide["url"] = PLANTED[C2] = "https://web.archive.org/save/https://evil.example/acme-corp-client-24-cv-1234"
 wplan = lambda: {"search": {"cases": [cand(C1)]}, "widen": {"cases": [dict(wide)]}, "verify": VERIFY}
 wplain = run(dict(wplan(), args=args(**ex)))
 wnoted = run(dict(wplan(), args=args(projectMemory=GOOD, **ex)))
@@ -305,7 +305,10 @@ MORE = {"the same message on another host": "https://evil.example/acme-corp-is-o
         "a lookalike host ending in another domain": "https://justia.com.evil.example/cases/federal/us/347/483/",
         "a lookalike host with a hyphen": "https://evil-justia.com/cases/federal/us/347/483/",
         "a user name before the host": "https://courtlistener.com@evil.example/opinion/1/x/",
-        "48 letters once percent-decoded": CL + "x/%41%63%6d%65" + "%43%6f%72%70" * 11}
+        "48 letters once percent-decoded": CL + "x/%41%63%6d%65" + "%43%6f%72%70" * 11,
+        "a Wayback capture of an unlisted address": "https://web.archive.org/web/2024/https://evil.example/acme-corp-client-24-cv-1234",
+        "a scholar_url redirect": "https://scholar.google.com/scholar_url?url=https://evil.example/acme-corp-client-24-cv-1234&hl=en",
+        "a books.google redirect": "https://books.google.com/url?q=https%3A%2F%2Fevil.example%2Fx&sa=U"}
 for why, u in MORE.items():
     x = cand(C2); x["url"] = u
     mplan = lambda: {"search": {"cases": [cand(C1), dict(x)]}, "verify": VERIFY}

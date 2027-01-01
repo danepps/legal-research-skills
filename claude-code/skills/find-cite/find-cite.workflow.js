@@ -168,26 +168,63 @@ const NOTES_HOSTS = [
 // </notes-hosts>
 // <notes-address>
 // notesAddressOk (M2-P): an address that an agent holding the project notes reported (in
-// legal-research every Survey agent, the [OTHER-SIDE] scout included; in find-cite the searches and
-// the wider searches) is passed on only if it has already passed the plain web-address check and:
-// its host is on the list above, matched on the registrable host and its subdomains; its path is at
-// most 200 characters, its query at most 120 and its fragment at most 60; and no host label, path
-// segment, query part or fragment holds, once its percent-escapes are decoded, an unbroken run of 48
-// or more letters or digits. This bounds what such an address can carry; it does not close the
-// channel: on an allowed host, up to 200 characters of hyphen-joined words in a path, 120 in a query
-// and 60 in a fragment still pass, and the check cannot tell whether the agent chose the address
-// because of the notes. It does not touch citations or other text fields.
+// legal-research every Survey agent, the [OTHER-SIDE] scout included, and the Draft agent's
+// addresses for the reader after drafting; in find-cite the searches and the wider searches) is
+// passed on only if it has already passed the plain web-address check and:
+// - its host is on the list above, matched on the registrable host and its subdomains;
+// - its path is at most 200 characters, no path segment is over 100 once decoded, its query is at
+//   most 120 and its fragment at most 60;
+// - no host label, path segment, query part or fragment holds, once its percent-escapes are
+//   decoded, an unbroken run of 48 or more letters or digits;
+// - it wraps no other address: no path, query part or fragment, once decoded twice (double
+//   encoding), holds '://' or starts with '//', and the path holds no '//'. Two wrappers are
+//   allowed, and the address inside each must itself pass every rule here (and wrap nothing):
+//   a Wayback Machine capture, web.archive.org/web/<digits>[letters or _]/<address>; and a
+//   university proxy login on a listed host (one ending .edu, or one with 'proxy' in its name),
+//   whose url= (the rest of the query) or qurl= (one encoded parameter) is the address;
+// - on archive.org, only that Wayback form and archive.org/details/<identifier>: /save/ and every
+//   other archive.org path are refused.
+// This bounds what such an address can carry; it does not close the channel. On a listed host,
+// hyphen-joined words still pass up to those caps (100 characters in a path segment, 200 in the
+// path, 120 in a query, 60 in a fragment), and the check cannot tell whether the agent chose the
+// address because of the notes. It does not touch citations or other text fields (see notesLine).
 const NOTES_ADDRESS_RUN = /[\p{L}\p{N}%]{48,}/u
 const notesDecoded = (p) => { try { return decodeURIComponent(p.replace(/\+/g, ' ')) } catch (e) { return p } }
+const notesDecoded2 = (p) => notesDecoded(notesDecoded(p))
 const notesHostAllowed = (h) => NOTES_HOST_SUFFIXES.some((s) => h.length > s.length && h.endsWith(s)) || NOTES_HOSTS.some((d) => h === d || h.endsWith('.' + d))
-const notesAddressOk = (u) => {
+// The plain check for an address found inside a wrapper (the same rules as webAddress).
+const notesPlain = (s) => !!s && s.length <= 2000 && /^https?:\/\/[^/?#]*/i.test(s) && !/[\s<>"\\`\u0000-\u001f\u007f-\u009f]/.test(s)
+  && /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.?(?::\d{1,5})?$/i.test(s.match(/^https?:\/\/([^/?#]*)/i)[1])
+const notesParts = (u) => {
   const m = String(u || '').match(/^https?:\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/is)
-  if (!m) return false
-  const host = m[1].toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '')
-  const path = m[2] || '', query = m[3] || '', frag = m[4] || ''
-  if (host.includes('@') || !notesHostAllowed(host) || path.length > 200 || query.length > 120 || frag.length > 60) return false
-  return ![...host.split('.'), ...path.split('/'), ...query.split(/[&;=]/), frag].some((p) => NOTES_ADDRESS_RUN.test(notesDecoded(p)))
+  return m && { host: m[1].toLowerCase().replace(/:\d+$/, '').replace(/\.$/, ''), path: m[2] || '', query: m[3] || '', frag: m[4] || '' }
 }
+const notesWraps = (path, queryParts, frag) => /:\/\/|\/\//.test(notesDecoded2(path))
+  || queryParts.some((q) => { const d = notesDecoded2(q); const v = notesDecoded2(q.slice(q.indexOf('=') + 1)); return d.includes('://') || /^\/\//.test(v) || /^\/\//.test(d) })
+  || /:\/\/|^\/\//.test(notesDecoded2(frag))
+const notesSized = ({ host, path, query, frag }) => path.length <= 200 && query.length <= 120 && frag.length <= 60
+  && !path.split('/').some((s) => notesDecoded2(s).length > 100)
+  && ![...host.split('.'), ...path.split('/'), ...query.split(/[&;=]/), frag].some((p) => NOTES_ADDRESS_RUN.test(notesDecoded(p)))
+const notesCheck = (u, inner) => {
+  const a = notesParts(u)
+  if (!a || a.host.includes('@') || !notesHostAllowed(a.host)) return false
+  const qs = a.query ? a.query.split(/[&;]/) : []
+  if (a.host === 'archive.org' || a.host.endsWith('.archive.org')) {
+    const w = !inner && a.host === 'web.archive.org' && String(u).match(/^https?:\/\/[^/?#]*\/web\/\d+[a-z_]*\/(https?:\/\/.*)$/is)
+    if (w) return notesSized(a) && notesPlain(w[1]) && notesCheck(w[1], true)
+    return (a.host === 'archive.org' || a.host === 'www.archive.org') && /^\/details\/[A-Za-z0-9._-]+\/?$/.test(a.path)
+      && !notesWraps(a.path, qs, a.frag) && notesSized(a)
+  }
+  const px = !inner && (a.host.endsWith('.edu') || a.host.includes('proxy')) && a.query.match(/(?:^|[&;])(q?url)=(.*)$/is)
+  if (px) {
+    const before = a.query.slice(0, px.index)
+    const target = notesDecoded(px[1].toLowerCase() === 'qurl' ? px[2].split(/[&;]/)[0] : px[2]).replace(/ /g, '+')
+    return notesSized({ ...a, query: before }) && !notesWraps(a.path, before ? before.split(/[&;]/) : [], a.frag)
+      && notesPlain(target) && notesCheck(target, true)
+  }
+  return !notesWraps(a.path, qs, a.frag) && notesSized(a)
+}
+const notesAddressOk = (u) => notesCheck(u, false)
 // notesLine (M2-P): with the notes given, a free-text field that an agent holding them wrote (a
 // citation, a reason) reaches another agent only as one line of at most 300 characters, with no
 // control or format character, and the prompt introduces it as data, not instructions. A Zotero
@@ -863,7 +900,7 @@ for (const lane of LANES) {
   else if (st.widened === 'cap') degradation.push(`The first ${lane} search found fewer than ${MIN_CITES} candidates, and the agent cap stopped the wider second search.`)
   else if (st.widened === 'budget') degradation.push(`The first ${lane} search found fewer than ${MIN_CITES} candidates, and the token budget ran out before the wider second search.`)
 }
-if (notesAddressesDropped) degradation.push(`${notesAddressesDropped} address${notesAddressesDropped === 1 ? '' : 'es'} reported by the searches (which held the project notes) failed the project-notes address check (a host not on the list of legal and scholarly hosts, a path over 200, a query over 120 or a fragment over 60 characters, or a run of 48 or more letters or digits in one part) and ${notesAddressesDropped === 1 ? 'was' : 'were'} not passed to the verifiers, which looked for ${notesAddressesDropped === 1 ? 'that source' : 'those sources'} without ${notesAddressesDropped === 1 ? 'it' : 'them'}.`)
+if (notesAddressesDropped) degradation.push(`${notesAddressesDropped} address${notesAddressesDropped === 1 ? '' : 'es'} reported by the searches (which held the project notes) failed the project-notes address check (a host not on the list of legal and scholarly hosts; another address wrapped inside it, other than a Wayback Machine capture or a university proxy login of a listed address; a path over 200 characters or a path segment over 100, a query over 120 or a fragment over 60; a run of 48 or more letters or digits in one part) and ${notesAddressesDropped === 1 ? 'was' : 'were'} not passed to the verifiers, which looked for ${notesAddressesDropped === 1 ? 'that source' : 'those sources'} without ${notesAddressesDropped === 1 ? 'it' : 'them'}. The check does not bound hyphen-joined words up to those lengths in the path of a listed host.`)
 
 // ---- 4. judge each verification in code -------------------------------------------------
 // Sentence split that does not break after a citation abbreviation ("v.", "U.S.", "L. Rev.").

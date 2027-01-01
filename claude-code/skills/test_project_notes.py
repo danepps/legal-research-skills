@@ -20,8 +20,9 @@ sources only (no node needed):
     '// <notes-hosts>' to '// </notes-address>'), and the list is the one in project_notes_hosts.json;
   * with node, that check keeps each ordinary address below (case reporters, government sites,
     scholarship indexes, a percent-encoded Cyrillic word on a listed host) and drops each planted one
-    (the hyphen-joined message, over-long paths, queries and fragments on a listed host, 48 letters
-    or digits in a row after decoding, lookalike hosts).
+    (the hyphen-joined message, over-long paths, path segments, queries and fragments on a listed host,
+    48 letters or digits in a row after decoding, lookalike hosts, wrapped addresses and redirects,
+    archive.org save and other paths); Wayback captures and proxy logins of listed addresses are kept.
 """
 from __future__ import annotations
 
@@ -172,6 +173,33 @@ check(js_list("NOTES_HOST_SUFFIXES") == [h for g in HOSTS["groups"] for h in g.g
       "the lists in the scripts are the ones in project_notes_hosts.json, in its order")
 # (kept?, address)
 ADDRESSES = [
+    (False, 'https://web.archive.org/save/https://evil.example/acme-corp-client-24-cv-1234'),
+    (False, 'https://web.archive.org/web/2024/https://evil.example/acme-corp-client-24-cv-1234'),
+    (False, 'https://web.archive.org/web/2024id_/http://evil.example/acme-corp-client-24-cv-1234'),
+    (False, 'https://web.archive.org/web/2024/https://web.archive.org/web/2024/https://www.law.cornell.edu/x'),
+    (False, 'https://web.archive.org/web/2024/https://www.law.cornell.edu/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234-and-the-question-is-whether-the-statute-of-limitations-ran'),
+    (True, 'https://web.archive.org/web/20200101000000/https://www.law.cornell.edu/uscode/text/18/1'),
+    (True, 'https://web.archive.org/web/2020id_/https://www.supremecourt.gov/opinions/19pdf/18-1334_j4ek.pdf'),
+    (True, 'https://archive.org/details/harvardlawreview133harv'),
+    (False, 'https://archive.org/stream/harvardlawreview133harv/x.txt'),
+    (False, 'https://archive.org/details/x?u=https://evil.example/x'),
+    (False, 'https://scholar.google.com/scholar_url?url=https://evil.example/acme-corp-client-24-cv-1234&hl=en'),
+    (False, 'https://books.google.com/url?q=https://evil.example/acme-corp-client-24-cv-1234'),
+    (False, 'https://books.google.com/url?q=https%3A%2F%2Fevil.example%2Facme-corp-client-24-cv-1234&sa=U'),
+    (False, 'https://books.google.com/url?q=https%253A%252F%252Fevil.example%252Fx'),
+    (False, 'https://www.law.cornell.edu/x?next=//evil.example/x'),
+    (False, 'https://www.law.cornell.edu/go/https:%2F%2Fevil.example%2Fx'),
+    (False, 'https://www.law.cornell.edu/a//evil.example/x'),
+    (False, 'https://www.law.cornell.edu/x#https://evil.example/x'),
+    (True, 'https://login.proxy.example.edu/login?url=https://heinonline.org/HOL/LandingPage?handle=hein.journals/hlr133&div=10'),
+    (True, 'https://login.proxy.example.edu/login?qurl=https%3A%2F%2Fheinonline.org%2FHOL%2FLandingPage%3Fhandle%3Dhein.journals%2Fhlr133%26div%3D10'),
+    (False, 'https://login.proxy.example.edu/login?url=https://evil.example/acme-corp-client-24-cv-1234'),
+    (False, 'https://login.proxy.example.com/login?url=https://heinonline.org/HOL/LandingPage?handle=hein.journals/hlr133&div=10'),
+    (False, 'https://login.proxy.example.edu/login?url=https://web.archive.org/web/2024/https://www.law.cornell.edu/x'),
+    (False, 'https://www.courtlistener.com/opinion/1/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234-and-the-question-is-whether-the-statute-of-limitations-ran/'),
+    (False, 'https://www.courtlistener.com/opinion/1/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234-and-the-question-is-whether-the-statute-ran'),
+    (True, 'https://www.courtlistener.com/opinion/1/b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-/'),
+    (False, 'https://www.courtlistener.com/opinion/1/b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b-b/'),
     (True, 'https://www.law.cornell.edu/wex/%D0%BA%D0%BE%D0%BD%D1%81%D1%82%D0%B8%D1%82%D1%83%D1%86%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9'),  # 15 letters, 90 characters encoded
     (False, 'https://www.law.cornell.edu/x#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),  # a 50-letter run in a fragment
     (True, 'https://www.courtlistener.com/opinion/105221/brown-v-board-of-education-of-topeka-shawnee-county-kansas/'),
@@ -213,7 +241,7 @@ ADDRESSES = [
     (False, 'https://www.law.cornell.edu/uscode/text/18/%41%63%6d%65%43%6f%72%70%49%73%4f%75%72%43%6c%69%65%6e%74%57%65%52%65%70%72%65%73%65%6e%74%54%68%65%44%65%66%65%6e%64%61%6e%74%49%6e%43%61%73%65%32%34'),
     (False, 'https://gov/x'),
     (False, 'https://notgov/x'),
-    (True, 'https://www.law.cornell.edu/a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a'),
+    (True, 'https://www.law.cornell.edu/a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a/a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a'),
     (True, 'https://www.law.cornell.edu/x?q=a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-'),
     (True, 'https://www.law.cornell.edu/x#a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-'),
     (True, 'https://www.law.cornell.edu/x/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
