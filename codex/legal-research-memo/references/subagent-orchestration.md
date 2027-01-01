@@ -131,6 +131,7 @@ For a low-end model, omit “Synthesis” or restrict it to a one-sentence descr
 ## Prompting and isolation rules
 
 - Give each subagent the minimum context needed for its lane.
+- While project notes are present, even in a skipped block, start every worker with no inherited turns (`fork_turns="none"`) and give it only its lane packet. If the runtime cannot start a worker without the lead's history, do not delegate. In that case, the lead handles every lane. See [Host-supplied project notes](../SKILL.md#host-supplied-project-notes).
 - Pass the same jurisdiction, time cutoff, and confidentiality rules to every lane.
 - Ask researchers to report raw sources and passages before conclusions.
 - Do not reveal the lead’s expected answer to independent discovery or adverse-authority agents.
