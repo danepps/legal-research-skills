@@ -667,9 +667,14 @@ def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
         raise RuntimeError("invented failure")
     return _real_check_quote(raw, views, first_page, quote, pincite, fold_view=fold_view)
 """
+# The runner is an entry script like check_memo_quotes.py itself, so it does what that script's
+# `if __name__ == "__main__":` does before main(): use_utf8(). Without it, Python 3.11 to 3.14 on
+# Windows writes the summary to the pipe in the ANSI code page (an em dash as byte 0x97).
 RUNNER = """import sys
 from pathlib import Path
 sys.path.insert(0, %r)
+from utf8_stdio import use_utf8
+use_utf8()
 import check_memo_quotes as cmq
 cmq.BUNDLED_VERIFIER = cmq.VERIFIER = Path(sys.argv.pop(1))
 sys.exit(cmq.main(sys.argv[1:]))
@@ -713,14 +718,22 @@ with tempfile.TemporaryDirectory() as d:
     (d / "runner.py").write_text(RUNNER, encoding="utf-8")
     memo.write_text(MEMO_RAISE, encoding="utf-8")
     p = subprocess.run([sys.executable, str(d / "runner.py"), str(d / "raising" / "verify_quotes.py"), str(memo), "--sources", str(d / "cases"),
-                        "--workdir", str(d / "work2"), "--append"], capture_output=True, text=True, encoding="utf-8")
-    check(p.returncode == 0, "(b) an exception in one quotation's check does not end the audit (exit %s: %s)" % (p.returncode, p.stderr[-300:]))
-    out = json.loads(p.stdout or "{}")
+                        "--workdir", str(d / "work2"), "--append"], capture_output=True)
+    # Read as bytes and decoded here, so output that is not UTF-8 fails a check instead of the
+    # decode raising inside subprocess (or leaving stdout None on Windows).
+    try:
+        stdout = p.stdout.decode("utf-8")
+    except UnicodeDecodeError as e:
+        stdout = ""
+        check(False, "(b) the summary is UTF-8 (byte %d is not: %s)" % (e.start, e.reason))
+    check(p.returncode == 0, "(b) an exception in one quotation's check does not end the audit (exit %s: %s)"
+          % (p.returncode, p.stderr.decode("utf-8", "replace")[-300:]))
+    out = json.loads(stdout or "{}")
     by_note = {r["citedTo"]: r for r in out.get("rows", [])}
     r = by_note.get("n.1", {})
     check(r.get("status") == "error" and r.get("note") == "the quote verifier failed on this quotation (RuntimeError)",
           "(b) that quotation is reported as an error, naming the exception's type only (%s, %s)" % (r.get("status"), r.get("note")))
-    check("invented failure" not in p.stdout + memo.read_text(encoding="utf-8"),
+    check(stdout and "invented failure" not in stdout + memo.read_text(encoding="utf-8"),
           "(b) and the exception's message, which could carry source text, is in neither the summary nor the addendum")
     r = by_note.get("n.2", {})
     check(r.get("status") == "verbatim" and r.get("page") == 61 and out.get("checked") == 1,
