@@ -2,8 +2,9 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
-## Unreleased
+## 1.6.60 (2027-01-01)
 
+- Ask Proofread to **edit for length** to get ranked cuts against a word budget. Review each suggestion, see how many words your choices could save and keep the original untouched. Ordinary proofreading is unchanged. Recount in your filing editor.
 - Legal research records how each reader accessed a work. A partial read, tool summary or missing access record leaves the independent check in place. The workflow flags conflicting identities and ambiguous reviewer decisions.
 - The findings given to the Draft omit empty fields. The quotation audit reuses prepared text within a run. Its optional `--compact` output preserves exceptions and leaves the full memo addendum intact.
 - The quotation audit flags possible OCR losses and gaps for manual review. A single unambiguous pinpoint can select the right occurrence of a repeated passage.

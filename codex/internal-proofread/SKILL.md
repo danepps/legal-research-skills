@@ -1,12 +1,14 @@
 ---
 name: internal-proofread
-description: Proofread long legal, scholarly, academic, policy, or professional drafts for internal textual defects using deterministic whole-document checks, bounded subagent review, independent verification, and machine-enforced completion gates. Use when Codex is asked to proofread, copyedit for errors, conduct an internal pre-circulation review, catch typos or missing and duplicated words, audit internal cross-references, check headings/footnotes/numbering/defined terms, or return a verified proofreading report or marked DOCX from a .docx, Markdown, or text draft. Do not use this workflow as a substitute for substantive legal editing, source verification, or comprehensive Bluebook checking.
+description: Proofread long legal, scholarly, academic, policy, or professional drafts for internal textual defects using deterministic whole-document checks, bounded subagent review, independent verification, and machine-enforced completion gates. Use when Codex is asked to proofread, copyedit for errors, conduct an internal pre-circulation review, catch typos or missing and duplicated words, audit internal cross-references, check headings/footnotes/numbering/defined terms, or return a verified proofreading report or marked DOCX from a .docx, Markdown, or text draft. Do not use this workflow as a substitute for substantive legal editing, source verification, or comprehensive Bluebook checking. For an explicit request to shorten a brief, cut words or meet a word limit, use the separate Edit for length mode.
 ---
 
 # Internal Proofread
 
 If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
 Each command runs unchanged in Bash, zsh and PowerShell on one line. Keep free text from drafts, sources and users off the command line. Use the file-writing tool to save it in hidden scratch space as UTF-8 and pass the quoted path. For plain-text file options, write one value per file. The reader removes an optional BOM and one final CRLF, LF or CR. Create a fresh `<preflight-dir>` at `<draft-parent>/.codex-proofread/preflight/<run-id>/` for inputs needed before initialization. Once initialized, save new inputs inside the hidden run folder (`<run-dir>`). Keep the draft and names derived from it off the shell command line. Write its exact absolute path alone on one line in `<preflight-dir>/draft-path.txt` and pass `--draft-file`.
+
+**Edit for length.** For an explicit request to shorten a brief, follow [Edit for length](references/edit-for-length.md) and return after that review. Use the folder containing this SKILL.md as the skill directory. Do not infer this mode from style suggestions or an ordinary host proofreading request. If both reviews were requested, run each separately. The instructions below govern ordinary proofreading.
 
 Compile the draft into stable text blocks, check its global structure deterministically, distribute owned chunks to bounded readers, and synthesize every candidate through a proof ledger. Preserve the source draft and distinguish genuine errors from stylistic preferences.
 

@@ -10,6 +10,8 @@ verification work from advisory history costs. See the
 [cache-recovery protocol](cite-check/references/cache-recovery.md) for the
 new-run gate and legacy-run compatibility.
 
+Ask Internal Proofread to [edit for length](internal-proofread/references/edit-for-length.md) when a brief runs long. For example, “The editor says 7,240 words and my limit is 7,000. Give me cuts I can choose individually. Keep both grounds for relief.” Choose individual suggestions in the offline report to see estimated savings. Use the final editor count for filing.
+
 ## Install
 
 ### Let Codex do it

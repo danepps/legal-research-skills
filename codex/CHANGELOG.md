@@ -1,5 +1,9 @@
 # Codex plugin changes
 
+## 1.7.26 — 2027-01-01
+
+- Internal Proofread adds [Edit for length](internal-proofread/references/edit-for-length.md) on explicit request. Review suggested cuts individually and see estimated savings and any shortfall. Give an amount to cut, the current count and limit, or ask for opportunities without a target. No change to ordinary proofreading, no source edits and no certification.
+
 ## 1.7.25 — 2027-01-01
 
 - Legal Research Memo again accepts coverage recorded under schemas 3–5. Starting with schema 6, each issue in a standard or deep run needs a material or dispositive claim and a directly verified source that name each other and share that issue. The validator also checks that a claim’s anchor appears in its named section or a subsection.
