@@ -20,15 +20,19 @@ What a user will notice, in brief:
 
 Details: the four workflows take `projectMemory`, optional: the absolute path of the notes copy,
 ending `.md`, with no double quote, backtick, dollar sign, backslash, line break or other control
-character (C1 controls included), and no format or other default-ignorable character (Unicode
-general category Cf and the Default_Ignorable_Code_Point property: direction marks, zero-width
-characters, the soft hyphen, the combining grapheme joiner, Hangul fillers, variation selectors,
-tag characters and the like); a Windows path is written with forward slashes. The check is
-`` /["`$\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u ``, the same in all four. It is
-trimmed; null, empty or blank counts as absent. The script never opens the file and passes only
-the path. A value that breaks these rules stops the run before any agent starts, with a message
-that names the rule but not the value and tells the session not to change, drop or reword it and
-not to launch again, but to tell the user. find-cite adds `projectMemory` to its known arguments.
+character (C1 controls included), and no character that can hide or reorder text: the line and
+paragraph separators, the direction marks, embeddings, overrides and isolates (U+061C, U+200E,
+U+200F, U+202A–U+202E, U+2066–U+2069), the zero-width space, the word joiner, the byte order mark,
+the invisible operators (U+2061–U+2064), the soft hyphen, the Hangul fillers (U+115F, U+1160,
+U+3164, U+FFA0), the interlinear annotation marks (U+FFF9–U+FFFB), the tag characters
+(U+E0000–U+E007F) and the supplementary variation selectors (U+E0100–U+E01EF); a Windows path is
+written with forward slashes. The zero-width joiner and non-joiner, the variation selectors
+U+FE00–U+FE0F and the keycap mark are accepted, so emoji, Persian and Indic folder names work. The
+check is the same in all four. It is trimmed; null, empty or blank counts as absent. The script
+never opens the file and passes only the path. A value that breaks these rules stops the run
+before any agent starts, with a message that names the rule but not the value and tells the
+session not to change, drop or reword it and not to launch again, but to tell the user. find-cite
+adds `projectMemory` to its known arguments.
 
 An agent that receives the path gets it in one PROJECT NOTES paragraph, the same in all four,
 then one sentence on what that agent may use the notes for. The paragraph says: read the file

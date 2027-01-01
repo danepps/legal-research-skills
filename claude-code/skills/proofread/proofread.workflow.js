@@ -49,7 +49,7 @@ const memoryProblem = (v) => {
   if (typeof v !== 'string') return 'projectMemory must be a string: the absolute path of the project notes file, ending in .md'
   const t = v.trim()
   if (!t) return ''
-  if (!/^(?:[A-Za-z]:)?\/+[^/]/.test(t) || !/\.md$/.test(t) || /["`$\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u.test(t)) return 'projectMemory must be the absolute path of the project notes file, ending in .md, with no double quote, backtick, dollar sign, backslash, line break, other control character, or format or other invisible character such as a direction mark, zero-width character, soft hyphen or variation selector (on Windows, written with forward slashes, as in C:/Users/me/project-memory.md)'
+  if (!/^(?:[A-Za-z]:)?\/+[^/]/.test(t) || !/\.md$/.test(t) || /["`$\\\p{Cc}\u00ad\u061c\u115f\u1160\u200b\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/u.test(t)) return 'projectMemory must be the absolute path of the project notes file, ending in .md, with no double quote, backtick, dollar sign, backslash, line break or other control character, and no character that can hide or reorder text: a direction mark or isolate, zero-width space, word joiner, byte order mark, invisible operator, soft hyphen, Hangul filler, interlinear annotation mark, tag character or supplementary variation selector (on Windows, written with forward slashes, as in C:/Users/me/project-memory.md)'
   return ''
 }
 const MEMORY_PROBLEM = isObj(A) ? memoryProblem(A.projectMemory) : ''

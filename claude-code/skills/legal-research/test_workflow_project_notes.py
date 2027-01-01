@@ -137,12 +137,11 @@ for value, why in ((5, "a number"), ({"path": GOOD}, "an object"), ([GOOD], "a l
                    ("/Users/some\u2066one/notes.md", "a direction isolate inside"), ("/Users/some\u200fone/notes.md", "a right-to-left mark inside"),
                    ("/Users/some\u061cone/notes.md", "an Arabic letter mark inside"), ("/Users/some\u200bone/notes.md", "a zero-width space inside"),
                    ("/Users/some\u2060one/notes.md", "a word joiner inside"), ("/Users/some\u00adone/notes.md", "a soft hyphen inside"),
-                   ("/Users/some\u034fone/notes.md", "a combining grapheme joiner inside"), ("/Users/some\u3164one/notes.md", "a Hangul filler inside"),
+                   ("/Users/some\u3164one/notes.md", "a Hangul filler inside"),
                    ("/Users/some\uffa0one/notes.md", "a halfwidth Hangul filler inside"), ("/Users/some\u115fone/notes.md", "a Hangul choseong filler inside"),
-                   ("/Users/some\ufe0fone/notes.md", "a variation selector inside"), ("/Users/some\U000e0100one/notes.md", "a supplementary variation selector inside"),
-                   ("/Users/some\U000e0041one/notes.md", "a tag character inside"), ("/Users/some\u180bone/notes.md", "a Mongolian variation selector inside"),
-                   ("/Users/some\u2062one/notes.md", "an invisible times inside"), ("/Users/some\ufff9one/notes.md", "an interlinear annotation mark inside"),
-                   ("/Users/some\u17b4one/notes.md", "a Khmer inherent vowel inside"), ("/Users/some\U0001bca0one/notes.md", "a shorthand format control inside"), ("/Users/some\ufeffone/notes.md", "a zero-width no-break space inside")):
+                   ("/Users/some\U000e0100one/notes.md", "a supplementary variation selector inside"),
+                   ("/Users/some\U000e0041one/notes.md", "a tag character inside"), ("/Users/some\u2062one/notes.md", "an invisible times inside"), ("/Users/some\ufff9one/notes.md", "an interlinear annotation mark inside"), ("/Users/some\u1160one/notes.md", "a Hangul jungseong filler inside"), ("/Users/some\u2064one/notes.md", "an invisible plus inside"),
+                    ("/Users/some\ufeffone/notes.md", "a zero-width no-break space inside")):
     r = harness("baseline", {"projectMemory": value})
     msg = r.get("threw", "")
     shown = value if isinstance(value, str) else json.dumps(value)
@@ -158,6 +157,11 @@ r = harness("baseline", {"question": ""})
 check("Launch the workflow again" in r.get("threw", "") and REFUSAL not in r.get("threw", ""),
       "another problem alone still says to launch again, as before")
 for value, why in ((GOOD, "a Unix path with a space"), (WIN, "a Windows path with forward slashes"),
+                   ("/Users/someone/\u2764\ufe0f Project/project-memory.md", "a heart emoji with its variation selector"),
+                   ("/Users/someone/\U0001f468\u200d\U0001f469\u200d\U0001f467 Family/project-memory.md", "a family emoji joined by zero-width joiners"),
+                   ("/Users/someone/1\ufe0f\u20e3 first/project-memory.md", "a keycap"),
+                   ("/Users/someone/\u067e\u0631\u0648\u0698\u0647\u200c\u0647\u0627/project-memory.md", "Persian with a zero-width non-joiner"),
+                   ("/Users/someone/\u0915\u094d\u200d\u0937/project-memory.md", "Devanagari with a zero-width joiner"),
                    ("  \n" + GOOD + " \t\n", "a path with white space around it")):
     r = harness("baseline", {"projectMemory": value})
     check(not r.get("threw") and r["labels"] and r.get("projectMemory") == {"path": value.strip()},

@@ -14,8 +14,10 @@ sources only (no node needed):
   * each script's header holds the line "// host-arg: projectMemory" exactly once, at the start of
     a line, and the script echoes projectMemory in its result;
   * each SKILL.md holds the sentence about projectMemory from the fixture once (line wrapping aside);
-  * with node, the path check accepts paths in Cyrillic, Spanish and Chinese and refuses one holding
-    any format or default-ignorable character (tag characters, soft hyphen, Hangul fillers and more);
+  * with node, the path check accepts paths in many scripts and with emoji (variation selectors,
+    joiners, keycaps), Persian with ZWNJ and Devanagari with ZWJ, and refuses one holding a control or
+    a character that can hide or reorder text (bidi controls, tag characters, soft hyphen, Hangul
+    fillers and the rest of the list in memoryProblem);
   * legal-research and find-cite carry the same host list and address check (the lines from
     '// <notes-hosts>' to '// </notes-address>'), and the list is the one in project_notes_hosts.json;
   * with node, that check keeps each ordinary address below (case reporters, government sites,
@@ -139,13 +141,22 @@ check(TEXT["sentences"].keys() == {"legal-research:Scope", "legal-research:surve
       "the fixture holds a sentence for each agent that receives the notes, and no other")
 
 print("the path check, run (node)")
+TAIL = "/.dubitante/runs/r1/work/project-memory/project-memory.md"
 PATHS_OK = ["/Users/Андрей/Проект/project-memory.md", "/Users/josé/Año 2026/notes.md", "C:/Users/李/笔记/notes.md",
-            "/Users/someone/Project X/.dubitante/runs/r1/work/project-memory/project-memory.md"]
-PATHS_BAD = ["/Users/a\u00adb/n.md", "/Users/a\u034fb/n.md", "/Users/a\u3164b/n.md", "/Users/a\uffa0b/n.md", "/Users/a\u115fb/n.md",
-             "/Users/a\u1160b/n.md", "/Users/a\ufe00b/n.md", "/Users/a\U000e01efb/n.md", "/Users/a\U000e0001b/n.md", "/Users/a\U000e007fb/n.md",
-             "/Users/a\u180fb/n.md", "/Users/a\u2064b/n.md", "/Users/a\ufff9b/n.md", "/Users/a\u17b5b/n.md", "/Users/a\U0001bca3b/n.md",
-             "/Users/a\u200db/n.md", "/Users/a\u061cb/n.md", "/Users/a\u2066b/n.md", "/Users/a\ufeffb/n.md", "/Users/a\u0085b/n.md",
-             "/Users/a\u2029b/n.md", "/Users/a\U0001d173b/n.md", "/Users/a\u0600b/n.md", "/Users/a\U000110bdb/n.md"]
+            "/Users/someone/Project X" + TAIL, "/Users/someone/Re\u0301union cafe\u0301" + TAIL, "/Users/someone/פרויקט" + TAIL,
+            "/Users/someone/\U0001f4c1 Notes" + TAIL, "/Users/someone/\u2764\ufe0f Project" + TAIL,
+            "/Users/someone/\U0001f468\u200d\U0001f469\u200d\U0001f467 Family" + TAIL, "/Users/someone/\U0001f44d\U0001f3fd ok" + TAIL,
+            "/Users/someone/\U0001f1fa\U0001f1f8 US" + TAIL, "/Users/someone/\u067e\u0631\u0648\u0698\u0647\u200c\u0647\u0627" + TAIL,
+            "/Users/someone/\u0915\u094d\u200d\u0937" + TAIL, "/Users/someone/1\ufe0f\u20e3 first" + TAIL,
+            "/Users/someone/\u2603\ufe0e snow" + TAIL, "/Users/someone/Project\u00a0X" + TAIL, "/Users/someone/Dan's (old) project" + TAIL,
+            "/Users/someone/Brief \u2014 2026" + TAIL]
+PATHS_BAD = ["/Users/a\u00adb/n.md", "/Users/a\u061cb/n.md", "/Users/a\u115fb/n.md", "/Users/a\u1160b/n.md", "/Users/a\u200bb/n.md",
+             "/Users/a\u200eb/n.md", "/Users/a\u200fb/n.md", "/Users/a\u2028b/n.md", "/Users/a\u2029b/n.md", "/Users/a\u202ab/n.md",
+             "/Users/a\u202eb/n.md", "/Users/a\u2060b/n.md", "/Users/a\u2061b/n.md", "/Users/a\u2064b/n.md", "/Users/a\u2066b/n.md",
+             "/Users/a\u2069b/n.md", "/Users/a\u3164b/n.md", "/Users/a\ufeffb/n.md", "/Users/a\uffa0b/n.md", "/Users/a\ufff9b/n.md",
+             "/Users/a\ufffbb/n.md", "/Users/a\U000e0001b/n.md", "/Users/a\U000e0041b/n.md", "/Users/a\U000e007fb/n.md",
+             "/Users/a\U000e0100b/n.md", "/Users/a\U000e01efb/n.md", "/Users/a\u0000b/n.md", "/Users/a\u001fb/n.md", "/Users/a\u007fb/n.md",
+             "/Users/a\u0085b/n.md", "/Users/a\u009fb/n.md", "/Users/a\tb/n.md"]
 node = shutil.which("node")
 if not node:
     print("  node not found: the path check was not run")
@@ -158,7 +169,7 @@ else:
         r = subprocess.run([node, "-e", probe, str(path), json.dumps(PATHS_OK + PATHS_BAD)], capture_output=True, text=True, encoding="utf-8")
         got = json.loads(r.stdout) if r.returncode == 0 else []
         check(got == [True] * len(PATHS_OK) + [False] * len(PATHS_BAD),
-              "%s: paths in Cyrillic, Spanish and Chinese are accepted; %d with a format or default-ignorable character are refused" % (n, len(PATHS_BAD)),
+              "%s: %d paths (Cyrillic, Spanish, Chinese, Hebrew, decomposed accents, emoji with variation selectors, joiners, skin tones, flags and keycaps, Persian with ZWNJ, Devanagari with ZWJ, a no-break space) are accepted; %d with a control or a character that can hide or reorder text are refused" % (n, len(PATHS_OK), len(PATHS_BAD)),
               r.stderr or [x for x, g in zip(PATHS_OK + PATHS_BAD, got) if g != (x in PATHS_OK)])
 
 print("the project-notes address check (legal-research and find-cite)")
