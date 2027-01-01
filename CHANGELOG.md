@@ -10,6 +10,8 @@ Releases of the `legal-research` plugin for Claude Code and the companion Codex 
 - In a footnote that cites several sources, each with its own page, the quotation audit judges a quotation by the page given for its own source.
 - A statute, article or unreported decision written two ways (with or without its year, a pinpoint, italics or a space after the section sign) is treated as one source when the workflow matches what was read and checked to what the memo cites.
 - On macOS and Linux, draft snapshots and copies respect the source permissions and the user's file creation mask from the moment the file is created.
+- Cite-check reads a Word draft whose file has no footnotes part (a brief that cites in its text, or a file saved by a program other than Word). Before, the first step stopped with an error about `word/footnotes.xml` and the check never began. Such a draft also gets the citation-form and typeface checks on its text. A footnotes part that is present and cannot be read still stops the step.
+- Cite-check's extraction warns when a footnote marker in the text has no note in the file. The marker still takes a number, so the notes after it keep the numbers a reader sees.
 
 ## 1.6.59 (2026-12-31)
 
