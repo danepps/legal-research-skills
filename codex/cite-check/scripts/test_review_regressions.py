@@ -100,13 +100,58 @@ class ExtractionTests(unittest.TestCase):
         self.assertTrue(data["tracked_changes"]["insertions_present"])
         self.assertTrue(data["tracked_changes"]["deletions_present"])
 
+    def test_case_cites_in_text_and_footnotes(self):
+        # unique_case_cites describes footnotes. Body review uses paragraphs.
+        twombly = "Bell Atlantic Corp. v. Twombly, 550 U.S. 544, 558 (2007)."
+        iqbal = "Ashcroft v. Iqbal, 556 U.S. 662, 678 (2009)."
+        separators = (
+            '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>'
+            '<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>'
+        )
+        first = f'<w:p><w:r><w:t>{twombly}</w:t></w:r></w:p>'
+        second = f'<w:p><w:r><w:t>{iqbal}</w:t></w:r></w:p>'
+        for layout, body, notes, inline, cites in (
+            ("separators", first + second, separators, [twombly, iqbal], []),
+            ("mixed", first + f'<w:p>{ref(2)}</w:p>', separators + note(2, iqbal),
+             [twombly], ["556 U.S. 662"]),
+            ("footnotes", f'<w:p>{ref(7)}{ref(2)}</w:p>', separators + note(7, twombly) + note(2, iqbal),
+             [], ["550 U.S. 544", "556 U.S. 662"]),
+            ("no-part", first + second, "", [twombly, iqbal], []),
+        ):
+            with self.subTest(layout=layout):
+                draft = create_docx(self.root / f"{layout}.docx", body, notes)
+                result = run("extract_cites.py", draft)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                data = json.loads(result.stdout)
+                self.assertEqual(data["blocking_issues"], [])
+                self.assertEqual(data["warnings"], [])
+                self.assertEqual(data["unique_case_cites"], cites)
+                self.assertEqual(data["footnote_count"], len(cites))
+                for citation in inline:
+                    self.assertIn(citation, data["paragraphs"])
+
+    def test_missing_note_blocks_review_and_preserves_numbering(self):
+        for layout, markers, notes in (
+            ("no-part", ref(7), ""),
+            ("missing-note", ref(7) + ref(2), note(2, "Second authority.")),
+        ):
+            with self.subTest(layout=layout):
+                data = self.extract(f"<w:p>{markers}</w:p>", notes)
+                self.assertEqual(len(data["blocking_issues"]), 1)
+                self.assertIn("Referenced footnote 1 is missing or empty", data["blocking_issues"][0])
+                if notes:
+                    self.assertEqual([(n["number"], n["xml_id"]) for n in data["footnotes"]], [(1, "7"), (2, "2")])
+                result = run("init_run.py", self.root / "draft.docx", "--run-dir", self.root / layout)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("BLOCKED:", result.stderr)
+
     def test_numbering_start_and_unsupported_structures(self):
         data = self.extract('<w:p>' + ref(2) + '</w:p><w:sectPr><w:footnotePr><w:numStart w:val="7"/></w:footnotePr></w:sectPr>', note(2, "Authority."))
         self.assertEqual(data["footnotes"][0]["number"], 7)
         data = self.extract('<w:p>' + ref(2) + '</w:p>', note(2, "Authority."),
                             {"word/settings.xml": f'<w:settings xmlns:w="{NS}"><w:footnotePr><w:numStart w:val="9"/></w:footnotePr></w:settings>'})
         self.assertEqual(data["footnotes"][0]["number"], 9)
-        for body in ('<w:p><w:r><w:endnoteReference w:id="1"/></w:r></w:p>', '<w:p>' + ref(9) + '</w:p>',
+        for body in ('<w:p><w:r><w:endnoteReference w:id="1"/></w:r></w:p>',
                      '<w:sectPr><w:footnotePr><w:numRestart w:val="eachSect"/></w:footnotePr></w:sectPr>'):
             data = self.extract(body)
             self.assertTrue(data["blocking_issues"])
@@ -344,4 +389,6 @@ class CompletionTests(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    from utf8_stdio import use_utf8
+    use_utf8()
     unittest.main()

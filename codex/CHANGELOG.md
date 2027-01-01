@@ -1,12 +1,14 @@
 # Codex plugin changes
 
-## Unreleased
+## 1.7.25 — 2027-01-01
 
-- Deep Research requires the lead to resolve adverse and uncertain reviews of material claims, including a single review. The validator checks the source links in both directions and verifies the registered packet bytes.
+- Legal Research Memo again accepts coverage recorded under schemas 3–5. Starting with schema 6, each issue in a standard or deep run needs a material or dispositive claim and a directly verified source that name each other and share that issue. The validator also checks that a claim’s anchor appears in its named section or a subsection.
+- An ordinary active checkpoint reports `ready=no` even when validation succeeds. `--require-ready` accepts only active or complete runs in audit or deliver. A complete run must be in deliver with audit recorded.
+- `--publish` and `--publish-limited` write the checked Markdown to a new file. Edits require a fresh link check even for limited delivery. On macOS and Linux the copy keeps the source’s read and write permissions subject to the user’s file creation mask and drops all execute bits.
+- Deep Research checks the links between claims and sources in both directions. The lead must resolve adverse and uncertain reviews of material claims, including a single review. Standard and deep runs require claim records for both complete and limited delivery.
+- Revalidation intentionally applies the evidence checks to older Deep Research runs. The run state must be nonempty. Every completed or partial lane needs its original `packet_sha256` and matching packet bytes. Each claim’s required `importance` field must now be a nonblank string. Only `low` and `contextual`, ignoring case and surrounding whitespace, exempt a claim from material review.
 - The optional `--compact` flag shortens lane and resume output. Full task descriptions, evidence and decisions stay in the run directory.
-- Legal Research Memo checks that a claim's anchor appears in the named section or a subsection and that the source and claim cover the same issue. A later edit requires a fresh link audit even for delivery with limits.
 - Find Cite rejects duplicate reported decisions presented under different captions or pinpoints.
-- Legal Research Memo can publish the checked Markdown itself (`--publish`, `--publish-limited`). On macOS and Linux the published file takes the checked memo's permissions and the user's file creation mask.
 
 ## 1.7.24 — 2026-12-31
 

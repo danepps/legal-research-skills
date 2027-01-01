@@ -362,8 +362,7 @@ def publish_memo(destination: Path, content: bytes, mode: int = 0o666) -> None:
     if destination.suffix.lower() not in (".md", ".markdown"):
         raise ValueError("choose a Markdown destination")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    # On macOS and Linux the visible memo takes the checked memo's permission
-    # bits, and the user's file creation mask applies from the moment it exists.
+    # Apply the user's mask to the checked memo's read/write bits at creation.
     opener = (lambda name, flags: os.open(name, flags, mode)) if os.name == "posix" else None
     handle = open(destination, "xb", opener=opener)
     try:
@@ -503,7 +502,7 @@ def main() -> int:
         else:
             try:
                 checked_memo = check_receipt(run_dir, manifest, path)
-                checked_mode = path.stat().st_mode & 0o777
+                checked_mode = path.stat().st_mode & 0o666
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 errors.append(f"memo link check: {exc}")
 
@@ -701,21 +700,29 @@ def main() -> int:
         errors.append("schema v6 standard/deep run lacks an included dispositive claim")
 
     if strict_coverage:
-        # Join on the same claim, source and cell. Two unrelated one-way
-        # ledger entries cannot establish coverage for each other.
-        covered: set[str] = set()
+        # Older runs linked each verified source to the claims it covered.
+        # From schema 6 the same claim must also name that source in its ledger.
         material_cells: set[str] = set()
+        cells_by_claim: dict[str, set[str]] = {}
         for cid, claim in claims.items():
-            if claim.get("importance") not in {"dispositive", "material"}:
+            if claim.get("importance") in {"dispositive", "material"}:
+                cells_by_claim[cid] = set(string_list(claim.get("coverage_cells")) or [])
+                material_cells.update(cells_by_claim[cid])
+
+        covered: set[str] = set()
+        for sid, source in sources.items():
+            if source.get("verification") not in DIRECT_VERIFICATION:
                 continue
-            cells = set(string_list(claim.get("coverage_cells")) or [])
-            material_cells.update(cells)
-            for field in ("supporting_source_ids", "adverse_source_ids"):
-                for sid in string_list(claim.get(field)) or []:
-                    source = sources.get(sid, {})
-                    if (source.get("verification") in DIRECT_VERIFICATION
-                            and cid in (string_list(source.get("claim_ids")) or [])):
-                        covered.update(cells.intersection(string_list(source.get("coverage_cells")) or []))
+            cells = set(string_list(source.get("coverage_cells")) or [])
+            for cid in string_list(source.get("claim_ids")) or []:
+                if cid not in cells_by_claim:
+                    continue
+                if schema_version >= 6 and not any(
+                    sid in (string_list(claims[cid].get(field)) or [])
+                    for field in ("supporting_source_ids", "adverse_source_ids")
+                ):
+                    continue
+                covered.update(cells & cells_by_claim[cid])
         for cell in planned_coverage:
             if cell not in material_cells:
                 errors.append(f"coverage cell {cell} lacks a material claim")
