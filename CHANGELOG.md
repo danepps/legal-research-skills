@@ -2,7 +2,7 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
-## Unreleased
+## 1.6.60 (2027-01-01)
 
 - Legal research records how each reader accessed a work. A partial read, tool summary or missing access record leaves the independent check in place. The workflow flags conflicting identities and ambiguous reviewer decisions.
 - The findings given to the Draft omit empty fields. The quotation audit reuses prepared text within a run. Its optional `--compact` output preserves exceptions and leaves the full memo addendum intact.
@@ -12,6 +12,13 @@ Releases of the `legal-research` plugin for Claude Code and the companion Codex 
 - On macOS and Linux, draft snapshots and copies respect the source permissions and the user's file creation mask from the moment the file is created.
 - Cite-check reads a Word draft whose file has no footnotes part (a brief that cites in its text, or a file saved by a program other than Word). Before, the first step stopped with an error about `word/footnotes.xml` and the check never began. Such a draft also gets the citation-form and typeface checks on its text. A footnotes part that is present and cannot be read still stops the step.
 - Cite-check's extraction warns when a footnote marker in the text has no note in the file. The marker still takes a number, so the notes after it keep the numbers a reader sees.
+- Legal research with the read-after-drafting pass on (`readCited`): a cited source that a reader opened only in part, or knew only through an analysis tool's account, now counts as unread and is read again after drafting. Before, any opening counted as a read. A run with that pass on can make more reader calls.
+- Legal research: a source known only through an analysis tool's account reaches the Draft as an unread lead only. The Draft may no longer quote or rely on the tool's wording; before, a quotation the tool returned as a quotation could be used in the memo.
+- Legal research: each cite-check verdict must belong to exactly one authority of the checker's own batch. A verdict whose index is outside the batch, a second verdict for the same authority, or one whose citation names another authority of the batch is set aside, and that authority is reported unverified, NOT CHECKED. Before, such a verdict could be joined to an authority by its citation or by which came first.
+- The quotation audit reports a near-match as 'Check the original' (`needs_review`), never as verbatim: a quotation that matches only once the letters a PDF's text copy loses (fi, fl, ffi) are dropped, or only across a page break or blank line. Before, both were 'Verbatim (typography only)'. This is by decision, because both can hide a real difference: a source saying "the right to fight" quoted as "the right to flight" was reported verbatim, and the page-break match allows up to 2,500 characters between the two halves.
+- The quotation audit's 'Check the original' rows give the page the words were found on (for a passage across a page break, the page of its first half) and the pin judged against that page, so the reader knows which page to open. Before, they gave no page and left the pin unjudged.
+- The quotation audit's JSON summary has a new key, `checked`: the number of quotations compared with a copy of a source, the same number the addendum gives. `needs_review` quotations are in it; quotations with no source or a failed check are not. No existing key changes.
+- The quotation audit keeps a failed check in its own place. A verifier error on one of a footnote's sources no longer replaces NOT FOUND, or 'Check the original', from another of its sources, and an exception while checking one quotation is reported as that quotation's error instead of ending the whole audit.
 
 ## 1.6.59 (2026-12-31)
 
