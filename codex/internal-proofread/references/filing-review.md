@@ -20,7 +20,7 @@ Local pdftotext is required. An inaccessible, encrypted or textless document nee
 
 ## Select the comparisons
 
-Omit `checks.json` for a structural pass. Inspect the page map, repeated or discontinuous printed numbers, apparent contents entries, stale references in Word error text and placeholders. A sparse or image-only page requires a manual look. Flag missing or duplicated material when the comparison supports it. A signature line, quoted “XXX” or a numbering restart may be intentional.
+Omit `checks.json` for a structural pass. Inspect the page map, repeated or discontinuous printed numbers, apparent contents entries, stale references in Word error text and placeholders. Inspect sparse pages, image-only pages and unfamiliar symbols against the original. A symbol-font bullet at the start of a list item ordinarily needs no warning. Flag missing or duplicated material when the comparison supports it. A signature line, quoted “XXX” or a numbering restart may be intentional.
 
 For optional comparisons write `checks.json`. This is a fictional illustration only. Replace every example value with supplied information. Omit unsupported comparisons, never estimate them.
 

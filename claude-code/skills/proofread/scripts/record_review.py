@@ -102,7 +102,7 @@ def cited_pages(row, candidates, blocks, allowed, maps, used):
             source = candidates[key]
         else:
             fields(pin, ["call", "doc", "pin"])
-            source = manual_call(pin["call"], blocks["draft"])
+            source = manual_call(pin["call"], blocks["draft"], locator=True)
             text = prose(pin["pin"])
             require(text in source["text"] and re.findall(r"\d+", text) == re.findall(r"\d+", source["text"])
                     and re.search(r"(?<!\w)" + re.escape(text) + r"(?!\w)", source["text"]),

@@ -12,6 +12,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from brief_review import array, encoded, fields, prose, read, require, sha, write_new
+from pdf_symbols import damaged_symbols
 from utf8_stdio import use_utf8
 
 
@@ -29,8 +30,10 @@ LISTING = re.compile(rf"(?:[.·…]{{2,}}|(?:\.\s+){{3,}}|\s{{3,}})\s*(?:{NUMBER
 TOLERANCE = 0.5
 PLACEHOLDER = re.compile(
     r"\b(?:TBD|TK|TODO|FIXME|XXX+|PLACEHOLDER)\b|\[\s*(?:insert|add|confirm|check|fill in)\b|"
-    # "[citation omitted]", "[name redacted]" and a star page such as "[Page 12]" are finished text.
-    r"\[\s*(?:date|name|cite|page|citation)\b(?!\s*\d)(?![^\]]*\b(?:omitted|redacted|withheld|sealed)\b)|"
+    # Exempt only complete labels. "[CITE 9th Cir. authority]" and "[cite sealed record]" need review.
+    r"\[\s*(?!page\s+\d+\s*\])"
+    r"(?!(?:date|name(?:\s+of\s+(?:the\s+)?\w+)?|cite|page|citation)\s+(?:omitted|redacted|withheld|sealed)\s*\])"
+    r"(?:date|name|cite|page|citation)\b|"
     # An ordinary question ends "at?" or "page?". A placeholder has a space or a second mark.
     r"_{3,}|\?{3,}|\b(?:J\.?A\.?|App\.|at|page|pp?\.)(?:\s+\?+|\?{2,})|"
     r"error!\s*(?:bookmark not defined|reference source not found)|\{\{[^{}]{1,100}\}\}", re.I)
@@ -106,10 +109,8 @@ def inspect(info, required, add):
     for page, lines in enumerate(info["pages"], 1):
         where = f"PDF page {page}"
         joined = " ".join(lines)
-        # A few private-use characters are symbol-font bullets. More than one in twenty is damage.
-        private = len(re.findall(r"[\ue000-\uf8ff]", joined))
         if (len(re.findall(r"[^\W\d_]{2,}", joined)) < 8 or "\ufffd" in joined
-                or private * 20 > len(re.findall(r"\S", joined))):
+                or damaged_symbols("\n".join(lines))):
             add("Inspect", where, "Sparse, blank or damaged text. Check the page visually before relying on it.")
         edges = {i for i in {0, len(lines) - 1} if lines and PAGE.fullmatch(lines[i])}
         # The table of authorities runs until a page with no listing line.
@@ -121,14 +122,24 @@ def inspect(info, required, add):
             occurrences[labels[page]].append(page)
         elif found:
             add("Inspect", where, "Conflicting page labels. Check the printed number.")
+        continuation = None
         for n, line in enumerate(lines):
             if PLACEHOLDER.search(line):
                 add("Check", where, "Possible placeholder or broken field. Confirm whether it belongs here.", line)
-            if n in edges:
+            if n in edges or n == continuation:
                 continue
             entry = ENTRY.fullmatch(line) if len(line) < 512 else None
             if not entry and len(line) < 220:
                 if AUTHORITIES.fullmatch(heading(line)):
+                    # Normalizing a heading discards leader dots. An unfinished or wrapped
+                    # TOC row must not hide every remaining entry on the page.
+                    following = lines[n + 1] if n + 1 < len(lines) and n + 1 not in edges else ""
+                    wrapped = LISTING.fullmatch(following) or PAGE.fullmatch(following)
+                    if wrapped or re.search(r"(?:[.·…]\s*){2,}$", line):
+                        if wrapped:
+                            continuation = n + 1
+                        add("Inspect", where, "Check the missing or wrapped contents page number.", line)
+                        continue
                     authorities = True
                 elif heading(line) in ("contents", "table of contents"):
                     authorities = False

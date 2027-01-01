@@ -5,6 +5,7 @@ import shutil
 import subprocess
 
 import length_passages
+from pdf_symbols import damaged_symbols
 
 
 def _pdf(data):
@@ -31,20 +32,17 @@ def _pdf(data):
     for number, raw in enumerate(pages, 1):
         text = raw.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
         damaged = re.search(r"[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f\ufffd]", text)
-        # A symbol font yields private-use characters, most often for list bullets.
-        # A few do not make the page unreadable. More than one in twenty does.
-        private = len(re.findall(r"[\ue000-\uf8ff]", text))
-        if private * 20 > len(re.findall(r"\S", text)):
-            damaged = True
-        elif private:
+        uncertain = damaged_symbols(text)
+        if not uncertain and "\uf0b7" in text:
             symbols.append(number)
         words = re.findall(r"[^\W\d_]{2,}", text)
         if not words or re.fullmatch(r"\s*(?:page\s*)?\d+(?:\s+of\s+\d+)?\s*", text, re.I):
             limits.append(f"PDF page {number} has no readable prose. Inspect it manually.")
             partial = True
             continue
-        if damaged or len(words) < 10:
-            limits.append(f"PDF page {number} contains sparse or damaged text. Inspect the original.")
+        if damaged or uncertain or len(words) < 10:
+            check = "Check uncertain symbol-font text in the original." if uncertain else "Inspect the original."
+            limits.append(f"PDF page {number} contains sparse or damaged text. {check}")
             partial = True
         for index, block in enumerate(re.split(r"\n[ \t]*\n+", text.strip()), 1):
             line = " ".join(block.split())

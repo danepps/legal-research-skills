@@ -132,6 +132,33 @@ class FilingReview(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertTrue(filing.PLACEHOLDER.search(line))
 
+    def test_unfinished_placeholders_survive_finished_labels(self):
+        unfinished = ["[CITE 9th Cir. authority]", "[cite 12(b)(6) cases]", "[CITE sealed record]",
+                      "[citation needed for sealed declaration]", "[page 4?]", "[cite redacted version]"]
+        finished = ["[Page 12]", "[citation omitted]", "[Name of minor withheld]", "[date redacted]"]
+        result = filing.build(dict(INFO, pages=[[*unfinished, *finished, "1"]]), b"", {})
+        self.assertEqual([row["excerpt"] for row in result["findings"] if row["status"] == "Check"], unfinished)
+
+    def test_broken_authorities_row_does_not_end_contents(self):
+        for broken in (["Table of Authorities .........."], ["Table of Authorities", ".......... iv"],
+                       ["Table of Authorities", "iv"], ["Table of Authorities . . . . . ."]):
+            with self.subTest(broken=broken):
+                pages = [["Contents", "Questions Presented ........ ii", *broken,
+                          "Summary of the Argument ........ 9", "Argument ........ 12", "i"],
+                         ["Questions Presented", "ii"], ["Summary of the Argument", "1"], ["Argument", "2"]]
+                result = filing.build(dict(INFO, pages=pages), b"", {})
+                self.assertIn("Entry points to 9. The matching heading appears on printed 1", messages(result))
+                self.assertIn("Entry points to 12. The matching heading appears on printed 2", messages(result))
+                self.assertIn("missing or wrapped", messages(result))
+
+    def test_actual_authorities_heading_can_start_midpage(self):
+        pages = [["Table of Contents", "Argument ........ 8", "Conclusion ........ 2",
+                  "TABLE OF AUTHORITIES", "Cases", "Doe v. Poe, 12 F.4th 15 (2022) ........ 1", "i"],
+                 ["Argument", "1"], ["Conclusion", "2"]]
+        result = filing.build(dict(INFO, pages=pages), b"", {})
+        self.assertEqual([r["excerpt"] for r in result["findings"] if "contents entry" in r["where"]],
+                         ["Argument"])
+
     def test_table_of_authorities_entries_are_not_contents(self):
         body = "The parties have agreed on the procedural facts in this course exercise."
         pages = [["Table of Contents", "Table of Authorities ........ ii", "Reasons ........ 1", "Relief ........ 3", body, "i"],
@@ -150,11 +177,11 @@ class FilingReview(unittest.TestCase):
         result = filing.build(dict(INFO, pages=pages), b"", {})
         self.assertIn("Doe v. Roe, 5 F.3d 1 (1993)", [row["excerpt"] for row in result["findings"]])
 
-    def test_a_few_symbol_characters_are_not_damage(self):
+    def test_list_bullet_is_distinct_from_unknown_symbols(self):
         body = "The notice shows that a timely request reached the clerk before the hearing."
         result = filing.build(dict(INFO, pages=[["\uf0b7 First point.", body, "1"]]), b"", {})
         self.assertNotIn("damaged", messages(result))
-        for bad in ("\uf041\uf042\uf043 " * 8, "Lost \ufffd glyph."):
+        for bad in ("\uf041\uf042\uf043 " * 8, "Lost \ufffd glyph.", "x \uf0a3 3", "x \uf0b7 3", "\U000f0001"):
             result = filing.build(dict(INFO, pages=[[bad, body, "1"]]), b"", {})
             self.assertIn("damaged", messages(result))
 

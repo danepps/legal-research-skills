@@ -197,6 +197,29 @@ class RecordReview(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check(dict(self.cited, pins=[dict(pin, pin="100")], evidence=[self.first]), self.uncited)
 
+        with self.assertRaisesRegex(ValueError, "complete page locator"):
+            short = dict(pin, call=ref("B2", "Log 100"), pin="100")
+            self.check(dict(self.cited, pins=[short], evidence=[self.first]), self.uncited)
+
+    @PDF_READER
+    def test_record_cannot_verify_a_single_endpoint_by_dismissing_the_candidate(self):
+        dismissed = [dict(id="C1", reason="Supplying the exact locator by hand.")]
+        for i, pin in enumerate(("100; 101", "100; 101 through 102", "100; 101 and 102", "100 through 101")):
+            with self.subTest(pin=pin):
+                self.work = self.root / f"Review {i}"
+                self.work.mkdir()
+                self.draft.write_bytes(DRAFT.replace("100–01", pin).encode("utf-8"))
+                self.prepare()
+                with self.assertRaises(ValueError):
+                    self.check(dict(self.cited, evidence=[self.first]), self.uncited)
+                for call, number, proof in (("JA 100", "100", self.first), ("101", "101", self.second)):
+                    short = dict(call=ref("B2", call), doc="D1", pin=number)
+                    with self.assertRaisesRegex(ValueError, "complete page locator"):
+                        self.check(dict(self.cited, pins=[short], evidence=[proof]), self.uncited, dismissed=dismissed)
+                if "102" not in pin:
+                    full = dict(call=ref("B2", "JA " + pin), doc="D1", pin=pin)
+                    self.check(dict(self.cited, pins=[full]), self.uncited, dismissed=dismissed)
+
     @PDF_READER
     def test_audit_binds_each_assertion_to_current_data(self):
         self.prepare()

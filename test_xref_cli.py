@@ -70,13 +70,13 @@ class CrossReferenceCLI(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
 
-    def prepare(self, provider=PROVIDERS[0], *, text_only=False, labels=("1", "2")):
+    def prepare(self, provider=PROVIDERS[0], *, text_only=False, labels=("1", "2"), locator="100–01"):
         self.work = self.root / ("§ " + provider.name)
         self.work.mkdir()
         self.helper = provider / "scripts/xref_review.py"
         draft = self.root / "Counsel’s $1 draft.md"
         draft.write_bytes(("The Board admits timely receipt. Resp. Br. 1.\n\n"
-                           "The two timestamps show an eighteen-minute gap. JA 100–01.").encode("utf-8"))
+                           f"The two timestamps show an eighteen-minute gap. JA {locator}.").encode("utf-8"))
         answer = self.root / ("Response.txt" if text_only else "Response.pdf")
         record = self.root / ("Record.txt" if text_only else "Record.pdf")
         if text_only:
@@ -92,13 +92,13 @@ class CrossReferenceCLI(unittest.TestCase):
         request = self.call("prepare")
         scan = self.load("scan.json")
         self.assertEqual(request["packet"], scan["packet"])
-        self.assertEqual([c["pages"] for c in scan["candidates"]], [[1], [100, 101]])
+        self.assertEqual([c["pages"] for c in scan["candidates"]], [[1], [] if ";" in locator else [100, 101]])
         self.packet = scan["packet"]
         return scan["printed"]
 
-    def check(self, *, current=None, span=None, docs=None, reject=False):
+    def check(self, *, current=None, span=None, docs=None, dismissed=None, reject=False):
         self.save("review.json", dict(packet=self.packet, documents=docs or self.docs,
-                  findings=[current or self.current, span or self.span], dismissed=[]))
+                  findings=[current or self.current, span or self.span], dismissed=dismissed or []))
         return self.call("check", reject=reject)
 
     def test_parity(self):
@@ -169,6 +169,21 @@ class CrossReferenceCLI(unittest.TestCase):
                         dict(evidence=self.span["evidence"][1:]), dict(correction=[ref("P2.1", FIRST)])):
             with self.subTest(changes=changes):
                 self.check(span=self.span | changes, reject=True)
+
+    @PDF_READER
+    def test_semicolon_list_needs_confirmation_and_both_pages(self):
+        self.prepare(locator="100; 101")
+        self.check(reject=True)
+        first = self.span["evidence"][:1]
+        self.check(span=dict(self.span, pin="100", evidence=first), reject=True)
+        self.check(span=dict(self.span, pin="100; 101", evidence=first), reject=True)
+        self.check(span=dict(self.span, pin="100; 101"))
+        manual = dict(self.span, pin="100", evidence=first, call=ref("B2", "JA 100"))
+        del manual["candidate"]
+        dismissed = [dict(id="C2", reason="Supplying the printed pages manually.")]
+        self.check(span=manual, dismissed=dismissed, reject=True)
+        manual.update(call=ref("B2", "JA 100; 101"), pin="100; 101", evidence=self.span["evidence"])
+        self.check(span=manual, dismissed=dismissed)
 
     @PDF_READER
     def test_duplicate_printed_label_does_not_license_a_guess(self):

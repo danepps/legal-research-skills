@@ -17,7 +17,7 @@ def expand_pages(text):
     if re.search(r"\d,\d{3}\b", text):
         return []
     pages = []
-    for piece in re.split(r"\s*(?:,\s*(?:and\b)?|\band\b|&)\s*", text, flags=re.I):
+    for piece in re.split(r"\s*(?:,\s*(?:and\b)?|;|\band\b|&)\s*", text, flags=re.I):
         match = _RANGE.fullmatch(piece.strip())
         if not match:
             return []
@@ -61,17 +61,32 @@ _HEAD = re.compile(
     rf"(?P<roadmap>(?:as\s+)?(?:discussed|shown|explained|described|noted|set out)\s+(?:above|below)\b|"
     rf"(?:we|this brief)\s+(?:first|next|then|finally)\s+{_ROADMAP}))", re.I)
 _LEAD = re.compile(r"\s*(?:,\s*)?(?:at\s+)?(?:(?:pp?\.|pages?)\s*)?[-–]?\s*", re.I)
+# "JA 12; 28 U.S.C." and "compare JA 12 to 15 U.S.C." introduce separate
+# authorities. A word after a number alone cannot establish that distinction.
+_AUTHORITY = (r"\d+\s+(?:U\.?\s*S\.?(?:\s*C\.?(?:A\.?|S\.?)?)?|C\.?\s*F\.?\s*R\.?|"
+              r"S\.\s*Ct\.|F\.\s*(?:2d|3d|4th|Supp\.))(?=\s|§|$)")
+_CONTINUATION = rf"(?:{_SPAN}|\s*;\s*)(?!{_AUTHORITY})"
 # Keep suffixes and transcript pins intact, even though they are not plain pages.
-_PIN = re.compile(rf"[0-9][A-Za-z0-9]*(?:(?:\s*(?:{_JOIN}|[:./])|{_SPAN})[0-9][A-Za-z0-9]*){{0,128}}(?!\w)", re.I)
+_PIN = re.compile(rf"[0-9][A-Za-z0-9]*(?:(?:\s*(?:{_JOIN}|[:./])|{_CONTINUATION})"
+                  rf"[0-9][A-Za-z0-9]*){{0,128}}(?!\w)", re.I)
+_UNPARSED = re.compile(rf"(?:\s*(?:[-–—/]|(?:{_JOIN}|:\s*|\.)\d)|{_CONTINUATION}\d)", re.I)
+_NOTE = re.compile(r"\s+nn?\.\s*\d+\b", re.I)
 _FOLLOW = re.compile(r"\s*,?\s*(?:supra|infra|above|below)\b", re.I)
 _PREDICATE = re.compile(rf"\s+{_ROADMAP}", re.I)
 _REPORTER = re.compile(r"(?:\d+\s+[A-Za-z.]+|Cal\.|Ill\.|Ct\.|Fed\.|Cir\.|F\.|S\.W\.)\s+$", re.I)
 # "Fed. R. App. P. 32" and "Local R. 7.1" cite court rules, not an appendix or a record.
-_RULE_APP = re.compile(r"\bR\.\s+$")
-_RULE_R = re.compile(r"(?:\b(?:Local|Loc\.|Civ\.|Crim\.|App\.|Evid\.|Bankr\.|Sup\.|Super\.|Dist\.)\s+"
-                     r"|\b[A-Z]\.[A-Z]\.\s+|\b[A-Z]\.)$")
+_RULE_APP = re.compile(r"\bR\.\s+$", re.I)
+# Limit dotted forms to known rule and reporter prefixes (e.g. L.R. and
+# C.M.R.). An arbitrary pair of initials can end the preceding sentence.
+_RULE_R = re.compile(r"(?:\b(?:Local|Loc\.|Civ\.|Crim\.|App\.|Evid\.|Bankr\.|Sup\.|Super\.|Dist\.|N\.Y\.)\s+"
+                     r"|\b(?:L|C\.M)\.)$", re.I)
 _TOC = re.compile(r"[^\n]{2,240}?(?:\.{3,}|…{2,}|·{3,})\s*([1-9][0-9]{0,6})\s*$")
 _SUPERSCRIPT = re.compile(r"(?<=[^\s\d¹²³⁰⁴⁵⁶⁷⁸⁹])([¹²³⁰⁴⁵⁶⁷⁸⁹]{1,4})(?![¹²³⁰⁴⁵⁶⁷⁸⁹])")
+
+
+def continues_pin(text, end):
+    """Is a numeric locator cut off at this offset in its source passage?"""
+    return bool(_UNPARSED.match(text, end))
 
 
 def _reference(text, match, first):
@@ -91,12 +106,12 @@ def _reference(text, match, first):
 
     prefix = match[0].lower()
     before = text[max(0, match.start()-30):match.start()]
-    if kind == "appendix" and prefix in ("app.", "r.") and _REPORTER.search(before):
-        return None
-    if kind == "appendix" and (prefix == "app." and _RULE_APP.search(before)
-                               or prefix == "r." and _RULE_R.search(before)):
-        return None
-    pin = _PIN.match(text, _LEAD.match(text, end).end())
+    lead = _LEAD.match(text, end)
+    if kind == "appendix" and prefix in ("app.", "r."):
+        rule = _RULE_APP if prefix == "app." else _RULE_R
+        if not re.search(r"\bat\b", lead[0], re.I) and (_REPORTER.search(before) or rule.search(before)):
+            return None
+    pin = _PIN.match(text, lead.end())
     if not pin:
         return None
     end = pin.end()
@@ -108,11 +123,12 @@ def _reference(text, match, first):
                 return None
         end = follow.end() if follow else end
         kind = "internal"
-    # A pin that continues in a form not read here has no page list. A number after a
-    # semicolon counts unless it opens another citation ("JA 12; 28 U.S.C.").
-    invalid = re.match(r"\s*(?:[-–—/]|[:,]\s*\d|\.\d|;\s*\d+(?!\w)(?!\s+[A-Z])"
-                       r"|(?:through|thru|to)\s+\d)", text[end:end+30], re.I)
-    return kind, end, [] if invalid else expand_pages(pin[0])
+    # Retain every number in an ambiguous semicolon list so a first-page
+    # override cannot be mistaken for the complete locator.
+    if ";" in pin[0]:
+        note = _NOTE.match(text, end)
+        return kind, note.end() if note else end, []
+    return kind, end, [] if continues_pin(text, end) else expand_pages(pin[0])
 
 
 def scan(passages):
