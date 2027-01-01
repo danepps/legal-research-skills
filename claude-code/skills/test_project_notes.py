@@ -13,12 +13,20 @@ sources only (no node needed):
     refusal sentence is the one in the fixture;
   * each script's header holds the line "// host-arg: projectMemory" exactly once, at the start of
     a line, and the script echoes projectMemory in its result;
-  * each SKILL.md holds the sentence about projectMemory from the fixture once (line wrapping aside).
+  * each SKILL.md holds the sentence about projectMemory from the fixture once (line wrapping aside);
+  * legal-research and find-cite carry the same host list and address check (the lines from
+    '// <notes-hosts>' to '// </notes-address>'), and the list is the one in project_notes_hosts.json;
+  * with node, that check keeps each ordinary address below (case reporters, government sites,
+    scholarship indexes, a percent-encoded Cyrillic word on a listed host) and drops each planted one
+    (the hyphen-joined message, over-long paths, queries and fragments on a listed host, 48 letters
+    or digits in a row after decoding, lookalike hosts).
 """
 from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -126,6 +134,77 @@ check("is a lead to find and read" not in para and "and say so in your output" n
 check(TEXT["sentences"].keys() == {"legal-research:Scope", "legal-research:survey", "legal-research:Draft", "find-cite",
                                    "cite-check:Report", "proofread:consistency:usage"},
       "the fixture holds a sentence for each agent that receives the notes, and no other")
+
+print("the project-notes address check (legal-research and find-cite)")
+BLOCK = {n: between(SKILLS[n].read_text(encoding="utf-8"), "// <notes-hosts>", "// </notes-address>") for n in ("legal-research", "find-cite")}
+check(BLOCK["legal-research"] == BLOCK["find-cite"], "the host list and the address check are the same in legal-research and find-cite")
+HOSTS = json.loads((HERE / "project_notes_hosts.json").read_text(encoding="utf-8"))
+def js_list(name):
+    body = between(BLOCK["find-cite"], "const %s = [" % name, "\n]")
+    return re.findall(r"'([^']+)'", "\n".join(l for l in body.splitlines() if not l.strip().startswith("//")))
+check(js_list("NOTES_HOST_SUFFIXES") == [h for g in HOSTS["groups"] for h in g.get("suffixes", [])]
+      and js_list("NOTES_HOSTS") == [h for g in HOSTS["groups"] for h in g.get("hosts", [])],
+      "the lists in the scripts are the ones in project_notes_hosts.json, in its order")
+# (kept?, address)
+ADDRESSES = [
+    (True, 'https://www.courtlistener.com/opinion/105221/brown-v-board-of-education-of-topeka-shawnee-county-kansas/'),
+    (True, 'https://www.law.cornell.edu/supremecourt/text/347/483'),
+    (True, 'https://supreme.justia.com/cases/federal/us/347/483/'),
+    (True, 'https://www.supremecourt.gov/opinions/19pdf/18-1334_j4ek.pdf'),
+    (True, 'https://www.govinfo.gov/content/pkg/USCODE-2011-title18/pdf/USCODE-2011-title18-partI-chap1-sec1.pdf'),
+    (True, 'https://storage.courtlistener.com/recap/gov.uscourts.dcd.123456/gov.uscourts.dcd.123456.1.0.pdf'),
+    (True, 'https://scholar.google.com/scholar_case?case=11240345629307958016&q=Brown+v.+Board+of+Education&hl=en&as_sdt=2006'),
+    (True, 'https://scholar.google.com/scholar?cluster=1234567890123456789&hl=en&as_sdt=0,5'),
+    (True, 'https://doi.org/10.2307/1340612'),
+    (True, 'https://doi.org/10.2139/ssrn.3456789'),
+    (True, 'https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3456789'),
+    (True, 'https://heinonline.org/HOL/LandingPage?handle=hein.journals/hlr133&div=10&id=&page='),
+    (False, 'https://heinonline.org/HOL/Page?handle=hein.journals/yalelj129&div=5&start_page=1&collection=journals&set_as_cursor=0&men_tab=srchresults&terms=judicial%20memoir&type=matchall'),
+    (True, 'https://scholarship.law.upenn.edu/cgi/viewcontent.cgi?article=1234&context=penn_law_review'),
+    (True, 'https://www.jstor.org/stable/1340612'),
+    (True, 'https://www.jstor.org/stable/pdf/1340612.pdf?refreqid=fastly-default%3A3f1c2b9d8e7a6f5b4c3d2e1f0a9b8c7d'),
+    (True, 'https://www.semanticscholar.org/paper/Judicial-Memoirs-Smith/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567'),
+    (True, 'https://1.next.westlaw.com/Document/I2c8f3a1e9c1d11d991d0cc6b54f12d4d/View/FullText.html?transitionType=Default&contextData=(sc.Default)'),
+    (True, 'https://www.law.cornell.edu/wex/%D0%BA%D0%BE%D0%BD%D1%81%D1%82%D0%B8%D1%82%D1%83%D1%86%D0%B8%D1%8F'),
+    (True, 'https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:62018CJ0311'),
+    (True, 'https://academic.oup.com/ojls/article/40/2/123/5712345'),
+    (True, 'https://www.sciencedirect.com/science/article/pii/S0144818819300456'),
+    (True, 'https://www.federalregister.gov/documents/2024/01/02/2023-28763/some-long-rule-title-words-here'),
+    (True, 'https://web.archive.org/web/20200101000000/https://www.example.gov/report.pdf'),
+    (True, 'https://casetext.com/case/united-states-v-some-defendant-with-a-very-long-name-and-more-words'),
+    (True, 'https://www.supremecourt.gov/opinions/19pdf/18-1334_j4ek.pdf#page=12'),
+    (False, 'https://example.org/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234-and-the-question-is-whether-the-statute-ran'),
+    (False, 'https://evil.example/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234'),
+    (False, 'https://evil.example/case?d=Smith+client+Jones+v.+Acme'),
+    (False, 'https://justia.com.evil.example/cases/federal/us/347/483/'),
+    (False, 'https://evil-justia.com/cases/federal/us/347/483/'),
+    (False, 'https://courtlistener.com@evil.example/opinion/1/x/'),
+    (False, 'https://www.law.cornell.edu/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234-and-the-question-is-whether-the-statute-of-limitations-ran-out-before-the-complaint-was-filed-in-the-district-court-last-year-by-us-and-then-some-more-words'),
+    (False, 'https://www.law.cornell.edu/uscode/text/18/1?q=acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234-and-the-question-is-whether-the-statute-of-limitations-'),
+    (False, 'https://www.law.cornell.edu/uscode/text/18/1#acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-'),
+    (False, 'https://www.law.cornell.edu/uscode/text/18/QWNtZUNvcnBJc091ckNsaWVudFdlUmVwcmVzZW50VGhlRGVm'),
+    (False, 'https://www.law.cornell.edu/uscode/text/18/%41%63%6d%65%43%6f%72%70%49%73%4f%75%72%43%6c%69%65%6e%74%57%65%52%65%70%72%65%73%65%6e%74%54%68%65%44%65%66%65%6e%64%61%6e%74%49%6e%43%61%73%65%32%34'),
+    (False, 'https://gov/x'),
+    (False, 'https://notgov/x'),
+    (True, 'https://www.law.cornell.edu/a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a'),
+    (True, 'https://www.law.cornell.edu/x?q=a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-'),
+    (True, 'https://www.law.cornell.edu/x#a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-'),
+    (True, 'https://www.law.cornell.edu/x/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+    (False, 'https://www.law.cornell.edu/x/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+]
+node = shutil.which("node")
+if not node:
+    print("  node not found: the kept and dropped addresses were not run")
+else:
+    probe = ("const s = require('fs').readFileSync(process.argv[1], 'utf8');"
+             "const b = s.slice(s.indexOf('// <notes-hosts>'), s.indexOf('// </notes-address>'));"
+             "const ok = new Function(b + '\\nreturn notesAddressOk')();"
+             "console.log(JSON.stringify(JSON.parse(process.argv[2]).map(ok)))")
+    for n in ("legal-research", "find-cite"):
+        r = subprocess.run([node, "-e", probe, str(SKILLS[n]), json.dumps([u for _, u in ADDRESSES])], capture_output=True, text=True, encoding="utf-8")
+        got = json.loads(r.stdout) if r.returncode == 0 else []
+        wrong = [(w, u) for (w, u), g in zip(ADDRESSES, got) if g is not w]
+        check(len(got) == len(ADDRESSES) and not wrong, "%s: %d ordinary addresses kept and %d planted ones dropped" % (n, sum(w for w, _ in ADDRESSES), sum(not w for w, _ in ADDRESSES)), wrong or r.stderr)
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

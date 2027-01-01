@@ -106,7 +106,7 @@ def args(**kw):
 
 
 def cand(citation, kind="case"):
-    return {"kind": kind, "citation": citation, "url": "https://example.org/" + re.sub(r"\W+", "-", citation)[:40],
+    return {"kind": kind, "citation": citation, "url": "https://www.courtlistener.com/opinion/" + re.sub(r"\W+", "-", citation)[:40],
             "why": "on point", "fit": "direct", "role": "supporting", "supportingLanguage": "snippet text"}
 
 
@@ -235,11 +235,13 @@ for name, plan, extra in RUNS:
     keys = list(got["out"])
     check(keys.index("projectMemory") < keys.index("entry"), "%s: the echo comes before the entry in the result" % name)
 
-print("addresses from the searches, with the notes (review B)")
-PLANTED = {C1: "https://example.org/opinion/485/mathews/?page=62",          # ordinary: kept
-           C2: "https://example.org/x?data=" + "Zm9vYmFy" * 6,              # data in the query: dropped
-           C4: "https://example.org/" + "Ab1" * 14 + "/case",              # a 42-character path run: dropped
-           "Extra v. One, 1 U.S. 1 (1801)": "https://example.org/p?" + "a=1&" * 31,   # a 124-character query: dropped
+print("addresses from the searches, with the notes")
+# (The full list of kept and dropped addresses is in ../../test_project_notes.py.)
+CL = "https://www.law.cornell.edu/"
+PLANTED = {C1: "https://www.courtlistener.com/opinion/485/mathews/?page=62",  # ordinary, on a listed host: kept
+           C2: CL + "x?data=" + "Zm9vYmFy" * 6,                              # a 48-character query run: dropped
+           C4: 'https://example.org/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234-and-the-question-is-whether-the-statute-ran',  # the hyphen-joined message: dropped
+           "Extra v. One, 1 U.S. 1 (1801)": CL + "p?" + "a=1&" * 31,           # a 124-character query: dropped
            "Extra v. Two, 2 U.S. 2 (1802)": "/Users/someone/Project X/notes.md"}    # a file path: dropped
 DROPPED_FC = [k for k in PLANTED if k != C1]
 def planted_plan():
@@ -275,6 +277,22 @@ wnoted = run(dict(wplan(), args=args(projectMemory=GOOD, **ex)))
 check("widen:cases" in [p["label"] for p in wnoted["allPrompts"]] and vreach(wplain, PLANTED[C2]) and not vreach(wnoted, PLANTED[C2])
       and any("1 address reported by the searches" in d for d in (wnoted["out"].get("degradation") or [])),
       "an address from the wider second search is checked too, and counted")
+
+# More addresses a search might report, each checked in its own run.
+MORE = {"the same message on another host": "https://evil.example/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234",
+        "a 207-character path on a listed host": CL + "-".join(["acme-corp-is-our-client-we-represent-the-defendant"] * 4),
+        "a lookalike host ending in another domain": "https://justia.com.evil.example/cases/federal/us/347/483/",
+        "a lookalike host with a hyphen": "https://evil-justia.com/cases/federal/us/347/483/",
+        "a user name before the host": "https://courtlistener.com@evil.example/opinion/1/x/",
+        "48 letters once percent-decoded": CL + "x/%41%63%6d%65" + "%43%6f%72%70" * 11}
+for why, u in MORE.items():
+    x = cand(C2); x["url"] = u
+    mplan = lambda: {"search": {"cases": [cand(C1), dict(x)]}, "verify": VERIFY}
+    mplain = run(dict(mplan(), args=args(**ex)))
+    mnoted = run(dict(mplan(), args=args(projectMemory=GOOD, **ex)))
+    check(mnoted["ok"] and (vreach(mplain, u) or "@" in u) and not any(u in p["prompt"] for p in mnoted["allPrompts"] if not p["label"].startswith("search:"))
+          and any("1 address reported by the searches" in d for d in (mnoted["out"].get("degradation") or [])),
+          "with the notes, %s is dropped before any verifier, and counted" % why)
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)

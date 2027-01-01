@@ -634,16 +634,76 @@ const webAddress = (u) => {
   if (/(^|\.)courtlistener\.com$/i.test(auth.replace(/:\d+$/, '').replace(/\.$/, '')) && /^https?:\/\/[^/?#]+\/api(?:[/?#]|$)/i.test(s)) return ''
   return s
 }
-// notesAddressOk (M2-P review B): a query of at most 120 characters, and no host label, path segment
-// or query part with an unbroken run of 40 or more letters, digits or percent-escapes. Used only when
-// projectMemory is given, on addresses from agents that held the notes.
-const NOTES_ADDRESS_RUN = /[A-Za-z0-9%]{40,}/
+// <notes-hosts>
+// The hosts an address from an agent that held the project notes may have (M2-P). A copy of
+// claude-code/skills/project_notes_hosts.json, the one list: change that file, then this block
+// in both legal-research and find-cite (test_project_notes.py checks that the three agree).
+const NOTES_HOST_SUFFIXES = [
+  // Government and military, federal and state courts among them (uscourts.gov, supremecourt.gov,
+  // govinfo.gov, congress.gov, federalregister.gov, ojp.gov, courts.ca.gov), and the government
+  // legal publishers of the United Kingdom, Australia and Canada
+  '.gov', '.mil', '.gov.uk', '.gov.au', '.gc.ca',
+  // Universities, with their law reviews and repositories (lawreview.uchicago.edu,
+  // scholarship.law.upenn.edu, bu.edu, muse.jhu.edu)
+  '.edu',
+]
+const NOTES_HOSTS = [
+  // Older state government and state court hosts under state.XX.us (courts.state.co.us)
+  'state.al.us', 'state.ak.us', 'state.az.us', 'state.ar.us', 'state.ca.us', 'state.co.us',
+  'state.ct.us', 'state.de.us', 'state.dc.us', 'state.fl.us', 'state.ga.us', 'state.hi.us',
+  'state.id.us', 'state.il.us', 'state.in.us', 'state.ia.us', 'state.ks.us', 'state.ky.us',
+  'state.la.us', 'state.me.us', 'state.md.us', 'state.ma.us', 'state.mi.us', 'state.mn.us',
+  'state.ms.us', 'state.mo.us', 'state.mt.us', 'state.ne.us', 'state.nv.us', 'state.nh.us',
+  'state.nj.us', 'state.nm.us', 'state.ny.us', 'state.nc.us', 'state.nd.us', 'state.oh.us',
+  'state.ok.us', 'state.or.us', 'state.pa.us', 'state.ri.us', 'state.sc.us', 'state.sd.us',
+  'state.tn.us', 'state.tx.us', 'state.ut.us', 'state.vt.us', 'state.va.us', 'state.wa.us',
+  'state.wv.us', 'state.wi.us', 'state.wy.us',
+  // Case law, statutes and court records
+  'courtlistener.com', 'law.cornell.edu', 'justia.com', 'casetext.com', 'case.law', 'findlaw.com',
+  'leagle.com', 'oyez.org', 'scotusblog.com',
+  // Westlaw, Lexis and Bloomberg Law documents
+  'westlaw.com', 'lexis.com', 'lexisnexis.com', 'bloomberglaw.com',
+  // Foreign and international law
+  'eur-lex.europa.eu', 'curia.europa.eu', 'hudoc.echr.coe.int', 'icj-cij.org', 'bailii.org',
+  'canlii.org', 'austlii.edu.au', 'worldlii.org', 'commonlii.org', 'nzlii.org',
+  'legislation.gov.uk',
+  // Scholarship indexes, repositories and archives
+  'scholar.google.com', 'books.google.com', 'doi.org', 'ssrn.com', 'jstor.org', 'heinonline.org',
+  'semanticscholar.org', 'nber.org', 'archive.org', 'hathitrust.org', 'philpapers.org',
+  'proquest.com', 'bepress.com', 'openalex.org', 'crossref.org',
+  // Journal publishers
+  'academic.oup.com', 'cambridge.org', 'sciencedirect.com', 'wiley.com', 'tandfonline.com',
+  'sagepub.com', 'springer.com', 'degruyter.com', 'brill.com', 'annualreviews.org',
+  // Law reviews' own sites not under .edu
+  'harvardlawreview.org', 'yalelawjournal.org', 'stanfordlawreview.org', 'columbialawreview.org',
+  'californialawreview.org', 'virginialawreview.org', 'pennlawreview.com',
+  'michiganlawreview.org', 'texaslawreview.org', 'nyulawreview.org', 'georgetownlawjournal.org',
+  'dukelawjournal.org', 'minnesotalawreview.org', 'uclalawreview.org', 'vanderbiltlawreview.org',
+]
+// </notes-hosts>
+// <notes-address>
+// notesAddressOk (M2-P): an address that an agent holding the project notes reported (in
+// legal-research every Survey agent, the [OTHER-SIDE] scout included; in find-cite the searches and
+// the wider searches) is passed on only if it has already passed the plain web-address check and:
+// its host is on the list above, matched on the registrable host and its subdomains; its path is at
+// most 200 characters, its query at most 120 and its fragment at most 60; and no host label, path
+// segment, query part or fragment holds, once its percent-escapes are decoded, an unbroken run of 48
+// or more letters or digits. This bounds what such an address can carry; it does not close the
+// channel: on an allowed host, up to 200 characters of hyphen-joined words in a path, 120 in a query
+// and 60 in a fragment still pass, and the check cannot tell whether the agent chose the address
+// because of the notes. It does not touch citations or other text fields.
+const NOTES_ADDRESS_RUN = /[\p{L}\p{N}%]{48,}/u
+const notesDecoded = (p) => { try { return decodeURIComponent(p.replace(/\+/g, ' ')) } catch (e) { return p } }
+const notesHostAllowed = (h) => NOTES_HOST_SUFFIXES.some((s) => h.length > s.length && h.endsWith(s)) || NOTES_HOSTS.some((d) => h === d || h.endsWith('.' + d))
 const notesAddressOk = (u) => {
-  const m = String(u || '').match(/^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?/)
+  const m = String(u || '').match(/^https?:\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/is)
   if (!m) return false
-  const query = m[3] || ''
-  return query.length <= 120 && ![...m[1].split('.'), ...m[2].split('/'), ...query.split(/[&;=]/)].some((p) => NOTES_ADDRESS_RUN.test(p))
+  const host = m[1].toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '')
+  const path = m[2] || '', query = m[3] || '', frag = m[4] || ''
+  if (host.includes('@') || !notesHostAllowed(host) || path.length > 200 || query.length > 120 || frag.length > 60) return false
+  return ![...host.split('.'), ...path.split('/'), ...query.split(/[&;=]/), frag].some((p) => NOTES_ADDRESS_RUN.test(notesDecoded(p)))
 }
+// </notes-address>
 // doiOf: the DOI in a doi field, a "doi:" string or a doi.org address, or ''.
 const doiOf = (d) => {
   let s = String(d || '').trim().replace(/^doi:\s*/i, '').replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
@@ -1866,12 +1926,12 @@ if (DO_SCHOLARSHIP) surveyPlan.push({ label: 'survey:zotero-library', what: "the
 if (PROJECT_DIR) surveyPlan.push({ label: 'survey:local-corpus', what: 'the sweep of the local project files', prompt: localSurveyPrompt })
 const surveys = await parallel(surveyPlan.map((j) => () => retryOnce(j.label, () => agent(j.prompt, surveyOpts(j.label)))))
 const deadSurveys = surveyPlan.filter((_, i) => !surveys[i])
-// Project notes (M2-P review B). With projectMemory given, an address a Survey agent reported goes on
-// to triage, a reader or a checker only if it passes webAddress and notesAddressOk; a DOI only if the
-// doi.org address made from it does; a file path only from the local-corpus sweep, and only inside
-// projectDir. Anything else is taken off the candidate (the candidate itself stays, and its reader
-// finds the source without it) and counted in the run's limits. This is a partial bar against data
-// copied from the notes into an address: a short piece, or words in a citation, pass it.
+// Project notes (M2-P). With projectMemory given, an address any Survey agent reported (the
+// [OTHER-SIDE] scout's included) goes on to triage, a reader or a checker only if it passes
+// webAddress and notesAddressOk; a DOI only if the doi.org address made from it does; a file path
+// only from the local-corpus sweep, and only inside projectDir. Anything else is taken off the
+// candidate (the candidate stays, and its reader finds the source by its citation) and counted in
+// the run's limits. See notesAddressOk for what this bounds and what it does not.
 let notesAddressesDropped = 0
 if (PROJECT_MEMORY) {
   const inProject = (p) => {
@@ -2066,7 +2126,7 @@ selectedIdx = [...mustIdx, ...selectedIdx]
 // opens, unrecovered authorities (→ complete_with_limits). Both are returned under `degradation`.
 const degradation = []
 const coverageGaps = []
-if (notesAddressesDropped) coverageGaps.push(`${notesAddressesDropped} address${notesAddressesDropped === 1 ? '' : 'es'} reported by the Survey agents (which held the project notes) failed the project-notes address check (a query over 120 characters, a run of 40 or more letters or digits in one part, or a file path outside the project) and ${notesAddressesDropped === 1 ? 'was' : 'were'} not passed on; those sources were looked for without ${notesAddressesDropped === 1 ? 'it' : 'them'}`)
+if (notesAddressesDropped) coverageGaps.push(`${notesAddressesDropped} address${notesAddressesDropped === 1 ? '' : 'es'} reported by the Survey agents (which held the project notes) failed the project-notes address check (a host not on the list of legal and scholarly hosts, a path over 200, a query over 120 or a fragment over 60 characters, a run of 48 or more letters or digits in one part, or a file path outside the project) and ${notesAddressesDropped === 1 ? 'was' : 'were'} not passed on; those sources were looked for without ${notesAddressesDropped === 1 ? 'it' : 'them'}`)
 const plannedReads = selectedIdx.length
 while (selectedIdx.length > Math.max(READ_FLOOR, mustIdx.length) && tight(RESERVE_DRAFT + RESERVE_FINALIZE + selectedIdx.length * PER_READ)) selectedIdx.pop()
 if (selectedIdx.length < plannedReads) {

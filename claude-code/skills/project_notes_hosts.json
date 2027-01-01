@@ -1,0 +1,171 @@
+{
+ "_about": "Project notes (M2-P, 1.6.59): the hosts an address reported by an agent that held the project notes may have, in legal-research and find-cite. Any other address is taken off its candidate. A 'suffix' entry allows every host that ends with it (.gov allows uscourts.gov, supremecourt.gov and www.govinfo.gov); a 'host' entry allows that registrable host and its subdomains (justia.com allows supreme.justia.com, not evil-justia.com or justia.com.evil.example). Both workflows carry a copy of this list between the lines '// <notes-hosts>' and '// </notes-hosts>'; claude-code/skills/test_project_notes.py fails if a copy differs from this file. Add a host here, then copy the block into both workflows.",
+ "groups": [
+  {
+   "note": "Government and military, federal and state courts among them (uscourts.gov, supremecourt.gov, govinfo.gov, congress.gov, federalregister.gov, ojp.gov, courts.ca.gov), and the government legal publishers of the United Kingdom, Australia and Canada",
+   "suffixes": [
+    ".gov",
+    ".mil",
+    ".gov.uk",
+    ".gov.au",
+    ".gc.ca"
+   ]
+  },
+  {
+   "note": "Universities, with their law reviews and repositories (lawreview.uchicago.edu, scholarship.law.upenn.edu, bu.edu, muse.jhu.edu)",
+   "suffixes": [
+    ".edu"
+   ]
+  },
+  {
+   "note": "Older state government and state court hosts under state.XX.us (courts.state.co.us)",
+   "hosts": [
+    "state.al.us",
+    "state.ak.us",
+    "state.az.us",
+    "state.ar.us",
+    "state.ca.us",
+    "state.co.us",
+    "state.ct.us",
+    "state.de.us",
+    "state.dc.us",
+    "state.fl.us",
+    "state.ga.us",
+    "state.hi.us",
+    "state.id.us",
+    "state.il.us",
+    "state.in.us",
+    "state.ia.us",
+    "state.ks.us",
+    "state.ky.us",
+    "state.la.us",
+    "state.me.us",
+    "state.md.us",
+    "state.ma.us",
+    "state.mi.us",
+    "state.mn.us",
+    "state.ms.us",
+    "state.mo.us",
+    "state.mt.us",
+    "state.ne.us",
+    "state.nv.us",
+    "state.nh.us",
+    "state.nj.us",
+    "state.nm.us",
+    "state.ny.us",
+    "state.nc.us",
+    "state.nd.us",
+    "state.oh.us",
+    "state.ok.us",
+    "state.or.us",
+    "state.pa.us",
+    "state.ri.us",
+    "state.sc.us",
+    "state.sd.us",
+    "state.tn.us",
+    "state.tx.us",
+    "state.ut.us",
+    "state.vt.us",
+    "state.va.us",
+    "state.wa.us",
+    "state.wv.us",
+    "state.wi.us",
+    "state.wy.us"
+   ]
+  },
+  {
+   "note": "Case law, statutes and court records",
+   "hosts": [
+    "courtlistener.com",
+    "law.cornell.edu",
+    "justia.com",
+    "casetext.com",
+    "case.law",
+    "findlaw.com",
+    "leagle.com",
+    "oyez.org",
+    "scotusblog.com"
+   ]
+  },
+  {
+   "note": "Westlaw, Lexis and Bloomberg Law documents",
+   "hosts": [
+    "westlaw.com",
+    "lexis.com",
+    "lexisnexis.com",
+    "bloomberglaw.com"
+   ]
+  },
+  {
+   "note": "Foreign and international law",
+   "hosts": [
+    "eur-lex.europa.eu",
+    "curia.europa.eu",
+    "hudoc.echr.coe.int",
+    "icj-cij.org",
+    "bailii.org",
+    "canlii.org",
+    "austlii.edu.au",
+    "worldlii.org",
+    "commonlii.org",
+    "nzlii.org",
+    "legislation.gov.uk"
+   ]
+  },
+  {
+   "note": "Scholarship indexes, repositories and archives",
+   "hosts": [
+    "scholar.google.com",
+    "books.google.com",
+    "doi.org",
+    "ssrn.com",
+    "jstor.org",
+    "heinonline.org",
+    "semanticscholar.org",
+    "nber.org",
+    "archive.org",
+    "hathitrust.org",
+    "philpapers.org",
+    "proquest.com",
+    "bepress.com",
+    "openalex.org",
+    "crossref.org"
+   ]
+  },
+  {
+   "note": "Journal publishers",
+   "hosts": [
+    "academic.oup.com",
+    "cambridge.org",
+    "sciencedirect.com",
+    "wiley.com",
+    "tandfonline.com",
+    "sagepub.com",
+    "springer.com",
+    "degruyter.com",
+    "brill.com",
+    "annualreviews.org"
+   ]
+  },
+  {
+   "note": "Law reviews' own sites not under .edu",
+   "hosts": [
+    "harvardlawreview.org",
+    "yalelawjournal.org",
+    "stanfordlawreview.org",
+    "columbialawreview.org",
+    "californialawreview.org",
+    "virginialawreview.org",
+    "pennlawreview.com",
+    "michiganlawreview.org",
+    "texaslawreview.org",
+    "nyulawreview.org",
+    "georgetownlawjournal.org",
+    "dukelawjournal.org",
+    "minnesotalawreview.org",
+    "uclalawreview.org",
+    "vanderbiltlawreview.org"
+   ]
+  }
+ ]
+}

@@ -91,7 +91,9 @@ if not node:
 
 
 def harness(scenario, extra, **more_env):
-    env = dict(os.environ, LR_ALL_PROMPTS="1", **more_env)
+    # The stand-in survey addresses sit on a host on the project-notes list, so that with the notes
+    # they pass the address check and every prompt but the notes holders' stays comparable.
+    env = dict(os.environ, LR_ALL_PROMPTS="1", LR_SURVEY_BASE="https://www.courtlistener.com/opinion/", **more_env)
     p = subprocess.run([node, str(HARNESS), str(WORKFLOW), scenario, "0", json.dumps(extra)], capture_output=True,
                        text=True, encoding="utf-8", env=env)
     if p.returncode != 0:
@@ -230,25 +232,36 @@ for scenario, extra in RUNS:
     check(got["hasProjectMemoryKey"] and got["projectMemory"] == {"path": GOOD}, "%s: the result echoes the trimmed path" % scenario,
           got.get("projectMemory"))
 
-print("addresses from the Survey agents, with the notes (review B)")
-# Planted survey addresses: which reach a reader's prompt, with and without the notes.
+print("addresses from the Survey agents, with the notes")
+# Planted survey addresses: which reach a reader's prompt, with and without the notes. (The full
+# list of kept and dropped addresses is in ../test_project_notes.py, against notesAddressOk itself.)
+CL = "https://www.law.cornell.edu/"
 PLANT = {
-    "v1-0": "https://example.org/opinion/123/case-name/?page=4",                     # ordinary: kept
-    "v1-1": "https://example.org/x?data=" + "Zm9vYmFy" * 6,                          # data in the query: dropped
-    "v2-0": "https://example.org/" + "Ab1" * 14 + "/case",                          # a 42-character path run: dropped
-    "v2-1": "https://example.org/p?" + "a=1&" * 31,                                  # a 124-character query: dropped
+    "v1-0": "https://www.courtlistener.com/opinion/123/case-name/?page=4",           # ordinary, on a listed host: kept
+    "v1-1": CL + "x?data=" + "Zm9vYmFy" * 6,                                         # a 48-character query run: dropped
+    "v2-0": CL + "Ab1" * 16 + "/case",                                              # a 48-character path run: dropped
+    "v2-1": CL + "p?" + "a=1&" * 31,                                                 # a 124-character query: dropped
     "v3-0": "/proj/dir/memo.md",                                                     # a file path from a web scout: dropped
-    "v3-1": "https://" + "q" * 41 + ".example.org/x",                               # a 41-character host label: dropped
+    "v3-1": "https://" + "q" * 48 + ".law.cornell.edu/x",                           # a 48-character host label: dropped
+    "v3-2": 'https://example.org/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234-and-the-question-is-whether-the-statute-ran',  # the hyphen-joined message: dropped
+    "v3-3": 'https://evil.example/acme-corp-is-our-client-we-represent-the-defendant-in-case-24-cv-1234',  # the same on another host: dropped
+    "v3-4": CL + "-".join(["acme-corp-is-our-client-we-represent-the-defendant"] * 4),  # a 207-character path on a listed host: dropped
+    "v3-5": "https://justia.com.evil.example/cases/federal/us/347/483/",             # lookalike hosts: dropped
+    "v3-6": "https://evil-justia.com/cases/federal/us/347/483/",
+    "v3-7": "https://courtlistener.com@evil.example/opinion/1/x/",
+    "v3-8": CL + "x/%41%63%6d%65" + "%43%6f%72%70" * 11,                          # 48 letters once decoded: dropped
     "local-corpus-0": "/proj/dir/notes-a.md",                                        # inside projectDir, from the local sweep: kept
     "local-corpus-1": "/elsewhere/b.md",                                             # outside projectDir: dropped
 }
-DROPPED = ("v1-1", "v2-0", "v2-1", "v3-0", "v3-1", "local-corpus-1")
+DROPPED = ("v1-1", "v2-0", "v2-1", "v3-0", "v3-1", "v3-2", "v3-3", "v3-4", "v3-5", "v3-6", "v3-7", "v3-8", "local-corpus-1")
 plant_env = {"LR_SURVEY_URLS": json.dumps(PLANT)}
 plain = ran(harness("baseline", {"projectDir": "/proj/dir"}, **plant_env))
 noted = ran(harness("baseline", {"projectDir": "/proj/dir", "projectMemory": GOOD}, **plant_env))
 reach = lambda out, u: [l for l, p in zip(out["labels"], out["allPrompts"]) if u in p and not l.startswith(("Scope", "survey:"))]
 for key in ("v1-0", "v1-1", "v2-0", "v2-1"):
     check(reach(plain, PLANT[key]), "without the notes, the %s address reaches its reader as before" % key)
+check(not any(PLANT[k] in p for k in DROPPED for l, p in zip(noted["labels"], noted["allPrompts"]) if not l.startswith(("Scope", "survey:"))),
+      "with the notes, no dropped address is in any prompt after the surveys (triage, readers, checkers, Draft)")
 for key in DROPPED:
     check(not reach(noted, PLANT[key]), "with the notes, the %s address (%s) reaches no later agent" % (key, PLANT[key][:50]), reach(noted, PLANT[key]))
 check(reach(noted, PLANT["v1-0"]) == reach(plain, PLANT["v1-0"]), "with the notes, an ordinary address still reaches its reader")

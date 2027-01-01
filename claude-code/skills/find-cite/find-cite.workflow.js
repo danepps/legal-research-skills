@@ -104,12 +104,10 @@ const MEMORY_FIND = MEMORY_RULE ? `${MEMORY_RULE}
 Use it only to understand the subject, jurisdiction, period and terms of art of the user's project. It never widens, narrows or changes what the PROPOSITION says: look for authority for the PROPOSITION as written, under the CONSTRAINTS and the JURISDICTION above. Do not search for, prefer or report a source or a site because the notes name it, and give each URL exactly as a search result showed it.` : ''
 // The block as it sits after CONTEXT in a prompt: a blank line, then the block; '' when absent.
 const AFTER_CONTEXT = MEMORY_FIND ? `\n\n${MEMORY_FIND}` : ''
-// Project notes (M2-P review B). With projectMemory given, an address a search sweep reported (the
-// sweeps hold the notes) reaches a verifier only if it passes notesWebAddress and notesAddressOk: a query
-// of at most 120 characters, and no host label, path segment or query part with an unbroken run of
-// 40 or more letters, digits or percent-escapes. Anything else is taken off the candidate, which is
-// still verified (its verifier finds the source itself), and counted in the run's limits. This is
-// a partial bar against data copied from the notes into an address: a short piece passes it.
+// Project notes (M2-P). With projectMemory given, an address a search or a wider search reported
+// (they hold the notes) reaches a verifier only if it passes notesWebAddress and notesAddressOk.
+// Anything else is taken off the candidate, which is still verified (its verifier finds the source
+// by its citation), and counted in the run's limits. See notesAddressOk for what this bounds.
 // notesWebAddress is the plain web-address check legal-research uses (http or https, a host name with
 // a dot, no user name or password, no white space, control character, < > " \ or backtick, at most
 // 2,000 characters). webAddress below cannot be used here: the searches run before the constants it
@@ -121,13 +119,76 @@ const notesWebAddress = (u) => {
   if (auth.includes('@') || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.?(?::\d{1,5})?$/i.test(auth)) return ''
   return s
 }
-const NOTES_ADDRESS_RUN = /[A-Za-z0-9%]{40,}/
+// <notes-hosts>
+// The hosts an address from an agent that held the project notes may have (M2-P). A copy of
+// claude-code/skills/project_notes_hosts.json, the one list: change that file, then this block
+// in both legal-research and find-cite (test_project_notes.py checks that the three agree).
+const NOTES_HOST_SUFFIXES = [
+  // Government and military, federal and state courts among them (uscourts.gov, supremecourt.gov,
+  // govinfo.gov, congress.gov, federalregister.gov, ojp.gov, courts.ca.gov), and the government
+  // legal publishers of the United Kingdom, Australia and Canada
+  '.gov', '.mil', '.gov.uk', '.gov.au', '.gc.ca',
+  // Universities, with their law reviews and repositories (lawreview.uchicago.edu,
+  // scholarship.law.upenn.edu, bu.edu, muse.jhu.edu)
+  '.edu',
+]
+const NOTES_HOSTS = [
+  // Older state government and state court hosts under state.XX.us (courts.state.co.us)
+  'state.al.us', 'state.ak.us', 'state.az.us', 'state.ar.us', 'state.ca.us', 'state.co.us',
+  'state.ct.us', 'state.de.us', 'state.dc.us', 'state.fl.us', 'state.ga.us', 'state.hi.us',
+  'state.id.us', 'state.il.us', 'state.in.us', 'state.ia.us', 'state.ks.us', 'state.ky.us',
+  'state.la.us', 'state.me.us', 'state.md.us', 'state.ma.us', 'state.mi.us', 'state.mn.us',
+  'state.ms.us', 'state.mo.us', 'state.mt.us', 'state.ne.us', 'state.nv.us', 'state.nh.us',
+  'state.nj.us', 'state.nm.us', 'state.ny.us', 'state.nc.us', 'state.nd.us', 'state.oh.us',
+  'state.ok.us', 'state.or.us', 'state.pa.us', 'state.ri.us', 'state.sc.us', 'state.sd.us',
+  'state.tn.us', 'state.tx.us', 'state.ut.us', 'state.vt.us', 'state.va.us', 'state.wa.us',
+  'state.wv.us', 'state.wi.us', 'state.wy.us',
+  // Case law, statutes and court records
+  'courtlistener.com', 'law.cornell.edu', 'justia.com', 'casetext.com', 'case.law', 'findlaw.com',
+  'leagle.com', 'oyez.org', 'scotusblog.com',
+  // Westlaw, Lexis and Bloomberg Law documents
+  'westlaw.com', 'lexis.com', 'lexisnexis.com', 'bloomberglaw.com',
+  // Foreign and international law
+  'eur-lex.europa.eu', 'curia.europa.eu', 'hudoc.echr.coe.int', 'icj-cij.org', 'bailii.org',
+  'canlii.org', 'austlii.edu.au', 'worldlii.org', 'commonlii.org', 'nzlii.org',
+  'legislation.gov.uk',
+  // Scholarship indexes, repositories and archives
+  'scholar.google.com', 'books.google.com', 'doi.org', 'ssrn.com', 'jstor.org', 'heinonline.org',
+  'semanticscholar.org', 'nber.org', 'archive.org', 'hathitrust.org', 'philpapers.org',
+  'proquest.com', 'bepress.com', 'openalex.org', 'crossref.org',
+  // Journal publishers
+  'academic.oup.com', 'cambridge.org', 'sciencedirect.com', 'wiley.com', 'tandfonline.com',
+  'sagepub.com', 'springer.com', 'degruyter.com', 'brill.com', 'annualreviews.org',
+  // Law reviews' own sites not under .edu
+  'harvardlawreview.org', 'yalelawjournal.org', 'stanfordlawreview.org', 'columbialawreview.org',
+  'californialawreview.org', 'virginialawreview.org', 'pennlawreview.com',
+  'michiganlawreview.org', 'texaslawreview.org', 'nyulawreview.org', 'georgetownlawjournal.org',
+  'dukelawjournal.org', 'minnesotalawreview.org', 'uclalawreview.org', 'vanderbiltlawreview.org',
+]
+// </notes-hosts>
+// <notes-address>
+// notesAddressOk (M2-P): an address that an agent holding the project notes reported (in
+// legal-research every Survey agent, the [OTHER-SIDE] scout included; in find-cite the searches and
+// the wider searches) is passed on only if it has already passed the plain web-address check and:
+// its host is on the list above, matched on the registrable host and its subdomains; its path is at
+// most 200 characters, its query at most 120 and its fragment at most 60; and no host label, path
+// segment, query part or fragment holds, once its percent-escapes are decoded, an unbroken run of 48
+// or more letters or digits. This bounds what such an address can carry; it does not close the
+// channel: on an allowed host, up to 200 characters of hyphen-joined words in a path, 120 in a query
+// and 60 in a fragment still pass, and the check cannot tell whether the agent chose the address
+// because of the notes. It does not touch citations or other text fields.
+const NOTES_ADDRESS_RUN = /[\p{L}\p{N}%]{48,}/u
+const notesDecoded = (p) => { try { return decodeURIComponent(p.replace(/\+/g, ' ')) } catch (e) { return p } }
+const notesHostAllowed = (h) => NOTES_HOST_SUFFIXES.some((s) => h.length > s.length && h.endsWith(s)) || NOTES_HOSTS.some((d) => h === d || h.endsWith('.' + d))
 const notesAddressOk = (u) => {
-  const m = String(u || '').match(/^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?/)
+  const m = String(u || '').match(/^https?:\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/is)
   if (!m) return false
-  const query = m[3] || ''
-  return query.length <= 120 && ![...m[1].split('.'), ...m[2].split('/'), ...query.split(/[&;=]/)].some((p) => NOTES_ADDRESS_RUN.test(p))
+  const host = m[1].toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '')
+  const path = m[2] || '', query = m[3] || '', frag = m[4] || ''
+  if (host.includes('@') || !notesHostAllowed(host) || path.length > 200 || query.length > 120 || frag.length > 60) return false
+  return ![...host.split('.'), ...path.split('/'), ...query.split(/[&;=]/), frag].some((p) => NOTES_ADDRESS_RUN.test(notesDecoded(p)))
 }
+// </notes-address>
 let notesAddressesDropped = 0
 const notesClean = (list) => {
   if (!PROJECT_MEMORY || !Array.isArray(list)) return list
@@ -792,7 +853,7 @@ for (const lane of LANES) {
   else if (st.widened === 'cap') degradation.push(`The first ${lane} search found fewer than ${MIN_CITES} candidates, and the agent cap stopped the wider second search.`)
   else if (st.widened === 'budget') degradation.push(`The first ${lane} search found fewer than ${MIN_CITES} candidates, and the token budget ran out before the wider second search.`)
 }
-if (notesAddressesDropped) degradation.push(`${notesAddressesDropped} address${notesAddressesDropped === 1 ? '' : 'es'} reported by the searches (which held the project notes) failed the project-notes address check (a query over 120 characters, or a run of 40 or more letters or digits in one part) and ${notesAddressesDropped === 1 ? 'was' : 'were'} not passed to the verifiers, which looked for ${notesAddressesDropped === 1 ? 'that source' : 'those sources'} without ${notesAddressesDropped === 1 ? 'it' : 'them'}.`)
+if (notesAddressesDropped) degradation.push(`${notesAddressesDropped} address${notesAddressesDropped === 1 ? '' : 'es'} reported by the searches (which held the project notes) failed the project-notes address check (a host not on the list of legal and scholarly hosts, a path over 200, a query over 120 or a fragment over 60 characters, or a run of 48 or more letters or digits in one part) and ${notesAddressesDropped === 1 ? 'was' : 'were'} not passed to the verifiers, which looked for ${notesAddressesDropped === 1 ? 'that source' : 'those sources'} without ${notesAddressesDropped === 1 ? 'it' : 'them'}.`)
 
 // ---- 4. judge each verification in code -------------------------------------------------
 // Sentence split that does not break after a citation abbreviation ("v.", "U.S.", "L. Rev.").

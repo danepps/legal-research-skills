@@ -278,10 +278,11 @@ async function agent(prompt, opts) {
       { kind: 'other', citation: 'Local memo: Earlier Memo on Remedies', url: PRIOR, why: 'a prior AI memo: a map, not authority', authority: 'low' },
       { kind: 'other', citation: 'Local memo: Notes on remedies', url: '/Users/someone/AI Memos/notes.md', why: 'notes', authority: 'low' }] }
     const extra = has('links-reasons') && v === 'v4' ? [{ kind: 'article', citation: ZOTERO_ITEM, zoteroKey: 'ABCD1234', url: '', why: 'w', authority: 'low' }, { kind: 'other', citation: LOCAL_ITEM, url: '/Users/someone/Research/remedies-notes.md', why: 'w', authority: 'low' }] : []
-    // LR_SURVEY_URLS (M2-P review B): a JSON object { 'v1-0': url } that plants a survey address
-    // without the links-spec scenario's stand-in memo.
+    // LR_SURVEY_URLS (M2-P): a JSON object { 'v1-0': url } that plants a survey address without the
+    // links-spec scenario's stand-in memo. LR_SURVEY_BASE replaces https://example.org/ in the
+    // addresses of the rest (the project-notes test uses a host on the project-notes list).
     const PLANTED = process.env.LR_SURVEY_URLS ? JSON.parse(process.env.LR_SURVEY_URLS) : {}
-    const surveyUrl = (i) => (`${v}-${i}` in PLANTED ? PLANTED[`${v}-${i}`] : SPEC && SPEC.surveyUrls && `${v}-${i}` in SPEC.surveyUrls ? SPEC.surveyUrls[`${v}-${i}`] : 'https://example.org/' + v + i)
+    const surveyUrl = (i) => (`${v}-${i}` in PLANTED ? PLANTED[`${v}-${i}`] : SPEC && SPEC.surveyUrls && `${v}-${i}` in SPEC.surveyUrls ? SPEC.surveyUrls[`${v}-${i}`] : (process.env.LR_SURVEY_BASE || 'https://example.org/') + v + i)
     return { ...(has('no-queries') ? {} : { queriesRun: ['q ' + v, ...(has('seeded-query') && v === 'v3' ? ['damages reduced 40 percent  typical award', 'award over $1,000 cap'] : [])] }), candidates: [...Array.from({ length: 10 }, (_, i) => ({ kind: 'case', citation: candidate(v, i), url: surveyUrl(i), why: 'w', authority: 'high' })), ...extra] }
   }
   if (L === 'triage') {

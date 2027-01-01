@@ -52,14 +52,43 @@ that receive it, and what their sentence adds:
   dropped).
 
 No reading, verifying, checking, refuting, re-verifying, gap-fill, calibration, history or
-finalizing agent receives it, in any of the four. With `projectMemory` given, an address an agent
-holding the notes reported (in legal-research every Survey agent's url and DOI, in find-cite the
-search candidates) goes on to a reader or verifier only if it is a plain web address with a query
-of at most 120 characters and no host label, path segment or query part holding an unbroken run
-of 40 or more letters, digits or percent-escapes; a file path is accepted only from the
+finalizing agent receives it, in any of the four.
+
+With `projectMemory` given, an address an agent holding the notes reported (in legal-research
+every Survey agent's url and DOI, the [OTHER-SIDE] scout's included; in find-cite the candidates
+of the searches and of the wider second search) goes on to triage, a reader or a verifier only if
+it is a plain web address whose host is on a list of legal and scholarly hosts, matched on the
+registrable host and its subdomains (so `supreme.justia.com` passes, and `evil-justia.com`,
+`justia.com.evil.example` and `courtlistener.com@evil.example` do not); whose path is at most 200
+characters, query at most 120 and fragment at most 60; and in which no host label, path segment,
+query part or fragment holds, once its percent-escapes are decoded, an unbroken run of 48 or more
+letters or digits (an encoded word counts as its letters). A file path is accepted only from the
 local-corpus sweep and only inside `projectDir`. A failing address is taken off its candidate,
-which is looked for without it, and the count goes in the run's limits. This check is partial: a
-short piece of data, or text in a citation or a snippet, passes it.
+which stays and is looked for by its citation, and the count goes in the run's limits. The list is
+held once, in `claude-code/skills/project_notes_hosts.json`, and copied into both workflows; a
+test fails if a copy differs. It holds: every host under `.gov`, `.mil`, `.gov.uk`, `.gov.au`,
+`.gc.ca`; every host under `.edu`; the state.XX.us host of each state and the District of Columbia
+(`state.al.us` through `state.wy.us`); `courtlistener.com`, `law.cornell.edu`, `justia.com`,
+`casetext.com`, `case.law`, `findlaw.com`, `leagle.com`, `oyez.org`, `scotusblog.com`;
+`westlaw.com`, `lexis.com`, `lexisnexis.com`, `bloomberglaw.com`; `eur-lex.europa.eu`,
+`curia.europa.eu`, `hudoc.echr.coe.int`, `icj-cij.org`, `bailii.org`, `canlii.org`,
+`austlii.edu.au`, `worldlii.org`, `commonlii.org`, `nzlii.org`, `legislation.gov.uk`;
+`scholar.google.com`, `books.google.com`, `doi.org`, `ssrn.com`, `jstor.org`, `heinonline.org`,
+`semanticscholar.org`, `nber.org`, `archive.org`, `hathitrust.org`, `philpapers.org`,
+`proquest.com`, `bepress.com`, `openalex.org`, `crossref.org`; `academic.oup.com`,
+`cambridge.org`, `sciencedirect.com`, `wiley.com`, `tandfonline.com`, `sagepub.com`,
+`springer.com`, `degruyter.com`, `brill.com`, `annualreviews.org`; `harvardlawreview.org`,
+`yalelawjournal.org`, `stanfordlawreview.org`, `columbialawreview.org`, `californialawreview.org`,
+`virginialawreview.org`, `pennlawreview.com`, `michiganlawreview.org`, `texaslawreview.org`,
+`nyulawreview.org`, `georgetownlawjournal.org`, `dukelawjournal.org`, `minnesotalawreview.org`,
+`uclalawreview.org`, `vanderbiltlawreview.org`. What this bounds: an address can no longer point
+at a host off the list, or carry more than those lengths. What it does not: on a listed host, a
+path of up to 200 characters of hyphen-joined words, a query of up to 120 or a fragment of up to
+60 still passes, and so does another address inside a Wayback Machine address
+(`web.archive.org/web/<date>/<address>`) within the path cap; a HeinOnline page address with a
+long search query (over 120 characters) is dropped, though its reader can still find the source by
+its citation; and the check cannot tell whether an agent chose a listed address because of the
+notes. Citations and other text fields are not checked by it.
 
 Each result gains `projectMemory: {path}` when the argument was given. Each script's header
 carries the line `// host-arg: projectMemory`, so a launching program can tell that the workflow
