@@ -283,8 +283,16 @@ def main() -> int:
         original_memo = memo.read_bytes()
         memo.write_bytes(original_memo + b"\nA late edit.\n")
         publish(manifest)
-        memo.write_bytes(original_memo.replace(b"\n", b"\r\n"))
+        # The fixture is written in text mode, so on Windows it already has CRLF endings.
+        memo.write_bytes(original_memo.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+        if os.name == "posix":
+            os.chmod(memo, 0o640)
+            mask = os.umask(0o027)
+            os.umask(mask)
         publish(manifest, succeeds=True)
+        if os.name == "posix":
+            # The visible memo takes the checked memo's permissions, less the user's mask.
+            assert destination.stat().st_mode & 0o777 == 0o640 & ~mask, oct(destination.stat().st_mode)
         # Rechecking the delivery checkpoint should read the visible copy.
         checkpoint = subprocess.run(
             [sys.executable, str(HERE / "checkpoint_run.py"), str(run), "--phase", "deliver",

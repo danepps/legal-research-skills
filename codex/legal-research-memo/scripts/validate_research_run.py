@@ -357,12 +357,15 @@ def markdown_sections(text: str) -> tuple[dict[str, list[tuple[int, int]]], list
     return sections, excluded
 
 
-def publish_memo(destination: Path, content: bytes) -> None:
+def publish_memo(destination: Path, content: bytes, mode: int = 0o666) -> None:
     """Write only checked bytes to a new Markdown file, never over a prior draft."""
     if destination.suffix.lower() not in (".md", ".markdown"):
         raise ValueError("choose a Markdown destination")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    handle = open(destination, "xb", opener=lambda name, flags: os.open(name, flags, 0o600))
+    # On macOS and Linux the visible memo takes the checked memo's permission
+    # bits, and the user's file creation mask applies from the moment it exists.
+    opener = (lambda name, flags: os.open(name, flags, mode)) if os.name == "posix" else None
+    handle = open(destination, "xb", opener=opener)
     try:
         with handle:
             handle.write(content)
@@ -484,6 +487,7 @@ def main() -> int:
 
     delivery = final_checks_required or status == "complete_with_limits"
     checked_memo = None
+    checked_mode = 0o666
     check_links = delivery and (
         destination is not None or "link_check_version" in manifest or bool(manifest.get("settings_line"))
     )
@@ -499,6 +503,7 @@ def main() -> int:
         else:
             try:
                 checked_memo = check_receipt(run_dir, manifest, path)
+                checked_mode = path.stat().st_mode & 0o777
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 errors.append(f"memo link check: {exc}")
 
@@ -863,7 +868,7 @@ def main() -> int:
             errors.append("publication requires a checked Markdown memo")
         else:
             try:
-                publish_memo(destination.expanduser(), checked_memo)
+                publish_memo(destination.expanduser(), checked_memo, checked_mode)
             except (OSError, ValueError, RuntimeError) as exc:
                 errors.append(f"could not publish memo: {exc}")
             else:
