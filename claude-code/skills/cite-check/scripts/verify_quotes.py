@@ -50,6 +50,7 @@ import sys
 import unicodedata
 from bisect import bisect_right
 from difflib import SequenceMatcher
+from functools import lru_cache
 
 # Typographic folds (single char -> replacement). All quote marks fold to a
 # single apostrophe: Bluebook legitimately shifts nested quotation levels
@@ -758,7 +759,7 @@ def word_diff(probe, window):
 def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
     """views = {False: (norm, omap, bounds), True: (...), "src_tokens": set}
     keyed by fold. `fold_view(tokens)` returns the folded source view whose
-    inline hyphens may join against the given quote tokens (cached in main)."""
+    inline hyphens may join against the given quote tokens (cached in prepare_source)."""
     quote = unicodedata.normalize("NFC", quote)
     out = {"quote": quote if len(quote) <= 240 else quote[:240] + "…", "warnings": []}
     q_plain = normalize(quote, fold=False)[0]
@@ -956,6 +957,24 @@ def print_page(raw, spec, first_page, max_chars):
     return 0
 
 
+def prepare_source(raw):
+    """Build the same page map and normalized views for CLI and memo checks."""
+    spans, marker = find_page_spans(raw)
+    views = {fold: normalize(raw, fold=fold, page_spans=spans) for fold in (False, True)}
+    views["src_tokens"] = _tokens(views[True][0])
+    views["src_candidates"] = source_join_candidates(raw)
+    views["page_jumps"] = span_jumps(spans, raw)
+    @lru_cache(maxsize=2)
+    def joined(jt):
+        return normalize(raw, fold=True, page_spans=spans, join_tokens=jt)
+
+    def fold_view(tokens):
+        jt = frozenset(tokens & views["src_candidates"])
+        return joined(jt) if jt else views[True]
+
+    return spans, marker, views, fold_view
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("source", help="extracted source text file")
@@ -999,21 +1018,7 @@ def main(argv):
         print("no quotes given (args or --json)", file=sys.stderr)
         return 2
 
-    spans, marker = find_page_spans(raw)
-    views = {fold: normalize(raw, fold=fold, page_spans=spans) for fold in (False, True)}
-    views["src_tokens"] = _tokens(views[True][0])
-    views["src_candidates"] = source_join_candidates(raw)
-    views["page_jumps"] = span_jumps(spans, raw)
-    cache = {frozenset(): views[True]}
-
-    def fold_view(tokens):
-        """Folded source view in which inline hyphens may join against the
-        quote's own tokens; one view per distinct candidate set, cached."""
-        jt = frozenset(tokens & views["src_candidates"])
-        if jt not in cache:
-            cache[jt] = normalize(raw, fold=True, page_spans=spans, join_tokens=jt)
-        return cache[jt]
-
+    spans, marker, views, fold_view = prepare_source(raw)
     results = []
     for it in items:
         r = check_quote(raw, views, args.first_page, str(it.get("quote", "")), it.get("pincite"),

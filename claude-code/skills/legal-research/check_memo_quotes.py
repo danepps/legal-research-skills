@@ -21,12 +21,14 @@ verifier (verify_quotes.py) over it.
                near its top is preferred; one that does not is still used if no other is found.
 --append       write the results into the memo as an addendum, placed before the final
                "Production details" block. Refused (exit 2) if the memo already has one.
+--compact      omit the redundant all-rows list from stdout. The addendum is unchanged.
 --workdir DIR  where extracted source text is kept (default: a new temporary folder).
 
 It prints a JSON summary: counts, every quotation's result, the pins that differ from the page
 found, the quotations not found, and the citations no source could be found for. It does not
 change the memo's body; fix a differing pin by hand after looking at the page.
 
+"needs_review" is a possible OCR or layout match only. Check the original before quoting.
 What a result means. "verbatim" / "normalized" / "altered" are the verifier's tiers (exact;
 typographic differences only; exact once the memo's marked ellipses and [brackets] are honored).
 'Verbatim' means the quoted words appear, word for word, in the text named in the 'checked against'
@@ -105,6 +107,7 @@ import bisect
 import datetime
 import html
 import io
+import importlib.util
 import json
 import os
 import re
@@ -112,11 +115,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.request
+from functools import lru_cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-VERIFIER = HERE.parent / "cite-check" / "scripts" / "verify_quotes.py"
+BUNDLED_VERIFIER = HERE.parent / "cite-check" / "scripts" / "verify_quotes.py"
+VERIFIER = BUNDLED_VERIFIER
 FETCH_PAGE = HERE / "fetch_page.py"
 
 REPORTER = r"(U\.\s?S\.|S\.\s?Ct\.|L\.\s?Ed\.(?:\s?2d)?|F\.(?:\s?(?:2d|3d|4th))?|F\.\s?Supp\.(?:\s?[23]d)?|Op\.\s?O\.\s?L\.\s?C\.|Op\.\s?Att'?y\s?Gen\.)"
@@ -2312,27 +2318,55 @@ class Sources:
         return src
 
 
-def verify(src, quote, workdir):
+def run_verifier():
+    """Reuse one source within this audit only. Custom verifiers keep the CLI contract."""
+    if VERIFIER != BUNDLED_VERIFIER or not BUNDLED_VERIFIER.is_file():
+        return verify_once
+    spec = importlib.util.spec_from_file_location("memo_quote_verifier", BUNDLED_VERIFIER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    if not hasattr(module, "prepare_source"):  # Older sibling installation.
+        return verify_once
+
+    @lru_cache(maxsize=1)
+    def prepare(data):
+        # A changed file at the same path must never reuse an earlier match.
+        raw = unicodedata.normalize("NFC", data.decode("utf-8", "replace"))
+        _, marker, views, fold_view = module.prepare_source(raw)
+        return raw, marker, views, fold_view
+
+    def check_one(src, quote, workdir, pin):
+        try:
+            raw, marker, views, fold_view = prepare(Path(src["path"]).read_bytes())
+        except OSError as exc:
+            return {"status": "error", "error": str(exc)[:200]}
+        result = module.check_quote(raw, views, src["firstPage"], quote, pin, fold_view=fold_view)
+        return dict(result, pageMarks=marker)
+    return check_one
+
+
+def verify(src, quote, workdir, check_one=None, pin=None):
     """One quotation against one source. A closing period, comma, semicolon or colon is placed
     inside the quotation marks by convention whether or not the source has it there, so a
     quotation that fails only with that mark is tried again without it."""
-    r = verify_once(src, quote, workdir)
+    check_one = check_one or run_verifier()
+    r = check_one(src, quote, workdir, pin)
     bare = quote.rstrip().rstrip(".,;:").rstrip()
-    if r.get("status") not in ("verbatim", "normalized", "altered") and bare != quote.rstrip() and len(bare.split()) >= 2:
-        r2 = verify_once(src, bare, workdir)
+    if r.get("status") == "not_found" and bare != quote.rstrip() and len(bare.split()) >= 2:
+        r2 = check_one(src, bare, workdir, pin)
         if r2.get("status") in ("verbatim", "normalized", "altered"):
             r2["closingMark"] = "the memo's closing punctuation mark is not in the source at that point"
             return r2
     # A text copy of a PDF can lose the letters its typeface joined ("offcial", "frst", "confict").
-    # Tried last, with those letters dropped from the quotation as well, and reported as a
-    # difference of typography (second live run: Trump v. United States, 603 U.S. 593).
+    # Tried last, with those letters dropped from the quotation as well, and sent for manual
+    # confirmation (second live run: Trump v. United States, 603 U.S. 593).
     dropped = re.sub(r"ff[il]", "ff", quote)
     dropped = re.sub(r"f[il]", "f", dropped)
-    if r.get("status") not in ("verbatim", "normalized", "altered") and dropped != quote:
-        r3 = verify_once(src, dropped.rstrip().rstrip(".,;:").rstrip() or dropped, workdir)
+    if r.get("status") == "not_found" and dropped != quote:
+        r3 = check_one(src, dropped.rstrip().rstrip(".,;:").rstrip() or dropped, workdir, pin)
         if r3.get("status") in ("verbatim", "normalized"):
-            r3["status"] = "normalized"
-            r3["ligatures"] = "the text copy has lost joined letters (fi, fl, ffi); matched with them dropped"
+            r3["status"] = "needs_review"
+            r3["ligatures"] = "possible loss of joined letters (fi, fl, ffi); inspect the page before quoting"
             return r3
     return r
 
@@ -2356,22 +2390,26 @@ def split_match(text, quote):
     return False
 
 
-def verify_once(src, quote, workdir):
+def verify_once(src, quote, workdir, pin=None):
     qfile = Path(workdir) / "q.json"
-    qfile.write_text(json.dumps([{"id": "q", "quote": quote}]), encoding="utf-8")
+    qfile.write_text(json.dumps([{"id": "q", "quote": quote, "pincite": pin}]), encoding="utf-8")
     p = subprocess.run([sys.executable, str(VERIFIER), src["path"], "--json", str(qfile), "--first-page", str(src["firstPage"])], capture_output=True, text=True, encoding="utf-8")
     try:
         doc = json.loads(p.stdout)
         r = doc["results"][0]
+        if (not isinstance(r, dict) or r.get("status") not in ("verbatim", "normalized", "altered", "not_found")
+                or p.returncode not in (0, 1) or (p.returncode and r["status"] != "not_found")):
+            return {"status": "error", "error": "invalid result or exit code from the quote verifier"}
         r["pageMarks"] = (doc.get("page_boundaries") or {}).get("marker")
         return r
-    except (ValueError, KeyError, IndexError):
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
         return {"status": "error", "error": (p.stderr or p.stdout)[:200]}
 
 
 def check(memo_text, sources, workdir, by_url=None, info=None):
     notes, quotes = parse_memo(memo_text, by_url, info)
     texts = {}
+    check_one = run_verifier()
 
     def text_of(path):
         if path not in texts:
@@ -2404,12 +2442,14 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
             have += [u for u in links if u not in have]
     rows = []
     for q in quotes:
-        cand, pins, cited = [], [], []
+        cand, pins, cited, pin_owners = [], [], [], set()
         for fid in q["notes"]:
             n = notes.get(fid)
             if n:
                 cand += n["keys"]
                 pins += n["pins"]
+                if n["pins"]:
+                    pin_owners.update(n["own"] or [None])
                 cited.append("n.%s" % fid)
         # A cite written into the paragraph is a source only for a quotation with no footnote (a
         # table cell, a sentence with none): a paragraph names other cases as it goes ("In Alpha v.
@@ -2423,10 +2463,15 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
         later = [k for k in dict.fromkeys(q["inlineKeys"]) if k not in cand] if (cand or footnoted) else []
         if not cand and not footnoted:
             cand = list(dict.fromkeys(q["inlineKeys"]))
-        pins = pins + list(q["inlinePins"])
+            # A pin elsewhere in the paragraph cannot rescue a wrong footnote.
+            pins = list(q["inlinePins"])
+            pin_owners.update(cand)
         row = {"quote": q["quote"], "opening": " ".join(q["quote"].split()[:9]), "citedTo": ", ".join(cited) or "(no footnote)",
                "sources": [show_key(k) for k in cand[:4]], "memoPins": ["%d" % a if a == b else "%d-%d" % (a, b) for a, b in pins],
                "status": "no_source", "page": None, "checkedAgainst": None, "pin": "not judged"}
+        # Only an unambiguous pin may select among repeated occurrences.
+        pin = row["memoPins"][0] if len(set(pins)) == 1 else None
+        pending = None
         twice = [f for f in q["notes"] if (notes.get(f) or {}).get("duplicate")]
         if twice:
             row["footnoteWarning"] = "footnote %s is defined more than once; the first definition, the one a reader sees, was used" % ", ".join("[^%s]" % f for f in twice)
@@ -2442,16 +2487,23 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                     row["status"] = "not_found"
                 row["checkedAgainst"] = row.get("checkedAgainst") or against(k, src)
                 continue
-            r = verify(src, q["quote"], workdir)
-            if r.get("status") not in ("verbatim", "normalized", "altered") and split_match(text_of(src["path"]), q["quote"]):
-                r = {"status": "normalized", "page": None, "pageMarks": "none"}
-                r["note"] = "the text copy breaks the passage (a page break or a footnote stands in the middle); both parts match"
+            r = verify(src, q["quote"], workdir, check_one, pin if pin_owners == {k} else None)
+            if r.get("status") == "not_found" and split_match(text_of(src["path"]), q["quote"]):
+                r = {"status": "needs_review", "note": "a gap breaks the passage; check the original for omitted words"}
+            if r.get("status") in ("needs_review", "error"):
+                # An OCR guess, a paragraph gap or a failed check cannot prove wording.
+                # Continue: another cited source may supply a real match.
+                pending = pending or dict(status=r["status"], checkedAgainst=against(k, src),
+                                          note=r.get("note") or r.get("ligatures") or r.get("error"))
+                continue
             if row["status"] in ("no_source",):
                 row["status"] = "not_found"
             if r.get("status") in ("verbatim", "normalized", "altered"):
                 row.update(status=r["status"], page=r.get("page"), checkedAgainst=against(k, src),
                            pageBasis=src["pages"] if r.get("pageMarks") != "none" else "no page marks in this text")
                 row.pop("hint", None)
+                if r.get("warnings"):
+                    row["warnings"] = r["warnings"]
                 if r.get("note") or r.get("ligatures"):
                     row["note"] = r.get("note") or r.get("ligatures")
                 # A copy the run kept that has page breaks but no printed page numbers may be a slip
@@ -2464,8 +2516,7 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                 note_text = " ".join(notes[f]["text"] for f in q["notes"] if f in notes)
                 says_separate = re.search(r"\([^()]*\b(dissenting|concurring)\b[^()]*\)", note_text, re.I)
                 if sec and sec[0] == "both":
-                    if says_separate:
-                        row["attribution"] = "check: the footnote's parenthetical says '%s', and the words appear both in the lead opinion and under %s" % (says_separate.group(0)[:60], sec[1])
+                    row["attribution"] = "check: the words appear both in the lead opinion and under %s" % sec[1]
                 elif sec and sec[0] == "lead" and says_separate:
                     row["attribution"] = "differs: the footnote's parenthetical says '%s', and the words are in the lead opinion, before any separate opinion" % says_separate.group(0)[:60]
                 elif sec and sec[0] != "lead" and not re.search(r"dissent|concurr", note_text + " " + (q.get("context") or ""), re.I):
@@ -2475,6 +2526,8 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                 break
             row["hint"] = (r.get("hint") or {}).get("text") if isinstance(r.get("hint"), dict) else r.get("hint")
             row["checkedAgainst"] = against(k, src)
+        if pending and row["status"] in ("no_source", "not_found"):
+            row.update(pending)
         row["missingSources"], row["_cand"], row["_later"] = missing, cand, later
         if row["status"] in ("verbatim", "normalized", "altered"):
             page = row["page"]
@@ -2482,6 +2535,8 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                 row["pin"] = "page unknown"
             elif not pins:
                 row["pin"] = "no pin in the memo"
+            elif pin_owners != {k}:
+                row["pin"] = "pin not tied to this source"
             else:
                 row["pin"] = "matches" if any(a <= page <= b for a, b in pins) else "differs"
         # A quotation's pin is a page. A range of five pages or more does not tell a reader where to look.
@@ -2502,7 +2557,7 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                     sources.get(k, owned.get(k, ()))
             for k, src in sorted(sources.cache.items(), key=lambda kv: kv[0] not in later):
                 if src["path"] and k not in cand and could_hold(src["path"], row["quote"]):
-                    r = verify(src, row["quote"], workdir)
+                    r = verify(src, row["quote"], workdir, check_one)
                     if r.get("status") in ("verbatim", "normalized", "altered"):
                         row.update(status="found_elsewhere" if cand else "found_uncited", page=r.get("page"), tier=r["status"],
                                    checkedAgainst=against(k, src))
@@ -2514,7 +2569,7 @@ def addendum(rows, today):
     def cell(s):
         return str(s if s not in (None, "", []) else "—").replace("|", "\\|").replace("\n", " ")
 
-    names = {"verbatim": "Verbatim", "normalized": "Verbatim (typography only)", "altered": "Matches with the memo's marked changes",
+    names = {"needs_review": "Check the original", "verbatim": "Verbatim", "normalized": "Verbatim (typography only)", "altered": "Matches with the memo's marked changes",
              "found_elsewhere": "Found in a different source", "found_uncited": "Found in a source (no citation attached)", "not_found": "NOT FOUND", "no_source": "Not checked (no source)", "error": "Not checked (error)"}
     checked = [r for r in rows if r["status"] not in ("no_source", "error")]
     out = [ADDENDUM_TITLE + " (%s)" % today, "",
@@ -2522,16 +2577,22 @@ def addendum(rows, today):
            "searched for first in a copy of a source the script could attach by pattern to its footnote (or, with no footnote, to its paragraph), using the cite-check skill's deterministic verifier. "
            "'Verbatim' means the quoted words appear, word for word, in the text named in the 'Checked against' column; it does not establish "
            "that this is the source the memo attributes the words to, or whose words they are within it, so read the named source against the citation. "
-           "Of %d quotations, %d were checked and %d could not be, for want of a source." % (len(rows), len(checked), len(rows) - len(checked)),
+           "Of %d quotations, %d were checked and %d could not be checked because a source or verification was unavailable." % (len(rows), len(checked), len(rows) - len(checked)),
            "", "A result of NOT FOUND is a prompt to look at the page, not proof of a misquotation. A page 'counted' from a local PDF "
            "is right only if the PDF begins on the report's first page. Paraphrases and the pins attached to them were not checked. "
            "Where a source's text has the headings of separate opinions, each quotation found in it was also placed in the opinion "
            "it sits in and compared with what the memo says of it.", "",
            "| Quotation (opening words) | Cited to | Result | Page found | Memo's pin | Pin | Checked against |", "|---|---|---|---|---|---|---|"]
     for r in rows:
+        result = [names.get(r["status"], r["status"])]
+        if str(r.get("attribution", "")).startswith(("differs", "check")):
+            result.append("WHOSE WORDS: " + r["attribution"].split(": ", 1)[-1])
+        if r.get("note"):
+            result.append(r["note"])
+        result.extend(r.get("warnings") or [])
         out.append("| %s | %s | %s | %s | %s | %s | %s |" % (
             cell(r["opening"]), cell("; ".join([r["citedTo"]] + r["sources"][:1])),
-            names.get(r["status"], r["status"]) + ("; WHOSE WORDS: " + cell(r["attribution"][9:]) if str(r.get("attribution", "")).startswith("differs") else "") + ("; " + cell(r["note"]) if r.get("note") else ""), cell(r["page"]),
+            cell("; ".join(result)), cell(r["page"]),
             cell(", ".join(r["memoPins"][:4])), cell(r["pin"]), cell(r["checkedAgainst"] or "; ".join(r["missingSources"][:2]))))
     return "\n".join(out) + "\n"
 
@@ -2564,6 +2625,7 @@ def main(argv=None) -> int:
     ap.add_argument("--run-output", default="", help="the workflow's <output-file>: check against the text files the run's own readers kept (its sourceTexts)")
     ap.add_argument("--manifest", default="", help="a JSON file listing sources as [{citation, url, file}], checked like --run-output")
     ap.add_argument("--workdir", default="", help="folder for extracted source text")
+    ap.add_argument("--compact", action="store_true", help="print counts and exceptions without repeating the full table")
     ap.add_argument("--verifier", default=str(VERIFIER), help="path to verify_quotes.py")
     a = ap.parse_args(argv)
 
@@ -2613,7 +2675,7 @@ def main(argv=None) -> int:
     counts = {}
     for r in rows:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
-    brief = lambda r: {k: r.get(k) for k in ("opening", "citedTo", "sources", "status", "page", "memoPins", "pin", "pinWide", "attribution", "checkedAgainst", "note", "hint", "footnoteWarning") if r.get(k) not in (None, [], "")}
+    brief = lambda r: {k: r.get(k) for k in ("opening", "citedTo", "sources", "status", "page", "memoPins", "pin", "pinWide", "attribution", "checkedAgainst", "note", "hint", "footnoteWarning", "warnings") if r.get(k) not in (None, [], "")}
     print(json.dumps({
         "ok": True, "memo": str(memo), "quotations": len(rows), "counts": counts, "appended": appended, "workdir": str(workdir),
         "pinDiffers": [brief(r) for r in rows if r["pin"] == "differs"],
@@ -2627,8 +2689,10 @@ def main(argv=None) -> int:
         "runSources": {"listed": len(entries), "usable": len(set(run_files.values())), "note": run_note},
         "noSource": sorted({m for r in rows if r["status"] == "no_source" for m in (r["missingSources"] or ["(no citation attached to the quotation)"])}),
         "sources": [{"cite": show_key(k), "origin": s["origin"], "pages": s["pages"], "named": s.get("named")} for k, s in sources.cache.items() if s["path"]],
-        "rows": [brief(r) for r in rows],
-    }, ensure_ascii=False, indent=1))
+        "needsReview": [brief(r) for r in rows if r["status"] in ("needs_review", "error", "no_source") or r.get("warnings")
+                        or r.get("footnoteWarning") or r["pin"] in ("no pin in the memo", "page unknown", "pin not tied to this source")],
+        **({} if a.compact else {"rows": [brief(r) for r in rows]}),
+    }, ensure_ascii=False, indent=None if a.compact else 1))
     return 0
 
 

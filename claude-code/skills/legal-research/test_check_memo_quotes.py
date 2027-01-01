@@ -6,6 +6,8 @@ is not in its source, a citation with no source, and the addendum.
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -236,6 +238,9 @@ with tempfile.TemporaryDirectory() as d:
     rows = {r["opening"]: r for r in out.get("rows", [])}
     row = lambda start: next((r for k, r in rows.items() if k.startswith(start)), {})
 
+    compact_code, compact = run("--compact")
+    check(compact_code == 0 and compact == {k: v for k, v in out.items() if k != "rows"},
+          "compact output drops only the full list of rows")
     print("which source, and which page")
     check(code == 0 and out.get("quotations") == 8, "eight quotations found; the Table of Authorities is not searched (%s)" % out.get("quotations"))
     r = row("taken in their ordinary")
@@ -464,12 +469,12 @@ with tempfile.TemporaryDirectory() as d:
     r = by_note["n.3"]
     check(ok(r) and r["sources"] == ["30 U.S. 20"] and r.get("page") == 22, "the Id. after it still means the same source, not the case quoted in between (%s, %s)" % (r.get("status"), r.get("sources")))
     r = by_note["n.5"]
-    check(ok(r) and r["sources"] == ["30 U.S. 20"], "a note that gives only a hereinafter name finds that source (%s, %s)" % (r.get("status"), r.get("sources")))
+    check(r.get("status") == "needs_review" and "joined letters" in r.get("note", "") and r["sources"] == ["30 U.S. 20"], "a hereinafter name finds the right source and still flags the missing OCR letter (%s, %s)" % (r.get("status"), r.get("sources")))
     check(ok(by_note["n.6"]) and by_note["n.6"]["sources"] == ["30 U.S. 20"], "and the Id. after a short-name note follows it")
     r = by_note["n.1"]
-    check(r.get("status") == "normalized" and r.get("page") == 21 and "joined letters" in r.get("note", ""), "a text copy that lost its fi and ffi letters still matches, as typography (%s)" % r.get("status"))
+    check(r.get("status") == "needs_review" and "joined letters" in r.get("note", ""), "a possible lost ligature requires a page check (%s)" % r.get("status"))
     r = by_note["n.7"]
-    check(r.get("status") == "normalized" and "breaks the passage" in r.get("note", ""), "a passage the text copy splits around a footnote at a page break still matches (%s)" % r.get("status"))
+    check(r.get("status") == "needs_review" and "breaks the passage" in r.get("note", ""), "a gap may hide omitted words and needs review (%s)" % r.get("status"))
     check(by_note["n.8"].get("status") == "not_found", "words left out of a running sentence are still not found (%s)" % by_note["n.8"].get("status"))
     check(out["counts"].get("found_elsewhere", 0) == 0 and out["counts"].get("not_found", 0) == 1, "nothing else is reported not found or found elsewhere (%s)" % out["counts"])
 
@@ -528,17 +533,51 @@ def run_case(d, memo_text, manifest=None, sources_dir=None, *extra):
 def _run_case_once(d, memo_text, manifest=None, sources_dir=None, *extra):
     memo = d / "memo.md"
     memo.write_text(memo_text, encoding="utf-8")
-    args = [sys.executable, str(SCRIPT), str(memo), "--workdir", str(d / "work")]
+    args = [str(memo), "--workdir", str(d / "work")]
     if manifest is not None:
         (d / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         args += ["--manifest", str(d / "manifest.json")]
     if sources_dir is not None:
         args += ["--sources", str(sources_dir)]
-    p = subprocess.run(args + list(extra), capture_output=True, text=True, encoding="utf-8")
+    # The CLI and pipes are exercised above. Reuse the interpreter for the
+    # thousands of linked variants, still parsing fresh arguments and files.
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        cmq.main(args + list(extra))
     try:
-        return json.loads(p.stdout), memo
+        return json.loads(stdout.getvalue()), memo
     except ValueError:
-        return {"raw": p.stdout + p.stderr, "rows": []}, memo
+        return {"raw": stdout.getvalue() + stderr.getvalue(), "rows": []}, memo
+
+
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    passage = "the agency disclosed its reasons in full"
+    path = d / "opinion.txt"
+    source = ("<<pg. 11>> " + passage + ". <<pg. 12>> " + passage + ". " + PAD)
+    path.write_text(source, encoding="utf-8")
+    check_one = cmq.run_verifier()
+    src = {"path": str(path), "firstPage": 10}
+    r = check_one(src, passage, d, "12")
+    check(r.get("page") == 12 and r.get("warnings"), "a repeated quote selects the pinned occurrence and preserves the warning")
+    manifest = [{"citation": "Alpha v. Beta, 500 U.S. 10 (1991)", "file": str(path)}]
+    memo_text = 'See 90 U.S. 40, 11. The court said "' + passage + '."[^1]\n\n[^1]: Alpha v. Beta, 500 U.S. 10, 13 (1991).'
+    out, _ = _run_case_once(d, memo_text, manifest, None, "--compact")
+    r = (out.get("pinDiffers") or [{}])[0]
+    check("rows" not in out and r.get("memoPins") == ["13"] and r.get("warnings") and out.get("needsReview"),
+          "compact output preserves the pin mismatch and warning, excluding another case's inline page")
+    path.write_text("The agency declined to disclose the report.", encoding="utf-8")
+    check(check_one(src, passage, d, "12").get("status") == "not_found", "a change at the same path invalidates the source cache")
+    bad = d / "bad.py"
+    bad.write_text("""print('{"results":[{"status":"verbatim"}]}')
+raise SystemExit(2)
+""", encoding="utf-8")
+    prev = cmq.VERIFIER
+    try:
+        cmq.VERIFIER = bad
+        check(cmq.run_verifier()(src, passage, d, None).get("status") == "error", "a failed custom verifier cannot certify a quote")
+    finally:
+        cmq.VERIFIER = prev
 
 
 print("T18: the quoted case is not checked against the quoting case's copy")
