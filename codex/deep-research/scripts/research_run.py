@@ -231,14 +231,6 @@ def write_json(path: Path, value: dict[str, Any]) -> None:
     os.replace(temporary, path)
 
 
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def append_event(run_dir: Path, event: dict[str, Any]) -> None:
     event.setdefault("timestamp", now())
     with (run_dir / "events.jsonl").open("a", encoding="utf-8") as handle:
@@ -282,7 +274,8 @@ def normalize_lane(lane: dict[str, Any]) -> dict[str, Any]:
 
 
 def manifest_validation(
-    manifest: dict[str, Any], run_dir: Path, depth: str, check_packets: bool
+    manifest: dict[str, Any], run_dir: Path, depth: str, check_packets: bool,
+    packets: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -401,7 +394,8 @@ def manifest_validation(
                 errors.append(f"lane {label} missing registered packet {output_path}")
             else:
                 try:
-                    packet = json.loads(packet_path.read_text(encoding="utf-8"))
+                    raw = packet_path.read_bytes()
+                    packet = json.loads(raw.decode("utf-8"))
                     if not isinstance(packet, dict):
                         raise ValueError("not an object")
                     missing = PACKET_REQUIRED - packet.keys()
@@ -430,21 +424,25 @@ def manifest_validation(
                     if isinstance(vote_group, str):
                         vote_claims = [
                             claim
-                            for claim in packet.get("claims", [])
+                            for claim in (packet["claims"] if isinstance(packet.get("claims"), list) else [])
                             if isinstance(claim, dict) and claim.get("claim_id") == vote_group
                         ]
                         if len(vote_claims) != 1:
                             errors.append(
                                 f"vote packet {output_path} must contain exactly one result for {vote_group}"
                             )
-                        elif vote_claims[0].get("verdict") not in VOTE_VERDICTS:
+                        elif vote_group not in verification_results(packet):
                             errors.append(
                                 f"vote packet {output_path} has invalid verdict for {vote_group}"
                             )
                     packet_hash = lane.get("packet_sha256")
-                    if packet_hash and packet_hash != sha256(packet_path):
+                    if not packet_hash:
+                        errors.append(f"packet {output_path} missing registered packet_sha256")
+                    elif packet_hash != hashlib.sha256(raw).hexdigest():
                         errors.append(f"packet {output_path} hash differs from manifest")
-                except (json.JSONDecodeError, ValueError) as exc:
+                    elif packets is not None and stage == "verification":
+                        packets[output_path] = packet
+                except (OSError, ValueError) as exc:
                     errors.append(f"invalid packet {output_path}: {exc}")
     caps = STAGE_CAPS.get(depth, {})
     for stage, count in stage_counts.items():
@@ -728,15 +726,28 @@ def add_lanes(run_dir: Path, lane_input: Path, initialize: bool) -> dict[str, An
     return manifest
 
 
+def lane_receipt(args: argparse.Namespace, value: dict[str, Any]) -> None:
+    """Keep dispatch details in lanes-next and the manifest, not every acknowledgment."""
+    if not args.compact:
+        print(json.dumps(value, ensure_ascii=False, indent=2))
+        return
+    if "lanes" in value:
+        receipt = {"run_id": value["run_id"], "lane_ids": [row["lane_id"] for row in value["lanes"]]}
+    else:
+        receipt = {key: value[key] for key in ("lane_id", "status", "attempts", "output_path", "exit_reason")
+                   if value.get(key) is not None}
+    print(json.dumps(receipt, ensure_ascii=False, separators=(",", ":")))
+
+
 def command_lanes_init(args: argparse.Namespace) -> int:
     manifest = add_lanes(args.run_directory.resolve(), args.lanes.resolve(), True)
-    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    lane_receipt(args, manifest)
     return 0
 
 
 def command_lanes_add(args: argparse.Namespace) -> int:
     manifest = add_lanes(args.run_directory.resolve(), args.lanes.resolve(), False)
-    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    lane_receipt(args, manifest)
     return 0
 
 
@@ -817,7 +828,7 @@ def command_lane_start(args: argparse.Namespace) -> int:
             "attempt": lane["attempts"],
         },
     )
-    print(json.dumps(lane, ensure_ascii=False, indent=2))
+    lane_receipt(args, lane)
     return 0
 
 
@@ -944,9 +955,10 @@ def command_lane_finish(args: argparse.Namespace) -> int:
         if not expected_path.is_file():
             fail(f"lane packet not found: {expected_path}")
         try:
-            packet_text = expected_path.read_text(encoding="utf-8")
+            raw = expected_path.read_bytes()
+            packet_text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
             packet = json.loads(packet_text)
-        except json.JSONDecodeError as exc:
+        except (OSError, ValueError) as exc:
             fail(f"invalid lane packet JSON: {exc}")
         if not isinstance(packet, dict):
             fail("lane packet must be a JSON object")
@@ -967,7 +979,7 @@ def command_lane_finish(args: argparse.Namespace) -> int:
             fail(
                 f"lane packet has {len(packet_text)} characters, exceeding output_chars cap {output_cap}"
             )
-        lane["packet_sha256"] = sha256(expected_path)
+        lane["packet_sha256"] = hashlib.sha256(raw).hexdigest()
     elif not args.reason:
         fail("failed or blocked lanes require --reason")
     lane["status"] = args.status
@@ -997,7 +1009,7 @@ def command_lane_finish(args: argparse.Namespace) -> int:
             "reason": args.reason,
         },
     )
-    print(json.dumps(lane, ensure_ascii=False, indent=2))
+    lane_receipt(args, lane)
     return 0
 
 
@@ -1038,6 +1050,64 @@ def production_block_ok(report: Path) -> bool:
     return bool(pattern.search(text))
 
 
+def material(claim: dict[str, Any]) -> bool:
+    # "load-bearing (low confidence)" must not exempt a claim from verification.
+    return str(claim.get("importance", "")).strip().casefold() not in {"low", "contextual"}
+
+
+def check_resolutions(
+    run_dir: Path, contested: set[str], claims: dict[str, dict[str, Any]],
+    sources: dict[str, dict[str, Any]], errors: list[str],
+) -> None:
+    """Reconcile negative reviews even when no quorum was requested."""
+    if not contested:
+        return
+    try:
+        payload = json.loads((run_dir / "verification-resolution.json").read_text(encoding="utf-8"))
+        if not isinstance(payload, dict) or not isinstance(payload.get("resolutions"), list):
+            raise ValueError("expected an object with a resolutions array")
+    except (OSError, ValueError) as exc:
+        errors.append(f"contested claims {sorted(contested)} require verification-resolution.json: {exc}")
+        return
+    seen: set[str] = set()
+    for entry in payload["resolutions"]:
+        if not isinstance(entry, dict) or not isinstance(entry.get("claim_id"), str):
+            errors.append("invalid resolution entry")
+            continue
+        cid = entry["claim_id"]
+        if cid not in contested:
+            continue
+        if cid in seen:
+            errors.append(f"duplicate resolution for {cid}")
+        seen.add(cid)
+        disposition = entry.get("disposition")
+        if not isinstance(disposition, str) or disposition not in RESOLUTION_DISPOSITIONS:
+            errors.append(f"resolution for {cid} has invalid disposition")
+            continue
+        if not isinstance(entry.get("basis"), str) or not entry["basis"].strip():
+            errors.append(f"resolution for {cid} lacks a basis")
+        ids = string_list(entry.get("source_ids"), f"resolution for {cid} source_ids", errors)
+        if not ids or any(sid not in sources for sid in ids):
+            errors.append(f"resolution for {cid} requires nonempty, known source_ids")
+        claim = claims[cid]
+        if disposition in {"confirmed_after_lead_review", "narrowed"}:
+            linked = string_list(claim.get("supporting_source_ids"), cid, errors)
+            if not any(
+                sid in linked and sources.get(sid, {}).get("verification_status") in ("direct", "verified")
+                and cid in string_list(sources[sid].get("supported_claim_ids"), sid, errors)
+                for sid in ids
+            ):
+                errors.append(f"resolution for {cid} lacks a directly verified supporting source")
+            if claim.get("status") not in ("directly_supported", "indirectly_supported"):
+                errors.append(f"resolution for {cid} disagrees with claim status")
+        if disposition == "disputed" and claim.get("status") != "disputed":
+            errors.append(f"resolution for {cid} disagrees with claim status")
+        if disposition == "removed" and claim.get("status") in ("directly_supported", "indirectly_supported"):
+            errors.append(f"removed claim {cid} still marked supported")
+    if contested - seen:
+        errors.append(f"contested claims lack lead resolution: {sorted(contested - seen)}")
+
+
 def validate_run(run_dir: Path) -> dict[str, Any]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -1066,6 +1136,8 @@ def validate_run(run_dir: Path) -> dict[str, Any]:
         except (json.JSONDecodeError, ValueError) as exc:
             errors.append(f"invalid run-state.json: {exc}")
             state = {}
+    if not state:
+        errors.append("missing or empty run state")
     if state:
         if state.get("depth") not in DEPTHS:
             errors.append("run-state.json has invalid depth")
@@ -1092,6 +1164,7 @@ def validate_run(run_dir: Path) -> dict[str, Any]:
                     errors.append(f"state usage {key} must be finite and nonnegative")
 
     manifest_path = lane_manifest_path(run_dir)
+    packets: dict[str, dict[str, Any]] = {}
     manifest: dict[str, Any] | None = None
     if manifest_path.is_file():
         try:
@@ -1103,7 +1176,7 @@ def validate_run(run_dir: Path) -> dict[str, Any]:
                 manifest,
                 run_dir,
                 request.get("depth") or state.get("depth"),
-                check_packets=True,
+                check_packets=True, packets=packets,
             )
             errors.extend(manifest_errors)
             warnings.extend(manifest_warnings)
@@ -1148,9 +1221,11 @@ def validate_run(run_dir: Path) -> dict[str, Any]:
             errors.append(f"duplicate claim_id {claim_id}")
         else:
             claim_ids.add(claim_id)
-        if claim.get("status") not in CLAIM_STATUSES:
+        if not isinstance(claim.get("importance"), str) or not claim["importance"].strip():
+            errors.append(f"claim {claim_id or index} requires nonempty importance")
+        if not isinstance(claim.get("status"), str) or claim["status"] not in CLAIM_STATUSES:
             errors.append(f"claim {claim_id or index} has invalid status")
-        if claim.get("confidence") not in CONFIDENCE:
+        if not isinstance(claim.get("confidence"), str) or claim["confidence"] not in CONFIDENCE:
             errors.append(f"claim {claim_id or index} has invalid confidence")
         string_list(
             claim.get("supporting_source_ids"),
@@ -1174,14 +1249,14 @@ def validate_run(run_dir: Path) -> dict[str, Any]:
         else:
             source_ids.add(source_id)
         text_fields = ["canonical_location", "title_or_citation"]
-        if source.get("verification_status") in {"direct", "verified"}:
+        if source.get("verification_status") in ("direct", "verified"):
             text_fields.append("relevant_passage_or_data")
         for field in text_fields:
             if not isinstance(source.get(field), str) or not source[field].strip():
                 errors.append(f"source {source_id or index} requires nonempty {field}")
-        if source.get("source_role") not in SOURCE_ROLES:
+        if not isinstance(source.get("source_role"), str) or source["source_role"] not in SOURCE_ROLES:
             errors.append(f"source {source_id or index} has invalid source_role")
-        if source.get("verification_status") not in VERIFICATION_STATUSES:
+        if not isinstance(source.get("verification_status"), str) or source["verification_status"] not in VERIFICATION_STATUSES:
             errors.append(f"source {source_id or index} has invalid verification_status")
         string_list(
             source.get("coverage_cells"),
@@ -1225,20 +1300,25 @@ def validate_run(run_dir: Path) -> dict[str, Any]:
             source["source_id"]: source for source in source_records
             if isinstance(source.get("source_id"), str)
         }
+        supported_by = {
+            sid: set(string_list(source.get("supported_claim_ids"), sid, errors))
+            for sid, source in by_source_id.items()
+            if source.get("verification_status") in ("direct", "verified")
+        }
+        if depth in {"standard", "deep"} and not claim_records:
+            errors.append("completed standard/deep run has no claim records")
         for claim in claim_records:
-            if any(marker in str(claim.get("importance", "")).casefold() for marker in ("low", "contextual")):
+            if not material(claim) or not isinstance(claim.get("claim_id"), str):
                 continue
             claim_id = claim.get("claim_id")
-            if claim.get("status") in {"unverified", "stale"}:
+            if claim.get("status") in ("unverified", "stale"):
                 completion_issues.append(f"material claim {claim_id} remains {claim.get('status')}")
             supporting = string_list(claim.get("supporting_source_ids"), f"claim {claim_id} supporting_source_ids", errors)
-            if claim.get("status") == "disputed":
-                supporting += string_list(claim.get("contrary_source_ids"), f"claim {claim_id} contrary_source_ids", errors)
-            if not any(
-                source_id in by_source_id
-                and by_source_id[source_id].get("verification_status") in {"direct", "verified"}
-                for source_id in supporting
-            ):
+            contrary = (string_list(claim.get("contrary_source_ids"), f"claim {claim_id} contrary_source_ids", errors)
+                        if claim.get("status") == "disputed" else [])
+            # A contrary source need not list the claim as one it supports.
+            if not (any(claim_id in supported_by.get(sid, ()) for sid in supporting)
+                    or any(sid in supported_by for sid in contrary)):
                 completion_issues.append(f"material claim {claim_id} lacks directly verified source support")
         required = {"report.md", "source-ledger.jsonl"}
         if depth in {"standard", "deep"}:
@@ -1253,6 +1333,8 @@ def validate_run(run_dir: Path) -> dict[str, Any]:
         for name in sorted(required):
             path = run_dir / name
             if not path.is_file() or path.stat().st_size == 0:
+                errors.append(f"completed run missing nonempty {name}")
+            elif name in {"plan.md", "unresolved.md", "evidence-table.md", "cost-report.json"} and not path.read_bytes().strip():
                 errors.append(f"completed run missing nonempty {name}")
         report = run_dir / "report.md"
         if report.is_file() and not production_block_ok(report):
@@ -1299,25 +1381,26 @@ def validate_run(run_dir: Path) -> dict[str, Any]:
                     claim.get("claim_id")
                     for claim in claim_records
                     if isinstance(claim.get("claim_id"), str)
-                    and not any(
-                        marker in str(claim.get("importance", "")).casefold()
-                        for marker in ("low", "contextual")
-                    )
+                    and material(claim)
                 }
+                by_claim_id = {row["claim_id"]: row for row in claim_records if isinstance(row.get("claim_id"), str)}
                 verified_claim_ids: set[str] = set()
+                contested: set[str] = set()
+                lane_results: dict[str, dict[str, str]] = {}
                 for lane in verification_lanes:
                     if lane.get("status") not in LANE_SUCCESS:
                         continue
-                    try:
-                        packet = json.loads((run_dir / lane["output_path"]).read_text(encoding="utf-8"))
-                    except (OSError, json.JSONDecodeError, KeyError, TypeError):
-                        continue
-                    if isinstance(packet, dict):
-                        verified_claim_ids.update(
-                            set(verification_results(packet)) & set(string_list(
-                                lane.get("claim_ids"), f"lane {lane.get('lane_id')} claim_ids", errors
-                            ))
-                        )
+                    path = lane.get("output_path")
+                    if not isinstance(path, str) or path not in packets:
+                        continue  # A missing or malformed registered packet already failed validation.
+                    packet = packets[path]
+                    results = verification_results(packet)
+                    lane_results[path] = results
+                    for cid in string_list(lane.get("claim_ids"), "verification claim_ids", errors):
+                        if cid in results:
+                            verified_claim_ids.add(cid)
+                            if cid in material_claim_ids and results[cid] != "supported":
+                                contested.add(cid)
                 missing_verification = sorted(material_claim_ids - verified_claim_ids)
                 if missing_verification:
                     message = (
@@ -1341,7 +1424,7 @@ def validate_run(run_dir: Path) -> dict[str, Any]:
                     vote_groups: dict[str, list[dict[str, Any]]] = {}
                     for lane in verification_lanes:
                         group = lane.get("vote_group")
-                        if isinstance(group, str):
+                        if isinstance(group, str) and isinstance(lane.get("output_path"), str):
                             vote_groups.setdefault(group, []).append(lane)
                     quorum_policy = request.get("verification_quorum", "adaptive")
                     allowed_sizes = {3} if quorum_policy == "triple" else {2, 3}
@@ -1373,22 +1456,9 @@ def validate_run(run_dir: Path) -> dict[str, Any]:
                             errors.append(message)
                         else:
                             warnings.append(message)
-                    contested: dict[str, list[str]] = {}
-                    for group in completed_groups:
-                        verdicts: list[str] = []
-                        for lane in vote_groups[group]:
-                            packet_path = run_dir / lane["output_path"]
-                            try:
-                                packet = json.loads(packet_path.read_text(encoding="utf-8"))
-                            except (OSError, json.JSONDecodeError):
-                                continue
-                            for result in packet.get("claims", []):
-                                if (
-                                    isinstance(result, dict)
-                                    and result.get("claim_id") == group
-                                    and result.get("verdict") in VOTE_VERDICTS
-                                ):
-                                    verdicts.append(result["verdict"])
+                    for group in sorted(completed_groups):
+                        verdicts = [lane_results[lane["output_path"]][group] for lane in vote_groups[group]
+                                    if group in lane_results.get(lane["output_path"], {})]
                         if (
                             quorum_policy == "adaptive"
                             and len(vote_groups[group]) == 2
@@ -1399,56 +1469,7 @@ def validate_run(run_dir: Path) -> dict[str, Any]:
                                 f"adaptive vote group {group} requires a third voter after "
                                 f"non-unanimous or uncertain first votes: {verdicts}"
                             )
-                        if (
-                            verdicts.count("adverse") >= 2
-                            or "uncertain" in verdicts
-                            or len(set(verdicts)) > 1
-                        ):
-                            contested[group] = verdicts
-                    if contested:
-                        resolution_path = run_dir / "verification-resolution.json"
-                        resolutions: dict[str, dict[str, Any]] = {}
-                        if not resolution_path.is_file():
-                            errors.append(
-                                "contested deep vote groups require verification-resolution.json"
-                            )
-                        else:
-                            try:
-                                resolution_payload = json.loads(
-                                    resolution_path.read_text(encoding="utf-8")
-                                )
-                                if not isinstance(resolution_payload, dict):
-                                    raise ValueError("top-level value must be an object")
-                                entries = resolution_payload.get("resolutions", [])
-                                if not isinstance(entries, list):
-                                    raise ValueError("resolutions must be an array")
-                                for entry in entries:
-                                    if isinstance(entry, dict) and isinstance(
-                                        entry.get("claim_id"), str
-                                    ):
-                                        resolutions[entry["claim_id"]] = entry
-                            except (json.JSONDecodeError, ValueError) as exc:
-                                errors.append(f"invalid verification-resolution.json: {exc}")
-                        for group in sorted(contested):
-                            resolution = resolutions.get(group)
-                            if resolution is None:
-                                errors.append(f"contested vote group {group} lacks lead resolution")
-                                continue
-                            if resolution.get("disposition") not in RESOLUTION_DISPOSITIONS:
-                                errors.append(
-                                    f"resolution for {group} has invalid disposition"
-                                )
-                            if not isinstance(resolution.get("basis"), str) or not resolution.get(
-                                "basis", ""
-                            ).strip():
-                                errors.append(f"resolution for {group} lacks a basis")
-                            if not isinstance(resolution.get("source_ids"), list) or any(
-                                not isinstance(item, str)
-                                for item in resolution.get("source_ids", [])
-                            ):
-                                errors.append(
-                                    f"resolution for {group} source_ids must be strings"
-                                )
+                check_resolutions(run_dir, contested, by_claim_id, by_source_id, errors)
     if ".codex-memo" not in run_dir.parts or "runs" not in run_dir.parts:
         warnings.append("run directory is not under a hidden .codex-memo/runs path")
     lane_counts: dict[str, int] = {}
@@ -1478,7 +1499,7 @@ def validate_run(run_dir: Path) -> dict[str, Any]:
 def command_resume(args: argparse.Namespace) -> int:
     run_dir = args.run_directory.resolve()
     state = load_json(run_dir / "run-state.json")
-    artifacts = sorted(
+    artifacts = [] if args.compact else sorted(
         str(path.relative_to(run_dir)) for path in run_dir.rglob("*") if path.is_file()
     )
     errors: list[str] = []
@@ -1502,7 +1523,14 @@ def command_resume(args: argparse.Namespace) -> int:
         "ready_lanes": ready_lanes(manifest) if manifest else [],
         "ledger_errors": errors,
     }
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    if args.compact:
+        del summary["artifacts"]
+        summary["ready_lane_ids"] = [row["lane_id"] for row in summary.pop("ready_lanes")]
+        summary["running_lane_ids"] = [
+            row["lane_id"] for row in (manifest or {}).get("lanes", [])
+            if isinstance(row, dict) and row.get("status") == "running"
+        ]
+    print(json.dumps(summary, ensure_ascii=False, indent=None if args.compact else 2))
     return 1 if errors else 0
 
 
@@ -1591,6 +1619,8 @@ def build_parser() -> argparse.ArgumentParser:
     validate.add_argument("run_directory", type=Path)
     validate.add_argument("--output", type=Path)
     validate.set_defaults(func=command_validate)
+    for command in (lanes_init, lanes_add, lane_start, lane_finish, resume):
+        command.add_argument("--compact", action="store_true", help="summarize stdout only, keeping full records on disk")
     return parser
 
 

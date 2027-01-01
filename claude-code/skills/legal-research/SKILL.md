@@ -363,7 +363,11 @@ named limit, and the memo may not state it as fact (`laterHistory` in the result
 **How a source was read, and four fixes from the first live run (1.6.27).**
 Every reader reports `readBasis`: `full-text`, `partial` (some pages or an excerpt) or
 `analysis-tool` (only another model's or tool's account, such as a research tool's answer about the document).
-Only `full-text` counts as read in full; the Draft is told to treat an analysis-tool finding like
+Only an explicit `full-text` read of the cited work earns full credit. Failed retrieval uses
+`unread`. Missing access details, an excerpt or a tool summary cannot excuse a check or raise
+the verification basis. A named document requires `isNamedSource=true`. Never quote a summary
+as the source. Preserve the scope of partial reads and disclose any skipped independent checks.
+For drafting, the Draft is told to treat an analysis-tool finding like
 an unread source and to say in a footnote when a source was read in part; Limits names the
 partly read and analysis-only authorities; the cite-check basis is not raised on an
 analysis-only read. Readers are told to read a scanned PDF with no text layer as page images.
@@ -376,15 +380,15 @@ call-in and Finalize carry a rule that **the research process stays out of the m
 memo cross-references follow, and turns an Id. note whose antecedent moved into a supra or infra
 reference (`counts.footnotesRenumbered`).
 **Read what the draft cites (`readCited`, 1.6.27).** Off unless chosen. After
-the Draft, every cited authority that no reader opened (`"loadBearing"`: the ones the draft marks
+the Draft, every cited authority without a full read (`"loadBearing"`: the ones the draft marks
 load-bearing; `"all"`: every one, load-bearing first, at most 40) gets one Sonnet reader, which is
 told what the memo says the source establishes and reports `support` (supports / supports with a
 qualification / does not support / does not address the point) with a note, a verbatim quote and
 a pincite. A source that does not bear the memo out changes what the memo can claim, so it goes
 to the session-model call-in (or to Finalize when there is no call-in); one that supports the
 memo only loses its unread hedge, in Finalize. The readers run after the Draft, so the Draft
-prompt is no larger. A source read this way is tagged as read for the cite-check, unless the
-reader came back with a different reporter cite than the memo's. With no user budget the soft
+prompt is no larger. A post-draft reader must match the work itself by reporter or citation.
+Keep the hedge when identity or support is unresolved. With no user budget the soft
 cap grows by 12k per planned read; under a user budget the pass is trimmed to what fits and the
 cut is reported. Whether or not the pass runs, Finalize opens the Limits section with how many of
 the cited authorities were read in full, and the result carries the same numbers
@@ -478,7 +482,7 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
 - **Check the memo's quotations by script (2026-11-16).** In lean mode the cite-check confirms
   that each authority exists and is cited correctly; it does not re-open an opinion to confirm
   the words quoted from it or their page. After saving, run
-  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/check_memo_quotes.py" "<saved memo>" --run-output "<output-file>" --sources "<project dir>" --fetch --append`.
+  `python3 "${CLAUDE_PLUGIN_ROOT}/skills/legal-research/check_memo_quotes.py" "<saved memo>" --run-output "<output-file>" --sources "<project dir>" --fetch --append --compact`.
   `--run-output` is the same `<output-file>` the memo was saved from: the run's readers keep the
   text they read, the result lists those files (`sourceTexts`), and the script looks for each
   quotation first in the run's copy of a source it could attach to the quotation's footnote. That is
@@ -493,6 +497,10 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   skill's deterministic verifier, and writes an addendum table into the memo ahead of the Production details. Omit
   `--sources` when the project has no local copies and `--fetch` to stay offline. Then act on its
   JSON summary, with Edit, never by retyping the memo:
+  - `needsReview`: inspect the original for possible OCR losses, omitted text, repeated
+    matches, verifier warnings and missing page information. Never pass a possible match
+    off as verbatim. Disclose any failed checks. Omit `--compact` to see every row in
+    stdout as well as the full addendum.
   - `pinDiffers`: the quotation is in the source on a different page from the memo's pin. Correct
     the pin and say in the footnote where the page comes from. A page 'counted' from a local PDF
     is right only if the PDF starts on the report's first page; CourtListener text of a recent

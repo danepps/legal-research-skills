@@ -1,5 +1,13 @@
 # Codex plugin changes
 
+## Unreleased
+
+- Deep Research requires the lead to resolve adverse and uncertain reviews of material claims, including a single review. The validator checks the source links in both directions and verifies the registered packet bytes.
+- The optional `--compact` flag shortens lane and resume output. Full task descriptions, evidence and decisions stay in the run directory.
+- Legal Research Memo checks that a claim's anchor appears in the named section or a subsection and that the source and claim cover the same issue. A later edit requires a fresh link audit even for delivery with limits.
+- Find Cite rejects duplicate reported decisions presented under different captions or pinpoints.
+- Legal Research Memo can publish the checked Markdown itself (`--publish`, `--publish-limited`). On macOS and Linux the published file takes the checked memo's permissions and the user's file creation mask.
+
 ## 1.7.24 — 2026-12-31
 
 Companion to Claude plugin 1.6.59.

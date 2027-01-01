@@ -2,26 +2,16 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
-## 1.6.60 (2027-01-01)
+## Unreleased
 
-What a user will notice, in brief:
-- cite-check: a Word draft that has no footnotes at all, and whose file carries no footnotes part
-  (a brief that cites in its text, or a file saved by a program other than Word), is now read.
-  Before, the first step stopped with an error about `word/footnotes.xml` and the check never
-  began.
-- cite-check: a footnote marker in the text whose note is missing from the file is now reported in
-  the extraction's warnings. The marker still takes a number, so the notes after it keep the
-  numbers a reader sees.
-
-Details: `extract_cites.py` reads `word/footnotes.xml` through one helper, `_load_footnotes`, which
-gives an empty footnotes part when the file has none, for a `.docx` and for an unzipped draft
-alike. The form layer uses the same helper, so a draft with no footnotes part gets the body's
-citation-form and typeface checks and not an empty form report. A footnotes part that is present
-and cannot be parsed still stops the extractor. The new warning reads '<n> footnote reference(s) in
-the body point to a note the file does not hold (xml ids …)'. proofread's extractor already read
-such a draft; the Codex cite-check extractor already treated the part as optional. Tested in
-`test_extract_cites.py` (eight new checks; six of them fail on the old code). Not run: a whole
-cite-check of such a draft, and anything on Windows outside CI.
+- Legal research records how each reader accessed a work. A partial read, tool summary or missing access record leaves the independent check in place. The workflow flags conflicting identities and ambiguous reviewer decisions.
+- The findings given to the Draft omit empty fields. The quotation audit reuses prepared text within a run. Its optional `--compact` output preserves exceptions and leaves the full memo addendum intact.
+- The quotation audit flags possible OCR losses and gaps for manual review. A single unambiguous pinpoint can select the right occurrence of a repeated passage.
+- In a footnote that cites several sources, each with its own page, the quotation audit judges a quotation by the page given for its own source.
+- A statute, article or unreported decision written two ways (with or without its year, a pinpoint, italics or a space after the section sign) is treated as one source when the workflow matches what was read and checked to what the memo cites.
+- On macOS and Linux, draft snapshots and copies respect the source permissions and the user's file creation mask from the moment the file is created.
+- Cite-check reads a Word draft whose file has no footnotes part (a brief that cites in its text, or a file saved by a program other than Word). Before, the first step stopped with an error about `word/footnotes.xml` and the check never began. Such a draft also gets the citation-form and typeface checks on its text. A footnotes part that is present and cannot be read still stops the step.
+- Cite-check's extraction warns when a footnote marker in the text has no note in the file. The marker still takes a number, so the notes after it keep the numbers a reader sees.
 
 ## 1.6.59 (2026-12-31)
 

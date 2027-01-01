@@ -52,7 +52,10 @@ def verify_hash(receipt, saved):
 
 
 def check_receipt(run, manifest, memo):
-    saved = memo.read_text(encoding="utf-8")
+    # The receipt uses universal newlines. Retain the exact checked bytes for
+    # publication so an edit after validation cannot change the delivered copy.
+    original = memo.read_bytes()
+    saved = original.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     if manifest.get("settings_line"):
         from run_settings import validated_settings, with_settings_line
         validated_settings(manifest)
@@ -60,3 +63,4 @@ def check_receipt(run, manifest, memo):
     _, key = ledger_identity(run, manifest)
     receipt, _, _ = issued_block(run, key, saved)
     verify_hash(receipt, saved)
+    return original

@@ -572,13 +572,45 @@ check("A SOURCE THE QUESTION NAMES WAS READ ONLY IN PART" in r["researchGaps"] a
 print("how a source was read")
 r = run("baseline")
 check(r["readPromptScan"], "readers are told to read a scanned PDF as page images and to report how they read the source")
-check(r["draftBasisLines"] == [] and r["counts"]["citedReadPartial"] == 0 and r["counts"]["citedReadAnalysisOnly"] == 0, "a reader that says nothing is still taken as a full read")
+check(r["draftBasisLines"] == [] and r["counts"]["citedReadPartial"] == 0 and r["counts"]["citedReadAnalysisOnly"] == 0, "ordinary readers report full text")
 r = run("was-read+analysis-read")
 check(r["counts"]["citedReadInFull"] == 0 and r["counts"]["citedReadAnalysisOnly"] == 1, "a source known only through an analysis tool is not counted as read in full (%s)" % {k: v for k, v in r["counts"].items() if k.startswith("citedRead")})
 check("0 were opened and read in full" in r["limitsCoverage"] and "1 is known only through an analysis tool's account, which is not a read (Case v1-1, 101 U.S. 11 (1990))" in r["limitsCoverage"] and "1 is cited from a search result" in r["limitsCoverage"],
       "and Limits says which (%s)" % r["limitsCoverage"][90:330])
 check(len(r["draftBasisLines"]) == 12 and "Midpage analyzeCaseDocument" in r["draftBasisLines"][0], "the draft is told to treat each such finding like an unread source")
-check("nobody read its text" in r["citeCheck"] and "basis rests on this run's research read" not in r["citeCheck"], "and the cite-check basis is not raised on the strength of it")
+check("the research reader had only an analysis tool" in r["citeCheck"] and "basis rests on this run's research read" not in r["citeCheck"], "and the cite-check basis is not raised on the strength of it")
+
+check("[1] [READ IN FULL THIS RUN]" not in r["verifyPrompts"][0] and "Quote: q" not in r["draftFindings"], "a tool summary cannot supply a quotation or exempt the source from checking")
+for scenario in ("no-basis", "partial-read", "analysis-read", "embedded-cite",
+                 "embedded-history", "read-year-conflict", "read-caption-conflict", "subsection-conflict"):
+    r = run("was-read+" + scenario)
+    check(r["counts"]["citedReadInFull"] == 0 and "[1] [READ IN FULL THIS RUN]" not in r["verifyPrompts"][0]
+          and "basis rests on this run" not in r["citeCheck"], scenario + ": no full-text credit")
+    check("unsubstantiated" not in r["draftFindings"], "missing read metadata cannot supply a quote")
+r = run("must-read+no-identity")
+check(r["counts"]["mustReadRetries"] == 1 and r["counts"]["mustReadInFull"] == 1 and r["exitState"] == "complete_with_limits",
+      "a named document requires affirmative identity")
+r = run("was-read+partial-read+unread-skipped")
+check(r["counts"]["unverified"] == 1 and "not validated (checker skipped)" in r["citeCheck"], "a partial read never rescues a skipped check")
+for scenario in ("duplicate-decision", "swapped-decision"):
+    r = run(scenario)
+    check(r["counts"]["notCheckedAgentFailure"] == 1 and r["exitState"] == "complete_with_limits", scenario + ": no ambiguous verdict wins")
+r = run("repeated-gap")
+check(r["counts"]["gapFilled"] == 1 and r["exitState"] == "complete" and len([x for x in r["labels"] if x.startswith("gapfill")]) == 1,
+      "a repeated request uses one retrieval and one check")
+r = run("cited-partial", extra={"readCited": "all"})
+check(r["counts"]["citedReadPartial"] == 2 and "PARTIAL" in r["finalReadAfterSection"] and "of them after the draft" not in r["limitsCoverage"],
+      "partial post-draft evidence retains its limit")
+r = run("cited-wrong-book", extra={"readCited": "all"})
+check(r["counts"]["citedReadInFull"] == 0 and r["exitState"] == "complete_with_limits" and "wrong book" not in r["finalReadAfterSection"],
+      "a different source without a reporter cannot confirm the draft or supply a quotation")
+# The same work written another way is still that work (review of 2027-01-01): a statute with its
+# year and no space after the section sign, a verdict whose echoed citation names no other
+# authority of its chunk.
+r = run("was-read+subsection-respelled")
+check("[1] [READ IN FULL THIS RUN]" in r["verifyPrompts"][0], "a statute a reader wrote with its year and other spacing is the statute the draft cites")
+r = run("respelled-decision")
+check(r["counts"]["notCheckedAgentFailure"] == 0, "a verdict keeps its index when its echoed citation is no other authority of the chunk")
 
 print("the research process stays out of the body")
 r = run("gapfill", extra=OPUS)
