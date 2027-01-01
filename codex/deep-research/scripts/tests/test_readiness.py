@@ -12,7 +12,7 @@ from test_scripts import RUN_HELPER, lane_packet, run, source_record
 
 def write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value) + "\n", encoding="utf-8")
+    path.write_bytes((json.dumps(value) + "\n").encode("utf-8"))
 
 
 def claim_record() -> dict[str, object]:
@@ -99,11 +99,36 @@ class ReadinessTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn("references unknown claim C1", result.stdout)
 
+    def test_checkpoint_requires_state_and_nonblank_claim_importance(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = self.initialize(Path(temporary), "standard")
+            # Work can start before there is a claim to record.
+            result = run(RUN_HELPER, "validate", directory)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            write_json(directory / "source-ledger.jsonl", source_record())
+            claim = claim_record()
+            del claim["importance"]
+            for row in (claim, dict(claim, importance="  "), dict(claim, importance=None)):
+                with self.subTest(row=row):
+                    write_json(directory / "claim-ledger.jsonl", row)
+                    result = run(RUN_HELPER, "validate", directory)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn("importance", result.stdout)
+            write_json(directory / "claim-ledger.jsonl", claim_record())
+            write_json(directory / "run-state.json", {})
+            result = run(RUN_HELPER, "validate", directory)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("missing or empty run state", result.stdout)
+
     def test_unsupported_claim_cannot_hide_in_importance_or_borrow_a_source(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             directory = self.initialize(Path(temporary))
             self.complete(directory)
             write_json(directory / "source-ledger.jsonl", source_record())
+            for importance in (" Low ", "CONTEXTUAL"):
+                write_json(directory / "claim-ledger.jsonl", dict(claim_record(), importance=importance))
+                result = run(RUN_HELPER, "validate", directory)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for importance in ("high", "load-bearing (low confidence)"):
                 write_json(directory / "claim-ledger.jsonl", dict(claim_record(), importance=importance))
                 result = run(RUN_HELPER, "validate", directory)
@@ -177,6 +202,16 @@ class ReadinessTests(unittest.TestCase):
             manifest_path = directory / "lane-manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             verification = next(row for row in manifest["lanes"] if row["lane_id"] == "verify")
+            # A missing registration must fail even if the packet itself is intact.
+            discovery = next(row for row in manifest["lanes"] if row["lane_id"] == "discover")
+            registered = discovery.pop("packet_sha256")
+            write_json(manifest_path, manifest)
+            result = run(RUN_HELPER, "validate", directory)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("missing registered packet_sha256", result.stdout)
+            discovery["packet_sha256"] = registered
+            write_json(manifest_path, manifest)
+
             path = directory / verification["output_path"]
             packet = json.loads(path.read_text(encoding="utf-8"))
             for verdict in ("adverse", "uncertain"):
@@ -221,6 +256,13 @@ class ReadinessTests(unittest.TestCase):
             run(RUN_HELPER, "checkpoint", directory, "--event", "limits_disclosed", "--status", "complete_with_limits")
             limited = run(RUN_HELPER, "validate", directory)
             self.assertEqual(limited.returncode, 0, limited.stdout + limited.stderr)
+
+            # Even a limited standard delivery needs actual claims.
+            write_json(directory / "source-ledger.jsonl", source_record())
+            (directory / "claim-ledger.jsonl").write_bytes(b" \n")
+            result = run(RUN_HELPER, "validate", directory)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("completed standard/deep run has no claim records", result.stdout)
 
     def test_rejects_impossible_dates_nonfinite_budgets_and_missing_authorization_basis(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

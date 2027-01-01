@@ -57,6 +57,8 @@ Keep the claim and source ledgers reciprocal. Put the same claim ID in the sourc
 
 Give each source a stable ID, citation, location, authority level, verification status, pinpoint, claim IDs, `coverage_cells`, `source_role`, `classification_status`, `precedential_effect`, and `distinct_contribution`. Use the exact source-field values in [source-protocol.md](source-protocol.md). Schema-v2 through schema-v5 runs remain valid under their original rules, but do not downgrade a new run to avoid the additional checks.
 
+For standard and deep runs, the planned coverage check requires a material or dispositive claim and a directly verified source for each cell. In schemas 3 through 5, the source must list that claim and both records must include the cell. Starting with schema 6, the same claim must also list that source as supporting or adverse. This check applies when planned coverage passes, even before the draft claim map is ready, and at final validation.
+
 For a standard or deep scholarly/hybrid run, record an event named `direct_source_search` after searching the direct-answer core. The event detail should identify the exact-question and close-variant searches, the closest work’s references and citing works, likely direct candidates promoted to full text, and material access limits. If directly verified `direct_answer` sources exist, cite at least one of them in the `direct_source_audit` gate evidence. If none were found, say so in the gate note and preserve the bounded search record; the gate tests that the search occurred, not that the literature must exist.
 
 For standard and deep runs, declare each planned coverage cell during framing:
@@ -136,7 +138,7 @@ Keep the memo in the hidden run through the final audit. Append the Topic / Date
 
 ### Publish the checked Markdown
 
-For a new run, use the validator to create the visible file at the destination chosen under SKILL.md. Supply a new Markdown path. The validator copies the exact bytes from the link check after all applicable checks pass and refuses to replace an existing file.
+For a new run, use the validator to create the visible file at the destination chosen under SKILL.md. Supply a new Markdown path. The validator copies the exact bytes from the link check after all applicable checks pass and refuses to replace an existing file. On macOS and Linux, the copy keeps only the original read and write permissions allowed by the user’s file creation mask.
 
 - For a full memo, append `--publish "DESTINATION.md"` to the readiness command above. This option implies `--require-ready`. After success, checkpoint `--phase deliver --complete-phase audit --status complete`.
 - For a limited memo, first include all material limits in the text and recheck the final version. Record `complete_with_limits` as described below. Run the validator with `--publish-limited "DESTINATION.md"` instead of `--require-ready`. This checks the limited exit and retains `ready=no`.

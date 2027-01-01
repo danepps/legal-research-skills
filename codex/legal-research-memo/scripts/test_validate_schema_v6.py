@@ -162,6 +162,38 @@ def prepare_audit(run, citation="Test Authority", location="local:test"):
     return manifest, claim
 
 
+def check_coverage_versions(run, manifest, claim):
+    # Coverage can pass before a draft exists. Keep the claim-map gate pending.
+    checkpoint = run / "coverage"
+    checkpoint.mkdir()
+    (checkpoint / "events.jsonl").write_bytes(b"")
+    gates = {key: {"status": "pending", "evidence": [], "note": ""}
+             for key in manifest["completion_gates"]}
+    gates["planned_coverage"] = manifest["completion_gates"]["planned_coverage"]
+    cells = ["issue-background", "issue-rule"]
+    state = dict(manifest, phase="research", coverage_cells=cells, completion_gates=gates, artifacts={})
+    source = json.loads((run / "source-ledger.jsonl").read_text(encoding="utf-8"))
+
+    for schema in (3, 4, 5, 6):
+        write_json(checkpoint / "manifest.json", dict(state, schema_version=schema))
+        background = dict(source, coverage_cells=["issue-background"],
+                          source_role="direct_rule" if schema == 3 else "direct_answer")
+        rule = dict(background, id="S2", citation="Rule Authority", location="local:rule",
+                    coverage_cells=["issue-rule"])
+        # S2 names C1, C1 also names S2, or neither names the other.
+        for linked, named, valid in ((False, True, schema < 6), (True, True, True), (False, False, False)):
+            row = dict(claim, coverage_cells=cells, supporting_source_ids=["S1", "S2"] if linked else ["S1"])
+            rule["claim_ids"] = ["C1"] if named else []
+            (checkpoint / "claim-ledger.jsonl").write_bytes((json.dumps(row) + "\n").encode("utf-8"))
+            (checkpoint / "source-ledger.jsonl").write_bytes(
+                (json.dumps(background) + "\n" + json.dumps(rule) + "\n").encode("utf-8"))
+            result = subprocess.run([sys.executable, str(VALIDATOR), str(checkpoint)],
+                                    capture_output=True, text=True, encoding="utf-8")
+            errors = [line for line in result.stdout.splitlines() if line.startswith("ERROR:")]
+            expected = [] if valid else ["ERROR: coverage cell issue-rule lacks directly verified source support"]
+            assert result.returncode == int(not valid) and errors == expected, (schema, linked, named, result)
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
@@ -218,6 +250,7 @@ def main() -> int:
             encoding="utf-8",
         )
         manifest, claim = prepare_audit(run)
+        check_coverage_versions(run, manifest, claim)
         manifest_path = run / "manifest.json"
         manifest["run_id"] = "6bc9a3bd-cdf4-4afb-9f18-81121fb4e8c3"
         write_json(manifest_path, manifest)
@@ -264,12 +297,22 @@ def main() -> int:
             write_json(manifest_path, state)
             before = output.read_bytes() if output.exists() else None
             option = "--publish-limited" if limited else "--publish"
-            p = subprocess.run([sys.executable, str(VALIDATOR), str(run), option, str(output)],
-                               capture_output=True, text=True, encoding="utf-8")
+            if os.name == "posix" and succeeds:
+                # Exercise executable sources, a restrictive source and a known mask.
+                memo.chmod(0o711 if limited else 0o757)
+                old_mask = os.umask(0o027)
+            try:
+                p = subprocess.run([sys.executable, str(VALIDATOR), str(run), option, str(output)],
+                                   capture_output=True, text=True, encoding="utf-8")
+            finally:
+                if os.name == "posix" and succeeds:
+                    os.umask(old_mask)
             if succeeds:
                 label = "complete_with_limits" if limited else "complete"
                 assert p.returncode == 0 and f"published={label}\n" in p.stdout, p
                 assert output.read_bytes() == memo.read_bytes()
+                if os.name == "posix":
+                    assert output.stat().st_mode & 0o777 == (0o600 if limited else 0o640)
             else:
                 assert p.returncode == 1 and "ready=no" in p.stdout and "published=" not in p.stdout, p
                 after = output.read_bytes() if output.exists() else None
@@ -285,14 +328,7 @@ def main() -> int:
         publish(manifest)
         # The fixture is written in text mode, so on Windows it already has CRLF endings.
         memo.write_bytes(original_memo.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
-        if os.name == "posix":
-            os.chmod(memo, 0o640)
-            mask = os.umask(0o027)
-            os.umask(mask)
         publish(manifest, succeeds=True)
-        if os.name == "posix":
-            # The visible memo takes the checked memo's permissions, less the user's mask.
-            assert destination.stat().st_mode & 0o777 == 0o640 & ~mask, oct(destination.stat().st_mode)
         # Rechecking the delivery checkpoint should read the visible copy.
         checkpoint = subprocess.run(
             [sys.executable, str(HERE / "checkpoint_run.py"), str(run), "--phase", "deliver",
