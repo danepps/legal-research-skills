@@ -2560,7 +2560,13 @@ Return the memo draft (Markdown), the cited authorities, and any missing authori
   withMainModel({ schema: DRAFT_SCHEMA, phase: 'Draft', effort: 'high' })
 ))
 
-const citedAll = (draft.citedAuthorities || []).filter((c) => c && c.citation)
+// notesClaim (M2-P): with the notes given, the Draft agent held them, so the citation and
+// proposition of each authority it cites (which readers, checkers, refutation voters and Finalize
+// are shown) are cut to one line of at most 300 characters
+// (notesLine), and the quote to one line with no cap: a checker must test the whole quotation.
+const notesClaim = (c) => ({ ...c, citation: notesLine(c.citation), proposition: c.proposition ? notesLine(c.proposition) : c.proposition,
+  quote: c.quote ? String(c.quote).replace(/[\s\u0085\u2028\u2029]+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim() : c.quote })
+const citedAll = (draft.citedAuthorities || []).filter((c) => c && c.citation).map((c) => (PROJECT_MEMORY ? notesClaim(c) : c))
 // The earlier memo is never an authority (1.6.48): an entry for it is dropped before the cite-check
 // and the link check, and counted in the result.
 if (PRIOR_MEMO) priorCitedDropped = citedAll.filter((c) => namesPriorMemo(c.citation, c.url))
@@ -2805,11 +2811,6 @@ phase('Verify')
 // gi = stable global index used to join verdicts back to authorities. wasRead marks authorities a
 // research agent already opened and quoted THIS run — cite-checkers skip existence re-confirmation
 // for those and spend their effort on citation format + negative treatment.
-// notesClaim (M2-P): with the notes given, the Draft agent held them, so the citation and
-// proposition a checker or refutation voter is shown are cut to one line of at most 300 characters
-// (notesLine), and the quote to one line with no cap: a checker must test the whole quotation.
-const notesClaim = (c) => ({ ...c, citation: notesLine(c.citation), proposition: c.proposition ? notesLine(c.proposition) : c.proposition,
-  quote: c.quote ? String(c.quote).replace(/[\s\u0085\u2028\u2029]+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim() : c.quote })
 const toVerify = [
   ...cited.map((c, i) => (citedReads.has(i) ? { ...c, citedRead: citedReads.get(i) } : c)),
   ...gapFindings.map((f) => ({

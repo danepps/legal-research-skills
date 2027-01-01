@@ -108,29 +108,33 @@ letters and digits. In legal-research: a Survey candidate's `citation`, `why`, `
 are cut, its `zoteroKey` passes only as 8 letters and digits, and an `authority` or `kind` outside
 its list is dropped or made `other`, before triage or a reader sees them; Scope's `mustRead`
 sources and reasons and its `issues` (in the triage prompt) are cut the same way; triage's
-candidate list and a reader's SOURCE TO READ line are introduced as data; a reader after drafting
-gets the Draft's proposition cut and introduced as data, and the Draft's own address for a source
-only if it passes the address check (a dropped one is counted in the limits); the checkers and
-refutation voters get the Draft's citations and propositions cut and introduced as data, and its
-quotations as one line with no length cap, since a checker must test the whole quotation; Finalize
-gets the Draft's proposition for a source read after drafting cut. Not cut: the Draft's memo text
-itself, which Finalize revises, and a Survey agent's `queriesRun`, which goes only into the
-result.
+candidate list and a reader's SOURCE TO READ line are introduced as data; the Draft's cited
+authorities are cut when the Draft returns them (citation and proposition; the quotation to one
+line with no length cap, since a checker must test the whole quotation), so every later agent gets
+them so: the reader after drafting (its SOURCE TO READ line and the proposition introduced as
+data), the checkers and refutation voters (introduced as data), the session-model call-in and
+Finalize; the Draft's own address for a source reaches the reader after drafting only if it passes
+the address check (a dropped one is counted in the limits). Not cut: the Draft's memo text itself,
+which Finalize revises, and a Survey agent's `queriesRun`, which goes only into the result.
 
 Each result gains `projectMemory: {path}` when the argument was given. Each script's header
 carries the line `// host-arg: projectMemory`, so a launching program can tell that the workflow
-takes it. Each SKILL.md says to pass the path through unchanged and never read it, that unlike
-the other arguments a refused one is not fixed and relaunched but told to the user, and to leave
-it out in an ordinary session. Tests: `test_workflow_project_notes.py` in each of the four skills
-(arguments, which agents get the path, each sentence of the text in exactly its agents, the
-[OTHER-SIDE] scout, planted addresses, the result, the marker line; with the argument absent,
-null, empty or blank, every prompt byte for byte as without it) and
-`claude-code/skills/test_project_notes.py` (the four share the paragraph, the path check and the
-refusal, and the text says what it must; the text is held once, in
-`test_project_notes_text.json`). That a run with no `projectMemory` sends exactly the prompts
-1.6.58 sent was checked for this release under the stubbed harnesses, in several runs per
-workflow, with no difference found; no baseline of 1.6.58 is kept in the tests. The Codex
-packages' companion change is separate and is recorded in `codex/CHANGELOG.md` when it lands.
+takes it. Each SKILL.md says to pass the path through unchanged and never read it, that unlike the
+other arguments a refused one is not fixed and relaunched but told to the user, and to leave it
+out in an ordinary session. Tests: `test_workflow_project_notes.py` in each of the four skills
+(arguments, the refused characters among them, which agents get the path, each sentence of the
+text in exactly its agents, the [OTHER-SIDE] scout and the vector added when Scope gives none,
+with a retried scout, planted addresses, an instruction planted in each text field, the result,
+the marker line; with the argument absent, null, empty or blank, every prompt byte for byte as
+without it) and `claude-code/skills/test_project_notes.py` (the four share the paragraph, the path
+check and the refusal, and the text says what it must; the text is held once, in
+`test_project_notes_text.json`; legal-research and find-cite carry the same host list and address
+check, the one in `project_notes_hosts.json`; with node, ordinary addresses are kept and planted
+ones dropped, and the path check accepts non-Latin paths and refuses invisible characters). That a
+run with no `projectMemory` sends exactly the prompts 1.6.58 sent was checked for this release
+under the stubbed harnesses, in several runs per workflow, with no difference found; no baseline
+of 1.6.58 is kept in the tests. The Codex packages' companion change is separate and is recorded
+in `codex/CHANGELOG.md` when it lands.
 
 ## 1.6.58 (2026-12-31)
 

@@ -372,7 +372,8 @@ async function agent(prompt, opts) {
       { citation: 'Local memo: Earlier Memo on Remedies', kind: 'other', proposition: 'p', loadBearing: false, url: PRIOR },
       { citation: 'Prior Only v. Case, 600 U.S. 1 (2020)', kind: 'case', proposition: 'p', loadBearing: false })
     // LR_DRAFT_PLANT (M2-P): a JSON object merged into each of the Draft's citedAuthorities.
-    if (process.env.LR_DRAFT_PLANT) citedAuthorities.forEach((c) => Object.assign(c, JSON.parse(process.env.LR_DRAFT_PLANT)))
+    // citationSuffix is added to each citation instead of replacing it.
+    if (process.env.LR_DRAFT_PLANT) citedAuthorities.forEach((c) => { const { citationSuffix, ...rest } = JSON.parse(process.env.LR_DRAFT_PLANT); Object.assign(c, rest); if (citationSuffix) c.citation += citationSuffix })
     if (has('prior-memo-cited')) return { memoDraft: DRAFT, skeleton: 's', missingAuthorities: ['Earlier Memo on Remedies'], citedAuthorities }
     if (has('costly-draft')) spent += 150_000
     if (has('runaway-draft')) spent += 360_000

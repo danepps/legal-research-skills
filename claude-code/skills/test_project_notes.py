@@ -172,6 +172,8 @@ check(js_list("NOTES_HOST_SUFFIXES") == [h for g in HOSTS["groups"] for h in g.g
       "the lists in the scripts are the ones in project_notes_hosts.json, in its order")
 # (kept?, address)
 ADDRESSES = [
+    (True, 'https://www.law.cornell.edu/wex/%D0%BA%D0%BE%D0%BD%D1%81%D1%82%D0%B8%D1%82%D1%83%D1%86%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9'),  # 15 letters, 90 characters encoded
+    (False, 'https://www.law.cornell.edu/x#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),  # a 50-letter run in a fragment
     (True, 'https://www.courtlistener.com/opinion/105221/brown-v-board-of-education-of-topeka-shawnee-county-kansas/'),
     (True, 'https://www.law.cornell.edu/supremecourt/text/347/483'),
     (True, 'https://supreme.justia.com/cases/federal/us/347/483/'),
