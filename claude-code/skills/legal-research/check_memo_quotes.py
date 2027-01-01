@@ -28,7 +28,12 @@ It prints a JSON summary: counts, every quotation's result, the pins that differ
 found, the quotations not found, and the citations no source could be found for. It does not
 change the memo's body; fix a differing pin by hand after looking at the page.
 
-"needs_review" is a possible OCR or layout match only. Check the original before quoting.
+"needs_review" is a possible OCR or layout match only. Check the original before quoting. It is
+given when the words match only with the letters a typeface joins (fi, fl, ffi) dropped, or only
+across a page break or a blank line; either can hide a real difference ("fight" for "flight"),
+so it is never reported as verbatim. The row still gives the page the words were found on (for a
+passage across a page break, the page of its first half, where known) and the pin judged
+against that page, so the reader knows which page to inspect.
 What a result means. "verbatim" / "normalized" / "altered" are the verifier's tiers (exact;
 typographic differences only; exact once the memo's marked ellipses and [brackets] are honored).
 'Verbatim' means the quoted words appear, word for word, in the text named in the 'checked against'
@@ -2390,21 +2395,24 @@ def verify(src, quote, workdir, check_one=None, pin=None):
 
 def split_match(text, quote):
     """A quotation a text copy interrupts: its opening words run up to a page break or a blank
-    line, a footnote or a page number stands in between, and the rest follows within a page. True
+    line, a footnote or a page number stands in between, and the rest follows within a page. Found
     only when both halves are word for word and the gap holds a form feed or a blank line, so words
     the memo left out of a running sentence are still a mismatch. (Second live run: a sentence of
-    Kupperman v. House, 436 F. Supp. 3d 186, split by the footnote at the foot of slip op. 12.)"""
+    Kupperman v. House, 436 F. Supp. 3d 186, split by the footnote at the foot of slip op. 12.)
+    Returns the quotation's first half (its own text, up to the last word before the gap), so the
+    page it is on can be found, or None."""
     words = re.findall(r"[A-Za-z0-9]+", quote)
     if len(words) < 8:
-        return False
+        return None
+    ends = [m.end() for m in re.finditer(r"[A-Za-z0-9]+", quote)]
     pat = lambda ws: r"[^A-Za-z0-9]+".join(map(re.escape, ws))
     for cut in range(len(words) - 3, 3, -1):
         for m in re.finditer(pat(words[:cut]), text, re.I):
             for m2 in re.finditer(pat(words[cut:]), text[m.end(): m.end() + 2500], re.I):
                 gap = text[m.end(): m.end() + m2.start()]
                 if "\f" in gap or re.search(r"\n[ \t]*\n", gap):
-                    return True
-    return False
+                    return quote[:ends[cut - 1]]
+    return None
 
 
 def verify_once(src, quote, workdir, pin=None):
@@ -2494,7 +2502,7 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                "status": "no_source", "page": None, "checkedAgainst": None, "pin": "not judged"}
         # Only an unambiguous pin may select among repeated occurrences.
         pin = row["memoPins"][0] if len(set(pins)) == 1 else None
-        pending = None
+        pending, pending_key, hit = None, None, None
         twice = [f for f in q["notes"] if (notes.get(f) or {}).get("duplicate")]
         if twice:
             row["footnoteWarning"] = "footnote %s is defined more than once; the first definition, the one a reader sees, was used" % ", ".join("[^%s]" % f for f in twice)
@@ -2510,14 +2518,31 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                     row["status"] = "not_found"
                 row["checkedAgainst"] = row.get("checkedAgainst") or against(k, src)
                 continue
-            r = verify(src, q["quote"], workdir, check_one, pin if pin_owners == {k} else None)
-            if r.get("status") == "not_found" and split_match(text_of(src["path"]), q["quote"]):
-                r = {"status": "needs_review", "note": "a gap breaks the passage; check the original for omitted words"}
+            own_pin = pin if pin_owners == {k} else None
+            r = verify(src, q["quote"], workdir, check_one, own_pin)
+            first = split_match(text_of(src["path"]), q["quote"]) if r.get("status") == "not_found" else None
+            if first:
+                # The page is the first half's, where the verifier finds it (2027-01-01): the reader
+                # is told where to look, though the match itself stays unproved.
+                f = verify(src, first, workdir, check_one, own_pin)
+                found = f.get("status") in ("verbatim", "normalized", "altered")
+                r = {"status": "needs_review", "note": "a gap breaks the passage; check the original for omitted words",
+                     "page": f.get("page") if found else None, "pageMarks": f.get("pageMarks") if found else None}
             if r.get("status") in ("needs_review", "error"):
-                # An OCR guess, a paragraph gap or a failed check cannot prove wording.
-                # Continue: another cited source may supply a real match.
-                pending = pending or dict(status=r["status"], checkedAgainst=against(k, src),
-                                          note=r.get("note") or r.get("ligatures") or r.get("error"))
+                # An OCR guess, a paragraph gap or a failed check cannot prove wording. Continue:
+                # another cited source may supply a real match. A needs_review keeps the page the
+                # verifier found and is judged against the memo's pin below (2027-01-01).
+                this = dict(status=r["status"], checkedAgainst=against(k, src),
+                            note=r.get("note") or r.get("ligatures") or r.get("error"))
+                if r["status"] == "needs_review":
+                    this.update(page=r.get("page"),
+                                pageBasis=src["pages"] if r.get("pageMarks") != "none" else "no page marks in this text")
+                    if str(src["origin"]).startswith("the run's own copy") and r.get("pageMarks") == "form-feed":
+                        this.update(page=None, pageBasis="the run's copy has page breaks but no printed page numbers, so no page is reported")
+                    if r.get("warnings"):
+                        this["warnings"] = r["warnings"]
+                if pending is None:
+                    pending, pending_key = this, k
                 continue
             if row["status"] in ("no_source",):
                 row["status"] = "not_found"
@@ -2546,14 +2571,16 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                     row["attribution"] = "differs: the words are in a separate opinion (%s), and neither the sentence nor its footnote says so" % sec[1]
                 elif sec:
                     row["attribution"] = "consistent"
+                hit = k
                 break
             row["hint"] = (r.get("hint") or {}).get("text") if isinstance(r.get("hint"), dict) else r.get("hint")
             row["checkedAgainst"] = against(k, src)
         if pending and row["status"] in ("no_source", "not_found"):
             row.update(pending)
+            hit = pending_key if pending["status"] == "needs_review" else None
         row["missingSources"], row["_cand"], row["_later"] = missing, cand, later
-        if row["status"] in ("verbatim", "normalized", "altered"):
-            page = row["page"]
+        if row["status"] in ("verbatim", "normalized", "altered", "needs_review"):
+            page, k = row["page"], hit
             if not isinstance(page, int):
                 row["pin"] = "page unknown"
             elif not pins:

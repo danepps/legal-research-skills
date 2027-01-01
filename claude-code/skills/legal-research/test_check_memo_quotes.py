@@ -475,6 +475,15 @@ with tempfile.TemporaryDirectory() as d:
     check(r.get("status") == "needs_review" and "joined letters" in r.get("note", ""), "a possible lost ligature requires a page check (%s)" % r.get("status"))
     r = by_note["n.7"]
     check(r.get("status") == "needs_review" and "breaks the passage" in r.get("note", ""), "a gap may hide omitted words and needs review (%s)" % r.get("status"))
+    # 2027-01-01: a needs_review row keeps the page the verifier found and its pin judgment, so the
+    # reader is told which page to inspect (before, page none and pin 'not judged').
+    for fid, want_pin in (("n.1", "matches"), ("n.5", "matches")):
+        r = by_note[fid]
+        check(r.get("page") == 21 and r.get("pin") == want_pin, "a possible lost ligature keeps the page found and the pin judged (%s: %s, %s)" % (fid, r.get("page"), r.get("pin")))
+    r = by_note["n.7"]
+    check(r.get("page") == 22 and r.get("pin") == "no pin in the memo", "a passage broken by a gap keeps the page of its first half (%s, %s)" % (r.get("page"), r.get("pin")))
+    check(all(by_note[f]["status"] == "needs_review" for f in ("n.1", "n.5", "n.7")) and out["counts"].get("needs_review") == 3,
+          "and none of them is counted verbatim or typographic (%s)" % out["counts"])
     check(by_note["n.8"].get("status") == "not_found", "words left out of a running sentence are still not found (%s)" % by_note["n.8"].get("status"))
     check(out["counts"].get("found_elsewhere", 0) == 0 and out["counts"].get("not_found", 0) == 1, "nothing else is reported not found or found elsewhere (%s)" % out["counts"])
 
@@ -483,6 +492,52 @@ with tempfile.TemporaryDirectory() as d:
         return json.loads(subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work")], capture_output=True, text=True, encoding="utf-8").stdout)
 
     same_with_links("the quoting and hereinafter memo", MEMO3, run3_text)
+
+# 2027-01-01: a match found only with the joined letters dropped, or only across a page break, is
+# 'Check the original', never verbatim or typographic, and keeps the page found and the pin judged.
+# The source says "the right to fight"; the memo quotes it as "the right to flight". Invented text.
+DELTA = ("Syllabus of the invented case.\n\f"
+         "The citizen keeps the right to fight for a remedy in the courts of the State.\n"
+         "The statute is to be read as a whole, and its words are given their ordinary\n\n"
+         "3 See the earlier invented case.\n\f62\n"
+         "sense in every case that comes before the court.\n")
+MEMO_DELTA = """# Title
+
+## 1. Analysis
+
+The Court said the citizen keeps "the right to flight for a remedy in the courts."[^1] It added that the statute "is to be read as a whole, and its words are given their ordinary sense in every case that comes before the court."[^2]
+
+[^1]: *Delta v. Epsilon*, 95 U.S. 60, 61 (1877).
+[^2]: *Id.* at 63.
+
+---
+
+Production details: test.
+"""
+
+print("needs review keeps its page")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "cases").mkdir()
+    (d / "cases" / "Delta v. Epsilon, 95 U.S. 60 (1877).txt").write_text(DELTA, encoding="utf-8")
+    memo = d / "memo.md"
+    memo.write_text(MEMO_DELTA, encoding="utf-8")
+    p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work"), "--append"],
+                       capture_output=True, text=True, encoding="utf-8")
+    out = json.loads(p.stdout)
+    by_note = {r["citedTo"]: r for r in out["rows"]}
+    r = by_note["n.1"]
+    check(r.get("status") == "needs_review" and r.get("page") == 61 and r.get("pin") == "matches" and "joined letters" in r.get("note", ""),
+          "'flight' quoted for the source's 'fight' is sent for review with the page found and the pin judged (%s, %s, %s)" % (r.get("status"), r.get("page"), r.get("pin")))
+    r = by_note["n.2"]
+    check(r.get("status") == "needs_review" and r.get("page") == 61 and r.get("pin") == "differs" and "breaks the passage" in r.get("note", ""),
+          "a passage across a page break is sent for review with its first half's page, judged against the pin (%s, %s, %s)" % (r.get("status"), r.get("page"), r.get("pin")))
+    check(set(out["counts"]) == {"needs_review"}, "neither is counted verbatim or typographic (%s)" % out["counts"])
+    rows = [l for l in memo.read_text(encoding="utf-8").splitlines() if l.startswith("| the right to flight") or l.startswith("| is to be read")]
+    check(len(rows) == 2 and all("| Check the original;" in l and "Verbatim" not in l for l in rows),
+          "the addendum says 'Check the original' for both, and 'Verbatim' for neither (%s)" % rows)
+    check(any("| 61 | 61 | matches |" in l for l in rows) and any("| 61 | 63 | differs |" in l for l in rows),
+          "and gives the page found and the pin judgment in their rows")
 
 # 2026-12-11 (T18): a run copy is keyed by its own citation, not by every case its citation names;
 # a source cited by volume, publication and page (an article) is found from a short-form note and
