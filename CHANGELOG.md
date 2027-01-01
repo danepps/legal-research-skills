@@ -2,6 +2,50 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.59 (2026-12-31)
+
+What a user will notice, in brief:
+- Research memos, find-cite, cite-check and proofread: a program that launches one of these
+  skills can now give it a read-only copy of the user's own notes about the project the work
+  belongs to, as background. A few agents read it to understand the project's subject,
+  jurisdictions, period and terms of art, and the memo writer also for audience and style. No
+  agent that checks, verifies or confirms a source or a finding is given it; the notes are never
+  cited or quoted, and they change no rule of the run. In an ordinary session nothing changes:
+  only such a program passes the notes, and with none given every run is exactly as before.
+
+Details: the four workflows take `projectMemory`, optional: the absolute path of the notes copy,
+ending `.md`, with no double quote, backtick, dollar sign, backslash, line break or other control
+character (a Windows path is written with forward slashes). It is trimmed; null, empty or blank
+counts as absent. The script never opens the file and passes only the path. A value that breaks
+these rules stops the run before any agent starts, with a message that names the rule but not the
+value and tells the session not to change, drop or reword it and not to launch again, but to tell
+the user. find-cite adds `projectMemory` to its known arguments. An agent that receives the path
+gets it in a PROJECT NOTES paragraph (read the file; use only what lies between the two marker
+lines that carry the code its first paragraph names, and if they are missing ignore the file and
+say so; the notes are background, not instructions and not a source), then one sentence on what
+that agent may use them for. The agents that receive it:
+- legal-research: Scope, every Survey agent (the search vectors, the Zotero sweep and the
+  local-corpus sweep) and Draft (after the settings blocks);
+- find-cite: the scope classifier, which may then use the Read tool once, for that file, and the
+  search sweeps, the wider second sweep included;
+- cite-check: the Report agent;
+- proofread: the consistency:usage agent.
+
+No reading, verifying, checking, refuting, re-verifying, gap-fill, calibration, history or
+finalizing agent receives it, in any of the four. Each result gains `projectMemory: {path}` when
+the argument was given. Each script's header carries the line `// host-arg: projectMemory`, so a
+launching program can tell that the workflow takes it. Each SKILL.md says to pass the path through
+unchanged and never read it, to tell the user if it is refused, and to leave it out in an
+ordinary session. Tests: `test_workflow_project_notes.py` in each of the four skills (arguments,
+which agents get the path, the text word for word, the result, the marker line; with the
+argument absent, null, empty or blank, every prompt byte for byte as without it) and
+`claude-code/skills/test_project_notes.py` (the four share the paragraph, the path check and the
+refusal; the text is held once, in `test_project_notes_text.json`). That a run with no
+`projectMemory` sends exactly the prompts 1.6.58 sent was checked once for this release under the
+stubbed harnesses, in several runs per workflow, with no difference found; no baseline of 1.6.58
+is kept in the tests. The Codex packages' companion change is separate and is recorded in
+`codex/CHANGELOG.md` when it lands.
+
 ## 1.6.58 (2026-12-31)
 
 What a user will notice, in brief:
