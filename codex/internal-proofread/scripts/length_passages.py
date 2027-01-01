@@ -8,6 +8,8 @@ from xml.etree import ElementTree as ET
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 NOTES = {"footnote": "F", "endnote": "E"}
+MARKERS = {W + name for name in ("bookmarkStart", "bookmarkEnd", "commentRangeStart", "commentRangeEnd",
+                                 "permStart", "permEnd", "proofErr")}
 CONTEXT = re.compile(r"quot|extract|heading|title|^toc|^toa|table of (contents|authorities)", re.I)
 
 
@@ -101,7 +103,8 @@ def _word(archive):
         index = 0
         for p in container:
             if p.tag != W + "p":
-                if p.tag != W + "sectPr":
+                # An empty bookmark, comment, permission or proofing marker holds no text.
+                if p.tag != W + "sectPr" and not (p.tag in MARKERS and not len(p)):
                     limits.add("Tables, block content controls and other non-paragraph blocks are omitted.")
                 continue
             index += 1

@@ -117,6 +117,19 @@ class Passages(unittest.TestCase):
                 extract(data, suffix)
             self.assertNotIn("private", str(failure.exception))
 
+    def test_empty_markers_between_paragraphs_are_not_omitted_blocks(self):
+        markers = ('<w:bookmarkStart w:id="0" w:name="_GoBack"/><w:bookmarkEnd w:id="0"/><w:proofErr w:type="gramEnd"/>'
+                   '<w:commentRangeStart w:id="1"/><w:commentRangeEnd w:id="1"/><w:permStart w:id="2"/><w:permEnd w:id="2"/>')
+        passages, issues = extract(doc(p("One.") + markers + p("Two.")), ".docx")
+        self.assertEqual([b["text"] for b in passages], ["One.", "Two."])
+        self.assertFalse(issues)
+        for block in ("<w:tbl><w:tr><w:tc>" + p("Cell") + "</w:tc></w:tr></w:tbl>",
+                      "<w:sdt><w:sdtContent>" + p("Control") + "</w:sdtContent></w:sdt>",
+                      "<w:customXml>" + p("Custom") + "</w:customXml>",
+                      "<w:bookmarkEnd>" + p("Nested") + "</w:bookmarkEnd>", '<w:altChunk/>'):
+            with self.subTest(block=block[:12]):
+                self.assertIn("non-paragraph blocks are omitted", " ".join(extract(doc(p("One.") + block), ".docx")[1]))
+
 
 if __name__ == "__main__":
     use_utf8()

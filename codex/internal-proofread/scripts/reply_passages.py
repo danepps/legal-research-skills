@@ -27,10 +27,17 @@ def _pdf(data):
     pages = result.stdout.split(b"\f")
     if not pages[-1].strip():
         pages.pop()
-    passages = []
+    passages, symbols = [], []
     for number, raw in enumerate(pages, 1):
         text = raw.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
-        damaged = re.search(r"[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f\ue000-\uf8ff\ufffd]", text)
+        damaged = re.search(r"[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f\ufffd]", text)
+        # A symbol font yields private-use characters, most often for list bullets.
+        # A few do not make the page unreadable. More than one in twenty does.
+        private = len(re.findall(r"[\ue000-\uf8ff]", text))
+        if private * 20 > len(re.findall(r"\S", text)):
+            damaged = True
+        elif private:
+            symbols.append(number)
         words = re.findall(r"[^\W\d_]{2,}", text)
         if not words or re.fullmatch(r"\s*(?:page\s*)?\d+(?:\s+of\s+\d+)?\s*", text, re.I):
             limits.append(f"PDF page {number} has no readable prose. Inspect it manually.")
@@ -44,6 +51,10 @@ def _pdf(data):
             if line:
                 passages.append(dict(id=f"P{number}.{index}", location=f"PDF page {number}, block {index}",
                                      text=line))
+    if symbols:
+        limits.append("Symbol-font characters with no standard meaning, often list bullets, appear on PDF page"
+                      f"{'s' if len(symbols) > 1 else ''} {', '.join(map(str, symbols))}. "
+                      "Check them in the original.")
     return passages, limits, partial
 
 

@@ -121,6 +121,62 @@ class FilingReview(unittest.TestCase):
             reader.return_value = (sizes.replace("610 x 780", "612 x 792"), False)
             self.assertIn("All 2 pages", messages(filing.build(info, b"", profile)))
 
+    def test_finished_text_is_not_a_placeholder(self):
+        for line in ("The court held that “[citation omitted]” applies.", "[name redacted] testified.",
+                     "[Page 12] The order followed.", "[page 4]", "What is the court looking at?", "On which page?",
+                     "Is that in the JA?", "[date omitted]", "[Name of minor withheld]", "[emphasis added]"):
+            with self.subTest(line=line):
+                self.assertIsNone(filing.PLACEHOLDER.search(line))
+        for line in ("[DATE]", "[cite]", "[citation needed]", "[name of witness]", "[page]", "[insert cite]",
+                     "[add record cite]", "See JA ?", "Id. at ??", "at ?", "p. ??", "page ???", "App. ?", "TK", "____"):
+            with self.subTest(line=line):
+                self.assertTrue(filing.PLACEHOLDER.search(line))
+
+    def test_table_of_authorities_entries_are_not_contents(self):
+        body = "The parties have agreed on the procedural facts in this course exercise."
+        pages = [["Table of Contents", "Table of Authorities ........ ii", "Reasons ........ 1", "Relief ........ 3", body, "i"],
+                 ["TABLE OF AUTHORITIES", "Cases", "Doe v. Roe, 5 F.3d 1 (1993) .......... 3",
+                  "Poe v. Moe, 7 F.3d 9 (1994) .......... 1, 2", body, "ii"],
+                 ["Table of Authorities (continued)", "Statutes", "28 U.S.C. § 1291 .......... 2", body, "iii"],
+                 ["Rules", "Northmere Rule 4 .......... passim", body, "iv"],
+                 ["Reasons", body, "1"],
+                 ["Argument", body, "A quoted table read: Fees ........ 2", "2"], ["Relief", body, "3"]]
+        result = filing.build(dict(INFO, pages=pages), b"", {})
+        found = [(row["where"], row["excerpt"]) for row in result["findings"]]
+        # The table ends at the first page with no listing line. A later leader line is compared again.
+        self.assertEqual(found, [("PDF page 6 · possible contents entry", "A quoted table read: Fees")])
+        # Without a recognized heading the entries are reported as before.
+        pages[1][0], pages[2][0] = "Cases and statutes", "Continued"
+        result = filing.build(dict(INFO, pages=pages), b"", {})
+        self.assertIn("Doe v. Roe, 5 F.3d 1 (1993)", [row["excerpt"] for row in result["findings"]])
+
+    def test_a_few_symbol_characters_are_not_damage(self):
+        body = "The notice shows that a timely request reached the clerk before the hearing."
+        result = filing.build(dict(INFO, pages=[["\uf0b7 First point.", body, "1"]]), b"", {})
+        self.assertNotIn("damaged", messages(result))
+        for bad in ("\uf041\uf042\uf043 " * 8, "Lost \ufffd glyph."):
+            result = filing.build(dict(INFO, pages=[[bad, body, "1"]]), b"", {})
+            self.assertIn("damaged", messages(result))
+
+    def test_page_size_allows_fractional_exports(self):
+        info = dict(INFO, pages=CONTENT[:2])
+        letter = "Page    1 size: 611.976 x 791.968 pts (letter)\nPage    2 size: 612 x 792 pts (letter)\n"
+        metric = "Page    1 size: 595.276 x 841.89 pts (A4)\nPage    2 size: 595.32 x 841.92 pts (A4)\n"
+        with patch.object(filing, "local", return_value=(letter, False)) as reader:
+            text = messages(filing.build(info, b"", dict(profile=dict(BASE, page_points=[612, 792]))))
+            self.assertIn("All 2 pages measured 612 × 792 pt, within 0.5 pt.", text)
+            self.assertNotIn("Observed", text)
+            reader.return_value = (metric, False)
+            for size in ([595, 842], [595.276, 841.89]):
+                text = messages(filing.build(info, b"", dict(profile=dict(BASE, page_points=size))))
+                self.assertIn("All 2 pages", text)
+            text = messages(filing.build(info, b"", dict(profile=dict(BASE, page_points=[612, 792]))))
+            self.assertEqual(text.count("Observed"), 2)
+            self.assertIn("Observed 595.276 × 841.89 pt. Selected size 612 × 792 pt.", text)
+            for bad in ([612, True], [0, 792], ["612", 792], [612.0, float("inf")], [612, float("nan")]):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    filing.build(info, b"", dict(profile=dict(BASE, page_points=bad)))
+
     def test_html_escapes_untrusted_text(self):
         danger = 'TODO <script>alert("unsafe")</script>'
         result = filing.build(dict(INFO, pages=[[danger]]), b"", dict(profile=dict(BASE, name=danger)))

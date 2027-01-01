@@ -121,6 +121,20 @@ class ReplyPassages(unittest.TestCase):
         with self.assertRaises(ValueError):
             reader.extract(pdf(""), ".pdf")
 
+    def test_symbol_font_bullets_do_not_make_a_page_partial(self):
+        listed = PROSE + "\n\n\uf0b7 First point about notice.\n\n\uf0b7 Second point about receipt.\n\f"
+        result = self.fake_pdf((listed + PROSE + "\n\f" + listed).encode("utf-8"))
+        self.assertFalse(result["partial"])
+        self.assertIn("\uf0b7 First point", result["passages"][1]["text"])
+        notes = [n for n in result["limitations"] if "Symbol-font" in n]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("PDF pages 1, 3.", notes[0])
+        self.assertNotIn("damaged", " ".join(result["limitations"]))
+        # A page set mostly in an unmapped font is still damaged.
+        result = self.fake_pdf((PROSE + "\n" + "\uf041\uf042\uf043 " * 12 + "\n\f").encode("utf-8"))
+        self.assertTrue(result["partial"])
+        self.assertIn("page 1 contains sparse or damaged", " ".join(result["limitations"]))
+
     def test_pdf_tool_failure(self):
         with patch.object(shutil, "which", return_value=None), self.assertRaises(ValueError):
             reader.extract(b"%PDF-1.4", ".pdf")

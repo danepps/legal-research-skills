@@ -79,6 +79,27 @@ class CrossReferenceScan(unittest.TestCase):
         self.assertEqual([r["text"] for r in rows], ["Part I. Timing ........ 7", "¹", "Section II", "²"])
         self.assertEqual(rows[0]["pages"], [7])
 
+    def test_spelled_ranges_and_pins_that_continue(self):
+        self.assertEqual(expand_pages("12 through 15"), [12, 13, 14, 15])
+        self.assertEqual(expand_pages("12 to 15, 20"), [12, 13, 14, 15, 20])
+        self.assertEqual(expand_pages("103 thru 05"), [103, 104, 105])
+        self.assertEqual(expand_pages("12 to"), [])
+        rows = refs("See JA 12 through 15. Compare App. 3 to 4, 9.")
+        self.assertEqual([r["text"] for r in rows], ["JA 12 through 15", "App. 3 to 4, 9"])
+        self.assertEqual([r["pages"] for r in rows], [[12, 13, 14, 15], [3, 4, 9]])
+        # A second page after a semicolon is not read, so the first page alone is not offered.
+        rows = refs("JA 12; 14. JA 20; 22–24; Resp. Br. 3. JA 30; 28 U.S.C. § 1291. Pet. App. 4a through 6a.")
+        self.assertEqual([r["text"] for r in rows], ["JA 12", "JA 20", "Resp. Br. 3", "JA 30", "Pet. App. 4a through 6a"])
+        self.assertEqual([r["pages"] for r in rows], [[], [], [3], [30], []])
+
+    def test_court_rules_are_not_record_references(self):
+        for text in ("Fed. R. App. P. 32(a)(7)", "Tex. R. App. P. 9.4", "Local R. 7.1", "L.R. 7.1",
+                     "Loc. R. 5", "N.Y. R. 7", "Fed. R. Civ. P. 56", "Sup. Ct. R. 10"):
+            with self.subTest(text=text):
+                self.assertEqual(refs("This brief complies with " + text + "."), [])
+        rows = refs("The clerk stamped the facts. R. 14. See R. at 15; (R. 16); App. 32.")
+        self.assertEqual([r["pages"] for r in rows], [[14], [15], [16], [32]])
+
 
 if __name__ == "__main__":
     use_utf8()

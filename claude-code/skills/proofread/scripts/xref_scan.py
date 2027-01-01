@@ -5,7 +5,8 @@ import re
 
 # Never turn a long run of digits or an extreme range into an unbounded page list.
 _MAX_PAGES = 256
-_RANGE = re.compile(r"([0-9]{1,8})(?:\s*[-–—]\s*([0-9]{1,8}))?")
+_SPAN = r"\s+(?:through|thru|to)\s+"
+_RANGE = re.compile(rf"([0-9]{{1,8}})(?:(?:\s*[-–—]\s*|{_SPAN})([0-9]{{1,8}}))?", re.I)
 
 
 def expand_pages(text):
@@ -61,10 +62,14 @@ _HEAD = re.compile(
     rf"(?:we|this brief)\s+(?:first|next|then|finally)\s+{_ROADMAP}))", re.I)
 _LEAD = re.compile(r"\s*(?:,\s*)?(?:at\s+)?(?:(?:pp?\.|pages?)\s*)?[-–]?\s*", re.I)
 # Keep suffixes and transcript pins intact, even though they are not plain pages.
-_PIN = re.compile(rf"[0-9][A-Za-z0-9]*(?:\s*(?:{_JOIN}|[:./])[0-9][A-Za-z0-9]*){{0,128}}(?!\w)", re.I)
+_PIN = re.compile(rf"[0-9][A-Za-z0-9]*(?:(?:\s*(?:{_JOIN}|[:./])|{_SPAN})[0-9][A-Za-z0-9]*){{0,128}}(?!\w)", re.I)
 _FOLLOW = re.compile(r"\s*,?\s*(?:supra|infra|above|below)\b", re.I)
 _PREDICATE = re.compile(rf"\s+{_ROADMAP}", re.I)
 _REPORTER = re.compile(r"(?:\d+\s+[A-Za-z.]+|Cal\.|Ill\.|Ct\.|Fed\.|Cir\.|F\.|S\.W\.)\s+$", re.I)
+# "Fed. R. App. P. 32" and "Local R. 7.1" cite court rules, not an appendix or a record.
+_RULE_APP = re.compile(r"\bR\.\s+$")
+_RULE_R = re.compile(r"(?:\b(?:Local|Loc\.|Civ\.|Crim\.|App\.|Evid\.|Bankr\.|Sup\.|Super\.|Dist\.)\s+"
+                     r"|\b[A-Z]\.[A-Z]\.\s+|\b[A-Z]\.)$")
 _TOC = re.compile(r"[^\n]{2,240}?(?:\.{3,}|…{2,}|·{3,})\s*([1-9][0-9]{0,6})\s*$")
 _SUPERSCRIPT = re.compile(r"(?<=[^\s\d¹²³⁰⁴⁵⁶⁷⁸⁹])([¹²³⁰⁴⁵⁶⁷⁸⁹]{1,4})(?![¹²³⁰⁴⁵⁶⁷⁸⁹])")
 
@@ -88,6 +93,9 @@ def _reference(text, match, first):
     before = text[max(0, match.start()-30):match.start()]
     if kind == "appendix" and prefix in ("app.", "r.") and _REPORTER.search(before):
         return None
+    if kind == "appendix" and (prefix == "app." and _RULE_APP.search(before)
+                               or prefix == "r." and _RULE_R.search(before)):
+        return None
     pin = _PIN.match(text, _LEAD.match(text, end).end())
     if not pin:
         return None
@@ -100,7 +108,10 @@ def _reference(text, match, first):
                 return None
         end = follow.end() if follow else end
         kind = "internal"
-    invalid = re.match(r"\s*(?:[-–—/]|[:,]\s*\d|\.\d)", text[end:end+20])
+    # A pin that continues in a form not read here has no page list. A number after a
+    # semicolon counts unless it opens another citation ("JA 12; 28 U.S.C.").
+    invalid = re.match(r"\s*(?:[-–—/]|[:,]\s*\d|\.\d|;\s*\d+(?!\w)(?!\s+[A-Z])"
+                       r"|(?:through|thru|to)\s+\d)", text[end:end+30], re.I)
     return kind, end, [] if invalid else expand_pages(pin[0])
 
 
