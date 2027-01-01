@@ -475,6 +475,15 @@ with tempfile.TemporaryDirectory() as d:
     check(r.get("status") == "needs_review" and "joined letters" in r.get("note", ""), "a possible lost ligature requires a page check (%s)" % r.get("status"))
     r = by_note["n.7"]
     check(r.get("status") == "needs_review" and "breaks the passage" in r.get("note", ""), "a gap may hide omitted words and needs review (%s)" % r.get("status"))
+    # 2027-01-01: a needs_review row keeps the page the verifier found and its pin judgment, so the
+    # reader is told which page to inspect (before, page none and pin 'not judged').
+    for fid, want_pin in (("n.1", "matches"), ("n.5", "matches")):
+        r = by_note[fid]
+        check(r.get("page") == 21 and r.get("pin") == want_pin, "a possible lost ligature keeps the page found and the pin judged (%s: %s, %s)" % (fid, r.get("page"), r.get("pin")))
+    r = by_note["n.7"]
+    check(r.get("page") == 22 and r.get("pin") == "no pin in the memo", "a passage broken by a gap keeps the page of its first half (%s, %s)" % (r.get("page"), r.get("pin")))
+    check(all(by_note[f]["status"] == "needs_review" for f in ("n.1", "n.5", "n.7")) and out["counts"].get("needs_review") == 3,
+          "and none of them is counted verbatim or typographic (%s)" % out["counts"])
     check(by_note["n.8"].get("status") == "not_found", "words left out of a running sentence are still not found (%s)" % by_note["n.8"].get("status"))
     check(out["counts"].get("found_elsewhere", 0) == 0 and out["counts"].get("not_found", 0) == 1, "nothing else is reported not found or found elsewhere (%s)" % out["counts"])
 
@@ -483,6 +492,253 @@ with tempfile.TemporaryDirectory() as d:
         return json.loads(subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work")], capture_output=True, text=True, encoding="utf-8").stdout)
 
     same_with_links("the quoting and hereinafter memo", MEMO3, run3_text)
+
+# 2027-01-01: a match found only with the joined letters dropped, or only across a page break, is
+# 'Check the original', never verbatim or typographic, and keeps the page found and the pin judged.
+# The source says "the right to fight"; the memo quotes it as "the right to flight". Invented text.
+DELTA = ("Syllabus of the invented case.\n\f"
+         "The citizen keeps the right to fight for a remedy in the courts of the State.\n"
+         "The statute is to be read as a whole, and its words are given their ordinary\n\n"
+         "3 See the earlier invented case.\n\f62\n"
+         "sense in every case that comes before the court.\n")
+MEMO_DELTA = """# Title
+
+## 1. Analysis
+
+The Court said the citizen keeps "the right to flight for a remedy in the courts."[^1] It added that the statute "is to be read as a whole, and its words are given their ordinary sense in every case that comes before the court."[^2]
+
+[^1]: *Delta v. Epsilon*, 95 U.S. 60, 61 (1877).
+[^2]: *Id.* at 63.
+
+---
+
+Production details: test.
+"""
+
+print("needs review keeps its page")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "cases").mkdir()
+    (d / "cases" / "Delta v. Epsilon, 95 U.S. 60 (1877).txt").write_text(DELTA, encoding="utf-8")
+    memo = d / "memo.md"
+    memo.write_text(MEMO_DELTA, encoding="utf-8")
+    p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work"), "--append"],
+                       capture_output=True, text=True, encoding="utf-8")
+    out = json.loads(p.stdout)
+    by_note = {r["citedTo"]: r for r in out["rows"]}
+    r = by_note["n.1"]
+    check(r.get("status") == "needs_review" and r.get("page") == 61 and r.get("pin") == "matches" and "joined letters" in r.get("note", ""),
+          "'flight' quoted for the source's 'fight' is sent for review with the page found and the pin judged (%s, %s, %s)" % (r.get("status"), r.get("page"), r.get("pin")))
+    r = by_note["n.2"]
+    check(r.get("status") == "needs_review" and r.get("page") == 61 and r.get("pin") == "not judged: check it on the page found" and "breaks the passage" in r.get("note", ""),
+          "a passage across a page break is sent for review with its first half's page as a pointer, the pin not judged (%s, %s, %s)" % (r.get("status"), r.get("page"), r.get("pin")))
+    check(out["pinDiffers"] == [], "and it is not in pinDiffers (%s)" % out["pinDiffers"])
+    check(set(out["counts"]) == {"needs_review"}, "neither is counted verbatim or typographic (%s)" % out["counts"])
+    rows = [l for l in memo.read_text(encoding="utf-8").splitlines() if l.startswith("| the right to flight") or l.startswith("| is to be read")]
+    check(len(rows) == 2 and all("| Check the original;" in l and "Verbatim" not in l for l in rows),
+          "the addendum says 'Check the original' for both, and 'Verbatim' for neither (%s)" % rows)
+    check(any("| 61 | 61 | matches |" in l for l in rows) and any("| 61 | 63 | not judged: check it on the page found |" in l for l in rows),
+          "and gives the page found and the pin judgment in their rows")
+    # A lost-letters row with a wrong pin is judged 'differs' and is in pinDiffers, with its status.
+    memo.write_text(MEMO_DELTA.replace("95 U.S. 60, 61 (1877)", "95 U.S. 60, 62 (1877)"), encoding="utf-8")
+    out = json.loads(subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work")],
+                                    capture_output=True, text=True, encoding="utf-8").stdout)
+    check([(r.get("citedTo"), r.get("status"), r.get("pin")) for r in out["pinDiffers"]] == [("n.1", "needs_review", "differs")],
+          "a lost-letters row whose pin differs is in pinDiffers, marked needs_review (%s)" % out["pinDiffers"])
+
+# 2027-01-01 review: a passage across a page break whose first half also stands elsewhere. A
+# dissent on p. 20 uses the same opening words ('... the need of the Senate'); the passage itself
+# runs from p. 22 to p. 23 across a footnote and a form feed. Before, the first half was found on
+# p. 20, a right pin 22-23 was reported 'differs' and a wrong pin 20 'matches'. No page can be told
+# now, whatever the pin, and the first half's places are given. Invented text.
+HALF1 = "the Court must balance the power of Congress to investigate with the need of"
+SPLIT_SRC = ("<<pg. 20>> Alpha begins. The dissent warned that " + HALF1 + " the Senate alone. More text. <<pg. 21>> Filler words here. "
+             "<<pg. 22>> The majority held that " + HALF1 + "\n\n3 A footnote at the foot of the page.\f<<pg. 23>> the President to have advisers "
+             "who are immune from process." + " Padding to pass the size floor." * 8)
+SPLIT_Q = "balance the power of Congress to investigate with the need of the President to have advisers who are immune from process."
+
+print("a passage across a page break whose first half stands twice")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "split.txt").write_text(SPLIT_SRC, encoding="utf-8")
+    (d / "manifest.json").write_text(json.dumps([{"citation": "Alpha v. Beta, 500 U.S. 20 (1991)", "file": str(d / "split.txt")}]), encoding="utf-8")
+    for label, pin in (("no pin", ""), ("the right pin 22-23", ", 22-23"), ("a wrong pin 20", ", 20")):
+        memo = d / "memo.md"
+        memo.write_text('# Memo\n\nIt spoke of the need to "%s"[^1]\n\n[^1]: Alpha v. Beta, 500 U.S. 20%s (1991).\n' % (SPLIT_Q, pin), encoding="utf-8")
+        p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--manifest", str(d / "manifest.json"), "--workdir", str(d / "work")],
+                           capture_output=True, text=True, encoding="utf-8")
+        out = json.loads(p.stdout)
+        r = out["rows"][0]
+        check(r.get("status") == "needs_review" and r.get("page") is None and r.get("pin") == "page unknown" and out["pinDiffers"] == []
+              and r.get("warnings") == ["multiple_matches(2) on pages [20, 22]"],
+              "%s: no page, the pin not judged, not in pinDiffers, and both places named (%s, %s, %s, %s)" % (label, r.get("page"), r.get("pin"), r.get("warnings"), len(out["pinDiffers"])))
+
+    # The same first half on p. 20, more than 2,500 characters before the split: only one split
+    # qualifies, but the verifier finds the first half twice, so still no page.
+    far = SPLIT_SRC.replace("More text.", "More text." + " Other words fill the page." * 120)
+    (d / "split.txt").write_text(far, encoding="utf-8")
+    memo.write_text('# Memo\n\nIt spoke of the need to "%s"[^1]\n\n[^1]: Alpha v. Beta, 500 U.S. 20, 22-23 (1991).\n' % SPLIT_Q, encoding="utf-8")
+    out = json.loads(subprocess.run([sys.executable, str(SCRIPT), str(memo), "--manifest", str(d / "manifest.json"), "--workdir", str(d / "work")],
+                                    capture_output=True, text=True, encoding="utf-8").stdout)
+    r = out["rows"][0]
+    check(r.get("status") == "needs_review" and r.get("page") is None and r.get("pin") == "page unknown" and "multiple_matches(2)" in " ".join(r.get("warnings") or []),
+          "a repeated first half, one split: no page, and the verifier's warning is on the row (%s, %s, %s)" % (r.get("page"), r.get("pin"), r.get("warnings")))
+
+    sys.path.insert(0, str(HERE))
+    import check_memo_quotes as cmq_split  # noqa: E402
+    # split_match itself: the smallest gap wins, and two qualifying places are reported as several.
+    check(cmq_split.split_match(SPLIT_SRC, SPLIT_Q) == ("balance the power of Congress to investigate with the need of", True),
+          "split_match takes the split with the smallest gap and says when more than one place qualifies (%s)" % (cmq_split.split_match(SPLIT_SRC, SPLIT_Q),))
+    one = "<<pg. 22>> The majority held that " + HALF1 + "\n\n3 A footnote.\f<<pg. 23>> the President to have advisers who are immune from process."
+    check(cmq_split.split_match(one, SPLIT_Q) == ("balance the power of Congress to investigate with the need of", False),
+          "and one place is not several (%s)" % (cmq_split.split_match(one, SPLIT_Q),))
+    check(cmq_split.split_match("no such words at all here in this text", SPLIT_Q) is None, "and no split gives None")
+    check(cmq_split.split_match(far, SPLIT_Q) == ("balance the power of Congress to investigate with the need of", False),
+          "and the far copy above was one split, so the verifier's count is what dropped the page (%s)" % (cmq_split.split_match(far, SPLIT_Q),))
+
+# 2027-01-01: the summary's "checked" is the addendum's own count, and a needs_review quotation is
+# in it (it was compared with a copy); a quotation with no source is not. Invented text.
+MEMO_CHECKED = """# Title
+
+## 1. Analysis
+
+The Court said the citizen keeps "the right to flight for a remedy in the courts."[^1] It said the citizen keeps "the right to fight for a remedy."[^2] Another court said "nothing of the kind was ever held."[^3]
+
+[^1]: *Delta v. Epsilon*, 95 U.S. 60, 61 (1877).
+[^2]: *Id.*
+[^3]: *Omicron v. Pi*, 97 U.S. 70, 71 (1878).
+
+---
+
+Production details: test.
+"""
+
+print("the summary's checked count")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "cases").mkdir()
+    (d / "cases" / "Delta v. Epsilon, 95 U.S. 60 (1877).txt").write_text(DELTA, encoding="utf-8")
+    memo = d / "memo.md"
+    memo.write_text(MEMO_CHECKED, encoding="utf-8")
+    for extra in ([], ["--compact"]):
+        memo.write_text(MEMO_CHECKED, encoding="utf-8")
+        p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work"), "--append", *extra],
+                           capture_output=True, text=True, encoding="utf-8")
+        out = json.loads(p.stdout)
+        check(out["counts"] == {"needs_review": 1, "verbatim": 1, "no_source": 1} and out.get("checked") == 2,
+              "%s: 'checked' counts the needs_review and the verbatim quotation, not the one with no source (%s, %s)" % (extra or "full", out["counts"], out.get("checked")))
+        check("Of 3 quotations, 2 were checked and 1 could not be checked" in memo.read_text(encoding="utf-8"),
+              "%s: and it is the number the addendum gives" % (extra or "full"))
+
+# 2027-01-01: a failed check stays in its own place. (a) A verifier error on one of a note's
+# sources does not replace NOT FOUND, or a needs_review, from another: a stand-in verifier fails on
+# the Broken source and runs the real one on the rest. (b) An exception inside the in-process check
+# of one quotation is that quotation's error, and the audit goes on: a copy of the verifier whose
+# check_quote raises on one quotation. Invented text.
+REAL_VERIFIER = HERE.parent / "cite-check" / "scripts" / "verify_quotes.py"
+BROKEN = "Syllabus.\n\fThe citizen keeps the right to everything said here in a sentence of its own.\n"
+MEMO_ERRORS = """# Title
+
+## 1. Analysis
+
+The Court said "the citizen keeps a sentence that no source holds anywhere."[^1] It said the citizen keeps "the right to flight for a remedy in the courts."[^2]
+
+[^1]: *Broken v. Case*, 96 U.S. 1, 2 (1877); *Delta v. Epsilon*, 95 U.S. 60, 61 (1877).
+[^2]: *Broken v. Case*, 96 U.S. 1, 2 (1877); *Delta v. Epsilon*, 95 U.S. 60, 61 (1877).
+
+---
+
+Production details: test.
+"""
+FAKE_CLI = """import runpy, sys
+if "Broken" in sys.argv[1]:
+    print("not a result")
+    sys.exit(3)
+sys.argv[0] = %r
+runpy.run_path(%r, run_name="__main__")
+""" % (str(REAL_VERIFIER), str(REAL_VERIFIER))
+RAISING = """
+
+_real_check_quote = check_quote
+
+
+def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
+    if "explode" in quote:
+        raise RuntimeError("invented failure")
+    return _real_check_quote(raw, views, first_page, quote, pincite, fold_view=fold_view)
+"""
+# The runner is an entry script like check_memo_quotes.py itself, so it does what that script's
+# `if __name__ == "__main__":` does before main(): use_utf8(). Without it, Python 3.11 to 3.14 on
+# Windows writes the summary to the pipe in the ANSI code page (an em dash as byte 0x97).
+RUNNER = """import sys
+from pathlib import Path
+sys.path.insert(0, %r)
+from utf8_stdio import use_utf8
+use_utf8()
+import check_memo_quotes as cmq
+cmq.BUNDLED_VERIFIER = cmq.VERIFIER = Path(sys.argv.pop(1))
+sys.exit(cmq.main(sys.argv[1:]))
+""" % str(HERE)
+MEMO_RAISE = """# Title
+
+## 1. Analysis
+
+The Court said the citizen keeps "the right to fight and explode for a remedy."[^1] It said the citizen keeps "the right to fight for a remedy in the courts."[^2]
+
+[^1]: *Delta v. Epsilon*, 95 U.S. 60, 61 (1877).
+[^2]: *Id.*
+
+---
+
+Production details: test.
+"""
+
+print("a failed check stays in its own place")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "cases").mkdir()
+    (d / "cases" / "Delta v. Epsilon, 95 U.S. 60 (1877).txt").write_text(DELTA, encoding="utf-8")
+    (d / "cases" / "Broken v. Case, 96 U.S. 1 (1877).txt").write_text(BROKEN, encoding="utf-8")
+    (d / "fake_cli.py").write_text(FAKE_CLI, encoding="utf-8")
+    memo = d / "memo.md"
+    memo.write_text(MEMO_ERRORS, encoding="utf-8")
+    p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work"),
+                        "--verifier", str(d / "fake_cli.py")], capture_output=True, text=True, encoding="utf-8")
+    out = json.loads(p.stdout)
+    by_note = {r["citedTo"]: r for r in out["rows"]}
+    r = by_note["n.1"]
+    check(r.get("status") == "not_found", "(a) an error from the first source does not replace NOT FOUND from the second (%s, %s)" % (r.get("status"), r.get("note")))
+    r = by_note["n.2"]
+    check(r.get("status") == "needs_review" and r.get("page") == 61 and "joined letters" in r.get("note", ""),
+          "(a) nor a needs_review from the second, which keeps its page (%s, %s)" % (r.get("status"), r.get("page")))
+
+    # (b): the real verifier's text with check_quote raising on one quotation, loaded in process.
+    (d / "raising").mkdir()
+    (d / "raising" / "verify_quotes.py").write_text(REAL_VERIFIER.read_text(encoding="utf-8") + RAISING, encoding="utf-8")
+    (d / "runner.py").write_text(RUNNER, encoding="utf-8")
+    memo.write_text(MEMO_RAISE, encoding="utf-8")
+    p = subprocess.run([sys.executable, str(d / "runner.py"), str(d / "raising" / "verify_quotes.py"), str(memo), "--sources", str(d / "cases"),
+                        "--workdir", str(d / "work2"), "--append"], capture_output=True)
+    # Read as bytes and decoded here, so output that is not UTF-8 fails a check instead of the
+    # decode raising inside subprocess (or leaving stdout None on Windows).
+    try:
+        stdout = p.stdout.decode("utf-8")
+    except UnicodeDecodeError as e:
+        stdout = ""
+        check(False, "(b) the summary is UTF-8 (byte %d is not: %s)" % (e.start, e.reason))
+    check(p.returncode == 0, "(b) an exception in one quotation's check does not end the audit (exit %s: %s)"
+          % (p.returncode, p.stderr.decode("utf-8", "replace")[-300:]))
+    out = json.loads(stdout or "{}")
+    by_note = {r["citedTo"]: r for r in out.get("rows", [])}
+    r = by_note.get("n.1", {})
+    check(r.get("status") == "error" and r.get("note") == "the quote verifier failed on this quotation (RuntimeError)",
+          "(b) that quotation is reported as an error, naming the exception's type only (%s, %s)" % (r.get("status"), r.get("note")))
+    check(stdout and "invented failure" not in stdout + memo.read_text(encoding="utf-8"),
+          "(b) and the exception's message, which could carry source text, is in neither the summary nor the addendum")
+    r = by_note.get("n.2", {})
+    check(r.get("status") == "verbatim" and r.get("page") == 61 and out.get("checked") == 1,
+          "(b) and the next quotation is still checked (%s, %s, checked %s)" % (r.get("status"), r.get("page"), out.get("checked")))
+    check("Not checked (error)" in memo.read_text(encoding="utf-8"), "(b) the addendum is written, with that row not checked")
 
 # 2026-12-11 (T18): a run copy is keyed by its own citation, not by every case its citation names;
 # a source cited by volume, publication and page (an article) is found from a short-form note and
