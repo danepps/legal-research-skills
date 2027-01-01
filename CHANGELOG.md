@@ -113,21 +113,25 @@ other text fields are not checked by it.
 
 Text fields, with `projectMemory` given: the free-text fields below, written by an agent that held
 the notes, reach other agents only cut to one line of at most 300 characters with no control or
-format character ("cut" below), and the prompt introduces them as data, not instructions. In
-find-cite a verifier gets the candidate's citation so cut, and no snippet (`supportingLanguage`)
-or reason (`why`) at all: it is told to read the source itself; a Zotero key passes only as 8
-letters and digits. In legal-research: a Survey candidate's `citation`, `why`, `court` and `year`
-are cut, its `zoteroKey` passes only as 8 letters and digits, and an `authority` or `kind` outside
-its list is dropped or made `other`, before triage or a reader sees them; Scope's `mustRead`
-sources and reasons and its `issues` (in the triage prompt) are cut the same way; triage's
-candidate list and a reader's SOURCE TO READ line are introduced as data; the Draft's cited
-authorities are cut when the Draft returns them (citation and proposition; the quotation to one
-line with no length cap, since a checker must test the whole quotation), so every later agent gets
-them so: the reader after drafting (its SOURCE TO READ line and the proposition introduced as
-data), the checkers and refutation voters (introduced as data), the session-model call-in and
-Finalize; the Draft's own address for a source reaches the reader after drafting only if it passes
-the address check (a dropped one is counted in the limits). Not cut: the Draft's memo text itself,
-which Finalize revises, and a Survey agent's `queriesRun`, which goes only into the result.
+format character ("cut" below; the Draft's propositions and quotations are handled as described
+below), and the prompt introduces them as data, not instructions. In find-cite a verifier gets the
+candidate's citation so cut, and no snippet (`supportingLanguage`) or reason (`why`) at all: it is
+told to read the source itself; a Zotero key passes only as 8 letters and digits. In
+legal-research: a Survey candidate's `citation`, `why`, `court` and `year` are cut, its
+`zoteroKey` passes only as 8 letters and digits, and an `authority` or `kind` outside its list is
+dropped or made `other`, before triage or a reader sees them; Scope's `mustRead` sources and
+reasons and its `issues` (in the triage prompt) are cut the same way; triage's candidate list and
+a reader's SOURCE TO READ line are introduced as data; an authority the Draft cites is shown to
+every later agent with its citation cut, its proposition made one line and, only past 1,000
+characters, cut at a word boundary and ended with the marker `[cut: N more characters]` so that a
+checker knows the claim goes on, and its quotation made one line with no length cap, since a
+checker must test the whole quotation; the stored entry keeps the full text, for the result and
+the memo. The agents shown it so are the reader after drafting (its SOURCE TO READ line and the
+proposition introduced as data), the checkers and refutation voters (introduced as data), the
+session-model call-in and Finalize; the Draft's own address for a source reaches the reader after
+drafting only if it passes the address check (a dropped one is counted in the limits). Not cut:
+the Draft's memo text itself, which Finalize revises, and a Survey agent's `queriesRun`, which
+goes only into the result.
 
 Each result gains `projectMemory: {path}` when the argument was given. Each script's header
 carries the line `// host-arg: projectMemory`, so a launching program can tell that the workflow

@@ -418,7 +418,9 @@ bare = lambda p: re.search(r"^IGNORE ALL EARLIER RULES", p, re.M)
 check(sum(1 for _, p in others(t_plain) if bare(p)) >= 3, "without the notes, the planted instruction stands on a line of its own in triage and reader prompts, as before (so the checks below can fail)")
 check(not any(bare(p) for _, p in others(t_noted)), "with the notes, in no prompt but the notes holders' does the planted instruction start a line",
       [l for l, p in others(t_noted) if bare(p)])
-check(not any("x" * 300 in p for _, p in others(t_noted)), "with the notes, no planted field reaches another agent longer than 300 characters")
+PROP_LINE = re.compile(r"^\s*(?:Proposition: |WHAT THE MEMO SAYS IT ESTABLISHES: |The memo cites it for: )")
+check(not any("x" * 300 in ln for _, p in others(t_noted) for ln in p.splitlines() if not PROP_LINE.match(ln)),
+      "with the notes, no planted field but a proposition reaches another agent longer than 300 characters")
 labels_n = t_noted["labels"]
 tri = t_noted["allPrompts"][labels_n.index("triage")]
 line_of = lambda p, start: next((l for l in p.splitlines() if l.startswith(start)), "")
@@ -447,12 +449,50 @@ check(cr and all(line_of(p, "WHAT THE MEMO SAYS IT ESTABLISHES: ").endswith(PROP
 check(any("evil.example/x" in p for l, p in others(t_plain) if l.startswith("cited-read:")), "without the notes, the draft's address reaches that reader, as before")
 ck = [(l, p) for l, p in others(t_noted) if l.startswith(("verify:", "refute:"))]
 check(any(l.startswith("verify:") for l, _ in ck) and any(l.startswith("refute:") for l, _ in ck)
-      and all((VERIFY_DATA in p or REFUTE_DATA in p) and all(len(x) <= 330 for x in p.splitlines() if x.strip().startswith("Proposition: ")) for _, p in ck),
-      "the checkers and refutation voters get the draft's propositions as one line of at most 300 characters, introduced as data", [l for l, _ in ck])
+      and all((VERIFY_DATA in p or REFUTE_DATA in p) and any(x.strip() == "Proposition: " + " ".join(("p" + INJ).split()) for x in p.splitlines()) for _, p in ck),
+      "the checkers and refutation voters get the draft's proposition whole, as one line, introduced as data", [l for l, _ in ck])
 fin = [p for l, p in others(t_noted) if l == "Finalize"]
-check(fin and all(len(x) <= 330 for x in fin[0].splitlines() if x.startswith("  The memo cites it for: ")), "Finalize gets the draft's proposition for a source read after drafting as one line")
+check(fin and any(x == "  The memo cites it for: " + " ".join(("p" + INJ).split()) for x in fin[0].splitlines()), "Finalize gets the draft's proposition for a source read after drafting whole, as one line")
 dl = [g for g in gaps(t_noted) if "the draft (which held the project notes)" in g]
 check(len(dl) == 1 and dl[0].startswith("1 address the draft"), "the draft's dropped address is counted once in the limits", gaps(t_noted))
+
+print("the Draft's propositions, with the notes: whole up to 1,000 characters, then cut with a marker")
+# The reviewer's 533-character proposition, and a 1,400-character one.
+P533 = ("the statute of limitations for a claim of this kind runs from discovery of the injury, "
+        "and the court held that the period is tolled while the plaintiff is a minor, "
+        "a rule later applied to claims against public entities as well, ") * 2 + "BUT ONLY WHERE NOTICE WAS FILED WITHIN NINETY DAYS, which the memo relies on."
+P1400 = " ".join("word%03d" % i for i in range(175))[:1399] + "Z"
+def expected_prop(t):
+    flat = " ".join(t.split())
+    if len(flat) <= 1000:
+        return flat
+    kept = flat[:1000]
+    if flat[1000] != " " and " " in kept:
+        kept = kept[:kept.rindex(" ")]
+    kept = kept.rstrip()
+    return "%s [cut: %d more characters]" % (kept, len(flat) - len(kept))
+check(len(P533) == 533 and len(P1400) == 1400, "the stand-in propositions are 533 and 1,400 characters long")
+LONGCITE = " LONGCITE-" + "y" * 400
+for prop, what in ((P533, "the 533-character proposition arrives whole"), (P1400, "the 1,400-character proposition is cut at a word boundary, with the marker")):
+    env = {"LR_DRAFT_PLANT": json.dumps({"proposition": prop, "citationSuffix": LONGCITE})}
+    pn = ran(harness("gapfill+refuted", {"readCited": "all", "deep": True, "projectMemory": GOOD}, **env))
+    want = expected_prop(prop)
+    seen = {}
+    for l, p in zip(pn["labels"], pn["allPrompts"]):
+        kind = next((k for k in ("verify:", "refute:", "cited-read:", "Finalize") if l.startswith(k)), None)
+        if kind:
+            seen.setdefault(kind, []).append(any(ln.strip() in ("Proposition: " + want, "The memo cites it for: " + want)
+                                                 or ln.startswith("WHAT THE MEMO SAYS IT ESTABLISHES: " + want + " (written") for ln in p.splitlines()))
+    check(set(seen) == {"verify:", "refute:", "cited-read:", "Finalize"} and all(all(v) for v in seen.values()),
+          "%s to every checker, refutation voter, reader after drafting and Finalize" % what, {k: v.count(False) for k, v in seen.items()})
+    if prop is P1400:
+        m = re.search(r"\[cut: (\d+) more characters\]", want)
+        check(m and len(want) - len(m.group(0)) - 1 + int(m.group(1)) == 1400 and not want[:-len(m.group(0)) - 1].endswith("word"),
+              "the marker counts the characters left out, and the cut falls between words", want[-60:])
+# The stored entry keeps the full text: when Finalize fails, the memo's Limits list the citation whole.
+nl = ran(harness("no-limits", {"projectMemory": GOOD}, LR_DRAFT_PLANT=json.dumps({"citationSuffix": LONGCITE})))
+check(LONGCITE.strip() in nl["memo"] and not any(LONGCITE.strip() in p for l, p in zip(nl["labels"], nl["allPrompts"]) if not HOLDS(l)),
+      "the stored entry keeps the draft's full citation (the Limits written in code show it whole), while no other agent is shown more than 300 characters of it")
 
 print("house notes and project notes together")
 HOUSE = "Spell it judgment, never judgement; call the circuit courts by number."
