@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from brief_review import (anchor_list, array, coverage, encoded, fields, prose, publish, read, require,
                           sha, snapshot, verify, write_new)
 from utf8_stdio import use_utf8
-from xref_scan import expand_pages, scan
+from xref_scan import continues_pin, expand_pages, scan
 
 STATUS = {"wrong": "Mismatch", "missing": "Missing target", "uncertain": "Ambiguous",
           "unverified": "Not verified", "correct": "Verified"}
@@ -82,7 +82,7 @@ def document_scope(sources, blocks, declarations):
     return documents, allowed
 
 
-def manual_call(call, blocks):
+def manual_call(call, blocks, *, locator=False):
     fields(call, ["at", "text"], ["occurrence"])
     at, text = prose(call["at"]), prose(call["text"])
     require(at in blocks and text == text.strip() and any(c.isalnum() for c in text),
@@ -96,6 +96,15 @@ def manual_call(call, blocks):
     require(not (start and context[start-1].isalnum() and text[0].isalnum())
             and not (end < len(context) and context[end].isalnum() and text[-1].isalnum()),
             "Use complete words in the reference.")
+    if locator:
+        # Dismissing the suggestion and retyping one endpoint must not
+        # make evidence for that page sufficient for the whole reference.
+        message = "Use the complete page locator, including every range and list entry."
+        require(not continues_pin(context, end), message)
+        for ref in scan([dict(id=at, text=context)]):
+            a, b = ref["start"], ref["end"]
+            if ref["kind"] in ("brief", "appendix") and a < end and start < b:
+                require(not re.search(r"\d", context[a:start] + context[end:b]), message)
     return dict(at=at, start=start, end=end, text=text, pages=[])
 
 
@@ -106,7 +115,7 @@ def choose_call(item, pending, blocks, allowed, occupied):
         require(key in pending, "Unknown or reused candidate.")
         selected = pending.pop(key)
     else:
-        selected = manual_call(item["call"], blocks)
+        selected = manual_call(item["call"], blocks, locator="pin" in item)
     at, start, end = selected["at"], selected["start"], selected["end"]
     require(at in allowed, "Cannot review a reference in skipped text.")
     require(all(end <= a or b <= start for a, b in occupied[at]), "Overlapping reference calls.")

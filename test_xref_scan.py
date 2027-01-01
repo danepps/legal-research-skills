@@ -9,7 +9,7 @@ CODEX = ROOT / "codex/internal-proofread/scripts"
 CLAUDE = ROOT / "claude-code/skills/proofread/scripts"
 sys.path.insert(0, str(CODEX))
 from utf8_stdio import use_utf8
-from xref_scan import expand_pages, scan
+from xref_scan import continues_pin, expand_pages, scan
 
 
 def refs(*texts):
@@ -78,6 +78,63 @@ class CrossReferenceScan(unittest.TestCase):
         rows = refs("Part I. Timing ........ 7", "Timing matters.¹ See Section II.²", "¹ Earlier note text.")
         self.assertEqual([r["text"] for r in rows], ["Part I. Timing ........ 7", "¹", "Section II", "²"])
         self.assertEqual(rows[0]["pages"], [7])
+
+    def test_spelled_ranges_and_pins_that_continue(self):
+        self.assertEqual(expand_pages("12 through 15"), [12, 13, 14, 15])
+        self.assertEqual(expand_pages("12 to 15, 20"), [12, 13, 14, 15, 20])
+        self.assertEqual(expand_pages("103 thru 05"), [103, 104, 105])
+        self.assertEqual(expand_pages("12 to"), [])
+        rows = refs("See JA 12 through 15. Compare App. 3 to 4, 9.")
+        self.assertEqual([r["text"] for r in rows], ["JA 12 through 15", "App. 3 to 4, 9"])
+        self.assertEqual([r["pages"] for r in rows], [[12, 13, 14, 15], [3, 4, 9]])
+        # Keep the entire ambiguous locator until a reader identifies the pages.
+        rows = refs("JA 12; 14. JA 20; 22–24; Resp. Br. 3. JA 30; 28 U.S.C. § 1291. Pet. App. 4a through 6a.")
+        self.assertEqual([r["text"] for r in rows], ["JA 12; 14", "JA 20; 22–24", "Resp. Br. 3", "JA 30",
+                                                    "Pet. App. 4a through 6a"])
+        self.assertEqual([r["pages"] for r in rows], [[], [], [3], [30], []])
+
+    def test_semicolon_candidates_and_explicit_lists(self):
+        for pin in ("100; 101 through 102", "100; 101 and 102", "100; 101 n.2", "100; 101a",
+                    "100;101; 103–04", "100; 101, 102", "100; 101 to 102"):
+            with self.subTest(pin=pin):
+                text = f"See JA {pin}. Compare JA 200."
+                first, second = refs(text)
+                self.assertEqual(first["text"], "JA " + pin)
+                self.assertEqual(text[first["start"]:first["end"]], first["text"])
+                self.assertEqual(first["pages"], [])
+                self.assertTrue(continues_pin(text, len("See JA 100")))
+                self.assertEqual(second["pages"], [200])
+        self.assertEqual(expand_pages("100; 101 through 102"), [100, 101, 102])
+        self.assertEqual(expand_pages("100; 101 and 102"), [100, 101, 102])
+        for pin in ("; 101", "100;", "100;;101", "100; 101 n.2", "100; 101a", "100; 28 U.S.C. § 1291"):
+            with self.subTest(pin=pin):
+                self.assertEqual(expand_pages(pin), [])
+        for suffix in ("–14", " and 13", ", and 14", " to 15", " through 15", "; 14"):
+            self.assertTrue(continues_pin("JA 12" + suffix, 5))
+
+    def test_separate_authority_after_page(self):
+        for suffix in (" to 15 U.S.C. § 1", "; 28 U.S.C. § 1291", "; 120 U.S. 250",
+                       "; 23 F.3d 10", "; 8 C.F.R. § 1.2", " to 15 USC § 1"):
+            with self.subTest(suffix=suffix):
+                text = "Compare JA 12" + suffix
+                self.assertFalse(continues_pin(text, len("Compare JA 12")))
+                self.assertEqual([(r["text"], r["pages"]) for r in refs(text)], [("JA 12", [12])])
+
+    def test_court_rules_are_not_record_references(self):
+        for text in ("Fed. R. App. P. 32(a)(7)", "Tex. R. App. P. 9.4", "Local R. 7.1", "L.R. 7.1",
+                     "Loc. R. 5", "N.Y. R. 7", "Fed. R. Civ. P. 56", "Sup. Ct. R. 10"):
+            with self.subTest(text=text):
+                self.assertEqual(refs("This brief complies with " + text + "."), [])
+        rows = refs("The clerk stamped the facts. R. 14. See R. at 15; (R. 16); App. 32.")
+        self.assertEqual([r["pages"] for r in rows], [[14], [15], [16], [32]])
+
+    def test_record_citations_after_initials_and_abbreviations(self):
+        rows = refs("The clerk called A.B. R. at 109–10. Counsel called J.M. R. 102.",
+                    "The hearing was in Washington, D.C. R. 14. He entered the U.S. R. at 15.",
+                    "The broker moved to N.Y. R. at 16. The court heard A.L. R. at 17.")
+        self.assertEqual([r["pages"] for r in rows], [[109, 110], [102], [14], [15], [16], [17]])
+        self.assertEqual(refs("LOCAL R. 7.1. N.Y. R. 7. L.R. 7.1."), [])
+        self.assertEqual(refs("34 C.M.R. 328 (A.C.M.R. 1994)."), [])
 
 
 if __name__ == "__main__":

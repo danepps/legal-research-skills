@@ -8,6 +8,7 @@
 
 - Ask Proofread to check a brief’s contents, roadmaps and references against other briefs or the appendix. Inspect the original destination and possible correction together. Use a separate Record review to check factual claims against selected volumes. Filing copy review examines an exported PDF and reports what still needs attention.
 - Brief citation review extends Cite-check using existing citation work. Each task is optional and preserves the original.
+- Record and cross-reference reviews keep page lists together and retain record citations after initials. Filing copy review flags unfinished citation instructions and distinguishes a table of authorities from the contents. PDF review distinguishes common list bullets from unreadable symbols.
 
 ## 1.7.28 — 2027-01-01
 
