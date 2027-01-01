@@ -29,6 +29,10 @@ def problems(path, source):
         name = ast.unparse(node.func)
         method = name.split(".")[-1]
         kwargs = {kw.arg: kw.value for kw in node.keywords}
+        # os.open returns a raw file descriptor. Any surrounding text stream
+        # (including open with a custom opener) still needs its own encoding.
+        if name == "os.open":
+            continue
         if method == "open":
             index = 1 if name in ("open", "io.open", "builtins.open") else 0
             mode = kwargs.get("mode", node.args[index] if len(node.args) > index else None)
@@ -46,10 +50,12 @@ def problems(path, source):
 class EncodingRules(unittest.TestCase):
     def test_examples(self):
         for line in ('open("file")', 'p.open("a")', 'p.read_text()', 'p.write_text("x")',
+                     'open("file", "x", opener=lambda p, flags: os.open(p, flags, 0o600))',
                      'subprocess.run(cmd, text=True)', 'subprocess.Popen(cmd, universal_newlines=True)',
                      'if __name__ == "__main__": main()'):
             self.assertTrue(list(problems("script.py", line)), line)
         for line in ('open("file", "rb")', 'p.open(mode="wb")', 'p.read_text(encoding="utf-8")',
+                     'open("file", "xb", opener=lambda p, flags: os.open(p, flags, 0o600))',
                      'subprocess.run(cmd, text=True, encoding="utf-8")', 'subprocess.run(cmd)',
                      'if __name__ == "__main__": use_utf8()'):
             self.assertFalse(list(problems("script.py", line)), line)
