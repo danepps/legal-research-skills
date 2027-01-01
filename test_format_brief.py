@@ -267,6 +267,64 @@ class Formatting(unittest.TestCase):
         self.assertEqual(fmt.read(f, "result.json")["applied"], {"P1": "BriefHeading1", "P2": "BriefBody"})
         self.assertIn(b"0088FF", fmt.unpack(out)[fmt.STYLES])
 
+    def test_builtin_heading_names_fill_only_unstated_levels(self):
+        styles = STYLES + """
+        <w:style w:type="paragraph" w:styleId="A"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/></w:style>
+        <w:style w:type="paragraph" w:styleId="B"><w:name w:val="Heading 2"/></w:style>
+        <w:style w:type="paragraph" w:styleId="C"><w:name w:val="HEADING 3"/></w:style>
+        <w:style w:type="paragraph" w:styleId="D"><w:name w:val="Heading 4"/></w:style>
+        <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="Other style"/></w:style>"""
+        def heading(style, title, extra=""):
+            props = f'<w:pPr><w:pStyle w:val="{style}"/>{extra}</w:pPr>'
+            return P.replace("<w:p>", "<w:p>" + props).replace("Argument", title)
+        paragraphs = (heading("A", "Argument") + heading("B", "First point") + heading("C", "Detail")
+                      + heading("D", "Smaller") + heading("Heading1", "No level")
+                      + heading("A", "Body", '<w:outlineLvl w:val="9"/>') + P.replace("Argument", "Conclusion"))
+        def prepare(name, definitions):
+            payload = f'<w:styles xmlns:w="{fmt.W}">{definitions}</w:styles>'.encode("utf-8")
+            return self.prepare(package(paragraphs, {fmt.STYLES: payload}), name=name)[0]
+        f = prepare("no outlines", styles)
+        rows = fmt.read(f, "packet.json")["paragraphs"]
+        self.assertEqual([rows[f"P{i}"]["outline"] for i in range(1, 7)], ["0", "1", "2", "", "", "9"])
+        self.output(f, dict(NONE, changes={"P7": "h1"}, style_map={"h1": "A"}, toc_before="P1"))
+        self.assertEqual(fmt.read(f, "result.json")["contents"], ["P1", "P2", "P3", "P7"])
+        g = prepare("inherited", styles.replace('<w:basedOn w:val="Normal"/>', '<w:basedOn w:val="BodyLevel"/>')
+                    + '<w:style w:type="paragraph" w:styleId="BodyLevel"><w:pPr><w:outlineLvl w:val="9"/></w:pPr></w:style>')
+        self.assertEqual(fmt.read(g, "packet.json")["paragraphs"]["P1"]["outline"], "9")
+
+    def test_capitals_follow_the_heading_runs_and_the_toc_style(self):
+        for i, (style, runs, printed, entry) in enumerate((
+                ("<w:caps/>", "<w:r><w:t>Argument</w:t></w:r>", "ARGUMENT", "Argument"),
+                ("<w:smallCaps/>", "<w:r><w:t>Argument</w:t></w:r>", "ARGUMENT", "Argument"),
+                ("", "<w:r><w:rPr><w:caps/></w:rPr><w:t>Arg</w:t></w:r><w:r><w:t>ument</w:t></w:r>",
+                 "ARGument", "Argument"),
+                ("<w:caps/>", '<w:r><w:rPr><w:caps w:val="0"/></w:rPr><w:t>Argument</w:t></w:r>',
+                 "Argument", "ARGUMENT"))):
+            with self.subTest(style=style, printed=printed, entry=entry):
+                styles = STYLES.replace('<w:name w:val="Firm Major"/>',
+                                       f'<w:name w:val="Firm Major"/><w:rPr>{style}</w:rPr>')
+                if entry == "ARGUMENT":
+                    styles += ('<w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/>'
+                               '<w:rPr><w:caps/></w:rPr></w:style>')
+                payload = f'<w:styles xmlns:w="{fmt.W}">{styles}</w:styles>'.encode("utf-8")
+                para = f'<w:p><w:pPr><w:pStyle w:val="Firm"/></w:pPr>{runs}</w:p>'
+                f, _ = self.prepare(package(para, {fmt.STYLES: payload}), name=str(i))
+                self.output(f, dict(NONE, toc_before="P1"))
+                (f / "formatted.pdf").write_bytes(b"first")
+                (f / "paginated.pdf").write_bytes(b"second")
+                table = ["TABLE OF CONTENTS", entry + " ... 5", "i"]
+                body = [printed, "The sale closed.", "5"]
+                with patch("brief_pages.read_pdf", return_value=dict(pages=[table, body], warning=False)):
+                    fmt.run("paginate", f)
+                    self.assertTrue(fmt.run("verify-pages", f)["pages_checked"])
+                    table[1] = "argument ... 5"
+                    with self.assertRaises(ValueError):
+                        fmt.run("verify-pages", f)
+                    table[1] = entry + " ... 5"
+                    body[0] = "argument" if printed == "ARGUMENT" else "ARGUMENT"
+                    with self.assertRaises(ValueError):
+                        fmt.run("verify-pages", f)
+
     def test_word_special_characters_in_headings(self):
         p = P.replace("Argument", "Rule 2019</w:t><w:noBreakHyphen/><w:t>21 controls</w:t><w:cr/><w:t>here")
         f, _ = self.prepare(package(p))

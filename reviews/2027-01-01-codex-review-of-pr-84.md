@@ -1,0 +1,16 @@
+# Format brief review and fixes
+
+All six failures in [Claude's review](2027-01-01-claude-review-of-format-brief-for-codex.md) reproduced on `ed27e9e`. The paired Claude Code and Codex scripts now handle these cases.
+
+1. **Page check.** Compare the positions of actual contents rows from the contents heading until the authorities section or first body heading. Stopping at the last expected row would let an extra row escape detection. The original could also accept a missing row if a matching line appeared in the authorities. Both cases now fail. Leaders in an unrelated authorities entry or a body sentence no longer count.
+2. **Capitalization.** Retain exact text checks. Allow the display forms requested by paragraph, character and run formatting for headings, and use the TOC style separately for the entry. A partially capitalized run must match the corresponding part of the title. Ambiguous printed forms need manual review.
+3. **Page column.** Give each new row its own right-aligned tab with dot leaders at the available section width. An earlier inherited tab also intercepted the page number in LibreOffice. Clear those stops only on the new single-tab rows. Leave existing paragraphs and style definitions alone.
+4. **Blank headings.** Omit a paragraph from the new table only if emptiness is its sole protection reason. Preserve it in the body. Hidden, field-bearing, numbered or otherwise protected headings still require review.
+5. **Existing contents.** A single tabbed docket or address line alone gives too little evidence of a TOC. Even DC is a valid Roman numeral. Check titles, styles, fields, strong individual entries, repeated headings and adjacent rows. Account for typed authorities. There is no blanket override for a possible existing table.
+6. **Heading levels.** Use the built-in names Heading 1 through Heading 3 when the paragraph and its style hierarchy supply no level. Preserve explicit overrides, including body level. A [public Google Docs export fixture](https://github.com/addictivedev/google-docs-to-md-converter/blob/0915f5bd547d2880846df71018e2df2a65be0c7f/tests/mocks/document.docx) had two Heading 1 paragraphs and one each of Heading 2, Heading 3 and Heading 5, all without explicit levels. The original refused to insert the table. The revised formatter generated and validated four entries, excluding the level-five heading.
+
+## Verification
+
+Replayed the new regression tests on the original revision and saw failures for all six findings. All 50 focused tests passed on Linux with Python 3.12.16 and 3.13.5 after the changes. LibreOffice and Poppler trials covered live and typed authorities, body ellipses, tabbed covers, missing and inherited tabs, empty headings, missing outline levels, all caps, small caps and partially capitalized runs. The pagination checks used separate exports before and after caching the printed page labels.
+
+The Google Docs fixture was inspected and formatted locally without opening external links or refreshing fields. Its Word output was validated structurally. The rendering trials used synthetic briefs. Native Microsoft Word and macOS were not tested. Check the final contents and pagination in the filing editor after any field update.

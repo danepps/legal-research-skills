@@ -32,6 +32,43 @@ class BriefPages(unittest.TestCase):
     def test_provider_parity(self):
         self.assertEqual((CODEX / "brief_pages.py").read_bytes(), (CLAUDE / "brief_pages.py").read_bytes())
 
+    def test_leaders_outside_the_contents_are_not_extra_rows(self):
+        for other in (["Table of Authorities", "Roe v. Doe, 2 U.S. 2 (1901).....2", "iii"],
+                      ["TABLE OF AUTHORITIES:", "Cases", "Roe v. Doe......2", "Conclusion.....3", "iii"]):
+            with self.subTest(lines=other), snapshot(body=[other, *BODY]):
+                pages.check_entries(b"", TITLES, LABELS)
+        for suffix in ("did", "I", "706"):
+            last = [*BODY[-1], "The statute says Congress . . . " + suffix]
+            with self.subTest(suffix=suffix), snapshot(body=[*BODY[:-1], last]):
+                pages.check_entries(b"", TITLES, LABELS)
+
+    def test_contents_span_pages_and_stop_at_the_authorities_title(self):
+        first = ["TABLE OF CONTENTS", *ROWS[:2], "ii"]
+        second = [*ROWS[2:-1], "Conclusion", ". . . 13"]
+        toa = ["Table of Authorities", "Roe v. Doe.....2", "iii"]
+        for extra in ([], ["Unexpected ... 17"]):
+            data = [["Cover ... 4"], first, [*second, *extra, *toa], *BODY]
+            with self.subTest(extra=extra), patch.object(pages, "read_pdf", return_value=dict(pages=data, warning=False)):
+                if extra:
+                    with self.assertRaises(ValueError):
+                        pages.check_entries(b"", TITLES, LABELS)
+                else:
+                    pages.check_entries(b"", TITLES, LABELS)
+        with snapshot(body=[["Unexpected ... 17", "iii"], *BODY]), self.assertRaises(ValueError):
+            pages.check_entries(b"", TITLES, LABELS)
+
+    def test_rows_elsewhere_cannot_replace_missing_contents(self):
+        for rows in ([*ROWS[:-1], "Table of Authorities", ROWS[-1]], [*ROWS[:-1], "Unexpected ... 13"]):
+            with self.subTest(rows=rows), snapshot(rows), self.assertRaises(ValueError):
+                pages.check_entries(b"", TITLES, LABELS)
+        with snapshot(rows=ROWS[:-1], body=[*BODY, [ROWS[-1], "14"]]), self.assertRaises(ValueError):
+            pages.check_entries(b"", TITLES, LABELS)
+
+    def test_wrapped_authorities_entry_is_not_the_authorities_heading(self):
+        title = "Table of Authorities"
+        with snapshot(rows=[title, "........iii", *ROWS], body=[[title, "Roe v. Doe.....2", "iii"], *BODY]):
+            pages.check_entries(b"", [title, *TITLES], ["iii", *LABELS])
+
     def test_printed_labels_not_pdf_positions(self):
         with snapshot(["Preface......", "ARGUMENT....", "I. The letter came too late....", "Conclusion..."]):
             self.assertEqual(pages.printed_pages(b"", TITLES), LABELS)

@@ -136,6 +136,16 @@ def inherited(info, key, prop):
     return ""
 
 
+def outline_level(info, key):
+    """Honor explicit and inherited levels before Word's built-in heading names."""
+    level = inherited(info, key, "outline")
+    if level:
+        return level
+    name = info.get(key, {}).get("name", "")
+    match = re.fullmatch(r"heading ([1-3])", " ".join(name.casefold().split()))
+    return str(int(match[1]) - 1) if match else ""
+
+
 def label(text):
     return " ".join(text.lower().split()).rstrip(":")
 
@@ -205,18 +215,48 @@ def field_ranges(body):
     return protected, live, authorities
 
 
-def possible_contents(p, info, authorities):
-    text = visible(p)
-    style = attr(one(one(p, "pPr"), "pStyle"))
-    name = info.get(style, {}).get("name", "")
-    if label(text) in CONTENT_LABELS or re.fullmatch(r"toc\s*[1-9]|toc heading", name, re.I):
-        return True
-    block = p
-    while not word(block.parentNode, "body"):
-        block = block.parentNode
-    if block in authorities or label(name) == "table of authorities":
-        return False
-    return bool(re.search(r"(?:\.{3,}|\t)\s*(?:\d+|[ivxlcdm]+)\s*$", text, re.I))
+def possible_contents(paragraphs, info, authorities):
+    """A lone tab on a cover can precede a docket number or even 'DC'."""
+    from brief_pages import ROMAN
+    from filing_review import AUTHORITIES
+
+    headings, tabbed = set(), set()
+    in_authorities = previous_row = False
+    for p in paragraphs:
+        text = visible(p).strip()
+        title = label(text)
+        style = attr(one(one(p, "pPr"), "pStyle"))
+        name = label(info.get(style, {}).get("name", ""))
+        if title in CONTENT_LABELS or re.fullmatch(r"toc\s*[1-9]|toc heading", name):
+            return True
+        if not text:
+            continue
+        if AUTHORITIES.fullmatch(title):
+            in_authorities = True
+        elif title in MAJOR:
+            in_authorities = False
+        match = re.search(r"(\.{3}|\t)\s*(\d+|[ivxlcdm]+)$", text, re.I)
+        if not match or not (match[2].isdigit() or ROMAN.fullmatch(match[2])):
+            headings.add(title)
+            previous_row = False
+            continue
+        block = p
+        while not word(block.parentNode, "body"):
+            block = block.parentNode
+        entry = label(text[:match.start()].rstrip(". "))
+        if (block in authorities or name == "table of authorities" or not entry
+                or entry in ("case no", "docket no", "no", "case number", "docket number")):
+            previous_row = False
+            continue
+        if entry in MAJOR or AUTHORITIES.fullmatch(entry):
+            return True
+        if in_authorities:
+            continue
+        if match[1] == "..." or previous_row:
+            return True
+        tabbed.add(entry)
+        previous_row = True
+    return bool(tabbed & headings)
 
 
 def inventory(body, styles, hints):
@@ -225,7 +265,7 @@ def inventory(body, styles, hints):
     unsafe = hidden_styles(styles)
     paras = children(body, "p")
     nested = body.getElementsByTagNameNS(W, "p")
-    manual = any(possible_contents(p, info, authorities) for p in nested)
+    manual = possible_contents(nested, info, authorities)
     gallery = any(label(attr(e)) in CONTENT_LABELS for e in body.getElementsByTagNameNS(W, "docPartGallery"))
     rows = {}
     default = next((key for key, s in info.items() if s["default"]), "")
@@ -233,7 +273,7 @@ def inventory(body, styles, hints):
         pp, text = one(p, "pPr"), visible(p)
         style = attr(one(pp, "pStyle")) or default
         name = info.get(style, {}).get("name", "")
-        outline = attr(one(pp, "outlineLvl")) or inherited(info, style, "outline")
+        outline = attr(one(pp, "outlineLvl")) or outline_level(info, style)
         reasons = []
         if ("" in unsafe or style in unsafe or hidden(p) or
                 any(attr(e) in unsafe for e in p.getElementsByTagNameNS(W, "rStyle"))):
@@ -349,7 +389,60 @@ def section_numbers(body, anchor, cover):
     insert(main, "pgNumType", fmt="decimal", start=1)
 
 
-def contents(body, anchor, headings, ids, labels, split):
+def style_chain(by_id, ident):
+    seen = set()
+    while ident in by_id and ident not in seen:
+        seen.add(ident)
+        yield by_id[ident]
+        ident = attr(one(by_id[ident], "basedOn"))
+
+
+def printed_forms(styles, paragraphs, entries, ids):
+    """Predict only capitalization that the heading runs and cached TOC row request."""
+    by_id = {attr(s, "styleId"): s for s in children(styles.documentElement, "style")}
+    defaults = one(one(one(styles.documentElement, "docDefaults"), "rPrDefault"), "rPr")
+
+    def rendered(text, paragraph_style, direct=None):
+        char_style = attr(one(direct, "rStyle"))
+        props = [direct]
+        for ident in (char_style, paragraph_style):
+            props.extend(one(s, "rPr") for s in style_chain(by_id, ident))
+        props.append(defaults)
+        for tag in ("caps", "smallCaps"):
+            for prop in props:
+                flag = one(prop, tag)
+                if flag is not None:
+                    if attr(flag) not in ("false", "off", "0"):
+                        return text.upper()
+                    break
+        return text
+
+    forms = []
+    for key, level, text in entries:
+        p = paragraphs[key]
+        style = attr(one(one(p, "pPr"), "pStyle"))
+        runs = p.getElementsByTagNameNS(W, "r")
+        shown = "".join(rendered(visible(run), style, one(run, "rPr")) for run in runs)
+        forms.append((" ".join(shown.split()), rendered(text, ids[f"toc{level}"])))
+    return forms
+
+
+def earlier_tabs(styles, ident, width):
+    """Find inherited stops that could intercept the row's one page-number tab."""
+    by_id = {attr(s, "styleId"): s for s in children(styles.documentElement, "style")}
+    chain = [one(one(styles.documentElement, "docDefaults"), "pPrDefault"), *style_chain(by_id, ident)]
+    positions = set()
+    for style in chain:
+        tabs = one(one(style, "pPr"), "tabs")
+        if tabs is not None:
+            for tab in children(tabs, "tab"):
+                pos = attr(tab, "pos")
+                if pos.isdecimal() and 0 < int(pos) < width:
+                    positions.add(int(pos))
+    return sorted(positions)
+
+
+def contents(body, anchor, headings, ids, labels, split, width, styles):
     """Add a refreshable TOC and linked cached titles. No assumed page numbers."""
     taken = {attr(b, "name").casefold() for b in body.getElementsByTagNameNS(W, "bookmarkStart")}
     used = {attr(b, "id") for tag in ("bookmarkStart", "bookmarkEnd")
@@ -362,6 +455,7 @@ def contents(body, anchor, headings, ids, labels, split):
             page_before(title)
         page_before(anchor)
     insert(insert(title, "r"), "t").appendChild(body.ownerDocument.createTextNode("Table of Contents"))
+    clear = {level: earlier_tabs(styles, ids[f"toc{level}"], width) for level in (1, 2, 3)}
     number = 0
     for index, (target, level, text) in enumerate(headings):
         while True:
@@ -376,6 +470,11 @@ def contents(body, anchor, headings, ids, labels, split):
         insert(target, "bookmarkEnd", first, id=number)
         row = insert(body, "p", anchor)
         set_style(row, ids["toc" + str(level)])
+        # Set the page column only on new rows. Leave the original styles alone.
+        tabs = insert(properties(row), "tabs")
+        for pos in clear[level]:
+            insert(tabs, "tab", val="clear", pos=pos)
+        insert(tabs, "tab", val="right", leader="dot", pos=width)
         if index == 0:
             start_field(row, r'TOC \o "1-3" \h \z \u')
         link = insert(row, "hyperlink", anchor=name)
@@ -428,7 +527,7 @@ def select(packet, choices):
         require(isinstance(ident, str) and ident in info and not info[ident]["hidden"]
                 and not inherited(info, ident, "numbered"),
                 "Map only to an existing, unnumbered paragraph style.")
-        outline = inherited(info, ident, "outline")
+        outline = outline_level(info, ident)
         expected = str(HEADINGS.index(role)) if role in HEADINGS else "9"
         require((outline or "9") == expected, "Check the mapped style's outline level.")
     before = choices["toc_before"]
@@ -443,7 +542,7 @@ def select(packet, choices):
     return actions, mapping, before, split
 
 
-def apply(packet, source, parts, body, styles, choices, labels=None):
+def apply(packet, source, parts, body, styles, choices, labels=None, *, forms=None):
     actions, mapping, before, split = select(packet, choices)
     new = packet["kind"] != ".docx"
     if not (new or actions or before):
@@ -472,8 +571,10 @@ def apply(packet, source, parts, body, styles, choices, labels=None):
         for key, p in paragraphs.items():
             row = packet["paragraphs"][key]
             pp = one(p, "pPr")
-            outline = attr(one(pp, "outlineLvl")) or inherited(info, changed.get(key, row["style"]), "outline")
+            outline = attr(one(pp, "outlineLvl")) or outline_level(info, changed.get(key, row["style"]))
             if outline in ("0", "1", "2"):
+                if row["protected"] == ["empty"]:
+                    continue  # Leave the empty paragraph untouched in the body.
                 require(not row["protected"], f"{key} needs manual review before a new TOC.")
                 entries.append((key, int(outline) + 1, " ".join(row["text"].split())))
         # Existing TOA fields and their headings stay in place. Permit a new
@@ -482,8 +583,10 @@ def apply(packet, source, parts, body, styles, choices, labels=None):
                       and entries and list(paragraphs).index(before) < list(paragraphs).index(entries[0][0]))
         require(entries and entries[0][1] == 1 and (entries[0][0] == before or before_toa),
                 "Insert contents before the first top-level heading or a preceding authorities title.")
+        if forms is not None:
+            forms.extend(printed_forms(styles, paragraphs, entries, ids))
         rows = [(paragraphs[k], level, text) for k, level, text in entries]
-        contents(body, anchor, rows, ids, labels, split)
+        contents(body, anchor, rows, ids, labels, split, width, styles)
     if changed or before:
         parts[MAIN] = serialize(body.ownerDocument, "document")
     if count != len(children(styles.documentElement, "style")):
@@ -497,13 +600,13 @@ def serialize(doc, root):
     return data
 
 
-def paginate(action, folder, result, packet, choices):
+def paginate(action, folder, result, packet, choices, forms):
     """Cache only observed labels, then verify the exported copy after possible reflow."""
     from brief_pages import check_entries, printed_pages
     require(result["contents"], "Only a newly inserted table can be paginated.")
     titles = [packet["paragraphs"][k]["text"] for k in result["contents"]]
     pdf = (folder / "formatted.pdf").read_bytes()
-    labels = printed_pages(pdf, titles)
+    labels = printed_pages(pdf, titles, forms=forms)
     fresh = load_source(folder)
     require(fresh[0] == packet, "The draft changed during pagination.")
     data, _, _ = apply(*fresh, choices, labels)
@@ -514,7 +617,7 @@ def paginate(action, folder, result, packet, choices):
     else:
         require(all((folder / name).read_bytes() == value for name, value in files.items()),
                 "Pagination inputs changed. Start again.")
-        check_entries((folder / "paginated.pdf").read_bytes(), titles, labels)
+        check_entries((folder / "paginated.pdf").read_bytes(), titles, labels, forms=forms)
     return dict(pages_checked=action == "verify-pages", entries=len(labels))
 
 
@@ -526,7 +629,8 @@ def run(action, folder):
     require((folder / "packet.json").read_bytes() == encoded(packet),
             "Draft, input paths or inventory changed. Prepare again.")
     choices = read(folder, "decisions.json")
-    data, changed, entries = apply(packet, source, parts, body, styles, choices)
+    forms = [] if action in ("paginate", "verify-pages") else None
+    data, changed, entries = apply(packet, source, parts, body, styles, choices, forms=forms)
     result = dict(source=packet["source"], output=sha(data), decisions=sha(encoded(choices)),
                   identical=data == source, applied=changed, contents=entries,
                   previous_contents=packet["toc"], nested_paragraphs=packet["nested_paragraphs"])
@@ -537,7 +641,7 @@ def run(action, folder):
         require(action in ("validate", "paginate", "verify-pages") and all((folder / path).read_bytes() == value for path, value in outputs.items()),
                 "Result or decisions changed. Use a fresh run.")
         if action != "validate":
-            return paginate(action, folder, result, packet, choices)
+            return paginate(action, folder, result, packet, choices, forms)
     return dict(identical=result["identical"], styles_applied=len(changed), new_toc_entries=len(entries))
 
 
