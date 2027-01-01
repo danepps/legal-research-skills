@@ -191,7 +191,11 @@ with tempfile.TemporaryDirectory() as td:
                        ('/Users/some"one/notes.md', "a double quote"), ("/Users/some`one/notes.md", "a backtick"),
                        ("/Users/some$one/notes.md", "a dollar sign"), ("C:\\Users\\me\\notes.md", "backslashes"),
                        ("/Users/some\none/notes.md", "a line feed inside"), ("/Users/some\rone/notes.md", "a carriage return inside"),
-                       ("/Users/some\u2028one/notes.md", "a line separator inside"), ("/Users/some\u0000one/notes.md", "a null inside")):
+                       ("/Users/some\u2028one/notes.md", "a line separator inside"), ("/Users/some\u0000one/notes.md", "a null inside"), ("/Users/some\tone/notes.md", "a tab inside"), ("/Users/some\u0085one/notes.md", "a next-line control inside"),
+                   ("/Users/some\u009bone/notes.md", "another C1 control inside"), ("/Users/some\u202eone/notes.md", "a right-to-left override inside"),
+                   ("/Users/some\u2066one/notes.md", "a direction isolate inside"), ("/Users/some\u200fone/notes.md", "a right-to-left mark inside"),
+                   ("/Users/some\u061cone/notes.md", "an Arabic letter mark inside"), ("/Users/some\u200bone/notes.md", "a zero-width space inside"),
+                   ("/Users/some\u2060one/notes.md", "a word joiner inside"), ("/Users/some\ufeffone/notes.md", "a zero-width no-break space inside")):
         r = refusal({"projectMemory": value})
         m = r.get("message", "")
         shown = value if isinstance(value, str) else json.dumps(value)
