@@ -7,6 +7,7 @@ Releases of the `legal-research` plugin for Claude Code and the companion Codex 
 - Legal research records how each reader accessed a work. A partial read, tool summary or missing access record leaves the independent check in place. The workflow flags conflicting identities and ambiguous reviewer decisions.
 - Shorter prompts keep the source text in the run folder and omit empty fields. The quotation audit reuses prepared text within a run. Its optional `--compact` output preserves exceptions and leaves the full memo addendum intact.
 - The quotation audit flags possible OCR losses and gaps for manual review. A single unambiguous pinpoint can select the right occurrence of a repeated passage.
+- On macOS and Linux, draft snapshots and copies respect the source permissions and the user's file creation mask from the moment the file is created.
 
 ## 1.6.59 (2026-12-31)
 

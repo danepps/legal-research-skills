@@ -84,9 +84,17 @@ def emit(obj):
 
 def copy_exclusive(src, dst):
     """Copy src to dst, creating dst; raises FileExistsError if dst exists (no overwrite race)."""
-    with open(src, "rb") as fin, open(dst, "xb") as fout:
-        shutil.copyfileobj(fin, fout)
-    shutil.copymode(src, dst)
+    with open(src, "rb") as fin:
+        opener = None
+        if os.name == "posix":
+            # Apply both the source permissions and the caller's umask at
+            # creation. A later copymode could make a private copy public.
+            mode = os.fstat(fin.fileno()).st_mode & 0o777
+            opener = lambda path, flags: os.open(path, flags, mode)
+        with open(dst, "xb", opener=opener) as fout:
+            shutil.copyfileobj(fin, fout)
+    if os.name == "nt":
+        shutil.copymode(src, dst)  # Preserve the Windows read-only attribute.
 
 
 def cmd_snapshot(src, dst):
