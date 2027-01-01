@@ -55,7 +55,8 @@ that receive it, and what their sentence adds:
   answer the QUESTION seems to expect', and is told to write its own queries aimed at that (if
   Scope gives no [OTHER-SIDE] vector, the workflow adds one, within the usual number of vectors
   when there is room and otherwise as one more, never in place of one of Scope's, which may be the
-  DIRECT-ANSWER lane or a time layer; the limits say so); the others get the notes (relevance by
+  DIRECT-ANSWER lane or a time layer; it searches case law in caselaw mode and scholarship in
+  scholarship and both modes, the kind the DIRECT-ANSWER lane takes; the limits say so); the others get the notes (relevance by
   subject, never by agreement; results against the notes' position reported like any other;
   addresses only as a search result showed them); and Draft (audience, register and citation
   style; contrary authority the same place and weight; the same bottom line and confidence as

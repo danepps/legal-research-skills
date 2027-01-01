@@ -1845,10 +1845,11 @@ const vectors = (plan.searchVectors || []).slice(0, VECTOR_CAP)
 let otherSideAdded = ''
 // With the notes, every [OTHER-SIDE] scout (Scope's or the added one) is given this goal, never
 // Scope's goal text: Scope held the notes.
+// Its kind is the one the plan gives the DIRECT-ANSWER lane: scholarship in scholarship and both modes.
 const OTHER_SIDE_GOAL = '[OTHER-SIDE] the strongest authority against the answer the QUESTION seems to expect'
 if (PROJECT_MEMORY && !vectors.some((v) => otherSideVector(v))) {
   otherSideAdded = vectors.length < VECTOR_CAP ? 'within' : 'extra'
-  vectors.push({ label: 'other-side', kind: DO_CASES ? 'caselaw' : 'scholarship', goal: OTHER_SIDE_GOAL, queries: [] })
+  vectors.push({ label: 'other-side', kind: DO_SCHOLARSHIP ? 'scholarship' : 'caselaw', goal: OTHER_SIDE_GOAL, queries: [] })
   log(`The plan had no [OTHER-SIDE] vector; one was added${otherSideAdded === 'extra' ? `, one more than the usual ${VECTOR_CAP}` : ''}.`)
 }
 // Assemble the analytical-method brief for Draft/Finalize from Scope's classification.

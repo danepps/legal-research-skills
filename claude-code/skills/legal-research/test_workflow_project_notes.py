@@ -394,6 +394,10 @@ for name, extra, where in (("a lean run, at the usual 4 vectors", {}, "one more 
     line = [g for g in gaps(noted) if "vector to authority against" in g]
     check(len(line) == 1 and where in line[0] and noted["exitState"] == "complete_with_limits",
           "%s: the limits say it was added, %s" % (name, where), line)
+# The added vector takes the kind the plan gives the DIRECT-ANSWER lane in that mode.
+for mode, kind in (("caselaw", "caselaw"), ("scholarship", "scholarship"), ("both", "scholarship")):
+    added = prompts(ran(harness("baseline", {"mode": mode, "projectMemory": GOOD}, **NO_OS)), "survey:other-side")
+    check(len(added) == 1 and "\nKIND: %s\n" % kind in added[0], "mode %s: the added [OTHER-SIDE] scout searches for %s" % (mode, kind))
 # A retried [OTHER-SIDE] scout gets the same prompt the second time.
 for name, env, label in (("the added scout", dict(NO_OS, LR_SURVEY_FAIL_ONCE="survey:other-side"), "survey:other-side"),
                          ("Scope's [OTHER-SIDE] scout", {"LR_SURVEY_FAIL_ONCE": "survey:v4"}, "survey:v4")):
