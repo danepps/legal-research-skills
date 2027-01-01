@@ -552,6 +552,9 @@ try {
     settings: out.settings,
     settingsLine: out.settingsLine,
     hasSettingsKeys: ['settings', 'settingsLine'].every((k) => Object.prototype.hasOwnProperty.call(out, k)),
+    // Project notes (M2-P): the echo of args.projectMemory, and whether the key is there at all.
+    projectMemory: out.projectMemory,
+    hasProjectMemoryKey: Object.prototype.hasOwnProperty.call(out, 'projectMemory'),
   }))
 } catch (e) {
   console.log(JSON.stringify({ scenario, threw: String(e), agentsBeforeCrash: labels.length }))
