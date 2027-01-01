@@ -104,6 +104,40 @@ const MEMORY_FIND = MEMORY_RULE ? `${MEMORY_RULE}
 Use it only to understand the subject, jurisdiction, period and terms of art of the user's project. It never widens, narrows or changes what the PROPOSITION says: look for authority for the PROPOSITION as written, under the CONSTRAINTS and the JURISDICTION above. Do not search for, prefer or report a source or a site because the notes name it, and give each URL exactly as a search result showed it.` : ''
 // The block as it sits after CONTEXT in a prompt: a blank line, then the block; '' when absent.
 const AFTER_CONTEXT = MEMORY_FIND ? `\n\n${MEMORY_FIND}` : ''
+// Project notes (M2-P review B). With projectMemory given, an address a search sweep reported (the
+// sweeps hold the notes) reaches a verifier only if it passes notesWebAddress and notesAddressOk: a query
+// of at most 120 characters, and no host label, path segment or query part with an unbroken run of
+// 40 or more letters, digits or percent-escapes. Anything else is taken off the candidate, which is
+// still verified (its verifier finds the source itself), and counted in the run's limits. This is
+// a partial bar against data copied from the notes into an address: a short piece passes it.
+// notesWebAddress is the plain web-address check legal-research uses (http or https, a host name with
+// a dot, no user name or password, no white space, control character, < > " \ or backtick, at most
+// 2,000 characters). webAddress below cannot be used here: the searches run before the constants it
+// reads are set.
+const notesWebAddress = (u) => {
+  const s = typeof u === 'string' ? u.trim() : ''
+  if (!s || s.length > 2000 || !/^https?:\/\//i.test(s) || /[\s<>"\\`\u0000-\u001f\u007f-\u009f]/.test(s)) return ''
+  const auth = s.match(/^https?:\/\/([^/?#]*)/i)[1]
+  if (auth.includes('@') || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.?(?::\d{1,5})?$/i.test(auth)) return ''
+  return s
+}
+const NOTES_ADDRESS_RUN = /[A-Za-z0-9%]{40,}/
+const notesAddressOk = (u) => {
+  const m = String(u || '').match(/^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?/)
+  if (!m) return false
+  const query = m[3] || ''
+  return query.length <= 120 && ![...m[1].split('.'), ...m[2].split('/'), ...query.split(/[&;=]/)].some((p) => NOTES_ADDRESS_RUN.test(p))
+}
+let notesAddressesDropped = 0
+const notesClean = (list) => {
+  if (!PROJECT_MEMORY || !Array.isArray(list)) return list
+  for (const c of list) {
+    if (!c || typeof c !== 'object' || !c.url) continue
+    const w = notesWebAddress(c.url)
+    if (!(w && notesAddressOk(w))) { c.url = ''; notesAddressesDropped++ }
+  }
+  return list
+}
 
 const CHECK_CITE = `${SKILLS}/legal-research/check_cite.py`
 const CL_TOOLS = `${SKILLS}/legal-research/cl_case_tools.py`
@@ -721,7 +755,7 @@ await parallel(LANES.map((lane) => async () => {
   const seen = new Set()
   const fresh = (list) => rankCandidates(usable(list))
     .filter((c) => { const k = citeKey(c.citation); if (seen.has(k)) return false; seen.add(k); return true })
-  let cands = fresh(r.value.candidates)
+  let cands = fresh(notesClean(r.value.candidates))
   // A thin first sweep gets one wider second sweep before anything is verified.
   if (cands.length < MIN_CITES) {
     log(`The ${lane} search found ${cands.length} usable candidate(s); searching again more widely.`)
@@ -729,7 +763,7 @@ await parallel(LANES.map((lane) => async () => {
       { phase: 'Search', schema: CANDIDATES_SCHEMA, model: SEARCH_MODEL[lane], effort: 'medium' })
     st.widened = w.failure || 'ok'
     if (w.value) {
-      const more = fresh(w.value.candidates)
+      const more = fresh(notesClean(w.value.candidates))
       log(`The second ${lane} search added ${more.length} candidate(s).`)
       cands = rankCandidates([...cands, ...more])
     }
@@ -758,6 +792,7 @@ for (const lane of LANES) {
   else if (st.widened === 'cap') degradation.push(`The first ${lane} search found fewer than ${MIN_CITES} candidates, and the agent cap stopped the wider second search.`)
   else if (st.widened === 'budget') degradation.push(`The first ${lane} search found fewer than ${MIN_CITES} candidates, and the token budget ran out before the wider second search.`)
 }
+if (notesAddressesDropped) degradation.push(`${notesAddressesDropped} address${notesAddressesDropped === 1 ? '' : 'es'} reported by the searches (which held the project notes) failed the project-notes address check (a query over 120 characters, or a run of 40 or more letters or digits in one part) and ${notesAddressesDropped === 1 ? 'was' : 'were'} not passed to the verifiers, which looked for ${notesAddressesDropped === 1 ? 'that source' : 'those sources'} without ${notesAddressesDropped === 1 ? 'it' : 'them'}.`)
 
 // ---- 4. judge each verification in code -------------------------------------------------
 // Sentence split that does not break after a citation abbreviation ("v.", "U.S.", "L. Rev.").

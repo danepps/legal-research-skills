@@ -634,6 +634,16 @@ const webAddress = (u) => {
   if (/(^|\.)courtlistener\.com$/i.test(auth.replace(/:\d+$/, '').replace(/\.$/, '')) && /^https?:\/\/[^/?#]+\/api(?:[/?#]|$)/i.test(s)) return ''
   return s
 }
+// notesAddressOk (M2-P review B): a query of at most 120 characters, and no host label, path segment
+// or query part with an unbroken run of 40 or more letters, digits or percent-escapes. Used only when
+// projectMemory is given, on addresses from agents that held the notes.
+const NOTES_ADDRESS_RUN = /[A-Za-z0-9%]{40,}/
+const notesAddressOk = (u) => {
+  const m = String(u || '').match(/^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?/)
+  if (!m) return false
+  const query = m[3] || ''
+  return query.length <= 120 && ![...m[1].split('.'), ...m[2].split('/'), ...query.split(/[&;=]/)].some((p) => NOTES_ADDRESS_RUN.test(p))
+}
 // doiOf: the DOI in a doi field, a "doi:" string or a doi.org address, or ''.
 const doiOf = (d) => {
   let s = String(d || '').trim().replace(/^doi:\s*/i, '').replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
@@ -1856,6 +1866,29 @@ if (DO_SCHOLARSHIP) surveyPlan.push({ label: 'survey:zotero-library', what: "the
 if (PROJECT_DIR) surveyPlan.push({ label: 'survey:local-corpus', what: 'the sweep of the local project files', prompt: localSurveyPrompt })
 const surveys = await parallel(surveyPlan.map((j) => () => retryOnce(j.label, () => agent(j.prompt, surveyOpts(j.label)))))
 const deadSurveys = surveyPlan.filter((_, i) => !surveys[i])
+// Project notes (M2-P review B). With projectMemory given, an address a Survey agent reported goes on
+// to triage, a reader or a checker only if it passes webAddress and notesAddressOk; a DOI only if the
+// doi.org address made from it does; a file path only from the local-corpus sweep, and only inside
+// projectDir. Anything else is taken off the candidate (the candidate itself stays, and its reader
+// finds the source without it) and counted in the run's limits. This is a partial bar against data
+// copied from the notes into an address: a short piece, or words in a citation, pass it.
+let notesAddressesDropped = 0
+if (PROJECT_MEMORY) {
+  const inProject = (p) => {
+    const f = String(p || '').trim().replace(/\\/g, '/'), d = PROJECT_DIR.trim().replace(/\\/g, '/').replace(/\/+$/, '')
+    return !!d && f.toLowerCase().startsWith(d.toLowerCase() + '/') && !/[\u0000-\u001f\u007f-\u009f]/.test(f) && !/(?:^|\/)\.\.(?:\/|$)/.test(f)
+  }
+  surveys.forEach((s, i) => {
+    if (!s || !Array.isArray(s.candidates)) return
+    const local = surveyPlan[i].label === 'survey:local-corpus'
+    for (const c of s.candidates) {
+      if (!c || typeof c !== 'object') continue
+      if (c.url && !(local && inProject(c.url)) && !(webAddress(c.url) && notesAddressOk(webAddress(c.url)))) { c.url = ''; notesAddressesDropped++ }
+      if (c.doi && !(doiOf(c.doi) && notesAddressOk(`https://doi.org/${doiOf(c.doi)}`))) { c.doi = ''; notesAddressesDropped++ }
+    }
+  })
+  if (notesAddressesDropped) log(`${notesAddressesDropped} address${notesAddressesDropped === 1 ? '' : 'es'} reported by the Survey agents failed the project-notes address check and ${notesAddressesDropped === 1 ? 'was' : 'were'} not passed on.`)
+}
 
 // Search queries (1.6.46): for each web vector, what Scope planned and what the scout says it
 // typed, returned in the result so they can be read after the run. Plain code also marks any
@@ -2033,6 +2066,7 @@ selectedIdx = [...mustIdx, ...selectedIdx]
 // opens, unrecovered authorities (→ complete_with_limits). Both are returned under `degradation`.
 const degradation = []
 const coverageGaps = []
+if (notesAddressesDropped) coverageGaps.push(`${notesAddressesDropped} address${notesAddressesDropped === 1 ? '' : 'es'} reported by the Survey agents (which held the project notes) failed the project-notes address check (a query over 120 characters, a run of 40 or more letters or digits in one part, or a file path outside the project) and ${notesAddressesDropped === 1 ? 'was' : 'were'} not passed on; those sources were looked for without ${notesAddressesDropped === 1 ? 'it' : 'them'}`)
 const plannedReads = selectedIdx.length
 while (selectedIdx.length > Math.max(READ_FLOOR, mustIdx.length) && tight(RESERVE_DRAFT + RESERVE_FINALIZE + selectedIdx.length * PER_READ)) selectedIdx.pop()
 if (selectedIdx.length < plannedReads) {

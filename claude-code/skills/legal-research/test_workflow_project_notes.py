@@ -90,8 +90,8 @@ if not node:
     sys.exit(1 if fails else 0)
 
 
-def harness(scenario, extra):
-    env = dict(os.environ, LR_ALL_PROMPTS="1")
+def harness(scenario, extra, **more_env):
+    env = dict(os.environ, LR_ALL_PROMPTS="1", **more_env)
     p = subprocess.run([node, str(HARNESS), str(WORKFLOW), scenario, "0", json.dumps(extra)], capture_output=True,
                        text=True, encoding="utf-8", env=env)
     if p.returncode != 0:
@@ -225,6 +225,35 @@ for scenario, extra in RUNS:
               "%s: the [OTHER-SIDE] scout (%s) gets no notes: its prompt is byte for byte the prompt without them" % (scenario, label))
     check(got["hasProjectMemoryKey"] and got["projectMemory"] == {"path": GOOD}, "%s: the result echoes the trimmed path" % scenario,
           got.get("projectMemory"))
+
+print("addresses from the Survey agents, with the notes (review B)")
+# Planted survey addresses: which reach a reader's prompt, with and without the notes.
+PLANT = {
+    "v1-0": "https://example.org/opinion/123/case-name/?page=4",                     # ordinary: kept
+    "v1-1": "https://example.org/x?data=" + "Zm9vYmFy" * 6,                          # data in the query: dropped
+    "v2-0": "https://example.org/" + "Ab1" * 14 + "/case",                          # a 42-character path run: dropped
+    "v2-1": "https://example.org/p?" + "a=1&" * 31,                                  # a 124-character query: dropped
+    "v3-0": "/proj/dir/memo.md",                                                     # a file path from a web scout: dropped
+    "v3-1": "https://" + "q" * 41 + ".example.org/x",                               # a 41-character host label: dropped
+    "local-corpus-0": "/proj/dir/notes-a.md",                                        # inside projectDir, from the local sweep: kept
+    "local-corpus-1": "/elsewhere/b.md",                                             # outside projectDir: dropped
+}
+DROPPED = ("v1-1", "v2-0", "v2-1", "v3-0", "v3-1", "local-corpus-1")
+plant_env = {"LR_SURVEY_URLS": json.dumps(PLANT)}
+plain = ran(harness("baseline", {"projectDir": "/proj/dir"}, **plant_env))
+noted = ran(harness("baseline", {"projectDir": "/proj/dir", "projectMemory": GOOD}, **plant_env))
+reach = lambda out, u: [l for l, p in zip(out["labels"], out["allPrompts"]) if u in p and not l.startswith(("Scope", "survey:"))]
+for key in ("v1-0", "v1-1", "v2-0", "v2-1"):
+    check(reach(plain, PLANT[key]), "without the notes, the %s address reaches its reader as before" % key)
+for key in DROPPED:
+    check(not reach(noted, PLANT[key]), "with the notes, the %s address (%s) reaches no later agent" % (key, PLANT[key][:50]), reach(noted, PLANT[key]))
+check(reach(noted, PLANT["v1-0"]) == reach(plain, PLANT["v1-0"]), "with the notes, an ordinary address still reaches its reader")
+gap = [g for g in (noted.get("degradation") or {}).get("coverageGaps", []) if "project-notes address check" in g] if isinstance(noted.get("degradation"), dict) else \
+      [g for g in (noted.get("degradation") or []) if "project-notes address check" in g]
+check(len(gap) == 1 and gap[0].startswith("%d addresses reported by the Survey agents" % len(DROPPED)) and noted["exitState"] == "complete_with_limits",
+      "the %d dropped addresses, and not the local sweep's path inside projectDir, are counted once in the run's limits, and the run ends with limits" % len(DROPPED), (gap, noted.get("exitState")))
+check("project-notes address check" not in json.dumps(plain.get("degradation")) and plain["exitState"] == "complete", "without the notes, nothing is dropped and the run ends as before")
+check(not any(PLANT[k] in json.dumps(noted.get("degradation")) for k in PLANT), "the limits line names no address")
 
 print("house notes and project notes together")
 HOUSE = "Spell it judgment, never judgement; call the circuit courts by number."

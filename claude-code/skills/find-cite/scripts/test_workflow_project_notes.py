@@ -231,5 +231,38 @@ for name, plan, extra in RUNS:
     keys = list(got["out"])
     check(keys.index("projectMemory") < keys.index("entry"), "%s: the echo comes before the entry in the result" % name)
 
+print("addresses from the searches, with the notes (review B)")
+PLANTED = {C1: "https://example.org/opinion/485/mathews/?page=62",          # ordinary: kept
+           C2: "https://example.org/x?data=" + "Zm9vYmFy" * 6,              # data in the query: dropped
+           C4: "https://example.org/" + "Ab1" * 14 + "/case",              # a 42-character path run: dropped
+           "Extra v. One, 1 U.S. 1 (1801)": "https://example.org/p?" + "a=1&" * 31,   # a 124-character query: dropped
+           "Extra v. Two, 2 U.S. 2 (1802)": "/Users/someone/Project X/notes.md"}    # a file path: dropped
+DROPPED_FC = [k for k in PLANTED if k != C1]
+def planted_plan():
+    cs = []
+    for c in (C1, C2, C4, "Extra v. One, 1 U.S. 1 (1801)", "Extra v. Two, 2 U.S. 2 (1802)"):
+        x = cand(c); x["url"] = PLANTED[c]; cs.append(x)
+    verify = dict(VERIFY, **{"Extra v. One, 1 U.S. 1 (1801)": vcase("Extra v. One", "1 U.S. 1", "1801"),
+                             "Extra v. Two, 2 U.S. 2 (1802)": vcase("Extra v. Two", "2 U.S. 2", "1802")})
+    return {"search": {"cases": cs}, "verify": verify}
+ex = {"authorityType": "cases", "breadth": "across"}
+plain = run(dict(planted_plan(), args=args(**ex)))
+noted = run(dict(planted_plan(), args=args(projectMemory=GOOD, **ex)))
+vreach = lambda out, u: [p["label"] for p in out["allPrompts"] if p["label"].startswith("verify:") and u in p["prompt"]]
+check(plain["ok"] and noted["ok"] and [p["label"] for p in plain["allPrompts"]] == [p["label"] for p in noted["allPrompts"]],
+      "the same agents start with and without the notes", (plain.get("message"), noted.get("message")))
+for c in PLANTED:
+    if c != C1 and not PLANTED[c].startswith("/"):
+        check(vreach(plain, PLANTED[c]), "without the notes, the address for %s reaches its verifier as before" % c[:24])
+for c in DROPPED_FC:
+    check(not vreach(noted, PLANTED[c]) and not any(PLANTED[c] in p["prompt"] for p in noted["allPrompts"] if not p["label"].startswith("search:")),
+          "with the notes, the address for %s (%s) reaches no verifier" % (c[:24], PLANTED[c][:40]))
+check(vreach(noted, PLANTED[C1]) and vreach(noted, PLANTED[C1]) == vreach(plain, PLANTED[C1]), "with the notes, an ordinary address still reaches its verifier")
+deg = noted["out"].get("degradation") or []
+line = [d for d in deg if "project-notes address check" in d]
+check(len(line) == 1 and line[0].startswith("%d addresses reported by the searches" % len(DROPPED_FC)) and not any(PLANTED[c] in line[0] for c in PLANTED),
+      "the %d dropped addresses are counted once in the run's limits, naming none of them" % len(DROPPED_FC), deg)
+check(not any("project-notes address check" in d for d in (plain["out"].get("degradation") or [])), "without the notes, nothing is dropped")
+
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)
