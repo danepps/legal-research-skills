@@ -257,7 +257,9 @@ LINK_DRAFTS['links-reasons'] = {
 }
 // LR_OTHER_SIDE_V4 (M2-P): '1' tags v4's goal [OTHER-SIDE] in every scenario; 'plant' also gives v4,
 // and Scope's jurisdiction, text that the [OTHER-SIDE] scout must not be shown. Unset: unchanged.
+// LR_SCOPE_PLANT (M2-P): a JSON object merged into Scope's plan (issues, mustRead).
 function scopeWith(p) {
+  if (process.env.LR_SCOPE_PLANT) p = { ...p, ...JSON.parse(process.env.LR_SCOPE_PLANT) }
   const OS4 = process.env.LR_OTHER_SIDE_V4 || ''
   if (!OS4) return p
   return { ...p, jurisdiction: OS4 === 'plant' ? 'SCOPE-JURIS-PLANT' : p.jurisdiction, searchVectors: p.searchVectors.map((v) => v.label !== 'v4' ? v
@@ -292,8 +294,15 @@ async function agent(prompt, opts) {
     // links-spec scenario's stand-in memo. LR_SURVEY_BASE replaces https://example.org/ in the
     // addresses of the rest (the project-notes test uses a host on the project-notes list).
     const PLANTED = process.env.LR_SURVEY_URLS ? JSON.parse(process.env.LR_SURVEY_URLS) : {}
+    // LR_SURVEY_FIELDS (M2-P): { 'v1-0': { why: ..., citationSuffix: ... } } sets a candidate's fields.
+    const FIELDS = process.env.LR_SURVEY_FIELDS ? JSON.parse(process.env.LR_SURVEY_FIELDS) : {}
+    const surveyFields = (k) => {
+      if (!(k in FIELDS)) return {}
+      const { citationSuffix, ...rest } = FIELDS[k]
+      return { ...rest, ...(citationSuffix ? { citation: candidate(v, +k.split('-').pop()) + citationSuffix } : {}) }
+    }
     const surveyUrl = (i) => (`${v}-${i}` in PLANTED ? PLANTED[`${v}-${i}`] : SPEC && SPEC.surveyUrls && `${v}-${i}` in SPEC.surveyUrls ? SPEC.surveyUrls[`${v}-${i}`] : (process.env.LR_SURVEY_BASE || 'https://example.org/') + v + i)
-    return { ...(has('no-queries') ? {} : { queriesRun: ['q ' + v, ...(has('seeded-query') && v === 'v3' ? ['damages reduced 40 percent  typical award', 'award over $1,000 cap'] : [])] }), candidates: [...Array.from({ length: 10 }, (_, i) => ({ kind: 'case', citation: candidate(v, i), url: surveyUrl(i), why: 'w', authority: 'high' })), ...extra] }
+    return { ...(has('no-queries') ? {} : { queriesRun: ['q ' + v, ...(has('seeded-query') && v === 'v3' ? ['damages reduced 40 percent  typical award', 'award over $1,000 cap'] : [])] }), candidates: [...Array.from({ length: 10 }, (_, i) => ({ kind: 'case', citation: candidate(v, i), url: surveyUrl(i), why: 'w', authority: 'high', ...surveyFields(`${v}-${i}`) })), ...extra] }
   }
   if (L === 'triage') {
     triagePrompt = prompt
@@ -362,6 +371,8 @@ async function agent(prompt, opts) {
       { citation: 'Earlier Memo on Remedies', kind: 'other', proposition: 'p', loadBearing: false },
       { citation: 'Local memo: Earlier Memo on Remedies', kind: 'other', proposition: 'p', loadBearing: false, url: PRIOR },
       { citation: 'Prior Only v. Case, 600 U.S. 1 (2020)', kind: 'case', proposition: 'p', loadBearing: false })
+    // LR_DRAFT_PLANT (M2-P): a JSON object merged into each of the Draft's citedAuthorities.
+    if (process.env.LR_DRAFT_PLANT) citedAuthorities.forEach((c) => Object.assign(c, JSON.parse(process.env.LR_DRAFT_PLANT)))
     if (has('prior-memo-cited')) return { memoDraft: DRAFT, skeleton: 's', missingAuthorities: ['Earlier Memo on Remedies'], citedAuthorities }
     if (has('costly-draft')) spent += 150_000
     if (has('runaway-draft')) spent += 360_000
