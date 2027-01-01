@@ -34,6 +34,7 @@ const labels = []
 const calls = {}
 const opts = {}
 const prompts = {}
+const allPrompts = [] // every prompt in order, with its label (M2-P: which agents hold the project notes)
 const logs = []
 const unstubbed = [] // the workflow catches agent() throws (as a spent budget), so record them here
 async function agent(prompt, o) {
@@ -43,6 +44,7 @@ async function agent(prompt, o) {
   calls[L] = (calls[L] || 0) + 1
   opts[L] = { model: o.model, effort: o.effort, phase: o.phase }
   prompts[L] = prompt
+  allPrompts.push({ label: L, prompt })
   spent += per
   if (L === 'scope') {
     if (plan.scope === 'die' || plan.scope == null) return null
@@ -77,7 +79,8 @@ try {
   const out = await run(args, budget, agent, parallel, () => {}, (m) => logs.push(m), null)
   console.log(JSON.stringify({ ok: true, out, labels, calls, opts, logs, unstubbed,
     verifyPrompt: Object.entries(prompts).filter(([k]) => k.startsWith('verify:')).map(([, v]) => v)[0] || '',
-    searchPrompts: Object.fromEntries(Object.entries(prompts).filter(([k]) => k.startsWith('search:') || k.startsWith('widen:'))) }))
+    searchPrompts: Object.fromEntries(Object.entries(prompts).filter(([k]) => k.startsWith('search:') || k.startsWith('widen:'))),
+    allPrompts }))
 } catch (e) {
   console.log(JSON.stringify({ ok: false, message: String(e && e.message), agents: labels.length, labels }))
 }

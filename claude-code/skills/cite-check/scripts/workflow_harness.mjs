@@ -226,5 +226,10 @@ const result = {
     textOnDisk: (p.prompt.match(/FULL TEXT is already on disk at (\S+)/) || [])[1] || '',
     toolCap: Number((p.prompt.match(/at most (\d+) tool calls/) || [])[1] || 0),
   })),
+  // (M2-P) every prompt in order with its label, only when HARNESS_ALL_PROMPTS is set (the output
+  // is large), and the echo of args.projectMemory
+  allPrompts: process.env.HARNESS_ALL_PROMPTS ? prompts.map((p) => ({ label: p.label, prompt: p.prompt })) : undefined,
+  projectMemory: out.projectMemory,
+  hasProjectMemoryKey: Object.prototype.hasOwnProperty.call(out, 'projectMemory'),
 }
 console.log(JSON.stringify(result))

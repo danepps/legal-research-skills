@@ -321,6 +321,12 @@ once with a message naming the problem and nothing has been spent. When that hap
 the call and launch the workflow once more; do not stop the task and do not proofread
 without the workflow.
 
+`projectMemory` (optional) is the path of a read-only copy of the user's own project notes,
+passed only by a host application. Pass it through unchanged when the host's instructions give
+it, and do not read it yourself. Unlike the other arguments, if the workflow refuses it, do not
+fix the call and launch again, with it or without it: stop and tell the user. In an ordinary
+session leave it out: do not look for a memory.md, and do not build one from the conversation.
+
 **Pipeline:** the whole-document consistency agents launch first and run alongside the
 per-chunk proof fan-out — usage, structure, and (on `.docx`) typeface, the one stage that
 reads `fulltext_fmt.txt` and is allowed to reason about italics; every candidate finding

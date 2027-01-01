@@ -255,6 +255,16 @@ LINK_DRAFTS['links-reasons'] = {
   memo: LINK_DRAFTS.links.memo.replace('agrees.', 'agrees, as do Robin Hart, *An Invented Treatise on Remedies* 4 (1991), and the *Notes on Invented Remedies*.'),
   cites: [...LINK_DRAFTS.links.cites, ZOTERO_ITEM, LOCAL_ITEM],
 }
+// LR_OTHER_SIDE_V4 (M2-P): '1' tags v4's goal [OTHER-SIDE] in every scenario; 'plant' also gives v4,
+// and Scope's jurisdiction, text that the [OTHER-SIDE] scout must not be shown. Unset: unchanged.
+// LR_SCOPE_PLANT (M2-P): a JSON object merged into Scope's plan (issues, mustRead).
+function scopeWith(p) {
+  if (process.env.LR_SCOPE_PLANT) p = { ...p, ...JSON.parse(process.env.LR_SCOPE_PLANT) }
+  const OS4 = process.env.LR_OTHER_SIDE_V4 || ''
+  if (!OS4) return p
+  return { ...p, jurisdiction: OS4 === 'plant' ? 'SCOPE-JURIS-PLANT' : p.jurisdiction, searchVectors: p.searchVectors.map((v) => v.label !== 'v4' ? v
+    : { ...v, goal: 'g [OTHER-SIDE]', ...(OS4 === 'plant' ? { label: 'v4 SCOPE-LABEL-PLANT', queries: ['SCOPE-QUERY-PLANT one', 'SCOPE-QUERY-PLANT two'] } : {}) }) }
+}
 async function agent(prompt, opts) {
   const L = opts.label || opts.phase
   prompts.push({ label: L, prompt, phase: opts.phase })
@@ -269,17 +279,30 @@ async function agent(prompt, opts) {
     return { opened: true, sha256: '3F'.repeat(32), bytes: 2048, title: 'Earlier Memo on Remedies', question: 'Is the remedy available?',
       authorities: ['Case v2-3, 102 U.S. 23 (1990)', 'Prior Only v. Case, 600 U.S. 1 (2020)', 'Earlier Memo on Remedies', 'Prior Only v. Case, 600 U.S. 1 (2020)'] }
   }
-  if (opts.phase === 'Scope') return { mustRead: has('must-read') ? [{ source: 'Named Opinion A (O.L.C. 1995)', kind: 'other' }, { source: candidate('v3', 9) }] : has('prior-memo-must') ? [{ source: PRIOR, kind: 'other' }] : [], issues: has('many-issues') ? ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'] : ['i1', 'i2'], jurisdiction: 'federal', methodClass: 'doctrinal', historical: false,
-    searchVectors: [1, 2, 3, 4].map((n) => ({ label: 'v' + n, kind: 'caselaw', goal: has('seeded-query') && n === 4 ? 'g [OTHER-SIDE]' : 'g', queries: has('seeded-query') && n === 2 ? ['therapist fees Seattle "$250" "$300"', 'fee survey'] : ['q'] })) }
+  if (opts.phase === 'Scope') return scopeWith({ mustRead: has('must-read') ? [{ source: 'Named Opinion A (O.L.C. 1995)', kind: 'other' }, { source: candidate('v3', 9) }] : has('prior-memo-must') ? [{ source: PRIOR, kind: 'other' }] : [], issues: has('many-issues') ? ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'] : ['i1', 'i2'], jurisdiction: 'federal', methodClass: 'doctrinal', historical: false,
+    searchVectors: [1, 2, 3, 4].map((n) => ({ label: 'v' + n, kind: 'caselaw', goal: has('seeded-query') && n === 4 ? 'g [OTHER-SIDE]' : 'g', queries: has('seeded-query') && n === 2 ? ['therapist fees Seattle "$250" "$300"', 'fee survey'] : ['q'] })) })
   if (L.startsWith('survey')) {
     const v = L.split(':')[1]
+    // LR_SURVEY_FAIL_ONCE (M2-P): the survey with this label dies on its first call, so it is retried.
+    if (process.env.LR_SURVEY_FAIL_ONCE === L && calls[L] === 1) return null
     if (has('dead-survey') && v === 'v1') return null
     if (v === 'local-corpus' && PRIOR_MODE) return { candidates: [
       { kind: 'other', citation: 'Local memo: Earlier Memo on Remedies', url: PRIOR, why: 'a prior AI memo: a map, not authority', authority: 'low' },
       { kind: 'other', citation: 'Local memo: Notes on remedies', url: '/Users/someone/AI Memos/notes.md', why: 'notes', authority: 'low' }] }
     const extra = has('links-reasons') && v === 'v4' ? [{ kind: 'article', citation: ZOTERO_ITEM, zoteroKey: 'ABCD1234', url: '', why: 'w', authority: 'low' }, { kind: 'other', citation: LOCAL_ITEM, url: '/Users/someone/Research/remedies-notes.md', why: 'w', authority: 'low' }] : []
-    const surveyUrl = (i) => (SPEC && SPEC.surveyUrls && `${v}-${i}` in SPEC.surveyUrls ? SPEC.surveyUrls[`${v}-${i}`] : 'https://example.org/' + v + i)
-    return { ...(has('no-queries') ? {} : { queriesRun: ['q ' + v, ...(has('seeded-query') && v === 'v3' ? ['damages reduced 40 percent  typical award', 'award over $1,000 cap'] : [])] }), candidates: [...Array.from({ length: 10 }, (_, i) => ({ kind: 'case', citation: candidate(v, i), url: surveyUrl(i), why: 'w', authority: 'high' })), ...extra] }
+    // LR_SURVEY_URLS (M2-P): a JSON object { 'v1-0': url } that plants a survey address without the
+    // links-spec scenario's stand-in memo. LR_SURVEY_BASE replaces https://example.org/ in the
+    // addresses of the rest (the project-notes test uses a host on the project-notes list).
+    const PLANTED = process.env.LR_SURVEY_URLS ? JSON.parse(process.env.LR_SURVEY_URLS) : {}
+    // LR_SURVEY_FIELDS (M2-P): { 'v1-0': { why: ..., citationSuffix: ... } } sets a candidate's fields.
+    const FIELDS = process.env.LR_SURVEY_FIELDS ? JSON.parse(process.env.LR_SURVEY_FIELDS) : {}
+    const surveyFields = (k) => {
+      if (!(k in FIELDS)) return {}
+      const { citationSuffix, ...rest } = FIELDS[k]
+      return { ...rest, ...(citationSuffix ? { citation: candidate(v, +k.split('-').pop()) + citationSuffix } : {}) }
+    }
+    const surveyUrl = (i) => (`${v}-${i}` in PLANTED ? PLANTED[`${v}-${i}`] : SPEC && SPEC.surveyUrls && `${v}-${i}` in SPEC.surveyUrls ? SPEC.surveyUrls[`${v}-${i}`] : (process.env.LR_SURVEY_BASE || 'https://example.org/') + v + i)
+    return { ...(has('no-queries') ? {} : { queriesRun: ['q ' + v, ...(has('seeded-query') && v === 'v3' ? ['damages reduced 40 percent  typical award', 'award over $1,000 cap'] : [])] }), candidates: [...Array.from({ length: 10 }, (_, i) => ({ kind: 'case', citation: candidate(v, i), url: surveyUrl(i), why: 'w', authority: 'high', ...surveyFields(`${v}-${i}`) })), ...extra] }
   }
   if (L === 'triage') {
     triagePrompt = prompt
@@ -348,6 +371,9 @@ async function agent(prompt, opts) {
       { citation: 'Earlier Memo on Remedies', kind: 'other', proposition: 'p', loadBearing: false },
       { citation: 'Local memo: Earlier Memo on Remedies', kind: 'other', proposition: 'p', loadBearing: false, url: PRIOR },
       { citation: 'Prior Only v. Case, 600 U.S. 1 (2020)', kind: 'case', proposition: 'p', loadBearing: false })
+    // LR_DRAFT_PLANT (M2-P): a JSON object merged into each of the Draft's citedAuthorities.
+    // citationSuffix is added to each citation instead of replacing it.
+    if (process.env.LR_DRAFT_PLANT) citedAuthorities.forEach((c) => { const { citationSuffix, ...rest } = JSON.parse(process.env.LR_DRAFT_PLANT); Object.assign(c, rest); if (citationSuffix) c.citation += citationSuffix })
     if (has('prior-memo-cited')) return { memoDraft: DRAFT, skeleton: 's', missingAuthorities: ['Earlier Memo on Remedies'], citedAuthorities }
     if (has('costly-draft')) spent += 150_000
     if (has('runaway-draft')) spent += 360_000
@@ -552,6 +578,9 @@ try {
     settings: out.settings,
     settingsLine: out.settingsLine,
     hasSettingsKeys: ['settings', 'settingsLine'].every((k) => Object.prototype.hasOwnProperty.call(out, k)),
+    // Project notes (M2-P): the echo of args.projectMemory, and whether the key is there at all.
+    projectMemory: out.projectMemory,
+    hasProjectMemoryKey: Object.prototype.hasOwnProperty.call(out, 'projectMemory'),
   }))
 } catch (e) {
   console.log(JSON.stringify({ scenario, threw: String(e), agentsBeforeCrash: labels.length }))

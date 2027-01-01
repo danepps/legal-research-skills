@@ -657,6 +657,12 @@ once more; do not stop the task and do not cite-check without the workflow. Swit
 only for `true` (`deep`, `support`) and off only for `false` (`history`, `zotero`); the strings
 `"true"` and `"false"` are read the same way.
 
+`projectMemory` (optional) is the path of a read-only copy of the user's own project notes,
+passed only by a host application. Pass it through unchanged when the host's instructions give
+it, and do not read it yourself. Unlike the other arguments, if the workflow refuses it, do not
+fix the call and launch again, with it or without it: stop and tell the user. In an ordinary
+session leave it out: do not look for a memory.md, and do not build one from the conversation.
+
 **Pipeline** (all model stages Sonnet except the report, which inherits the session model):
 1. **Segment/resolve** — chunked; each quote is paired with the SPECIFIC source it hangs on, walking
    `Id.` chains to their real antecedent (which may be a case two notes up) and following
