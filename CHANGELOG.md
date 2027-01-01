@@ -2,6 +2,11 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.64 (2027-01-01)
+
+- Ask Proofread to **format a brief** in a new Word copy. Preserve existing house styles, fill selected gaps or style a plain draft. Request a live table of contents with linked headings and dot leaders. An optional two-export check compares page numbers against printed headings.
+- The new contents table supports existing Word tab settings, heading styles without outline levels and headings printed in capitals. Empty headings stay in place. The page check separates contents from authorities.
+
 ## 1.6.63 (2027-01-01)
 
 - Ask Proofread to check a brief’s contents, roadmaps and references against other briefs or the appendix. Inspect the original destination and possible correction together. Use a separate Record review to check factual claims against selected volumes. Filing copy review examines an exported PDF and reports what still needs attention.
