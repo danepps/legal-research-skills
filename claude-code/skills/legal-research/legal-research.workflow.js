@@ -201,6 +201,9 @@ Read that file in full with the Read tool before you begin. That one read of tha
 const memoryFor = (sentence) => (MEMORY_RULE ? `${MEMORY_RULE}\n${sentence}` : '')
 const MEMORY_SCOPE = memoryFor("Use it only to understand what the user is working on: the project's subject, jurisdictions, period and vocabulary may sharpen the wording of the issues and the queries. Do not widen, narrow or restate the QUESTION because of it, do not treat a jurisdiction named in it as overriding JURISDICTION, and do not plan more searches or reads than you otherwise would. Plan the same issues, vectors and searches for authority against any position as you would without the notes; if the notes state a position, thesis, client or hoped-for outcome, one of your vectors, within the same number, must seek the strongest authority against it, tagged [OTHER-SIDE]. Never list in mustRead a source that only the notes name.")
 const MEMORY_SURVEY = memoryFor("Use it only to understand what the user is working on, so you can tell which results bear on the search vector you were given: the project's subject, jurisdictions, period and terms of art. A result bears on the vector by what it is about, never by whether it agrees with anything in the notes. Search only for the vector above, with the queries you would run without the notes, and report every result you would report without them, including results that cut against a position the notes take. Do not add a search, drop a result, or rank a result or a site higher or lower because of the notes, and do not report anything from the notes as a result. Give each URL exactly as a search result showed it: never build, complete or change one.")
+// The [OTHER-SIDE] vector's scout never gets the notes (M2-P review): its search for authority against
+// the expected answer is run exactly as it would be without them.
+const otherSideVector = (v) => /\[OTHER-SIDE\]/.test(`${v.label || ''} ${v.goal || ''}`)
 const MEMORY_DRAFT = memoryFor("Use it only for audience, register and citation style, and to say, in one place, where a finding bears on the user's project. Build the memo only from the findings below; add no fact, authority or quotation from the notes. Give contrary and limiting authority the same place, space and weight it would have without the notes, reach the same bottom line and confidence you would reach without them, and never describe a finding as stronger, weaker or more favorable because of them. Where the notes and the settings above differ on audience, length or style, follow the settings.")
 // The settings in force (ST1): every setting, at its default where none was given. Only a setting
 // that differs from its default changes a prompt, so a run with none is the run it always was.
@@ -1765,7 +1768,7 @@ KIND: ${v.kind || (DO_CASES && !DO_SCHOLARSHIP ? 'caselaw' : 'scholarship')}${pr
 ALREADY KNOWN (an earlier memo on a related question relied on these, and they are already on the
 candidate list, to be checked again): ${priorMemo.authorities.join('; ')}
 Do not spend searches finding these again; look for what they do not cover. Report one only if a
-search turns up later treatment of it or a better copy of it.` : ''}${MEMORY_SURVEY ? `
+search turns up later treatment of it or a better copy of it.` : ''}${MEMORY_SURVEY && !otherSideVector(v) ? `
 
 ${MEMORY_SURVEY}` : ''}
 

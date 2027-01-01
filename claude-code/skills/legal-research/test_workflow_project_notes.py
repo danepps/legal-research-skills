@@ -156,10 +156,11 @@ RUNS = (
     ("gapfill+later-history", {"readCited": "all", "finalizeModel": "opus"}),
     ("must-read+must-paywalled", {}),
     ("edit-miss", {}),
+    ("seeded-query", {}),
 )
 ALLOWED = lambda label: label in ("Scope", "Draft") or label.startswith("survey:")
 # The [OTHER-SIDE] vector's scout never gets the notes: in seeded-query, Scope's stand-in tags v4 so.
-OTHER_SIDE = {}
+OTHER_SIDE = {"seeded-query": ("survey:v4",)}
 # Prefixes of labels that must never see the path (the ticket's list, and the rest of the run's).
 FORBIDDEN = ("prior-memo", "triage", "read:", "named-retry:", "gapfill", "calibrate:", "verify:", "refute:",
              "history-read:", "finalize:", "cited-read", "Finalize")
