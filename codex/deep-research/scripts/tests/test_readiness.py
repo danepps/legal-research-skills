@@ -1,6 +1,7 @@
 """Regression coverage for evidence readiness and malformed-input boundaries."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -66,6 +67,10 @@ class ReadinessTests(unittest.TestCase):
             limited = run(RUN_HELPER, "validate", directory)
             self.assertEqual(limited.returncode, 0, limited.stdout + limited.stderr)
             self.assertIn("remains unverified", limited.stdout)
+            (directory / "unresolved.md").write_bytes(b" \n")
+            blank = run(RUN_HELPER, "validate", directory)
+            self.assertEqual(blank.returncode, 1)
+            self.assertIn("nonempty unresolved.md", blank.stdout)
 
     def test_disputed_claim_can_be_grounded_in_direct_adverse_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -93,6 +98,41 @@ class ReadinessTests(unittest.TestCase):
             result = run(RUN_HELPER, "validate", directory)
             self.assertEqual(result.returncode, 1)
             self.assertIn("references unknown claim C1", result.stdout)
+
+    def test_unsupported_claim_cannot_hide_in_importance_or_borrow_a_source(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = self.initialize(Path(temporary))
+            self.complete(directory)
+            write_json(directory / "source-ledger.jsonl", source_record())
+            for importance in ("high", "load-bearing (low confidence)"):
+                write_json(directory / "claim-ledger.jsonl", dict(claim_record(), importance=importance))
+                result = run(RUN_HELPER, "validate", directory)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("lacks directly verified source support", result.stdout)
+
+    def test_compact_receipts_preserve_full_records_and_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = self.initialize(root)
+            task = "Read the source and record contrary passages."
+            lane = dict(lane_id="first", stage="read", task=task, role="research_balanced")
+            write_json(root / "lanes.json", {"lanes": [lane]})
+            result = run(RUN_HELPER, "lanes-init", directory, "--lanes", root / "lanes.json", "--compact")
+            self.assertEqual(json.loads(result.stdout)["lane_ids"], ["first"])
+            self.assertNotIn(task, result.stdout)
+            self.assertIn(task, run(RUN_HELPER, "lanes-next", directory).stdout)
+            started = run(RUN_HELPER, "lane-start", directory, "first", "--compact")
+            self.assertEqual(json.loads(started.stdout)["status"], "running")
+            full = json.loads(run(RUN_HELPER, "resume", directory).stdout)
+            short = json.loads(run(RUN_HELPER, "resume", directory, "--compact").stdout)
+            self.assertEqual(short["state"], full["state"])
+            self.assertEqual(short["running_lane_ids"], ["first"])
+            self.assertNotIn("artifacts", short)
+            self.assertIn("artifacts", full)
+            command = [RUN_HELPER, "lane-finish", directory, "first", "--compact"]
+            self.assertNotEqual(run(*command, "--status", "completed").returncode, 0)
+            result = run(*command, "--status", "blocked", "--reason", "inaccessible")
+            self.assertEqual(json.loads(result.stdout)["exit_reason"], "inaccessible")
 
     def test_verification_lane_requires_actual_assigned_claim_verdict(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -134,15 +174,46 @@ class ReadinessTests(unittest.TestCase):
             result = run(RUN_HELPER, "validate", directory)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+            manifest_path = directory / "lane-manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            verification = next(row for row in manifest["lanes"] if row["lane_id"] == "verify")
+            path = directory / verification["output_path"]
+            packet = json.loads(path.read_text(encoding="utf-8"))
+            for verdict in ("adverse", "uncertain"):
+                packet["claims"][0]["verdict"] = verdict
+                write_json(path, packet)
+                altered = run(RUN_HELPER, "validate", directory)
+                self.assertIn("hash differs", altered.stdout)
+                verification["packet_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+                write_json(manifest_path, manifest)
+                contested = run(RUN_HELPER, "validate", directory)
+                self.assertEqual(contested.returncode, 1)
+                self.assertIn("verification-resolution.json", contested.stdout)
+            resolution = {"claim_id": "C1", "basis": "Reopened p. 1", "disposition": "confirmed_after_lead_review"}
+            for ids in ([], ["missing"], ["S1"]):
+                write_json(directory / "verification-resolution.json", {"resolutions": [dict(resolution, source_ids=ids)]})
+                result = run(RUN_HELPER, "validate", directory)
+                self.assertEqual(result.returncode, 0 if ids == ["S1"] else 1, result.stdout + result.stderr)
+
+            resolution["source_ids"] = ["S1"]
+            for entries in ([resolution, resolution], [dict(resolution, disposition=[])],
+                            [dict(resolution, disposition="disputed")], [dict(resolution, basis=" ")]):
+                write_json(directory / "verification-resolution.json", {"resolutions": entries})
+                rejected = run(RUN_HELPER, "validate", directory)
+                self.assertEqual(rejected.returncode, 1)
+                self.assertIn("resolution", rejected.stdout)
+                self.assertNotIn("Traceback", rejected.stderr)
+
             # A legitimately partial packet may omit a claim, but that assignment
             # must not count as completed review at the delivery gate.
             manifest_path = directory / "lane-manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             verification = next(lane for lane in manifest["lanes"] if lane["lane_id"] == "verify")
             verification.update(status="partial", required=False)
-            verification.pop("packet_sha256", None)
+            path = directory / verification["output_path"]
+            write_json(path, lane_packet("verify", "verification", "partial"))
+            verification["packet_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
             write_json(manifest_path, manifest)
-            write_json(directory / verification["output_path"], lane_packet("verify", "verification", "partial"))
             result = run(RUN_HELPER, "validate", directory)
             self.assertEqual(result.returncode, 1)
             self.assertIn("material claims lack registered verification lanes", result.stdout)
