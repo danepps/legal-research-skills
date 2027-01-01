@@ -161,7 +161,9 @@ node = shutil.which("node")
 if not node:
     print("  node not found: the path check was not run")
 else:
-    probe = ("const s = require('fs').readFileSync(process.argv[1], 'utf8');"
+    # The script is read as node sees it on disk: a Windows checkout may have CRLF line ends, so they
+    # are made LF before the function is found by its closing '\n}\n'. The paths go as ASCII JSON.
+    probe = ("const s = require('fs').readFileSync(process.argv[1], 'utf8').replace(/\\r\\n?/g, '\\n');"
              "const i = s.indexOf('const memoryProblem = '); const j = s.indexOf('\\n}\\n', i) + 3;"
              "const mp = new Function('return ' + s.slice(i + 'const memoryProblem = '.length, j))();"
              "console.log(JSON.stringify(JSON.parse(process.argv[2]).map((p) => mp(p) === '')))")
@@ -277,7 +279,7 @@ node = shutil.which("node")
 if not node:
     print("  node not found: the kept and dropped addresses were not run")
 else:
-    probe = ("const s = require('fs').readFileSync(process.argv[1], 'utf8');"
+    probe = ("const s = require('fs').readFileSync(process.argv[1], 'utf8').replace(/\\r\\n?/g, '\\n');"
              "const b = s.slice(s.indexOf('// <notes-hosts>'), s.indexOf('// </notes-address>'));"
              "const ok = new Function(b + '\\nreturn notesAddressOk')();"
              "console.log(JSON.stringify(JSON.parse(process.argv[2]).map(ok)))")
