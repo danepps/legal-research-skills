@@ -1,5 +1,9 @@
 # Codex plugin changes
 
+## 1.7.28 — 2027-01-01
+
+- Ask Proofread for **Argument review** to test an opening brief before the opposition files. Supply the order if available. The report connects each argument to the relief requested, asks how the court could still rule against you, and identifies strong answers to preserve. Print your decisions from the offline report. The brief stays unchanged.
+
 ## 1.7.27 — 2027-01-01
 
 - Ask Proofread for **Reply review** to compare a draft reply with the opposing brief and, optionally, the opening. Inspect passages side by side, see which arguments still need a decision and print your selections. The review leaves the briefs unchanged.
