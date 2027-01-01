@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Offline checks of the find-cite workflow's project notes (ticket M2-P, 1.6.59), under the
+stubbed harness (workflow_harness.mjs; no model, no network).
+
+A host application may pass args.projectMemory, the path of a read-only copy of the user's own
+notes about the project. The script never opens the file. This test asserts that:
+
+  * projectMemory is a known argument: a good path is accepted (a Unix path with a space, a Windows
+    path with forward slashes, one with white space around it); a number, an object, a relative
+    path, a path that does not end in .md and a path holding any refused character stop the run
+    before any agent starts, with a message that says not to change, drop or reword the value, not
+    to launch the workflow again, and to tell the user, and that never repeats the value; a
+    misspelled argument name is still refused as unknown, and on its own still says to launch again;
+  * null, an empty string and white space are the same as no argument: every prompt is byte for
+    byte the prompt of the same run without it, in three runs that between them start the scope
+    classifier, both search lanes, a wider second search, the verifiers and a top-up verifier;
+  * given, the path reaches exactly the scope classifier, the search sweeps and the wider sweeps,
+    never a verifier; every other prompt is byte for byte the prompt without it; each sweep's
+    prompt differs only by one block after CONTEXT (the PROJECT NOTES paragraph word for word, then
+    the find-cite sentence from test_project_notes_text.json), and the classifier's also by the
+    words that let it use the Read tool once, for that file;
+  * the path is on no command line, and never in CONTEXT, which the verifiers share;
+  * the result has no projectMemory key when none was given, and {path: <trimmed argument>} when
+    one was;
+  * the script's header holds the line "// host-arg: projectMemory" once, at the start of a line.
+Skipped without node.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+WORKFLOW = HERE.parent / "find-cite.workflow.js"
+HARNESS = HERE / "workflow_harness.mjs"
+TEXT = json.loads((HERE.parent.parent / "test_project_notes_text.json").read_text(encoding="utf-8"))
+if (sys.stdout.encoding or "").lower().replace("-", "") != "utf8":
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+
+fails = 0
+
+
+def check(cond, msg, detail=""):
+    global fails
+    print(("  [ok] " if cond else "  [FAIL] ") + msg + ("" if cond or not detail else "\n     " + repr(detail)[:1500]))
+    if not cond:
+        fails += 1
+
+
+print("the marker line")
+src_lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
+check(src_lines.count("// host-arg: projectMemory") == 1 and sum("host-arg" in l for l in src_lines) == 1,
+      "the script holds '// host-arg: projectMemory' once, at the start of a line, and no other host-arg line")
+
+node = shutil.which("node")
+if not node:
+    print("node not found: find-cite project notes test skipped")
+    sys.exit(1 if fails else 0)
+
+
+def run(plan):
+    fd, name = tempfile.mkstemp(suffix=".json")
+    os.close(fd)
+    try:
+        with open(name, "w", encoding="utf-8") as f:
+            json.dump(plan, f)
+        p = subprocess.run([node, str(HARNESS), str(WORKFLOW), "@" + name], capture_output=True, text=True, encoding="utf-8")
+    finally:
+        os.unlink(name)
+    if p.returncode != 0:
+        print(p.stderr[-2000:])
+        raise SystemExit("harness failed")
+    return json.loads(p.stdout.strip().splitlines()[-1])
+
+
+def args(**kw):
+    a = {"skillsDir": "/plugin/skills", "proposition": "A defendant who denies the acts may still get an entrapment instruction.",
+         "asOfDate": "2026-11-23", "scratchDir": "/tmp/fc scratch"}
+    a.update(kw)
+    return a
+
+
+def cand(citation, kind="case"):
+    return {"kind": kind, "citation": citation, "url": "https://example.org/" + re.sub(r"\W+", "-", citation)[:40],
+            "why": "on point", "fit": "direct", "role": "supporting", "supportingLanguage": "snippet text"}
+
+
+def vcase(name, rep, year, exists=True):
+    return {"exists": exists, "kind": "case", "caseName": name, "reporterCite": rep, "courtYear": year, "opened": True,
+            "url": "https://static.case.law/x", "pincite": "62", "pinciteSeen": True, "opinionPart": "majority",
+            "supports": "squarely", "paraphrase": "holding that the rule applies", "fit": "canonical cite",
+            "basis": "opened at the pincite", "treatmentChecked": True, "treatment": "none found", "signal": "See"}
+
+
+def varticle(authors, title, vol, journal, first, year):
+    return {"exists": True, "kind": "article", "authors": authors, "title": title, "volume": vol, "journal": journal,
+            "firstPage": first, "year": year, "opened": True, "url": "https://repo.example.edu/x", "pincite": "12",
+            "pinciteSeen": True, "supports": "squarely", "paraphrase": "arguing that the rule applies", "fit": "leading article",
+            "basis": "opened the repository copy", "venueTier": 1, "signal": "See"}
+
+
+C1, C2, C3, C4 = "Mathews v. United States, 485 U.S. 58 (1988)", "Jacobson v. United States, 503 U.S. 540 (1992)", \
+    "Sorrells v. United States, 287 U.S. 435 (1932)", "Sherman v. United States, 356 U.S. 369 (1958)"
+A1, A2 = "Jane Doe, Entrapment Reconsidered, 110 Harv. L. Rev. 815 (1997)", "John Roe, Inconsistent Defenses, 90 Yale L.J. 1 (1981)"
+VERIFY = {C1: vcase("Mathews v. United States", "485 U.S. 58", "1988"), C2: vcase("Jacobson v. United States", "503 U.S. 540", "1992"),
+          C3: vcase("Sorrells v. United States", "287 U.S. 435", "1932", exists=False), C4: vcase("Sherman v. United States", "356 U.S. 369", "1958"),
+          A1: varticle("Jane Doe", "Entrapment Reconsidered", "110", "Harv. L. Rev.", "815", "1997"),
+          A2: varticle("John Roe", "Inconsistent Defenses", "90", "Yale L.J.", "1", "1981")}
+# Three runs: the classifier, both lanes and a wider case search (C1 alone at first); a cases-only
+# run whose second candidate fails, so a top-up verifier runs; a scholarship-only run.
+RUNS = (
+    ("classifier+widen", {"scope": {"authorityType": "both", "reason": "a characterization"},
+                          "search": {"cases": [cand(C1)], "scholarship": [cand(A1, "article"), cand(A2, "article")]},
+                          "widen": {"cases": [cand(C2)]}, "verify": VERIFY}, {}),
+    ("cases+top-up", {"search": {"cases": [cand(C1), cand(C3), cand(C2), cand(C4), cand("Extra v. One, 1 U.S. 1 (1801)"),
+                                           cand("Extra v. Two, 2 U.S. 2 (1802)")]},
+                      "verify": dict(VERIFY, **{C2: vcase("Jacobson v. United States", "503 U.S. 540", "1992", exists=False),
+                                                C4: vcase("Sherman v. United States", "356 U.S. 369", "1958", exists=False),
+                                                "Extra v. One, 1 U.S. 1 (1801)": vcase("Extra v. One", "1 U.S. 1", "1801"),
+                                                "Extra v. Two, 2 U.S. 2 (1802)": vcase("Extra v. Two", "2 U.S. 2", "1802")})},
+     {"authorityType": "cases", "breadth": "across", "constraints": "Supreme Court only", "jurisdiction": "federal"}),
+    ("scholarship", {"search": {"scholarship": [cand(A1, "article"), cand(A2, "article")]}, "verify": VERIFY},
+     {"authorityType": "scholarship", "zoteroServer": "zotero"}),
+)
+REFUSAL = TEXT["refusal"]
+GOOD = "/Users/someone/Project X/.dubitante/runs/r1/work/project-memory/project-memory.md"
+WIN = "C:/Users/me/Project X/.dubitante/runs/r1/work/project-memory/project-memory.md"
+FORBIDDEN = ("verify:",)
+ALLOWED = lambda label: label == "scope" or label.startswith("search:") or label.startswith("widen:")
+SCOPE_EXTRA = " except the Read tool, once, for the project notes file named below"
+BLOCK = TEXT["paragraph"].replace("{path}", GOOD) + "\n" + TEXT["sentences"]["find-cite"]
+
+print("arguments")
+plan0 = dict(RUNS[1][1])
+for value, why in ((5, "a number"), ({"path": GOOD}, "an object"), ("notes/project-memory.md", "a relative path"),
+                   ("/Users/someone/notes.txt", "a .txt path"), ("/Users/someone/notes.MD", "a path ending .MD"),
+                   ('/Users/some"one/notes.md', "a double quote"), ("/Users/some`one/notes.md", "a backtick"),
+                   ("/Users/some$one/notes.md", "a dollar sign"), ("C:\\Users\\me\\notes.md", "backslashes"),
+                   ("/Users/some\none/notes.md", "a line feed inside"), ("/Users/some\rone/notes.md", "a carriage return inside"),
+                   ("/Users/some\u2028one/notes.md", "a line separator inside"), ("/Users/some\u0000one/notes.md", "a null inside")):
+    r = run(dict(plan0, args=args(authorityType="cases", projectMemory=value)))
+    m = r.get("message", "")
+    shown = value if isinstance(value, str) else json.dumps(value)
+    check(not r["ok"] and r["agents"] == 0 and m.startswith("find-cite workflow:") and REFUSAL in m and "Launch the workflow again" not in m
+          and "projectMemory" in m and shown not in m,
+          "%s is refused before any agent starts, with the no-relaunch wording and without the value" % why, m[:400])
+r = run(dict(plan0, args=args(authorityType="cases", projectMemroy=GOOD)))
+m = r.get("message", "")
+check(not r["ok"] and r["agents"] == 0 and "unknown argument projectMemroy" in m and "projectMemory" in m
+      and "Launch the workflow again" in m and REFUSAL not in m,
+      "a misspelling is refused as an unknown argument and, alone, still says to launch again", m[:400])
+r = run(dict(plan0, args=args(authorityType="cases", projectMemory=5, projectMemroy=GOOD)))
+m = r.get("message", "")
+check(not r["ok"] and r["agents"] == 0 and "unknown argument projectMemroy" in m and REFUSAL in m and "Launch the workflow again" not in m,
+      "a refused projectMemory beside a misspelling: both named, and no relaunch", m[:400])
+for value, why in ((GOOD, "a Unix path with a space"), (WIN, "a Windows path with forward slashes"),
+                   ("  \n" + GOOD + " \t\n", "a path with white space around it")):
+    r = run(dict(plan0, args=args(authorityType="cases", projectMemory=value)))
+    check(r["ok"] and r["out"].get("projectMemory") == {"path": value.strip()}, "%s is accepted and echoed trimmed" % why,
+          r.get("message") or r["out"].get("projectMemory"))
+
+print("absent: null, empty and white space leave every prompt byte for byte")
+BASE = {}
+for name, plan, extra in RUNS:
+    base = run(dict(plan, args=args(**extra)))
+    check(base["ok"] and not base["unstubbed"], "%s: the run completes (%s)" % (name, ", ".join(base["labels"])), base.get("message"))
+    BASE[name] = base
+    for given, why in ((None, "null"), ("", "an empty string"), (" \n\t ", "white space")):
+        got = run(dict(plan, args=args(projectMemory=given, **extra)))
+        check(got["ok"] and got["allPrompts"] == base["allPrompts"] and "projectMemory" not in got["out"],
+              "%s: projectMemory as %s leaves all %d prompts byte for byte, and no result key" % (name, why, len(base["allPrompts"])))
+    check("projectMemory" not in base["out"], "%s: no projectMemory in the result without the argument" % name)
+seen = [p["label"] for b in BASE.values() for p in b["allPrompts"]]
+check("scope" in seen and "search:cases" in seen and "search:scholarship" in seen and "widen:cases" in seen
+      and sum(l.startswith("verify:") for l in seen) >= 6 and len([l for l in BASE["cases+top-up"]["labels"] if l.startswith("verify:")]) >= 5,
+      "the runs start the classifier, both sweeps, a wider sweep and the verifiers, a top-up round included", seen)
+
+print("given: the path reaches the classifier and the sweeps, never a verifier")
+for name, plan, extra in RUNS:
+    base = BASE[name]
+    got = run(dict(plan, args=args(projectMemory=" " + GOOD + "\n", **extra)))
+    labels = [p["label"] for p in got["allPrompts"]]
+    check(got["ok"] and labels == [p["label"] for p in base["allPrompts"]], "%s: the same agents start" % name)
+    holders = [p["label"] for p in got["allPrompts"] if GOOD in p["prompt"]]
+    wanted = [l for l in labels if ALLOWED(l)]
+    check(holders == wanted and holders, "%s: the path is in exactly %s" % (name, ", ".join(holders)), (holders, wanted))
+    check(not [l for l in holders if l.startswith(FORBIDDEN)], "%s: no verifier holds the path" % name)
+    for b, g in zip(base["allPrompts"], got["allPrompts"]):
+        if not ALLOWED(b["label"]):
+            check(b["prompt"] == g["prompt"], "%s %s: byte for byte the prompt without it" % (name, b["label"]))
+            continue
+        new = g["prompt"]
+        rest = new.replace("\n\n" + BLOCK, "", 1)
+        if b["label"] == "scope":
+            check(new.startswith("Classify ONE proposition for a law-review footnote by the kind of authority it needs. Use no tools" + SCOPE_EXTRA + ".\n"),
+                  "%s scope: the classifier may use the Read tool once, for the notes file" % name)
+            rest = rest.replace(SCOPE_EXTRA, "", 1)
+        check(new.count(BLOCK) == 1 and rest == b["prompt"],
+              "%s %s: the prompt differs only by the PROJECT NOTES paragraph, word for word, and its sentence" % (name, b["label"]))
+        ctx = new.index("AS OF: ")
+        check(new.index(BLOCK) == new.index("\n", ctx) + 2, "%s %s: the block follows CONTEXT directly" % (name, b["label"]))
+    check(not any(re.search(r"(?:python3?|py -3) [^\n]*" + re.escape(GOOD), p["prompt"]) for p in got["allPrompts"]),
+          "%s: the path is on no command line" % name)
+    check(got["out"].get("projectMemory") == {"path": GOOD}, "%s: the result echoes the trimmed path" % name, got["out"].get("projectMemory"))
+    keys = list(got["out"])
+    check(keys.index("projectMemory") < keys.index("entry"), "%s: the echo comes before the entry in the result" % name)
+
+print("\n%d FAILED" % fails if fails else "\nall passed")
+sys.exit(1 if fails else 0)
