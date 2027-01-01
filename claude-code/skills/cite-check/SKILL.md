@@ -659,9 +659,9 @@ only for `true` (`deep`, `support`) and off only for `false` (`history`, `zotero
 
 `projectMemory` (optional) is the path of a read-only copy of the user's own project notes,
 passed only by a host application. Pass it through unchanged when the host's instructions give
-it, and do not read it yourself. If the workflow refuses it, stop and tell the user; do not
-launch again without it. In an ordinary session leave it out: do not look for a memory.md, and
-do not build one from the conversation.
+it, and do not read it yourself. Unlike the other arguments, if the workflow refuses it, do not
+fix the call and launch again, with it or without it: stop and tell the user. In an ordinary
+session leave it out: do not look for a memory.md, and do not build one from the conversation.
 
 **Pipeline** (all model stages Sonnet except the report, which inherits the session model):
 1. **Segment/resolve** — chunked; each quote is paired with the SPECIFIC source it hangs on, walking

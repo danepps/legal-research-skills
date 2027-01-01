@@ -72,7 +72,9 @@ for name, path in SKILLS.items():
           "the result echoes projectMemory: {path} only when it was given")
     skill_md = (path.parent / "SKILL.md").read_text(encoding="utf-8")
     flat = re.sub(r"\s+", " ", skill_md)
-    check(flat.count(TEXT["skillMd"]) == 1, "SKILL.md holds the projectMemory sentence once")
+    want = TEXT["skillMd"] if name == "legal-research" else TEXT["skillMdUnlike"]
+    check(flat.count(want) == 1 and flat.count("`projectMemory` (optional)") == 1,
+          "SKILL.md holds the projectMemory sentence once%s" % ("" if name == "legal-research" else ", saying that unlike the other arguments a refusal is not fixed and relaunched"))
 
 print("the four agree")
 check(len(set(rules.values())) == 1, "the PROJECT NOTES paragraph is the same in all four scripts")
