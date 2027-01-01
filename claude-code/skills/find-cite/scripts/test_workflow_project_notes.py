@@ -267,6 +267,14 @@ line = [d for d in deg if "project-notes address check" in d]
 check(len(line) == 1 and line[0].startswith("%d addresses reported by the searches" % len(DROPPED_FC)) and not any(PLANTED[c] in line[0] for c in PLANTED),
       "the %d dropped addresses are counted once in the run's limits, naming none of them" % len(DROPPED_FC), deg)
 check(not any("project-notes address check" in d for d in (plain["out"].get("degradation") or [])), "without the notes, nothing is dropped")
+# The wider second search holds the notes too: its addresses are checked the same way.
+wide = cand(C2); wide["url"] = PLANTED[C2]
+wplan = lambda: {"search": {"cases": [cand(C1)]}, "widen": {"cases": [dict(wide)]}, "verify": VERIFY}
+wplain = run(dict(wplan(), args=args(**ex)))
+wnoted = run(dict(wplan(), args=args(projectMemory=GOOD, **ex)))
+check("widen:cases" in [p["label"] for p in wnoted["allPrompts"]] and vreach(wplain, PLANTED[C2]) and not vreach(wnoted, PLANTED[C2])
+      and any("1 address reported by the searches" in d for d in (wnoted["out"].get("degradation") or [])),
+      "an address from the wider second search is checked too, and counted")
 
 print("\n%d FAILED" % fails if fails else "\nall passed")
 sys.exit(1 if fails else 0)
