@@ -435,6 +435,87 @@ check("'-ed.' / '-ch.' sentence ends split; 'L.J.', 'id.', 'Mr.', 'U.S.' still d
                  "Daryl Levinson, Rights and Votes, 121 Yale L.J. 1286 (2012), is such.",
                  "Which approach?", "See id. at 5.", "Mr. Smith paid.", "The U.S. Supreme Court agreed."])
 
+print("a draft with no footnotes part (2027-01-01: a brief that cites in its text stopped the extractor)")
+_INLINE = ("A complaint must state a plausible claim. Bell Atlantic Corp. v. Twombly, 550 U.S. 544, 558 (2007). "
+           "The rule applies to every civil action. Ashcroft v. Iqbal, 556 U.S. 662, 678 (2009).")
+
+
+def _bare_docx(path, body, footnotes=None):
+    """A .docx whose word/footnotes.xml is written only when `footnotes` is given."""
+    doc = ('<?xml version="1.0" encoding="UTF-8"?><w:document %s><w:body>%s<w:sectPr/></w:body></w:document>'
+           % (WNS, body))
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", CONTENT_TYPES)
+        z.writestr("_rels/.rels", RELS)
+        z.writestr("word/document.xml", doc)
+        z.writestr("word/styles.xml", STYLES)
+        if footnotes is not None:
+            z.writestr("word/footnotes.xml", footnotes)
+
+
+def _extract(src, td, name):
+    dest = os.path.join(td, name + ".json")
+    pr = subprocess.run([sys.executable, SCRIPT, src, dest], capture_output=True, text=True, encoding="utf-8")
+    got = None
+    if pr.returncode == 0:
+        with open(dest, encoding="utf-8") as fh:
+            got = json.load(fh)
+    return pr, got
+
+
+with tempfile.TemporaryDirectory() as td4:
+    d4 = os.path.join(td4, "inline.docx")
+    _bare_docx(d4, p(r(_INLINE)))
+    pr4, g4 = _extract(d4, td4, "inline")
+    check("a .docx with no word/footnotes.xml is read (exit %s: %s)" % (pr4.returncode, pr4.stderr.strip()[-120:]),
+          pr4.returncode == 0)
+    check("it has no footnotes, no warning, and its body paragraph is kept",
+          g4 is not None and g4["footnote_count"] == 0 and g4["footnotes"] == {} and g4["warnings"] == []
+          and g4["unreferenced_footnote_ids"] == [])
+    check("its form layer still runs on the body (%s)" % (g4 or {}).get("form_checks", {}).get("available"),
+          g4 is not None and g4["form_checks"].get("available") is True)
+
+    # the same draft unzipped into a folder, the extractor's other input form
+    u4 = os.path.join(td4, "unzipped")
+    with zipfile.ZipFile(d4) as z4:
+        z4.extractall(u4)
+    pr4u, g4u = _extract(u4, td4, "unzipped")
+    check("an unzipped draft with no word/footnotes.xml is read (exit %s)" % pr4u.returncode,
+          pr4u.returncode == 0 and g4u is not None and g4u["footnote_count"] == 0)
+
+    # a marker in the body and no part to hold its note: read, and said
+    m4 = os.path.join(td4, "marker.docx")
+    _bare_docx(m4, p(r("A claim."), fn(1), r(" Another.")))
+    pr4m, g4m = _extract(m4, td4, "marker")
+    w4m = [w for w in (g4m or {}).get("warnings", []) if "point to a note the file does not hold" in w]
+    check("a body marker with no footnotes part: exit 0 and one warning naming the id (%s)" % w4m,
+          pr4m.returncode == 0 and len(w4m) == 1 and w4m[0].startswith("1 footnote reference(s)")
+          and "(xml ids 1)" in w4m[0] and g4m["footnote_count"] == 0)
+
+    # the part is there and one marker's note is not: the note that exists keeps its number
+    h4 = os.path.join(td4, "hole.docx")
+    _bare_docx(h4, p(r("One."), fn(7), r(" Two."), fn(2)),
+               '<?xml version="1.0" encoding="UTF-8"?><w:footnotes %s>%s</w:footnotes>'
+               % (WNS, note(2, r("Ashcroft v. Iqbal, 556 U.S. 662, 678 (2009)."))))
+    pr4h, g4h = _extract(h4, td4, "hole")
+    w4h = [w for w in (g4h or {}).get("warnings", []) if "point to a note the file does not hold" in w]
+    check("a marker whose note is missing from the part: warned, and the next note is still number 2 (%s)" % w4h,
+          pr4h.returncode == 0 and len(w4h) == 1 and "(xml ids 7)" in w4h[0]
+          and list(g4h["footnotes"]) == ["2"] and g4h["footnotes"]["2"]["xml_id"] == "2")
+
+    # a part that is present and unreadable is still an error, not an empty draft
+    b4 = os.path.join(td4, "broken.docx")
+    _bare_docx(b4, p(r(_INLINE)), "<w:footnotes")
+    pr4b, _ = _extract(b4, td4, "broken")
+    check("an unreadable word/footnotes.xml still stops the extractor (exit %s)" % pr4b.returncode, pr4b.returncode != 0)
+
+with tempfile.TemporaryDirectory() as td5:
+    d5 = os.path.join(td5, "draft.docx")
+    build_docx(d5)
+    pr5, g5 = _extract(d5, td5, "draft")
+    check("the ordinary fixture gets no missing-note warning",
+          pr5.returncode == 0 and not [w for w in g5["warnings"] if "does not hold" in w])
+
 print()
 if failures:
     print("%d FAILURES" % failures)

@@ -468,6 +468,20 @@ def _load_xml(source, member):
     return ET.parse(source + "/" + member).getroot()
 
 
+def _load_footnotes(source):
+    """The footnotes part, or an empty one when the file has none.
+
+    A document with no footnotes may carry no word/footnotes.xml at all (a
+    brief that cites in its text, a file saved by a program other than Word).
+    That is an ordinary draft, not a broken one; the body is still read. A
+    part that is present and unreadable still raises.
+    """
+    try:
+        return _load_xml(source, "word/footnotes.xml")
+    except (KeyError, FileNotFoundError):
+        return ET.Element(W + "footnotes")
+
+
 def parse_footnotes_xml(root):
     """{xml_id: full_text} for every real footnote (separators skipped)."""
     notes = {}
@@ -782,10 +796,10 @@ def form_layer(src, notes_by_id, notes_by_num, paras, id2num, out_path):
     try:
         if src.lower().endswith(".docx"):
             zf = zipfile.ZipFile(src)
-            fn_root, body_root, ssrc = (_load_xml(zf, "word/footnotes.xml"),
+            fn_root, body_root, ssrc = (_load_footnotes(zf),
                                         _load_xml(zf, "word/document.xml"), zf)
         else:
-            fn_root, body_root, ssrc = (_load_xml(src, "word/footnotes.xml"),
+            fn_root, body_root, ssrc = (_load_footnotes(src),
                                         _load_xml(src, "word/document.xml"), src)
         styles = citeform.parse_styles(_load_xml(ssrc, "word/styles.xml"))
     except (KeyError, OSError, ET.ParseError, zipfile.BadZipFile):
@@ -915,7 +929,7 @@ def main(argv):
         id2num = build_number_map(order)
     else:
         zsrc = zipfile.ZipFile(src) if src.lower().endswith(".docx") else src
-        fn_root = _load_xml(zsrc, "word/footnotes.xml")
+        fn_root = _load_footnotes(zsrc)
         body_root = _load_xml(zsrc, "word/document.xml")
         endnote_count = count_endnotes(zsrc)
         notes_by_id = parse_footnotes_xml(fn_root)
@@ -924,6 +938,14 @@ def main(argv):
         has_ins = has_ins or fn_root.find(".//" + W + "ins") is not None
         has_del = has_del or fn_root.find(".//" + W + "del") is not None
         id2num = build_number_map(order)
+        # a marker in the body whose note the file does not hold: it takes a
+        # number, so say so, or the notes after it look misnumbered
+        missing_ids = [fid for fid in id2num if fid not in notes_by_id]
+        if missing_ids:
+            warnings.append("%d footnote reference(s) in the body point to a note the "
+                            "file does not hold (xml ids %s) -- each still takes a "
+                            "number, and its citations were NOT read"
+                            % (len(missing_ids), ", ".join(missing_ids)))
     deleted_ids = extra.get("deleted_footnote_ids", [])
     custom_marks = extra.get("custom_marks", {})
     if endnote_count:
