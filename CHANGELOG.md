@@ -44,15 +44,16 @@ that receive it, and what their sentence adds:
 - legal-research: Scope (the same plan as without the notes; if the notes take a position, one of
   the usual number of vectors seeks the strongest authority against it, tagged [OTHER-SIDE]; no
   must-read source only the notes name); every Survey agent except the [OTHER-SIDE] one, which
-  gets no notes, none of Scope's queries and none of its label text beyond the tag, and the user's
-  own JURISDICTION rather than Scope's, and is told to write its own queries aimed at the
-  strongest authority against the answer the QUESTION seems to expect (if Scope gives no
-  [OTHER-SIDE] vector, the workflow adds one, within the usual number of vectors when there is
-  room and otherwise as one more, never in place of one of Scope's, which may be the DIRECT-ANSWER
-  lane or a time layer; the limits say so); the others get the notes (relevance by subject, never
-  by agreement; results against the notes' position reported like any other; addresses only as a
-  search result showed them); and Draft (audience, register and citation style; contrary authority
-  the same place and weight; the same bottom line and confidence as without the notes);
+  gets no notes and none of Scope's label, goal or queries: it gets the user's own QUESTION and
+  JURISDICTION (not Scope's) and the fixed goal '[OTHER-SIDE] the strongest authority against the
+  answer the QUESTION seems to expect', and is told to write its own queries aimed at that (if
+  Scope gives no [OTHER-SIDE] vector, the workflow adds one, within the usual number of vectors
+  when there is room and otherwise as one more, never in place of one of Scope's, which may be the
+  DIRECT-ANSWER lane or a time layer; the limits say so); the others get the notes (relevance by
+  subject, never by agreement; results against the notes' position reported like any other;
+  addresses only as a search result showed them); and Draft (audience, register and citation
+  style; contrary authority the same place and weight; the same bottom line and confidence as
+  without the notes);
 - find-cite: the scope classifier, which may then use the Read tool once, for that file, and the
   search sweeps, the wider second sweep included (the PROPOSITION as written; no source preferred
   because the notes name it);

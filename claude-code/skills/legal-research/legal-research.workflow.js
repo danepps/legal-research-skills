@@ -1843,9 +1843,12 @@ const vectors = (plan.searchVectors || []).slice(0, VECTOR_CAP)
 // there is room, and otherwise as one more. It is not put in place of the last vector, which may
 // be the DIRECT-ANSWER lane or a time layer the plan needs. Either way the limits say so.
 let otherSideAdded = ''
+// With the notes, every [OTHER-SIDE] scout (Scope's or the added one) is given this goal, never
+// Scope's goal text: Scope held the notes.
+const OTHER_SIDE_GOAL = '[OTHER-SIDE] the strongest authority against the answer the QUESTION seems to expect'
 if (PROJECT_MEMORY && !vectors.some((v) => otherSideVector(v))) {
   otherSideAdded = vectors.length < VECTOR_CAP ? 'within' : 'extra'
-  vectors.push({ label: 'other-side', kind: DO_CASES ? 'caselaw' : 'scholarship', goal: '[OTHER-SIDE] the strongest authority against the answer the QUESTION seems to expect', queries: [] })
+  vectors.push({ label: 'other-side', kind: DO_CASES ? 'caselaw' : 'scholarship', goal: OTHER_SIDE_GOAL, queries: [] })
   log(`The plan had no [OTHER-SIDE] vector; one was added${otherSideAdded === 'extra' ? `, one more than the usual ${VECTOR_CAP}` : ''}.`)
 }
 // Assemble the analytical-method brief for Draft/Finalize from Scope's classification.
@@ -1883,13 +1886,13 @@ log(`Scoped ${vectors.length} vectors across ${plan.issues?.length || 0} issues 
 // Each vector runs WebSearch only and reports candidate authorities from the result snippets.
 // Nothing is opened here, so this stays cheap while casting a wide recall net.
 // With the notes given, the [OTHER-SIDE] scout (M2-P) works from the user's own QUESTION and
-// JURISDICTION and its vector's goal, with none of Scope's label text (only the tag) and none of
-// Scope's queries: Scope held the notes, and this lane is the one the notes must not steer.
+// JURISDICTION and the fixed OTHER_SIDE_GOAL, with none of Scope's label, goal or queries: Scope
+// held the notes, and this lane is the one the notes must not steer.
 const surveyPrompt = (v, os = !!PROJECT_MEMORY && otherSideVector(v)) => `You are a fast legal research scout pursuing ONE search vector.
 
 OVERALL QUESTION: ${QUESTION}
 JURISDICTION: ${os ? JURISDICTION : plan.jurisdiction || JURISDICTION}
-YOUR VECTOR: ${os ? (/\[OTHER-SIDE\]/.test(v.goal || '') ? v.goal : `[OTHER-SIDE] ${v.goal || ''}`) : `${v.label} — ${v.goal}`}
+YOUR VECTOR: ${os ? OTHER_SIDE_GOAL : `${v.label} — ${v.goal}`}
 ${os ? `YOUR QUERIES: none are suggested for this vector. Write your own, aimed at the strongest authority
 against the answer the QUESTION seems to expect.` : `SUGGESTED QUERIES: ${(v.queries || []).join(' | ')}`}
 KIND: ${v.kind || (DO_CASES && !DO_SCHOLARSHIP ? 'caselaw' : 'scholarship')}${priorMemo && priorMemo.authorities.length ? `
