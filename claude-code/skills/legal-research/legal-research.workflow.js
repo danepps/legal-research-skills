@@ -2236,29 +2236,37 @@ ${(PROJECT_MEMORY ? notesZoteroKey(c.zoteroKey) : c.zoteroKey) ? `ZOTERO KEY: ${
 Zotero tools (ToolSearch query "select:mcp__zotero__zotero_item_fulltext") and read the full text
 from there instead of the web. If that fails, fall back to the web instructions below.` : ''}
 INSTRUCTIONS:
-- Read only this source. For web retrieval try its URL (or one WebSearch to locate it), then up
-  to TWO fallbacks for failure, paywall or wrong document. HARD CAP: 3 fetch attempts total.
-  For articles try one mirror search ("<title>" digitalcommons OR site:.edu).
+- Fetch and read this ONE source. Try the given URL first (or one WebSearch to locate it). If that
+  fetch fails, is paywalled, or isn't actually the source, try up to TWO fallbacks, then stop:
+  * cases — CourtListener's HTML opinion view, Cornell LII, or Justia;
+  * articles — a digital-commons repository copy or the author's faculty page (one WebSearch like
+    "<title>" digitalcommons OR site:.edu to locate a mirror).
+  HARD CAP: 3 fetch attempts total. Do not browse beyond locating this one source.
 - PROBE FIRST when you hold more than one candidate URL (the given one plus a mirror or two):
   test them ALL in ONE shell call before fetching any —
     ${PY} "${PROBE}" "<url1>" "<url2>" ...
-  Fetch only those marked fetchable or the returned Wayback snapshot. A blocked URL counts
-  against the cap without a fetch. Do not try variants.
+  It returns, per URL, fetchable true/false, the HTTP status, the host rule that applies (SSRN,
+  bepress, HeinOnline and sign-in walls are known blocks) and a Wayback snapshot URL when one
+  exists. Fetch only what it marks fetchable (or the snapshot). A URL it marks not fetchable
+  counts as one of your attempts without a fetch; do not try variants of it.
 - ACCESS DISCIPLINE: use only WebSearch, WebFetch, and the capped fetcher below. NEVER use
   browser-automation tools, library proxies, SSO/login flows, or PDF-download acrobatics to get
   past a paywall or bot wall (HeinOnline, WAF-protected repositories, publisher sites) —
   a paywalled source is a legitimate opened=false with the paywall named in fetchNote.
 - PDF URLs: do NOT WebFetch them. Run the capped fetcher instead, via the Bash tool, or PowerShell where there is no
   Bash (if neither is loaded, first run ToolSearch with query "select:Bash,PowerShell"):
-    ${PY} "${FETCH_PAGE}" "<url>" --out ${scratch(readerSlot(c, slotKind), '-source.txt')}
+    ${PY} "${FETCH_PAGE}" "<url>"
   It enforces a hard size cap and extracts the text; if it refuses (too big / unextractable),
   count that as a failed attempt and move to a fallback.
-  Read the saved text in sections, including context and contrary passages. Return its path in
-  textFile for quotation checks. Never overwrite a source you rely on with a fallback.
-${/^(?:\/|[A-Za-z]:[\\/]|file:)/i.test(c.url || '') ? `- LOCAL FILES: use Read (ToolSearch "select:Read"), no web. A local AI memo is only a map.
-  Mark it LOCAL RESEARCH MEMO in fetchNote. Give its thesis and any frequency, priority or
-  universal claims in proposition, caveats and corrections in limitation, authorities in keyCited.
-` : ''}- A PDF WITH NO TEXT LAYER (a scan; the capped fetcher says it has no extractable text): do not
+- LOCAL FILES: if the URL is an absolute file path (starts with "/"), do not use the web at all —
+  read it with the Read tool (load via ToolSearch "select:Read" if needed) and set opened=true.
+  A local AI-research memo is a MAP, not authority: extract which authorities it identifies as
+  central (into keyCited) and, into proposition, a RECONCILIATION SUMMARY — its thesis in one
+  sentence, any strong frequency/priority/universal claims it makes ("first", "overwhelmingly",
+  "never"), and any corrections or caveats it has already established (into limitation). Say in
+  fetchNote that this is a local research memo, not citable authority. This lets the draft build
+  on prior work instead of silently re-asserting claims it already qualified.
+- A PDF WITH NO TEXT LAYER (a scan; the capped fetcher says it has no extractable text): do not
   give up and do not sample a few pages. Save it to a temporary file and read it as page images
   with the Read tool and its pages parameter (load Read via ToolSearch "select:Read"): every page
   when the document is short, and for a long one every page that bears on the question.
@@ -2270,16 +2278,36 @@ ${/^(?:\/|[A-Za-z]:[\\/]|file:)/i.test(c.url || '') ? `- LOCAL FILES: use Read (
   and name the parts read and why in readBasisNote. For only a summary use analysis-tool and
   name the tool. If retrieval fails use opened=false, readBasis=unread and explain in fetchNote.
   For either of these last two give only the citation and relevance as a lead. Never invent.
-- From source text only: precise citation, proposition, one short verbatim quote with pinpoint
-  and return up to ${c.mustRead ? 8 : 3} verbatim passages showing reasoning, limits and treatment of
-  other authorities. Give each its own single-page pin and speaker. Check the opinion heading,
-  author, majority/concurring/dissenting status and any attribution to an earlier speaker.
-- One line each: posture (holding, dicta, alternative reasoning, assumption, plurality,
-  nonprecedential disposition, author thesis or reported view), bearing (direct, assumed,
-  process-only, adjacent or background), strongest limitation or adverse reading, separate
-  opinions and their points, and what this adds. Copy up to five keyCited citations as printed.
-- Keep any source text file under the assigned prefix. Never transcribe one for the audit.
-  Leave textFile empty for page images or tool summaries.
+- Extract: the precise citation, the key proposition it establishes, ONE short verbatim quote that
+  supports it, and a pinpoint cite. Set opened=true.
+- PASSAGES: besides the one quote, return up to ${c.mustRead ? 8 : 3} verbatim passages that carry the
+  source's reasoning on the question (its rule, its reasons, its limits, what it says of the
+  other authorities). Each gets ITS OWN pinpoint, one page and not a range, and its speaker:
+  whose words they are. For a case that means which opinion the passage sits in (the opinion of
+  the court and its author, a concurrence, a dissent), checked against the heading the passage
+  falls under, not assumed. The memo will quote from these and attribute them by this field.
+- KEEP THE TEXT: when you had the source's text in a file (the capped fetcher with --out, a saved
+  download), keep the file, named as TEMPORARY FILES says, and return its path in textFile. A
+  script checks the memo's quotations against it afterward. Do not write a file by hand to do
+  this, and leave textFile empty when you read page images or a tool's output.
+- Also extract (one line each, ONLY from text you actually read — leave empty otherwise):
+  * posture — is the proposition a holding, dicta, alternative reasoning, an ARGUENDO concession
+    or assumption ("conceding that..."), a concurrence, a dissent, or a NONPRECEDENTIAL
+    disposition (equally divided affirmance, plurality)? Misattributing a dissent's language to
+    the court, or an arguendo concession to a holding, is a classic error — check whose opinion
+    the passage sits in before quoting.
+  * bearing — how the source bears on the question itself: direct answer / assumes the premise /
+    process-only / adjacent doctrine or clause / background.
+  * limitation — the strongest limitation, qualification, or adverse reading visible in the source.
+  * separateOpinions — for cases: notable concurrences/dissents and their point.
+  * significance — what this source ADDS to the doctrine or debate (new test, narrowing, era
+    shift, key rival account).
+- Also report in keyCited up to 5 authorities THIS source itself most relies on — copy their
+  citations as printed in the text; skip any you can't read directly off the page.
+- If every attempt fails, set opened=false and readBasis=unread and explain in fetchNote — carry over the citation and
+  one-line relevance from the search snippet ONLY. Do NOT supply a proposition, holding, quote, or
+  pin cite from memory; leave them empty.
+- Never invent anything. Verbatim means verbatim.
 ${tempFiles(readerSlot(c, slotKind))}
 ${READ_CITE}
 ${SOURCES}`

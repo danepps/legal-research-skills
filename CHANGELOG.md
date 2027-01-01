@@ -5,7 +5,7 @@ Releases of the `legal-research` plugin for Claude Code and the companion Codex 
 ## Unreleased
 
 - Legal research records how each reader accessed a work. A partial read, tool summary or missing access record leaves the independent check in place. The workflow flags conflicting identities and ambiguous reviewer decisions.
-- Shorter prompts keep the source text in the run folder and omit empty fields. The quotation audit reuses prepared text within a run. Its optional `--compact` output preserves exceptions and leaves the full memo addendum intact.
+- The findings given to the Draft omit empty fields. The quotation audit reuses prepared text within a run. Its optional `--compact` output preserves exceptions and leaves the full memo addendum intact.
 - The quotation audit flags possible OCR losses and gaps for manual review. A single unambiguous pinpoint can select the right occurrence of a repeated passage.
 - In a footnote that cites several sources, each with its own page, the quotation audit judges a quotation by the page given for its own source.
 - A statute, article or unreported decision written two ways (with or without its year, a pinpoint, italics or a space after the section sign) is treated as one source when the workflow matches what was read and checked to what the memo cites.
