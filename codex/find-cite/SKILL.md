@@ -35,7 +35,7 @@ Do not default to Supreme Court cases unless the proposition calls for federal c
 
 ## Keep the task small
 
-Run focused research for one proposition. Begin with the likeliest canonical authority, then seek a recent or especially precise corroborating authority if useful. Usually stop after two focused query rounds and roughly 6–10 substantive source opens.
+Start with the leading authority. Count one decision once across captions, pins and separate opinions. Seek independent corroboration when useful. Usually stop after two focused query rounds and roughly 6–10 substantive source opens.
 
 Switch workflows when scope expands:
 

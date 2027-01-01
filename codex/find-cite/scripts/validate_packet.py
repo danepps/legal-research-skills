@@ -19,6 +19,8 @@ if _here not in sys.path:
     sys.path.insert(0, _here)
 
 from build_packet import build_packet
+from citation_identity import citation_key
+from citation_vocab import REPORTER
 
 
 AUTHORITY_TYPES = {
@@ -87,6 +89,20 @@ def load_packet(path: str) -> dict[str, Any]:
     return data
 
 
+def authority_key(citation: str, kind: Any) -> tuple[str, ...]:
+    """Count a reported decision once, regardless of caption, opinion or pin."""
+    if kind == "case":
+        # Use only the lead decision. A nested quotation or later history can
+        # name a reported case even when the decision itself is unreported.
+        lead = re.split(r"\(|;|,\s*[*_]?(?:aff['’]d|rev['’]d|vacated|cert\.|reversing|affirming)\b",
+                        citation, maxsplit=1, flags=re.I)[0]
+        match = REPORTER.search(lead)
+        if match:
+            volume, reporter, page = match.groups()
+            return ("case", volume, re.sub(r"[^a-z0-9]", "", reporter.casefold()), page)
+    return ("text", citation_key(citation))
+
+
 def validate(packet: dict[str, Any], require_ready: bool) -> list[str]:
     errors: list[str] = []
 
@@ -103,7 +119,7 @@ def validate(packet: dict[str, Any], require_ready: bool) -> list[str]:
         errors.append("breadth: must be 'leading' or 'across'")
 
     status = packet.get("status")
-    if status not in {"ready", "limited"}:
+    if status not in ("ready", "limited"):
         errors.append("status: must be 'ready' or 'limited'")
     if require_ready and status != "ready":
         errors.append("status: --require-ready requires 'ready'")
@@ -127,7 +143,7 @@ def validate(packet: dict[str, Any], require_ready: bool) -> list[str]:
         )
 
     seen_ids: set[str] = set()
-    seen_citations: set[str] = set()
+    seen_citations: set[tuple[str, ...]] = set()
     ranks: list[int] = []
 
     for index, authority in enumerate(authorities, start=1):
@@ -151,7 +167,7 @@ def validate(packet: dict[str, Any], require_ready: bool) -> list[str]:
             ranks.append(rank)
 
         authority_type = authority.get("type")
-        if authority_type not in AUTHORITY_TYPES:
+        if not isinstance(authority_type, str) or authority_type not in AUTHORITY_TYPES:
             errors.append(f"{prefix}.type: unsupported authority type {authority_type!r}")
 
         for field in ("citation", "pinpoint", "fit"):
@@ -160,7 +176,7 @@ def validate(packet: dict[str, Any], require_ready: bool) -> list[str]:
 
         citation = authority.get("citation")
         if nonempty_string(citation):
-            key = citation.casefold().strip()
+            key = authority_key(citation, authority_type)
             if key in seen_citations:
                 errors.append(f"{prefix}.citation: duplicate citation")
             seen_citations.add(key)
@@ -183,7 +199,7 @@ def validate(packet: dict[str, Any], require_ready: bool) -> list[str]:
             errors.append(f"{prefix}.support: must be an object")
             support = {}
         mode = support.get("mode")
-        if mode not in {"quote", "paraphrase"}:
+        if mode not in ("quote", "paraphrase"):
             errors.append(f"{prefix}.support.mode: must be 'quote' or 'paraphrase'")
         if not nonempty_string(support.get("text")):
             errors.append(f"{prefix}.support.text: must be a non-empty string")
@@ -208,9 +224,9 @@ def validate(packet: dict[str, Any], require_ready: bool) -> list[str]:
                 errors.append(f"{prefix}.case_context: required for case authority")
                 context = {}
             opinion_part = context.get("opinion_part")
-            if opinion_part not in OPINION_PARTS:
+            if not isinstance(opinion_part, str) or opinion_part not in OPINION_PARTS:
                 errors.append(f"{prefix}.case_context.opinion_part: invalid value {opinion_part!r}")
-            if opinion_part in NONMAJORITY_PARTS and not authority_limitations:
+            elif opinion_part in NONMAJORITY_PARTS and not authority_limitations:
                 errors.append(
                     f"{prefix}.limitations: explain reliance on a nonmajority or uncertain opinion part"
                 )

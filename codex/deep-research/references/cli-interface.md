@@ -14,16 +14,24 @@ Use these commands inside the hidden run directory workflow. For the checkpoint 
 
 ```text
 python3 "<skill-dir>/scripts/research_run.py" init "RUN_DIRECTORY" --request "<preflight-dir>/REQUEST.json"
-python3 "<skill-dir>/scripts/research_run.py" lanes-init "RUN_DIRECTORY" --lanes "RUN_DIRECTORY/DISCOVERY-LANES.json"
-python3 "<skill-dir>/scripts/research_run.py" lanes-add "RUN_DIRECTORY" --lanes "RUN_DIRECTORY/READ-OR-VERIFY-LANES.json"
+python3 "<skill-dir>/scripts/research_run.py" lanes-init "RUN_DIRECTORY" --lanes "RUN_DIRECTORY/DISCOVERY-LANES.json" --compact
+python3 "<skill-dir>/scripts/research_run.py" lanes-add "RUN_DIRECTORY" --lanes "RUN_DIRECTORY/READ-OR-VERIFY-LANES.json" --compact
 python3 "<skill-dir>/scripts/research_run.py" lanes-next "RUN_DIRECTORY"
-python3 "<skill-dir>/scripts/research_run.py" lane-start "RUN_DIRECTORY" LANE_ID
+python3 "<skill-dir>/scripts/research_run.py" lane-start "RUN_DIRECTORY" LANE_ID --compact
 python3 "<skill-dir>/scripts/research_run.py" lane-followup "RUN_DIRECTORY" LANE_ID --reason-file "RUN_DIRECTORY/REASON.txt" --expected-gain-file "RUN_DIRECTORY/EXPECTED-GAIN.txt"
-python3 "<skill-dir>/scripts/research_run.py" lane-finish "RUN_DIRECTORY" LANE_ID --status completed --output "packets/STAGE/LANE_ID.json"
+python3 "<skill-dir>/scripts/research_run.py" lane-finish "RUN_DIRECTORY" LANE_ID --status completed --output "packets/STAGE/LANE_ID.json" --compact
 python3 "<skill-dir>/scripts/research_run.py" budget-expand "RUN_DIRECTORY" --new-lane-limit N --reason-file "RUN_DIRECTORY/REASON.txt" --evidence-gain-file "RUN_DIRECTORY/EVIDENCE-GAIN.txt"
 python3 "<skill-dir>/scripts/research_run.py" checkpoint "RUN_DIRECTORY" --event source_added --lane primary --usage-file "RUN_DIRECTORY/USAGE.json"
-python3 "<skill-dir>/scripts/research_run.py" resume "RUN_DIRECTORY"
+python3 "<skill-dir>/scripts/research_run.py" resume "RUN_DIRECTORY" --compact
 python3 "<skill-dir>/scripts/research_run.py" validate "RUN_DIRECTORY" --output "RUN_DIRECTORY/VALIDATION.json"
+```
+
+Prefer `--compact` for lane registration, starts, finishes and resume. It shortens only standard output. Use `lanes-next` for the full dispatch instructions and omit `--compact` on resume for a file inventory. Check the packet, including its limits, before relying on a result.
+
+For standard and deep runs, record a nonempty claim ledger. Only exact `low` and `contextual` importance labels are exempt from material review. List supported claim IDs on each supporting source. A disputed claim can also rest on directly verified contrary evidence. Resolve **every** adverse or uncertain material verdict, including a single verifier's, in `verification-resolution.json` before delivery. Use one entry per contested claim, with a specific basis and nonempty ledger source IDs. A confirmation or narrowing must cite directly verified support for that claim. For example:
+
+```json
+{"resolutions":[{"claim_id":"C1","disposition":"narrowed","source_ids":["S1"],"basis":"Rechecked p. 12 and limited the conclusion to the surveyed counties."}]}
 ```
 
 `init` refuses to overwrite an existing run, injects conservative default budgets, and requires accepted plans for deep runs. `lanes-init` and `lanes-add` validate lane IDs, stages, roles, dependencies, fresh-context settings, packet ownership, stage caps, and the current lane allocation. `lanes-next` returns only dependency-ready lanes from the earliest ready stage. `lane-start` counts every initial worker turn or retry against the fixed interaction ceiling. `lane-followup` authorizes and counts one bounded repair or continuation, with one allowed per lane. `budget-expand` unlocks the single bounded lane expansion only after a productive lane has finished; it cannot raise interaction or follow-up ceilings. `lane-finish` validates and registers completed or partial packets, including any output-character cap, or records a failed or blocked reason. `checkpoint` updates measured non-worker usage; worker turns cannot be entered manually. `validate` also reconciles worker starts and follow-ups with manifest accounting. Retrieval, native subagent calls, source promotion, worker termination, and substantive judgment remain the lead agent's responsibility.
@@ -135,7 +143,7 @@ run/
 ├── unresolved.md
 ├── authority-delta.md         # optional reconciliation with prior local reports
 ├── quantifier-audit.md        # optional frequency/priority/universal claim checks
-├── verification-resolution.json # required when deep quorum results are contested
+├── verification-resolution.json # required for contested material reviews
 ├── synthesis-decisions.md     # optional provisional-to-calibrated thesis record
 ├── cost-report.json
 ├── watchdog.json

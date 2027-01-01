@@ -323,7 +323,9 @@ async function agent(prompt, opts) {
     const cit = prompt.match(/SOURCE TO READ: (.+)/)[1]
     if (has('cited-paywalled')) return { kind: 'case', citation: cit, proposition: '', opened: false, fetchNote: 'paywalled' }
     const alpha = /^Alpha/.test(cit)
+    if (has('cited-wrong-book')) return { citation: 'Different Author, A Different Book (1999)', proposition: 'p', quote: 'wrong book', opened: true, readBasis: 'full-text', support: 'supports' }
     return { kind: 'case', citation: has('cited-other') && alpha ? 'Alpha v. Beta, 777 U.S. 9 (1991)' : cit, proposition: 'p', quote: 'the rule applies narrowly', pincite: '7', opened: true,
+      readBasis: has('cited-partial') ? 'partial' : 'full-text',
       support: has('cited-nosupport') && alpha ? 'does-not-support' : 'supports',
       supportNote: has('cited-nosupport') && alpha ? 'The Court reserved the question at 7.' : 'So held at 7.' }
   }
@@ -347,21 +349,30 @@ async function agent(prompt, opts) {
     if (has('must-paywalled') && /Named Opinion A/.test(cit)) return { kind: 'other', citation: cit, proposition: '', opened: false, fetchNote: 'paywalled' }
     if (has('all-paywalled') || (has('paywalled') && /Case v1-/.test(cit)) || (has('paywalled-backup') && /Case v2-[234],/.test(cit)))
       return { kind: 'case', citation: cit, proposition: '', opened: false, fetchNote: 'paywalled' }
-    let readCit = cit
+    if (has('no-basis')) return { citation: cit, proposition: 'lead', opened: true, quote: 'unsubstantiated' }
+    if (has('no-identity') && /Named Opinion A/.test(cit)) return { citation: cit, proposition: 'p', opened: true, readBasis: 'full-text' }
+    if (has('partial-read')) return { citation: cit, proposition: 'p', opened: true, readBasis: 'partial' }
+    let readCit = has('embedded-cite') ? 'Other v. Jones, 303 U.S. 44 (quoting ' + cit + ')' : cit
+    if (has('subsection-conflict')) readCit = '42 U.S.C. § 101(a)'
+    if (has('subsection-respelled')) readCit = '42 U.S.C. §101(A) (2018)'
+    if (has('embedded-history')) readCit = 'Other v. Jones, 303 U.S. 44, aff’d, ' + cit
+    if (has('read-year-conflict')) readCit = cit.replace('(1990)', '(2001)')
+    if (has('read-caption-conflict')) readCit = cit.replace('Case v1-1', 'Other v. State')
     if (has('read-pin')) readCit = cit.replace(/ \((\d{4})\)$/, ', 15-16, 99 S. Ct. 1234 ($1) (Kavanaugh, J., concurring, id. at 15-20)')
     if (has('read-other')) readCit = cit.replace(/U\.S\. (\d+)/, (m, p) => 'U.S. ' + (Number(p) + 500))
     if (has('must-partial') && /Named Opinion A/.test(cit)) return { kind: 'other', citation: cit, proposition: 'p', quote: 'q', pincite: '4', opened: true, isNamedSource: true, readBasis: 'partial', readBasisNote: 'pp. 1, 4 and 5 of 9; the PDF is a scan' }
     if (has('analysis-read')) return { kind: 'case', citation: cit, proposition: 'p', quote: 'q', pincite: '1', opened: true, readBasis: 'analysis-tool', readBasisNote: 'Midpage analyzeCaseDocument' }
-    if (has('must-other') && /Named Opinion A/.test(cit)) return { kind: 'other', citation: 'A Later Summary of Opinion A (1975)', proposition: 'p', quote: 'q', pincite: '4', opened: true, isNamedSource: false, fetchNote: 'summary only' }
-    if (has('prior-memo-textfile') && /Case v1-0,/.test(cit)) return { kind: 'case', citation: cit, proposition: 'p', quote: 'q', pincite: '1', opened: true, textFile: PRIOR, url: 'file://' + encodeURI(PRIOR) }
-    if (has('passages')) return { kind: 'case', citation: readCit, proposition: 'p', quote: 'q', pincite: '1', opened: true, textFile: (has('windows-text') ? WINDOWS_TEXT[windowsTextN++ % 4] : '/tmp/lr-x-') + cit.slice(5, 9) + '.txt', url: 'https://example.org/x',
+    if (has('must-other') && /Named Opinion A/.test(cit)) return { kind: 'other', citation: 'A Later Summary of Opinion A (1975)', proposition: 'p', quote: 'q', pincite: '4', opened: true, readBasis: 'full-text', isNamedSource: false, fetchNote: 'summary only' }
+    if (has('prior-memo-textfile') && /Case v1-0,/.test(cit)) return { kind: 'case', citation: cit, proposition: 'p', quote: 'q', pincite: '1', opened: true, readBasis: 'full-text', isNamedSource: true, textFile: PRIOR, url: 'file://' + encodeURI(PRIOR) }
+    if (has('passages')) return { kind: 'case', citation: readCit, proposition: 'p', quote: 'q', pincite: '1', opened: true, readBasis: 'full-text', isNamedSource: true, textFile: (has('windows-text') ? WINDOWS_TEXT[windowsTextN++ % 4] : '/tmp/lr-x-') + cit.slice(5, 9) + '.txt', url: 'https://example.org/x',
       passages: [{ quote: 'the rule applies', pincite: '12', speaker: 'opinion of the court (Griffith, J.)', point: 'the rule' }, { quote: 'I would not reach it', pincite: '31', speaker: 'dissent (Rogers, J.)' }] }
-    return { kind: 'case', citation: readCit, proposition: 'p', quote: 'q', pincite: '1', opened: true,
+    return { kind: 'case', citation: readCit, proposition: 'p', quote: 'q', pincite: '1', opened: true, readBasis: 'full-text', isNamedSource: true,
       keyCited: [`Harvested by ${cit.slice(5, 9)} A, 1 U.S. 1`, `Harvested by ${cit.slice(5, 9)} B, 2 U.S. 2`], ...(LINKS_MODE ? readUrl(cit) : {}) }
   }
   if (opts.phase === 'Draft' && L === 'Draft') {
     draftPrompt = prompt
-    const second = has('was-read') ? candidate('v1', 1) : 'Gamma v. Delta, 501 U.S. 2 (1992)'
+    const second = has('subsection-conflict') || has('subsection-respelled') ? '42 U.S.C. § 101(A)'
+      : has('read-caption-conflict') ? 'Dale v. State, 101 U.S. 11 (1990)' : has('was-read') ? candidate('v1', 1) : 'Gamma v. Delta, 501 U.S. 2 (1992)'
     const citedAuthorities = [{ citation: 'Alpha v. Beta, 500 U.S. 1 (1991)', kind: 'case', proposition: 'p', quote: 'q', loadBearing: true }, { citation: second, kind: 'case', proposition: 'p', loadBearing: false }]
     // ten authorities make two cite-check chunks (8 + 2)
     if (has('foreign-index')) for (let i = 2; i < 10; i++) citedAuthorities.push({ citation: `Filler${i} v. Other, ${510 + i} U.S. ${i} (1993)`, kind: 'case', proposition: 'p', loadBearing: false })
@@ -383,12 +394,12 @@ async function agent(prompt, opts) {
     if (has('footnotes')) return { memoDraft, skeleton: 's', missingAuthorities: [], citedAuthorities }
     const ld = LINK_DRAFTS[scenario.split('+').find((x) => LINK_DRAFTS[x])]
     if (ld) return { memoDraft: SECOND_DRAFT || ld.memo, skeleton: 's', missingAuthorities: [], citedAuthorities: ld.cites.map((c, i) => (typeof c === 'object' ? { kind: 'case', proposition: 'p', loadBearing: i === 0, ...c } : { citation: c, kind: c === BOOK ? 'book' : 'case', proposition: 'p', loadBearing: i === 0, ...(ld.draftUrl ? { url: ld.draftUrl } : {}) })) }
-    return { memoDraft: DRAFT, skeleton: 's', missingAuthorities: has('gapfill') ? ['Needed v. Case'] : [], citedAuthorities }
+    return { memoDraft: DRAFT, skeleton: 's', missingAuthorities: has('repeated-gap') ? ['Needed v. Case', ' Needed  v. Case '] : has('gapfill') ? ['Needed v. Case'] : [], citedAuthorities }
   }
   if (L === 'calibrate:thesis') return has('calibrate')
     ? { edits: [{ find: 'The rule is settled. Alpha', replace: 'The rule appears settled in the cases reviewed. Alpha', why: 'quantifier' }] }
     : null
-  if (L.startsWith('gapfill')) return { kind: 'case', citation: 'Needed v. Case, 502 U.S. 3 (1993)', url: 'https://example.org/needed', proposition: 'the remedy is available', quote: 'q', pincite: '5', opened: true }
+  if (L.startsWith('gapfill')) return { kind: 'case', citation: 'Needed v. Case, 502 U.S. 3 (1993)', url: 'https://example.org/needed', proposition: 'the remedy is available', quote: 'q', pincite: '5', opened: true, readBasis: 'full-text' }
   if (L === 'finalize:revise') {
     revisePrompt = prompt
     if (has('revise-dead')) return null
@@ -423,6 +434,9 @@ async function agent(prompt, opts) {
     if (has('links-verdict')) for (const v of verdicts) if (new RegExp(`^\\[${v.index}\\][^\\n]* Alpha v\\. Beta`, 'm').test(prompt)) v.url = 'https://www.courtlistener.com/opinion/777/alpha-v-beta/'
     if (SPEC && SPEC.verdictUrls) for (const v of verdicts) for (const [needle, u] of Object.entries(SPEC.verdictUrls)) if (new RegExp(`^\\[${v.index}\\][^\\n]*` + needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'm').test(prompt)) v.url = u
     if (SPEC && SPEC.unverified) for (const v of verdicts) for (const needle of SPEC.unverified) if (new RegExp(`^\\[${v.index}\\][^\\n]*` + needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'm').test(prompt)) v.verdict = 'unverified'
+    if (has('duplicate-decision')) verdicts.push({ index: 0, verdict: 'unverified' })
+    if (has('swapped-decision')) verdicts[0].citation = 'Gamma v. Delta, 501 U.S. 2 (1992)'
+    if (has('respelled-decision')) verdicts[0].citation = 'Alpha v. Beta, 500 U.S. 11 (1991)'
     verifyPrompts.push(prompt)
     if (has('later-history') && given.includes(0)) verdicts[0].laterHistory = [
       { event: 'rehearing granted and judgment vacated', citation: 'No. 90-1 (U.S.)', date: 'Oct. 15, 1991', readThisRun: false },

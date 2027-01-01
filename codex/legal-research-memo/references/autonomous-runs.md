@@ -27,7 +27,7 @@ Before changing phase, record what finished, what remains, the next concrete act
 Use a dedicated hidden, project-local run directory. Default to `<project>/.codex-memo/runs/<run-id>/`; keep all operational artifacts there and publish only the requested completed memo deliverable or deliverables outside it. Initialize it with:
 
 ```bash
-python3 "<skill-dir>/scripts/init_research_run.py" --question-file "<preflight-dir>/QUESTION.txt" --mode doctrinal --effort standard --jurisdiction-file "<preflight-dir>/JURISDICTION.txt" --cutoff YYYY-MM-DD --output-format md --memo-path "../../../topic-short-name-YYYY-MM-DD.md"
+python3 "<skill-dir>/scripts/init_research_run.py" --question-file "<preflight-dir>/QUESTION.txt" --mode doctrinal --effort standard --jurisdiction-file "<preflight-dir>/JURISDICTION.txt" --cutoff YYYY-MM-DD --output-format md --memo-path "memo.md"
 ```
 
 Run the initializer from the project root or pass `--project-dir "PROJECT"`. Omit `RUN_DIR` to use the unique hidden default. Pass an explicit hidden `RUN_DIR` only when resuming an established project convention.
@@ -52,6 +52,8 @@ Add plans, notes, cached sources, drafts, and audit files only when useful. The 
 Record nothing from [host-supplied project notes](../SKILL.md#host-supplied-project-notes) in the manifest or elsewhere in the run directory, including assumptions drawn from them.
 
 New runs use schema version 6. Give each claim a stable ID, proposition, machine-readable claim type (`holding_rule`, `doctrinal_synthesis`, `factual_historical_inference`, `cross_doctrinal_analogy`, or `normative_proposal`), `claim_strength` (`existence`, `illustrative`, `comparative`, `frequency`, `priority`, or `universal`), `coverage_cells`, importance (`dispositive`, `material`, `supporting`, or `contextual`), status, and supporting/adverse source IDs. Add a nonempty `coverage_protocol` to frequency, priority, and universal claims. Before prose, map the planned dispositive/material claims to memo sections and analytical roles. After the final draft, set `included_in_memo` on every claim; each included dispositive/material claim must have `memo_section`, one or more `analysis_roles`, and a short `draft_anchor` that occurs exactly once in the final memo. A dispositive claim may not be omitted.
+
+Keep the claim and source ledgers reciprocal. Put the same claim ID in the source's `claim_ids` and the corresponding source ID on the claim, with the relevant coverage cells on both. Use a short unique passage in the body of the named Markdown section or its subsections for `draft_anchor`. A matching heading elsewhere or a code sample is insufficient. Recheck links after any edit, including for `complete_with_limits` delivery.
 
 Give each source a stable ID, citation, location, authority level, verification status, pinpoint, claim IDs, `coverage_cells`, `source_role`, `classification_status`, `precedential_effect`, and `distinct_contribution`. Use the exact source-field values in [source-protocol.md](source-protocol.md). Schema-v2 through schema-v5 runs remain valid under their original rules, but do not downgrade a new run to avoid the additional checks.
 
@@ -111,6 +113,8 @@ Run `python3 "<skill-dir>/scripts/validate_research_run.py" "RUN_DIR"` for check
 
 If state and artifacts conflict, prefer the underlying verified source, repair the manifest, record the repair, and continue. This permission never extends to refused or inconsistent settings. Stop and report those.
 
+An ordinary checkpoint can validate successfully while reporting `ready=no`. For unqualified delivery, run `--require-ready` while the run is active in `audit` or `deliver`. Resume an interrupted run only after resolving the interruption. Once marked `complete`, a run must be in `deliver` with `audit` in its completed phases and pass the full checks again. Use ordinary validation for `complete_with_limits`.
+
 ## Completion gates
 
 Before delivery, mark each gate `pass`, `not_applicable`, or `blocked` with a short note. A `pass` also requires one or more resolvable evidence pointers in the form `source:ID`, `claim:ID`, `event:NAME_OR_PHASE`, or `artifact:KEY`:
@@ -128,7 +132,15 @@ Before delivery, mark each gate `pass`, `not_applicable`, or `blocked` with a sh
 
 Put the full assignment (for example, `currentness=Later treatment checked through cutoff`) in `RUN_DIR/GATE-NOTE.txt`. Set gates through `checkpoint_run.py`, for example `--gate currentness=pass --gate-evidence "currentness=source:S4,artifact:currentness_log" --gate-note-file "RUN_DIR/GATE-NOTE.txt"`. Run `python3 "<skill-dir>/scripts/validate_research_run.py" "RUN_DIR" --require-ready` before marking the run complete. The validator checks schema consistency, evidence pointers, event chronology, and readiness; the lead remains responsible for substantive legal judgment.
 
-Before the finishing link check and validation, append the final Topic / Date / By / Production details block required by SKILL.md to the canonical Markdown memo and publish it in the project’s AI Memos folder (unless the user specified otherwise). Record the exact lead model, local generation timestamp, elapsed wall-clock duration, and aggregate runtime-reported tokens across the lead and worker/verifier sessions. Never estimate tokens; if exact usage is unavailable, preserve the field and disclose that the runtime did not expose it. Generate a DOCX only when the user requests it, a downstream workflow requires it, or Word-specific review materially helps. Use one direct Pandoc conversion with the GFM reader and the skill’s word_links.lua filter, then run `scripts/verify_docx_ooxml.py` and inspect the extracted text for synchronization. Never launch LibreOffice or any helper that launches it, and never use DOCX-to-PDF rendering. Do not delay Markdown publication or retry a failed conversion. If a structurally verified DOCX is produced, use identical provenance values in both formats and disclose that visual layout was not rendered.
+Keep the memo in the hidden run through the final audit. Append the Topic / Date / By / Production details block required by SKILL.md before the finishing link check, then save the checked Markdown to the manifest’s memo path. Resolve the quantifier audit against those exact words. Record the exact lead model, local generation timestamp, elapsed wall-clock duration, and aggregate runtime-reported tokens across the lead and worker/verifier sessions. Never estimate tokens; if exact usage is unavailable, preserve the field and disclose that the runtime did not expose it. Generate a DOCX only when the user requests it, a downstream workflow requires it, or Word-specific review materially helps. Use one direct Pandoc conversion with the GFM reader and the skill’s word_links.lua filter, then run `scripts/verify_docx_ooxml.py` and inspect the extracted text for synchronization. Never launch LibreOffice or any helper that launches it, and never use DOCX-to-PDF rendering. Do not delay Markdown publication or retry a failed conversion. If a structurally verified DOCX is produced, use identical provenance values in both formats and disclose that visual layout was not rendered.
+
+### Publish the checked Markdown
+
+For a new run, use the validator to create the visible file at the destination chosen under SKILL.md. Supply a new Markdown path. The validator copies the exact bytes from the link check after all applicable checks pass and refuses to replace an existing file.
+
+- For a full memo, append `--publish "DESTINATION.md"` to the readiness command above. This option implies `--require-ready`. After success, checkpoint `--phase deliver --complete-phase audit --status complete`.
+- For a limited memo, first include all material limits in the text and recheck the final version. Record `complete_with_limits` as described below. Run the validator with `--publish-limited "DESTINATION.md"` instead of `--require-ready`. This checks the limited exit and retains `ready=no`.
+- At the delivery checkpoint set `--artifact "memo=ABSOLUTE_DESTINATION.md"` to the actual published path so future checks cover the visible file. Preserve the checked copy and receipts in the hidden run. If a host handles the final copy, give it only the successfully validated version.
 
 ## Failure recovery
 

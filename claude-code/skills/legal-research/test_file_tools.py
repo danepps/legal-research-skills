@@ -130,6 +130,21 @@ try:
     check("copy-new: never replaces an existing file, and says so",
           rc == 1 and json.loads(out) == {"exists": dest} and open(dest, "rb").read() == b"the user's own file", (rc, out))
 
+    if os.name == "posix":
+        for mask, source_mode, expected in ((0o077, 0o644, 0o600), (0o022, 0o666, 0o644), (0, 0o600, 0o600)):
+            os.chmod(draft, source_mode)
+            old_mask = os.umask(mask)
+            try:
+                for command in ("copy-new", "snapshot"):
+                    path = os.path.join(TMP, f"{command}-{mask}.docx")
+                    rc, _, err = tool(command, draft, path)
+                    want = expected if command == "copy-new" else expected & ~0o222
+                    check(f"{command}: respects source mode and umask {mask:o}",
+                          rc == 0 and stat.S_IMODE(os.stat(path).st_mode) == want, err)
+            finally:
+                os.umask(old_mask)
+                os.chmod(draft, draft_mode)
+
     # ---- a path that holds the draft's own name, read from a file (C5) ---------------------
     # A shell changes $5 and `n in a path inside double quotation marks; the path goes in a file.
     # The path file is read as utf8_stdio.read_text_file reads one: a byte-order mark at the start

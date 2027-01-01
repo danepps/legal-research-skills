@@ -17,6 +17,7 @@ _here = os.path.dirname(os.path.realpath(__file__))
 if _here not in sys.path:
     sys.path.insert(0, _here)
 
+from memo_markdown import ATX, Scan
 from memo_receipt import check_receipt
 from quantifier_audit import extract_deliverable_text, find_quantifier_hits
 from run_settings import validated_settings
@@ -308,18 +309,83 @@ def evidence_pointer_valid(
     if kind == "event":
         return any(row.get("event") == identifier or row.get("phase") == identifier for row in events)
     if kind == "artifact" and identifier in artifacts:
-        path = Path(str(artifacts[identifier])).expanduser()
-        if not path.is_absolute():
-            path = run_dir / path
-        return path.resolve().exists()
+        path = referenced_path(run_dir, artifacts[identifier])
+        return path is not None and path.is_file()
     return False
+
+
+def markdown_sections(text: str) -> tuple[dict[str, list[tuple[int, int]]], list[tuple[int, int]]]:
+    """Index the actual heading tree once. A parent includes its subsections."""
+    scan = Scan(text)
+    sections: dict[str, list[tuple[int, int]]] = {}
+    stack: list[tuple[int, str, int]] = []
+
+    def close(level: int, end: int) -> None:
+        while stack and stack[-1][0] >= level:
+            _, name, start = stack.pop()
+            sections.setdefault(name, []).append((start, end))
+
+    excluded = list(scan.code)
+    for unit in scan.units:
+        if unit.note:
+            excluded.append((unit.offset, unit.at(len(unit.text))))
+            continue
+        for token in unit.tokens:
+            if token.kind in ("comment", "def", "tag", "close"):
+                excluded.append((unit.at(token.start), unit.at(token.end)))
+        if unit.kind != "heading":
+            continue
+        start = text.rfind("\n", 0, unit.offset) + 1
+        end = unit.at(len(unit.text))
+        if unit.atx:
+            match = ATX.match(text[start:unit.offset])
+            if not match:
+                continue  # A heading inside a quotation or list.
+            level = len(match[1])
+        else:
+            if text[start:unit.offset].strip():
+                continue
+            underline = text.find("\n", end) + 1
+            level = 1 if text[underline:underline + 4].lstrip().startswith("=") else 2
+            end = text.find("\n", underline)
+            if end < 0:
+                end = len(text)
+        close(level, start)
+        excluded.append((start, end))
+        stack.append((level, unit.text.strip(), end))
+    close(1, len(text))
+    return sections, excluded
+
+
+def publish_memo(destination: Path, content: bytes, mode: int = 0o666) -> None:
+    """Write only checked bytes to a new Markdown file, never over a prior draft."""
+    if destination.suffix.lower() not in (".md", ".markdown"):
+        raise ValueError("choose a Markdown destination")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    # On macOS and Linux the visible memo takes the checked memo's permission
+    # bits, and the user's file creation mask applies from the moment it exists.
+    opener = (lambda name, flags: os.open(name, flags, mode)) if os.name == "posix" else None
+    handle = open(destination, "xb", opener=opener)
+    try:
+        with handle:
+            handle.write(content)
+    except OSError:
+        destination.unlink(missing_ok=True)
+        raise
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--require-ready", action="store_true")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--publish", type=Path, help="require readiness and write the checked memo to a new Markdown file")
+    output.add_argument("--publish-limited", type=Path, help="write a checked complete_with_limits memo to a new Markdown file")
     args = parser.parse_args()
+    if args.publish_limited and args.require_ready:
+        parser.error("--publish-limited cannot certify unqualified readiness")
+    destination = args.publish or args.publish_limited
+    require_ready = args.require_ready or args.publish is not None
 
     run_dir = args.run_dir.expanduser().resolve()
     errors: list[str] = []
@@ -330,7 +396,7 @@ def main() -> int:
     except ValueError as exc:
         errors.append(str(exc))
     schema_version = manifest.get("schema_version", 1)
-    if not isinstance(schema_version, int) or schema_version < 1:
+    if type(schema_version) is not int or schema_version < 1:
         errors.append(f"invalid schema_version: {schema_version!r}")
         schema_version = 1
     required_gates = (
@@ -348,7 +414,7 @@ def main() -> int:
             and gates_input[name].get("status") == "pass"
         )
 
-    final_checks_required = args.require_ready or manifest.get("status") == "complete"
+    final_checks_required = require_ready or manifest.get("status") == "complete"
     strict_coverage = (
         schema_version >= 3
         and manifest.get("effort") in {"standard", "deep"}
@@ -374,10 +440,23 @@ def main() -> int:
     for field in ("schema_version", "question", "mode", "effort", "cutoff", "status", "phase", "next_action"):
         if field not in manifest:
             errors.append(f"manifest missing field: {field}")
-    if manifest.get("phase") not in VALID_PHASES:
-        errors.append(f"invalid phase: {manifest.get('phase')!r}")
-    if manifest.get("status") not in VALID_STATUSES:
-        errors.append(f"invalid status: {manifest.get('status')!r}")
+    if manifest.get("effort") not in ("targeted", "standard", "deep"):
+        errors.append("invalid effort")
+    if manifest.get("mode") not in ("doctrinal", "scholarly", "hybrid"):
+        errors.append("invalid mode")
+    phase = manifest.get("phase")
+    status = manifest.get("status")
+    if not isinstance(phase, str) or phase not in VALID_PHASES:
+        errors.append(f"invalid phase: {phase!r}")
+    if not isinstance(status, str) or status not in VALID_STATUSES:
+        errors.append(f"invalid status: {status!r}")
+    if args.publish_limited and status != "complete_with_limits":
+        errors.append("--publish-limited requires status=complete_with_limits")
+    if require_ready:
+        if status not in ("active", "complete"):
+            errors.append("delivery requires an active or complete run")
+        if phase not in ("audit", "deliver"):
+            errors.append("delivery requires the audit or deliver phase")
 
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, dict):
@@ -390,7 +469,8 @@ def main() -> int:
     sources = unique_index(load_jsonl(source_path, errors), "source", errors)
     events = load_jsonl(event_path, errors)
     memo_text = ""
-    memo_headings: set[str] = set()
+    sections: dict[str, list[tuple[int, int]]] | None = None
+    excluded: list[tuple[int, int]] = []
     if claim_map_required:
         memo_path = referenced_path(run_dir, artifacts.get("memo"))
         if memo_path is None:
@@ -403,25 +483,27 @@ def main() -> int:
             except (OSError, ValueError, KeyError) as exc:
                 errors.append(f"cannot read memo for claim-map validation: {exc}")
             if memo_path.suffix.lower() in {".md", ".markdown"}:
-                memo_headings = {
-                    match.group(1).strip()
-                    for line in memo_text.splitlines()
-                    if (match := re.match(r"^#{1,6}\s+(.+?)\s*#*\s*$", line))
-                }
+                sections, excluded = markdown_sections(memo_text)
 
-    check_settings_delivery = bool(manifest.get("settings_line")) and (
-        final_checks_required or manifest.get("status") == "complete_with_limits"
+    delivery = final_checks_required or status == "complete_with_limits"
+    checked_memo = None
+    checked_mode = 0o666
+    check_links = delivery and (
+        destination is not None or "link_check_version" in manifest or bool(manifest.get("settings_line"))
     )
-    check_links = check_settings_delivery or (final_checks_required and "link_check_version" in manifest)
-    if check_links and manifest.get("link_check_version") != 1:
+    version = manifest.get("link_check_version")
+    if check_links and (type(version) is not int or version != 1):
         errors.append("memo link check did not run: unsupported link_check_version")
     elif check_links:
         path = referenced_path(run_dir, artifacts.get("memo"))
         if path is None or not path.is_file():
             errors.append("memo link check requires the finished Markdown")
+        elif destination is not None and path.suffix.lower() not in (".md", ".markdown"):
+            errors.append("publication requires a Markdown memo")
         else:
             try:
-                check_receipt(run_dir, manifest, path)
+                checked_memo = check_receipt(run_dir, manifest, path)
+                checked_mode = path.stat().st_mode & 0o777
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 errors.append(f"memo link check: {exc}")
 
@@ -495,7 +577,10 @@ def main() -> int:
         elif any(claim_id not in claims for claim_id in claim_ids):
             missing = sorted(claim_id for claim_id in claim_ids if claim_id not in claims)
             errors.append(f"source {source_id} refers to unknown claims: {', '.join(missing)}")
-        if source.get("verification") in DIRECT_VERIFICATION and not str(source.get("pinpoint", "")).strip():
+        if source.get("verification") in DIRECT_VERIFICATION and not (
+            isinstance(source.get("pinpoint"), str) and source["pinpoint"].strip()
+            or type(source.get("pinpoint")) is int and source["pinpoint"] > 0
+        ):
             errors.append(f"directly verified source {source_id} lacks a pinpoint")
         if schema_version >= 3:
             valid_source_roles = (
@@ -566,6 +651,7 @@ def main() -> int:
                 source_id
                 for source_id in evidence_ids
                 if source_id in sources and sources[source_id].get("verification") in DIRECT_VERIFICATION
+                and (not claim_map_required or claim_id in (string_list(sources[source_id].get("claim_ids")) or []))
             ]
             if not direct:
                 errors.append(f"material claim {claim_id} lacks directly verified support")
@@ -588,19 +674,26 @@ def main() -> int:
                 memo_section = claim.get("memo_section")
                 if not isinstance(memo_section, str) or not memo_section.strip():
                     errors.append(f"included material claim {claim_id} lacks memo_section")
-                elif memo_headings and memo_section.strip() not in memo_headings:
+                elif sections is not None and memo_section.strip() not in sections:
                     errors.append(
                         f"claim {claim_id} memo_section is not a Markdown heading in the memo"
                     )
                 anchor = claim.get("draft_anchor")
                 if not isinstance(anchor, str) or not anchor.strip():
                     errors.append(f"included material claim {claim_id} lacks draft_anchor")
-                elif memo_text.count(anchor.strip()) != 1:
-                    errors.append(
-                        f"claim {claim_id} draft_anchor must occur exactly once in the memo"
-                    )
+                else:
+                    anchor = anchor.strip()
+                    pos = memo_text.find(anchor)
+                    end = pos + len(anchor)
+                    if pos < 0 or memo_text.find(anchor, pos + 1) >= 0:
+                        errors.append(f"claim {claim_id} draft_anchor must occur exactly once in the memo")
+                    elif sections is not None and isinstance(memo_section, str):
+                        spans = sections.get(memo_section.strip(), [])
+                        if (not any(a <= pos and end <= b for a, b in spans)
+                                or any(a < end and pos < b for a, b in excluded)):
+                            errors.append(f"claim {claim_id} draft_anchor must be in the body of its memo_section")
 
-    if claim_map_required and claims and not any(
+    if claim_map_required and not any(
         claim.get("importance") == "dispositive"
         and claim.get("included_in_memo") is True
         for claim in claims.values()
@@ -608,24 +701,25 @@ def main() -> int:
         errors.append("schema v6 standard/deep run lacks an included dispositive claim")
 
     if strict_coverage:
-        for cell in planned_coverage:
-            cell_claims = {
-                claim_id
-                for claim_id, claim in claims.items()
-                if claim.get("importance") in {"dispositive", "material"}
-                and cell in (string_list(claim.get("coverage_cells", [])) or [])
-            }
-            if not cell_claims:
-                errors.append(f"coverage cell {cell} lacks a material claim")
+        # Join on the same claim, source and cell. Two unrelated one-way
+        # ledger entries cannot establish coverage for each other.
+        covered: set[str] = set()
+        material_cells: set[str] = set()
+        for cid, claim in claims.items():
+            if claim.get("importance") not in {"dispositive", "material"}:
                 continue
-            cell_sources = [
-                source_id
-                for source_id, source in sources.items()
-                if source.get("verification") in DIRECT_VERIFICATION
-                and cell in (string_list(source.get("coverage_cells", [])) or [])
-                and bool(cell_claims & set(string_list(source.get("claim_ids", [])) or []))
-            ]
-            if not cell_sources:
+            cells = set(string_list(claim.get("coverage_cells")) or [])
+            material_cells.update(cells)
+            for field in ("supporting_source_ids", "adverse_source_ids"):
+                for sid in string_list(claim.get(field)) or []:
+                    source = sources.get(sid, {})
+                    if (source.get("verification") in DIRECT_VERIFICATION
+                            and cid in (string_list(source.get("claim_ids")) or [])):
+                        covered.update(cells.intersection(string_list(source.get("coverage_cells")) or []))
+        for cell in planned_coverage:
+            if cell not in material_cells:
+                errors.append(f"coverage cell {cell} lacks a material claim")
+            elif cell not in covered:
                 errors.append(f"coverage cell {cell} lacks directly verified source support")
 
     quantifier_hit_count = 0
@@ -651,7 +745,9 @@ def main() -> int:
             gate_statuses[gate] = value["status"]
             if gate in non_waivable_gates and value["status"] == "not_applicable":
                 errors.append(f"completion gate {gate} may not be not_applicable")
-            if value["status"] in {"pass", "blocked"} and not str(value.get("note", "")).strip():
+            if value["status"] in {"pass", "blocked"} and not (
+                isinstance(value.get("note"), str) and value["note"].strip()
+            ):
                 errors.append(f"completion gate {gate} requires a note when {value['status']}")
             if schema_version >= 2 and value["status"] == "pass":
                 evidence = string_list(value.get("evidence"))
@@ -695,11 +791,7 @@ def main() -> int:
         if "artifact:memo" not in gate_evidence:
             errors.append("completion gate draft_claim_map requires artifact:memo evidence")
 
-    enforce_quantifier_audit = (
-        args.require_ready
-        or manifest.get("status") in {"complete", "complete_with_limits"}
-        or gate_statuses.get("quantifier_audit") == "pass"
-    )
+    enforce_quantifier_audit = delivery or gate_statuses.get("quantifier_audit") == "pass"
     if enforce_quantifier_audit:
         errors.extend(quantifier_audit_errors)
     else:
@@ -720,8 +812,11 @@ def main() -> int:
         outstanding[field] = entries
         if entries:
             warnings.append(f"{field}: {'; '.join(entries)}")
+    # Ordinary checkpoints can skip final checks (including the link receipt).
+    # Only a full audit or an already complete run can certify delivery.
     ready = (
-        bool(claims)
+        final_checks_required
+        and bool(claims)
         and not errors
         and not material_open
         and not any(outstanding.values())
@@ -746,14 +841,14 @@ def main() -> int:
     if not claims:
         warnings.append("claim ledger is empty")
 
-    status = manifest.get("status")
     if status == "complete":
         if not ready:
             errors.append("manifest is marked complete but readiness checks do not pass")
-        if manifest.get("phase") != "deliver" or "audit" not in manifest.get("completed_phases", []):
+        completed = string_list(manifest.get("completed_phases"))
+        if phase != "deliver" or not completed or "audit" not in completed:
             errors.append("complete status requires phase=deliver and a completed audit phase")
     if status == "complete_with_limits":
-        if manifest.get("phase") != "deliver":
+        if phase != "deliver":
             errors.append("complete_with_limits requires phase=deliver")
         unresolved = manifest.get("unresolved")
         if not isinstance(unresolved, list) or not unresolved:
@@ -764,8 +859,21 @@ def main() -> int:
             errors.append("complete_with_limits requires limitations_disclosed=pass")
         if schema_version >= 4 and gate_statuses.get("quantifier_audit") != "pass":
             errors.append("schema v4-and-newer complete_with_limits requires quantifier_audit=pass")
-    if args.require_ready and not ready:
+    ready = ready and not errors
+    if require_ready and not ready:
         errors.append("run is not ready for complete delivery")
+
+    if destination and not errors:
+        if checked_memo is None:
+            errors.append("publication requires a checked Markdown memo")
+        else:
+            try:
+                publish_memo(destination.expanduser(), checked_memo, checked_mode)
+            except (OSError, ValueError, RuntimeError) as exc:
+                errors.append(f"could not publish memo: {exc}")
+            else:
+                print("published=complete_with_limits" if args.publish_limited else "published=complete")
+        ready = ready and not errors
 
     for warning in warnings:
         print(f"WARNING: {warning}")
