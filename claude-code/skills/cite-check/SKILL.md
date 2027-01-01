@@ -1,6 +1,6 @@
 ---
 name: cite-check
-description: Verify every citation and quotation in an article draft against the real sources — cases via CourtListener + official reporters, scholarship via the user's source folder, Zotero library, then the open web — and return a graded, footnote-by-footnote report with a "needs your attention" section first, an advisory subsequent-history and treatment section (Bluebook R. 10.7 history the draft omits; cases a later decision overruled or limited), a "since the last report" diff on re-runs, plus a citation-form section (short cites per Bluebook R. 10.9/4.2 and italics/small caps per R. 2.1(a)) decided from the draft alone, and an OPT-IN proposition-support pass that reads each unquoted cite at its pincite and says whether it supports the sentence it hangs on (overstatement is reported as a confirm item, never an error). Trigger when the user wants a draft cite-checked ("cite-check this", "check the citations/quotes in this draft", "run cite-check on <file>"). Input: a .docx with real Word footnotes (markdown/plain-text fallback). Not a full Bluebook linter — signal order, citation order and cite composition stay out.
+description: Verify every citation and quotation in a draft against the real sources — cases via CourtListener + official reporters, scholarship via the user's source folder, Zotero library, then the open web — and return a graded, footnote-by-footnote report with an advisory history and treatment section, a "since the last report" diff on re-runs, plus a citation-form section (short cites per Bluebook R. 10.9/4.2 and italics/small caps per R. 2.1(a)) decided from the draft alone, and an OPT-IN proposition-support pass at the pincite (overstatement is a confirm item). Trigger when the user wants a draft cite-checked ("cite-check this", "check the citations/quotes in this draft", "run cite-check on <file>"). Input: a .docx with real Word footnotes (markdown/plain-text fallback). No comprehensive Bluebook lint. On explicit request, check brief citations for practitioner form, intervening cites and pinpoint drift.
 ---
 
 # Cite Check
@@ -29,6 +29,8 @@ argument. Paths, ids, URLs and citations stay on the command line, in double quo
 path that holds the draft's own name (the draft, and files named after it): a `$` or a backtick
 in a file name is changed there too, so write that path the same way to a file and pass it with
 `--src-file`, `--dst-file` or `--out-file`, as the commands below do.
+
+**Check brief citations.** For an explicit request to review brief citations or practitioner forms, add the [brief citation supplement](references/brief-citations.md) to this workflow. Keep the same scope, source permissions and opt-in support decision. Run the supplement before delivery. Ordinary Cite-check is unchanged.
 
 It reuses the **legal-research** skill's machinery (`check_cite.py`, `fetch_page.py`, the
 CourtListener token, the budget-degradation ladder) and its house rules (open-web only, never verify

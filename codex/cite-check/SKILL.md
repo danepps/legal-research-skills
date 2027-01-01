@@ -1,12 +1,14 @@
 ---
 name: cite-check
-description: Verify legal citations, quotations, pincites, proposition support, cross-references, source versions, and URLs in draft scholarship or legal writing. Use when Codex is asked to cite-check, source-check, quote-check, validate footnotes, audit authorities, find broken Id. or supra chains, check a legal article before submission, or produce a footnote-by-footnote verification report from a .docx, Markdown, or text draft. This is an evidence-verification workflow with basic citation sanity checks, not a comprehensive Bluebook-format linter.
+description: Verify legal citations, quotations, pincites, proposition support, cross-references, source versions, and URLs in draft scholarship or legal writing. Use when Codex is asked to cite-check, source-check, quote-check, validate footnotes, audit authorities, find broken Id. or supra chains, check a legal article before submission, or produce a footnote-by-footnote verification report from a .docx, Markdown, or text draft. This is an evidence-verification workflow with basic citation sanity checks, not a comprehensive Bluebook-format linter. On explicit request, check brief citations for practitioner form, intervening cites and pinpoint drift.
 ---
 
 # Cite Check
 
 If `python3` does not start Python, use whichever command works on this system (`python` or `py -3`) in its place.
 Each command runs unchanged in Bash, zsh and PowerShell on one line. Keep free text from drafts, sources and users off the command line. Use the file-writing tool to save it in hidden scratch space as UTF-8 and pass the quoted path. For plain-text file options, write one value per file. The reader removes an optional BOM and one final CRLF, LF or CR. Create a fresh `<preflight-dir>` at `<project>/.codex-memo/preflight/<run-id>/` for inputs needed before initialization. Once initialized, save new inputs inside the hidden run folder (`RUN_DIR`). Keep the draft and names derived from it off the shell command line. Write its exact absolute path alone on one line in `<preflight-dir>/draft-path.txt` and pass `--draft-file`.
+
+**Check brief citations.** For an explicit request to review brief citations or practitioner forms, add the [brief citation supplement](references/brief-citations.md) to this workflow. Keep the same scope, source permissions and opt-in support decision. Run the supplement before delivery. Ordinary Cite-check is unchanged.
 
 Verify a draft against retrieved sources without modifying it. Use deterministic extraction and machine-checked ledgers for structure. Keep draft text, inferred source identity, retrieved evidence, and final judgment in separate fields so a model inference cannot silently become a claim about what the draft says.
 

@@ -1,6 +1,6 @@
 ---
 name: proofread
-description: Proofread an article draft's prose — typos, grammar, missing/doubled words, editing residue, and internal consistency (hyphenation, capitalization, defined terms, Part/TOC/note cross-references) — returning a location-ordered report with verbatim Cmd+F find-strings. Trigger when the user wants a draft proofread ("proofread this", "proofing pass on <file>", "check the draft for typos/consistency"). Input: .docx (canonical) or markdown. Ordinary proofreading excludes substantive editing, source verification (/cite-check) and Bluebook review. On explicit request use Edit for length to shorten a brief, cut words or meet a word limit. Use Argument review to stress-test an opening brief before opposition. Use Reply review to compare a reply with an opposing brief, find unanswered points or check changes from the opening.
+description: Proofread DOCX, Markdown or text drafts for typos, grammar, missing or doubled words, internal consistency, Part, TOC and note references. Return a location-ordered report with verbatim find-strings. Ordinary proofreading excludes substantive editing, source verification and Bluebook review. On explicit request use Edit for length to shorten a brief or meet a word limit, Argument review to test an opening brief, Reply review to compare a reply with opposing arguments, Cross-reference review for contents, roadmaps and other brief or appendix references, Record review to check assertions against supplied volumes, or Filing copy review for the final PDF. Use Cite-check for authority checks and brief citation form.
 ---
 
 # Proofread
@@ -29,6 +29,8 @@ straight double quotation marks from an argument. Paths, ids and URLs stay on th
 in double quotes, except a path that holds the draft's own name (the draft, and files named after
 it): a `$` or a backtick in a file name is changed there too, so write that path the same way to
 a file and pass it with `--src-file` or `--dst-file`, as the commands below do.
+
+**Brief tools.** Run only the tasks requested. Use [Cross-reference review](references/cross-reference-review.md) for a focused reference audit, [Record review](references/record-review.md) to test factual support in expressly supplied record volumes, and [Filing copy review](references/filing-review.md) for a final PDF. Follow the chosen guide and return after that task. These are separate from normal Proofread. Never infer consent to open a record, start another check or submit a filing. If multiple tasks are requested, preserve separate scopes and results.
 
 **Argument review.** To test an opening brief before the opposition files, follow [Argument review](references/argument-review.md). Use the decision under review if supplied. Return after this review unless counsel requested other work. Do not infer this mode from an ordinary proofreading request.
 
