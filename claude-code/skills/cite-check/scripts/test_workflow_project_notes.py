@@ -85,6 +85,25 @@ run(JSON.parse(fs.readFileSync(process.env.CC_ARGS, 'utf8')), budget, agent, asy
 fails = 0
 
 
+def sentences(text):
+    """The sentences of a fixture text, the {path} line taken out."""
+    return [s for s in re.split(r"(?<=\.)\s+(?=[A-Z])|\n", text.replace("\n  {path}\n", "\n")) if s]
+
+
+def check_sentences(run, pairs, owners):
+    """Each sentence of the PROJECT NOTES paragraph and of each agent's sentence is in exactly the
+    prompts of the agents it belongs to. pairs: [(label, prompt)]; owners: {fixture key: label test}."""
+    for key, owns in owners.items():
+        text = TEXT["paragraph"] if key == "paragraph" else TEXT["sentences"][key]
+        wrong = []
+        for s in sentences(text):
+            have = [l for l, p in pairs if s in p]
+            want = [l for l, _ in pairs if owns(l)]
+            if have != want:
+                wrong.append((s[:60], have, want))
+        check(not wrong, "%s: every sentence of %s is in exactly the prompts it belongs to (%d sentences)" % (run, key, len(sentences(text))), wrong)
+
+
 def check(cond, msg, detail=""):
     global fails
     print(("  [ok] " if cond else "  [FAIL] ") + msg + ("" if cond or not detail else "\n     " + repr(detail)[:1500]))
@@ -242,6 +261,8 @@ with tempfile.TemporaryDirectory() as td:
                   "right before its closing line" % scenario)
         check(not any(re.search(r"(?:python3?|py -3) [^\n]*" + re.escape(GOOD), p["prompt"]) for p in got["allPrompts"]),
               "%s: the path is on no command line" % scenario)
+        check_sentences(scenario, [(p["label"], p["prompt"]) for p in got["allPrompts"]],
+                        {"paragraph": lambda l: l == "Report", "cite-check:Report": lambda l: l == "Report"})
         check(got["projectMemory"] == {"path": GOOD}, "%s: the result echoes the trimmed path" % scenario, got.get("projectMemory"))
 
 print("\n%d FAILED" % fails if fails else "\nall passed")

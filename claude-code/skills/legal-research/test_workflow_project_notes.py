@@ -53,6 +53,25 @@ if (sys.stdout.encoding or "").lower().replace("-", "") != "utf8":
 fails = 0
 
 
+def sentences(text):
+    """The sentences of a fixture text, the {path} line taken out."""
+    return [s for s in re.split(r"(?<=\.)\s+(?=[A-Z])|\n", text.replace("\n  {path}\n", "\n")) if s]
+
+
+def check_sentences(run, pairs, owners):
+    """Each sentence of the PROJECT NOTES paragraph and of each agent's sentence is in exactly the
+    prompts of the agents it belongs to. pairs: [(label, prompt)]; owners: {fixture key: label test}."""
+    for key, owns in owners.items():
+        text = TEXT["paragraph"] if key == "paragraph" else TEXT["sentences"][key]
+        wrong = []
+        for s in sentences(text):
+            have = [l for l, p in pairs if s in p]
+            want = [l for l, _ in pairs if owns(l)]
+            if have != want:
+                wrong.append((s[:60], have, want))
+        check(not wrong, "%s: every sentence of %s is in exactly the prompts it belongs to (%d sentences)" % (run, key, len(sentences(text))), wrong)
+
+
 def check(cond, msg, detail=""):
     global fails
     print(("  [ok] " if cond else "  [FAIL] ") + msg + ("" if cond or not detail else "\n     " + repr(detail)[:1500]))
@@ -139,6 +158,8 @@ RUNS = (
     ("edit-miss", {}),
 )
 ALLOWED = lambda label: label in ("Scope", "Draft") or label.startswith("survey:")
+# The [OTHER-SIDE] vector's scout never gets the notes: in seeded-query, Scope's stand-in tags v4 so.
+OTHER_SIDE = {}
 # Prefixes of labels that must never see the path (the ticket's list, and the rest of the run's).
 FORBIDDEN = ("prior-memo", "triage", "read:", "named-retry:", "gapfill", "calibrate:", "verify:", "refute:",
              "history-read:", "finalize:", "cited-read", "Finalize")
@@ -171,18 +192,19 @@ def block_for(label, path):
 print("given: the path reaches Scope, every Survey agent and Draft, and no other agent")
 for scenario, extra in RUNS:
     base = BASE[scenario]
+    ALLOWED_HERE = lambda label, s=scenario: ALLOWED(label) and label not in OTHER_SIDE.get(s, ())
     got = ran(harness(scenario, dict(extra, projectMemory="  " + GOOD + "\n")))
     check(got["labels"] == base["labels"], "%s: the same agents start" % scenario)
     holders = [l for l, p in zip(got["labels"], got["allPrompts"]) if GOOD in p]
-    wanted = [l for l in got["labels"] if ALLOWED(l)]
+    wanted = [l for l in got["labels"] if ALLOWED_HERE(l)]
     check(holders == wanted and "Scope" in holders and "Draft" in holders and any(l.startswith("survey:") for l in holders),
           "%s: the path is in exactly %s" % (scenario, ", ".join(holders)), (holders, wanted))
     bad = [l for l in holders if l.startswith(FORBIDDEN)]
     check(not bad, "%s: no forbidden agent (%s) holds the path" % (scenario, ", ".join(FORBIDDEN)), bad)
-    same = [l for l, a, b in zip(base["labels"], base["allPrompts"], got["allPrompts"]) if not ALLOWED(l) and a != b]
+    same = [l for l, a, b in zip(base["labels"], base["allPrompts"], got["allPrompts"]) if not ALLOWED_HERE(l) and a != b]
     check(not same, "%s: every other prompt is byte for byte the prompt without it" % scenario, same)
     for label, old, new in zip(base["labels"], base["allPrompts"], got["allPrompts"]):
-        if not ALLOWED(label):
+        if not ALLOWED_HERE(label):
             continue
         b = block_for(label, GOOD)
         check(new.count(b) == 1 and new.replace("\n\n" + b, "", 1) == old,
@@ -193,6 +215,13 @@ for scenario, extra in RUNS:
               "%s %s: the block sits right before %r" % (scenario, label, anchor.strip()))
     check(not any(re.search(r"(?:python3?|py -3) \"[^\n]*" + re.escape(GOOD), p) for p in got["allPrompts"]),
           "%s: the path is on no command line" % scenario)
+    check_sentences(scenario, list(zip(got["labels"], got["allPrompts"])),
+                    {"paragraph": ALLOWED_HERE, "legal-research:Scope": lambda l: l == "Scope", "legal-research:Draft": lambda l: l == "Draft",
+                     "legal-research:survey": lambda l: l.startswith("survey:") and ALLOWED_HERE(l)})
+    for label in OTHER_SIDE.get(scenario, ()):
+        i_o = got["labels"].index(label) if label in got["labels"] else -1
+        check(i_o >= 0 and "[OTHER-SIDE]" in got["allPrompts"][i_o] and got["allPrompts"][i_o] == base["allPrompts"][base["labels"].index(label)],
+              "%s: the [OTHER-SIDE] scout (%s) gets no notes: its prompt is byte for byte the prompt without them" % (scenario, label))
     check(got["hasProjectMemoryKey"] and got["projectMemory"] == {"path": GOOD}, "%s: the result echoes the trimmed path" % scenario,
           got.get("projectMemory"))
 

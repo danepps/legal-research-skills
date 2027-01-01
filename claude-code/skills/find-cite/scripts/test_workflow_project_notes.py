@@ -46,6 +46,25 @@ if (sys.stdout.encoding or "").lower().replace("-", "") != "utf8":
 fails = 0
 
 
+def sentences(text):
+    """The sentences of a fixture text, the {path} line taken out."""
+    return [s for s in re.split(r"(?<=\.)\s+(?=[A-Z])|\n", text.replace("\n  {path}\n", "\n")) if s]
+
+
+def check_sentences(run, pairs, owners):
+    """Each sentence of the PROJECT NOTES paragraph and of each agent's sentence is in exactly the
+    prompts of the agents it belongs to. pairs: [(label, prompt)]; owners: {fixture key: label test}."""
+    for key, owns in owners.items():
+        text = TEXT["paragraph"] if key == "paragraph" else TEXT["sentences"][key]
+        wrong = []
+        for s in sentences(text):
+            have = [l for l, p in pairs if s in p]
+            want = [l for l, _ in pairs if owns(l)]
+            if have != want:
+                wrong.append((s[:60], have, want))
+        check(not wrong, "%s: every sentence of %s is in exactly the prompts it belongs to (%d sentences)" % (run, key, len(sentences(text))), wrong)
+
+
 def check(cond, msg, detail=""):
     global fails
     print(("  [ok] " if cond else "  [FAIL] ") + msg + ("" if cond or not detail else "\n     " + repr(detail)[:1500]))
@@ -207,6 +226,7 @@ for name, plan, extra in RUNS:
         check(new.index(BLOCK) == new.index("\n", ctx) + 2, "%s %s: the block follows CONTEXT directly" % (name, b["label"]))
     check(not any(re.search(r"(?:python3?|py -3) [^\n]*" + re.escape(GOOD), p["prompt"]) for p in got["allPrompts"]),
           "%s: the path is on no command line" % name)
+    check_sentences(name, [(p["label"], p["prompt"]) for p in got["allPrompts"]], {"paragraph": ALLOWED, "find-cite": ALLOWED})
     check(got["out"].get("projectMemory") == {"path": GOOD}, "%s: the result echoes the trimmed path" % name, got["out"].get("projectMemory"))
     keys = list(got["out"])
     check(keys.index("projectMemory") < keys.index("entry"), "%s: the echo comes before the entry in the result" % name)
