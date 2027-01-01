@@ -573,6 +573,101 @@ with tempfile.TemporaryDirectory() as d:
         check("Of 3 quotations, 2 were checked and 1 could not be checked" in memo.read_text(encoding="utf-8"),
               "%s: and it is the number the addendum gives" % (extra or "full"))
 
+# 2027-01-01: a failed check stays in its own place. (a) A verifier error on one of a note's
+# sources does not replace NOT FOUND, or a needs_review, from another: a stand-in verifier fails on
+# the Broken source and runs the real one on the rest. (b) An exception inside the in-process check
+# of one quotation is that quotation's error, and the audit goes on: a copy of the verifier whose
+# check_quote raises on one quotation. Invented text.
+REAL_VERIFIER = HERE.parent / "cite-check" / "scripts" / "verify_quotes.py"
+BROKEN = "Syllabus.\n\fThe citizen keeps the right to everything said here in a sentence of its own.\n"
+MEMO_ERRORS = """# Title
+
+## 1. Analysis
+
+The Court said "the citizen keeps a sentence that no source holds anywhere."[^1] It said the citizen keeps "the right to flight for a remedy in the courts."[^2]
+
+[^1]: *Broken v. Case*, 96 U.S. 1, 2 (1877); *Delta v. Epsilon*, 95 U.S. 60, 61 (1877).
+[^2]: *Broken v. Case*, 96 U.S. 1, 2 (1877); *Delta v. Epsilon*, 95 U.S. 60, 61 (1877).
+
+---
+
+Production details: test.
+"""
+FAKE_CLI = """import runpy, sys
+if "Broken" in sys.argv[1]:
+    print("not a result")
+    sys.exit(3)
+sys.argv[0] = %r
+runpy.run_path(%r, run_name="__main__")
+""" % (str(REAL_VERIFIER), str(REAL_VERIFIER))
+RAISING = """
+
+_real_check_quote = check_quote
+
+
+def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
+    if "explode" in quote:
+        raise RuntimeError("invented failure")
+    return _real_check_quote(raw, views, first_page, quote, pincite, fold_view=fold_view)
+"""
+RUNNER = """import sys
+from pathlib import Path
+sys.path.insert(0, %r)
+import check_memo_quotes as cmq
+cmq.BUNDLED_VERIFIER = cmq.VERIFIER = Path(sys.argv.pop(1))
+sys.exit(cmq.main(sys.argv[1:]))
+""" % str(HERE)
+MEMO_RAISE = """# Title
+
+## 1. Analysis
+
+The Court said the citizen keeps "the right to fight and explode for a remedy."[^1] It said the citizen keeps "the right to fight for a remedy in the courts."[^2]
+
+[^1]: *Delta v. Epsilon*, 95 U.S. 60, 61 (1877).
+[^2]: *Id.*
+
+---
+
+Production details: test.
+"""
+
+print("a failed check stays in its own place")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "cases").mkdir()
+    (d / "cases" / "Delta v. Epsilon, 95 U.S. 60 (1877).txt").write_text(DELTA, encoding="utf-8")
+    (d / "cases" / "Broken v. Case, 96 U.S. 1 (1877).txt").write_text(BROKEN, encoding="utf-8")
+    (d / "fake_cli.py").write_text(FAKE_CLI, encoding="utf-8")
+    memo = d / "memo.md"
+    memo.write_text(MEMO_ERRORS, encoding="utf-8")
+    p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work"),
+                        "--verifier", str(d / "fake_cli.py")], capture_output=True, text=True, encoding="utf-8")
+    out = json.loads(p.stdout)
+    by_note = {r["citedTo"]: r for r in out["rows"]}
+    r = by_note["n.1"]
+    check(r.get("status") == "not_found", "(a) an error from the first source does not replace NOT FOUND from the second (%s, %s)" % (r.get("status"), r.get("note")))
+    r = by_note["n.2"]
+    check(r.get("status") == "needs_review" and r.get("page") == 61 and "joined letters" in r.get("note", ""),
+          "(a) nor a needs_review from the second, which keeps its page (%s, %s)" % (r.get("status"), r.get("page")))
+
+    # (b): the real verifier's text with check_quote raising on one quotation, loaded in process.
+    (d / "raising").mkdir()
+    (d / "raising" / "verify_quotes.py").write_text(REAL_VERIFIER.read_text(encoding="utf-8") + RAISING, encoding="utf-8")
+    (d / "runner.py").write_text(RUNNER, encoding="utf-8")
+    memo.write_text(MEMO_RAISE, encoding="utf-8")
+    p = subprocess.run([sys.executable, str(d / "runner.py"), str(d / "raising" / "verify_quotes.py"), str(memo), "--sources", str(d / "cases"),
+                        "--workdir", str(d / "work2"), "--append"], capture_output=True, text=True, encoding="utf-8")
+    check(p.returncode == 0, "(b) an exception in one quotation's check does not end the audit (exit %s: %s)" % (p.returncode, p.stderr[-300:]))
+    out = json.loads(p.stdout or "{}")
+    by_note = {r["citedTo"]: r for r in out.get("rows", [])}
+    r = by_note.get("n.1", {})
+    check(r.get("status") == "error" and "RuntimeError: invented failure" in r.get("note", ""),
+          "(b) that quotation is reported as an error, with the exception named (%s, %s)" % (r.get("status"), r.get("note")))
+    r = by_note.get("n.2", {})
+    check(r.get("status") == "verbatim" and r.get("page") == 61 and out.get("checked") == 1,
+          "(b) and the next quotation is still checked (%s, %s, checked %s)" % (r.get("status"), r.get("page"), out.get("checked")))
+    check("Not checked (error)" in memo.read_text(encoding="utf-8"), "(b) the addendum is written, with that row not checked")
+
 # 2026-12-11 (T18): a run copy is keyed by its own citation, not by every case its citation names;
 # a source cited by volume, publication and page (an article) is found from a short-form note and
 # from the run's own citation; a supra pointer after a name is resolved; and a quotation with no

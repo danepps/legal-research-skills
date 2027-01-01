@@ -2364,7 +2364,10 @@ def run_verifier():
             raw, marker, views, fold_view = prepare(Path(src["path"]).read_bytes())
         except OSError as exc:
             return {"status": "error", "error": str(exc)[:200]}
-        result = module.check_quote(raw, views, src["firstPage"], quote, pin, fold_view=fold_view)
+        try:
+            result = module.check_quote(raw, views, src["firstPage"], quote, pin, fold_view=fold_view)
+        except Exception as exc:  # noqa: BLE001 - one quotation's failure stays in its own row
+            return {"status": "error", "error": "the quote verifier failed on this quotation (%s: %s)" % (type(exc).__name__, str(exc)[:160])}
         return dict(result, pageMarks=marker)
     return check_one
 
@@ -2533,7 +2536,8 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
             if r.get("status") in ("needs_review", "error"):
                 # An OCR guess, a paragraph gap or a failed check cannot prove wording. Continue:
                 # another cited source may supply a real match. A needs_review keeps the page the
-                # verifier found and is judged against the memo's pin below (2027-01-01).
+                # verifier found and is judged against the memo's pin below (2027-01-01), and it
+                # outranks an error from another source.
                 this = dict(status=r["status"], checkedAgainst=against(k, src),
                             note=r.get("note") or r.get("ligatures") or r.get("error"))
                 if r["status"] == "needs_review":
@@ -2543,7 +2547,7 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                         this.update(page=None, pageBasis="the run's copy has page breaks but no printed page numbers, so no page is reported")
                     if r.get("warnings"):
                         this["warnings"] = r["warnings"]
-                if pending is None:
+                if pending is None or (pending["status"] == "error" and this["status"] == "needs_review"):
                     pending, pending_key = this, k
                 continue
             if row["status"] in ("no_source",):
@@ -2577,7 +2581,9 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
                 break
             row["hint"] = (r.get("hint") or {}).get("text") if isinstance(r.get("hint"), dict) else r.get("hint")
             row["checkedAgainst"] = against(k, src)
-        if pending and row["status"] in ("no_source", "not_found"):
+        # A possible match (needs_review) stands over NOT FOUND from another source; an error from
+        # one source does not replace NOT FOUND from another (2027-01-01).
+        if pending and (row["status"] == "no_source" or (row["status"] == "not_found" and pending["status"] == "needs_review")):
             row.update(pending)
             hit = pending_key if pending["status"] == "needs_review" else None
         row["missingSources"], row["_cand"], row["_later"] = missing, cand, later
