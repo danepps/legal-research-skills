@@ -1,5 +1,23 @@
 # Codex plugin changes
 
+## 1.7.29 — 2027-01-01
+
+- Ask Proofread to check a brief’s contents, roadmaps and references against other briefs or the appendix. Inspect the original destination and possible correction together. Use a separate Record review to check factual claims against selected volumes. Filing copy review examines an exported PDF and reports what still needs attention.
+- Brief citation review extends Cite-check using existing citation work. Each task is optional and preserves the original.
+- Record and cross-reference reviews keep page lists together and retain record citations after initials. Filing copy review flags unfinished citation instructions and distinguishes a table of authorities from the contents. PDF review distinguishes common list bullets from unreadable symbols.
+
+## 1.7.28 — 2027-01-01
+
+- Ask Proofread for **Argument review** to test an opening brief before the opposition files. Supply the order if available. The report connects each argument to the relief requested, asks how the court could still rule against you, and identifies strong answers to preserve. Print your decisions from the offline report. The brief stays unchanged.
+
+## 1.7.27 — 2027-01-01
+
+- Ask Proofread for **Reply review** to compare a draft reply with the opposing brief and, optionally, the opening. Inspect passages side by side, see which arguments still need a decision and print your selections. The review leaves the briefs unchanged.
+
+## 1.7.26 — 2027-01-01
+
+- Internal Proofread adds [Edit for length](internal-proofread/references/edit-for-length.md) on explicit request. Review suggested cuts individually and see estimated savings and any shortfall. Give an amount to cut, the current count and limit, or ask for opportunities without a target. No change to ordinary proofreading, no source edits and no certification.
+
 ## 1.7.25 — 2027-01-01
 
 - Legal Research Memo again accepts coverage recorded under schemas 3–5. Starting with schema 6, each issue in a standard or deep run needs a material or dispositive claim and a directly verified source that name each other and share that issue. The validator also checks that a claim’s anchor appears in its named section or a subsection.

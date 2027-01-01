@@ -1,6 +1,6 @@
 ---
 name: proofread
-description: Proofread an article draft's prose — typos, grammar, missing/doubled words, editing residue, and internal consistency (hyphenation, capitalization, defined terms, Part/TOC/note cross-references) — returning a location-ordered report with verbatim Cmd+F find-strings. Trigger when the user wants a draft proofread ("proofread this", "proofing pass on <file>", "check the draft for typos/consistency"). Input: .docx (canonical) or markdown. NOT a cite-checker (that's /cite-check), NOT a Bluebook linter, NOT a substantive editor.
+description: Proofread DOCX, Markdown or text drafts for typos, grammar, missing or doubled words, internal consistency, Part, TOC and note references. Return a location-ordered report with verbatim find-strings. Ordinary proofreading excludes substantive editing, source verification and Bluebook review. On explicit request use Edit for length to shorten a brief or meet a word limit, Argument review to test an opening brief, Reply review to compare a reply with opposing arguments, Cross-reference review for contents, roadmaps and other brief or appendix references, Record review to check assertions against supplied volumes, or Filing copy review for the final PDF. Use Cite-check for authority checks and brief citation form.
 ---
 
 # Proofread
@@ -29,6 +29,14 @@ straight double quotation marks from an argument. Paths, ids and URLs stay on th
 in double quotes, except a path that holds the draft's own name (the draft, and files named after
 it): a `$` or a backtick in a file name is changed there too, so write that path the same way to
 a file and pass it with `--src-file` or `--dst-file`, as the commands below do.
+
+**Brief tools.** Run only the tasks requested. Use [Cross-reference review](references/cross-reference-review.md) for a focused reference audit, [Record review](references/record-review.md) to test factual support in expressly supplied record volumes, and [Filing copy review](references/filing-review.md) for a final PDF. Follow the chosen guide and return after that task. These are separate from normal Proofread. Never infer consent to open a record, start another check or submit a filing. If multiple tasks are requested, preserve separate scopes and results.
+
+**Argument review.** To test an opening brief before the opposition files, follow [Argument review](references/argument-review.md). Use the decision under review if supplied. Return after this review unless counsel requested other work. Do not infer this mode from an ordinary proofreading request.
+
+**Reply review.** To check a draft reply against an opposing brief and optional opening brief, follow [Reply review](references/reply-review.md) and return after that comparison. This separate mode needs an explicit request. A host asking for ordinary Proofread must still receive ordinary Proofread.
+
+**Edit for length.** For an explicit request to shorten a brief, follow [Edit for length](references/edit-for-length.md) and return after that review. Use the folder containing this SKILL.md as the skill directory. Do not infer this mode from style suggestions or an ordinary host proofreading request. If both reviews were requested, run each separately. The instructions below govern ordinary proofreading.
 
 DOCX headers and footers are now read, including first-page author notes; generated
 page furniture is excluded. Repeated prose is reviewed once with every section/type

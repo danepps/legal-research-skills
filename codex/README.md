@@ -10,6 +10,14 @@ verification work from advisory history costs. See the
 [cache-recovery protocol](cite-check/references/cache-recovery.md) for the
 new-run gate and legacy-run compatibility.
 
+Ask Internal Proofread to [edit for length](internal-proofread/references/edit-for-length.md) when a brief runs long. For example, “The editor says 7,240 words and my limit is 7,000. Give me cuts I can choose individually. Keep both grounds for relief.” Choose individual suggestions in the offline report to see estimated savings. Use the final editor count for filing.
+
+Ask Internal Proofread for [Argument review](internal-proofread/references/argument-review.md) to test an opening brief before the other side files. Include the order if you have it. For example, “If the court accepts our main argument, what could still prevent a remand? Show me what we already answered.”
+
+Ask Internal Proofread for [Reply review](internal-proofread/references/reply-review.md) to check which points your draft addresses. Supply the opposing brief and draft reply, plus the opening if available. Use Word, text, Markdown or searchable PDF (requires local pdftotext). You can filter the offline report and print your decisions.
+
+For other brief work, choose [Cross-reference review](internal-proofread/references/cross-reference-review.md) to inspect destinations, [Record review](internal-proofread/references/record-review.md) for the supplied record, or [Filing copy review](internal-proofread/references/filing-review.md) for an exported PDF. [Brief citations](cite-check/references/brief-citations.md) belongs to Cite-check. Each task starts on request.
+
 ## Install
 
 ### Let Codex do it

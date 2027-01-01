@@ -2,6 +2,22 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.63 (2027-01-01)
+
+- Ask Proofread to check a brief’s contents, roadmaps and references against other briefs or the appendix. Inspect the original destination and possible correction together. Use a separate Record review to check factual claims against selected volumes. Filing copy review examines an exported PDF and reports what still needs attention.
+- Brief citation review extends Cite-check using existing citation work. Each task is optional and preserves the original.
+- Record and cross-reference reviews keep page lists together and retain record citations after initials. Filing copy review flags unfinished citation instructions and distinguishes a table of authorities from the contents. PDF review distinguishes common list bullets from unreadable symbols.
+
+## 1.6.62 (2027-01-01)
+
+- Ask Proofread for **Argument review** to test an opening brief before the opposition files. Supply the order if available. The report connects each argument to the relief requested, asks how the court could still rule against you, and identifies strong answers to preserve. Print your decisions from the offline report. The brief stays unchanged.
+
+## 1.6.61 (2027-01-01)
+
+- Ask Proofread for **Reply review** to compare a draft reply with the opposing brief and, optionally, the opening. Inspect passages side by side, see which arguments still need a decision and print your selections. The review leaves the briefs unchanged.
+
+- Ask Proofread to **edit for length** to get ranked cuts against a word budget. Review each suggestion, see how many words your choices could save and keep the original untouched. Ordinary proofreading is unchanged. Recount in your filing editor.
+
 ## 1.6.60 (2027-01-01)
 
 - Legal research records how each reader accessed a work. A partial read, tool summary or missing access record leaves the independent check in place. The workflow flags conflicting identities and ambiguous reviewer decisions.

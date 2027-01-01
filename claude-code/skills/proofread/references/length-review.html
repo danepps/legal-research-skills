@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Edit for length · Brief tools</title>
+<style>
+:root{--ink:#202c38;--quiet:#526375;--line:#d9dfe3;--accent:#196354;--wash:#e7f2ee;--paper:#fff;--page:#f6f7f5;--warn:#8c451d}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--page);font:16px/1.53 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:1090px;margin:auto;padding:34px 32px 80px}
+h1,h2,p{margin:0}
+h1{font:normal 44px/1.15 Georgia,serif;letter-spacing:-1px;margin:9px 0}
+h2{font-size:18px;margin:27px 0 12px}
+.tag,small{font-weight:650;letter-spacing:.1em;text-transform:uppercase;font-size:11px;color:var(--quiet)}
+.tag,.new small,.delta{color:var(--accent)}
+header p,footer,details,.muted{color:var(--quiet);font-size:14px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 272px;align-items:start;gap:32px;margin-top:24px}
+aside{grid-column:2;grid-row:1;position:sticky;top:18px;border:1px solid var(--line);border-top:3px solid var(--accent);background:var(--paper);border-radius:8px;padding:19px}
+section{min-width:0;grid-column:1;grid-row:1}
+section>h2:first-child{margin-top:0}
+#gap{font:32px/1.15 Georgia,serif;margin:4px 0 10px;color:var(--warn)}
+#gap.met{color:var(--accent)}
+progress{width:100%;height:9px;accent-color:var(--accent);display:block;margin:12px 0}
+#totals{font-size:14px;font-variant-numeric:tabular-nums}
+button{background:var(--paper);font:inherit;font-size:13px;font-weight:550;color:var(--ink);padding:7px 10px;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+button:hover{border-color:var(--accent);color:var(--accent)}
+.actions{display:flex;gap:5px;flex-wrap:wrap;margin:15px 0}
+aside p{font-size:13px;color:var(--quiet)}
+article{border:1px solid var(--line);border-radius:9px;margin-bottom:15px;background:var(--paper);padding:18px 20px;overflow-wrap:anywhere}
+label{display:flex;align-items:center;gap:9px;cursor:pointer;font-size:14px;font-weight:600}
+input{accent-color:var(--accent);width:18px;height:18px;flex:none;margin:0}
+.delta{margin-left:auto;white-space:nowrap;background:var(--wash);padding:2px 8px;border-radius:5px;font-size:13px}
+article.off .delta{background:var(--page);color:var(--quiet)}
+.copy{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:15px 0 14px}
+.copy p{font:18px/1.46 Georgia,serif;margin-top:4px;white-space:pre-wrap}
+.new{border-left:2px solid var(--line);padding-left:18px}
+article:not(.off) .new{border-color:var(--accent)}
+details{border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:600}
+details p{margin-top:7px}
+footer{margin-top:26px;overflow-wrap:anywhere}
+footer p{margin-bottom:10px}
+@media(max-width:800px){
+main{padding:22px 15px 50px}h1{font-size:35px}.layout{display:block;margin-top:15px}
+aside{top:0;z-index:1;margin:0 -4px 18px;padding:10px 12px;box-shadow:0 4px 10px #2132330a}
+#gap{font-size:23px;display:inline-block;margin:0 12px 5px 0}aside small,aside p{display:none}
+progress{margin:3px 0 6px;height:6px}#totals{font-size:13px}.actions{margin:8px 0 0}
+article{padding:15px 14px}.copy{gap:12px}label{font-size:13px}button{padding:6px 9px}
+}
+@media(max-width:550px){
+.copy{grid-template-columns:1fr}.copy p{font-size:17px}.new{padding-left:11px}
+}
+@media print{
+main{padding:0}body,article,aside{background:white}.layout{display:block}
+aside{position:static;margin-bottom:20px}.actions,progress,article.off,input,aside p{display:none}
+article{break-inside:avoid}details>*{display:block}h2{break-after:avoid}
+}
+</style>
+<main>
+<header>
+<div class="tag">Brief tools</div>
+<h1>Edit for length</h1>
+<p>Choose the wording to transfer to your draft. Nothing is applied automatically.</p>
+</header>
+<noscript>The totals reflect the initial recommendations. Open this file in a browser with JavaScript enabled to recalculate.</noscript>
+<div class="layout">
+<aside>
+<small>Word budget</small>
+<div aria-live="polite">
+<div id="gap">$gap</div>
+$meter
+<div id="totals">$totals</div>
+</div>
+<div class="actions">
+<button id="reset">Recommended</button><button id="all">All</button><button id="none">Clear</button>
+<button id="print">Print selected</button>
+</div>
+<p>Selections last until you close or reload this page. Recount in the filing editor after you edit.</p>
+</aside>
+<section>$cards</section>
+</div>
+<footer>
+<p>Estimates use whitespace-separated words. Recheck affected propositions, citations, tables and page references after editing.</p>
+<details><summary>Review scope and source</summary>$scope</details>
+</footer>
+</main>
+<script>
+"use strict";
+const target=$target, current=$current, limit=$limit;
+const boxes=Array.from(document.querySelectorAll("article input"));
+const byId=id=>document.getElementById(id);
+function refresh(){
+  let saved=0, picked=0;
+  for(const box of boxes){
+    box.closest("article").classList.toggle("off",!box.checked);
+    if(box.checked){saved+=Number(box.value);picked++;}
+  }
+  const n=value=>value.toLocaleString("en-US");
+  const gap=target===null?null:Math.max(0,target-saved);
+  byId("gap").textContent=gap===null?n(saved)+" words saved":gap===0?"Goal met on estimate":n(gap)+(gap===1?" word":" words")+" still needed";
+  byId("gap").classList.toggle("met",gap===0);
+  if(byId("meter"))byId("meter").value=Math.min(saved,target);
+  const lines=[picked+" of "+boxes.length+" selected"];
+  if(target!==null)lines.push(n(saved)+" of "+n(target)+" words saved");
+  if(current!==null)lines.push("Projected "+n(current-saved)+" · Limit "+n(limit));
+  byId("totals").textContent=lines.join("  ·  ");
+  byId("print").disabled=!picked;
+}
+for(const box of boxes)box.addEventListener("change",refresh);
+for(const id of ["reset","all","none"])byId(id).onclick=()=>{
+  for(const box of boxes)box.checked=id==="reset"?box.defaultChecked:id==="all";
+  refresh();
+};
+byId("print").onclick=()=>window.print();
+refresh();
+</script>
+</html>
