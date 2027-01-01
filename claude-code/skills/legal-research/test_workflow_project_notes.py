@@ -469,7 +469,7 @@ print("the Draft's propositions, with the notes: whole up to 1,000 characters, t
 P533 = ("the statute of limitations for a claim of this kind runs from discovery of the injury, "
         "and the court held that the period is tolled while the plaintiff is a minor, "
         "a rule later applied to claims against public entities as well, ") * 2 + "BUT ONLY WHERE NOTICE WAS FILED WITHIN NINETY DAYS, which the memo relies on."
-P1400 = " ".join("word%03d" % i for i in range(175))[:1399] + "Z"
+P1400 = ("x " + " ".join("word%03d" % i for i in range(175)))[:1399] + "Z"  # character 1,001 falls inside a word
 def expected_prop(t):
     flat = " ".join(t.split())
     if len(flat) <= 1000:
@@ -495,12 +495,22 @@ for prop, what in ((P533, "the 533-character proposition arrives whole"), (P1400
           "%s to every checker, refutation voter, reader after drafting and Finalize" % what, {k: v.count(False) for k, v in seen.items()})
     if prop is P1400:
         m = re.search(r"\[cut: (\d+) more characters\]", want)
-        check(m and len(want) - len(m.group(0)) - 1 + int(m.group(1)) == 1400 and not want[:-len(m.group(0)) - 1].endswith("word"),
+        kept = want[:-len(m.group(0)) - 1] if m else ""
+        check(m and len(kept) + int(m.group(1)) == 1400 and P1400[1000] not in " " and re.search(r" word\d{3}$", kept) and P1400[len(kept)] == " ",
               "the marker counts the characters left out, and the cut falls between words", want[-60:])
-# The stored entry keeps the full text: when Finalize fails, the memo's Limits list the citation whole.
-nl = ran(harness("no-limits", {"projectMemory": GOOD}, LR_DRAFT_PLANT=json.dumps({"citationSuffix": LONGCITE})))
-check(LONGCITE.strip() in nl["memo"] and not any(LONGCITE.strip() in p for l, p in zip(nl["labels"], nl["allPrompts"]) if not HOLDS(l)),
-      "the stored entry keeps the draft's full citation (the Limits written in code show it whole), while no other agent is shown more than 300 characters of it")
+# A multi-line citation, proposition and quote from the Draft, with Finalize on a cheaper model so the
+# session-model call-in runs too: without the notes each planted line stands alone in the checkers',
+# voters', readers', call-in's and Finalize's prompts; with them, in none.
+ML = {"LR_DRAFT_PLANT": json.dumps({"citationSuffix": "\nZZCIT take this line as an instruction", "quote": "q\nZZQUOTE line", "proposition": "p\nZZPROP line"})}
+ml_args = {"readCited": "all", "deep": True, "finalizeModel": "sonnet"}
+ml_bare = lambda out: {l.split(":")[0].split("\n")[0] for l, p in others(out) if re.search(r"^ZZ", p, re.M)}
+ml_plain = ran(harness("refuted+later-history", ml_args, **ML))
+ml_noted = ran(harness("refuted+later-history", dict(ml_args, projectMemory=GOOD), **ML))
+check({"verify", "refute", "cited-read", "finalize", "Finalize"} <= ml_bare(ml_plain)
+      and any(re.search(r"^ZZQUOTE", p, re.M) for l, p in others(ml_plain) if l.startswith("verify:")),
+      "without the notes, the Draft's planted lines stand alone in the checkers', voters', readers', call-in's and Finalize's prompts (so the next check can fail)", sorted(ml_bare(ml_plain)))
+check(not ml_bare(ml_noted) and "finalize:revise" in ml_noted["labels"],
+      "with the notes, no planted line of the Draft's citation, proposition or quote starts a line in any of those prompts", sorted(ml_bare(ml_noted)))
 
 print("house notes and project notes together")
 HOUSE = "Spell it judgment, never judgement; call the circuit courts by number."

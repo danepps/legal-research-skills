@@ -2606,7 +2606,9 @@ Return the memo draft (Markdown), the cited authorities, and any missing authori
 // call-in, Finalize) with its citation cut to one line of at most 300 characters (notesLine), its
 // proposition made one line and, past 1,000 characters, cut at a word boundary with a marker that
 // says how much is left (notesProp), and its quote made one line with no cap, since a checker must
-// test the whole quotation. The stored entry keeps the full text, for the result and the memo.
+// test the whole quotation. The citation is cut once, where the Draft returns it, since it is printed
+// in many places (the limits, the later-history reader, Finalize's lists); the proposition and quote
+// are cut only where a prompt is built, and the stored entry keeps them whole.
 const notesFlatLine = (t) => String(t ?? '').replace(/[\s\u0085\u2028\u2029]+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim()
 const notesProp = (t) => {
   const all = [...notesFlatLine(t)]
@@ -2621,6 +2623,7 @@ const notesClaim = (c) => ({ ...c, citation: notesLine(c.citation), proposition:
   quote: c.quote ? notesFlatLine(c.quote) : c.quote })
 const notesShown = (c) => (PROJECT_MEMORY ? notesClaim(c) : c)
 const citedAll = (draft.citedAuthorities || []).filter((c) => c && c.citation)
+  .map((c) => (PROJECT_MEMORY ? { ...c, citation: notesLine(c.citation) } : c))
 // The earlier memo is never an authority (1.6.48): an entry for it is dropped before the cite-check
 // and the link check, and counted in the result.
 if (PRIOR_MEMO) priorCitedDropped = citedAll.filter((c) => namesPriorMemo(c.citation, c.url))
