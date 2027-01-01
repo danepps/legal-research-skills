@@ -500,7 +500,11 @@ The workflow returns `{ memo, exitState, degradation, counts, finalize, ... }`.
   - `needsReview`: inspect the original for possible OCR losses, omitted text, repeated
     matches, verifier warnings and missing page information. Never pass a possible match
     off as verbatim. Disclose any failed checks. Omit `--compact` to see every row in
-    stdout as well as the full addendum.
+    stdout as well as the full addendum. A `needs_review` row ('Check the original' in the
+    addendum) gives the page the words were found on and the pin judged against it: open that
+    page.
+  - `checked`: the number of quotations compared with a copy of a source, the one the addendum
+    gives; `needs_review` quotations are in it, `no_source` and `error` are not.
   - `pinDiffers`: the quotation is in the source on a different page from the memo's pin. Correct
     the pin and say in the footnote where the page comes from. A page 'counted' from a local PDF
     is right only if the PDF starts on the report's first page; CourtListener text of a recent

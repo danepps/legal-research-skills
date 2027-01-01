@@ -25,7 +25,9 @@ verifier (verify_quotes.py) over it.
 --workdir DIR  where extracted source text is kept (default: a new temporary folder).
 
 It prints a JSON summary: counts, every quotation's result, the pins that differ from the page
-found, the quotations not found, and the citations no source could be found for. It does not
+found, the quotations not found, and the citations no source could be found for. Its "checked" is
+the number the addendum says were checked: every quotation compared with a copy of a source,
+whatever the result, "needs_review" included; only "no_source" and "error" are not checked. It does not
 change the memo's body; fix a differing pin by hand after looking at the page.
 
 "needs_review" is a possible OCR or layout match only. Check the original before quoting. It is
@@ -2618,13 +2620,18 @@ def check(memo_text, sources, workdir, by_url=None, info=None):
     return rows
 
 
+# The quotations the addendum counts as checked: every one compared with a copy of a source,
+# whatever the result ("needs_review" included). The summary's "checked" key is the same number.
+NOT_CHECKED = ("no_source", "error")
+
+
 def addendum(rows, today):
     def cell(s):
         return str(s if s not in (None, "", []) else "—").replace("|", "\\|").replace("\n", " ")
 
     names = {"needs_review": "Check the original", "verbatim": "Verbatim", "normalized": "Verbatim (typography only)", "altered": "Matches with the memo's marked changes",
              "found_elsewhere": "Found in a different source", "found_uncited": "Found in a source (no citation attached)", "not_found": "NOT FOUND", "no_source": "Not checked (no source)", "error": "Not checked (error)"}
-    checked = [r for r in rows if r["status"] not in ("no_source", "error")]
+    checked = [r for r in rows if r["status"] not in NOT_CHECKED]
     out = [ADDENDUM_TITLE + " (%s)" % today, "",
            "Done by script (`check_memo_quotes.py`) after the memo was saved; no model read the sources. Each quotation was "
            "searched for first in a copy of a source the script could attach by pattern to its footnote (or, with no footnote, to its paragraph), using the cite-check skill's deterministic verifier. "
@@ -2730,7 +2737,10 @@ def main(argv=None) -> int:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
     brief = lambda r: {k: r.get(k) for k in ("opening", "citedTo", "sources", "status", "page", "memoPins", "pin", "pinWide", "attribution", "checkedAgainst", "note", "hint", "footnoteWarning", "warnings") if r.get(k) not in (None, [], "")}
     print(json.dumps({
-        "ok": True, "memo": str(memo), "quotations": len(rows), "counts": counts, "appended": appended, "workdir": str(workdir),
+        "ok": True, "memo": str(memo), "quotations": len(rows), "counts": counts,
+        # The addendum's own "were checked" count (needs_review included; no_source and error not).
+        "checked": sum(r["status"] not in NOT_CHECKED for r in rows),
+        "appended": appended, "workdir": str(workdir),
         "pinDiffers": [brief(r) for r in rows if r["pin"] == "differs"],
         "notFound": [brief(r) for r in rows if r["status"] == "not_found"],
         "foundElsewhere": [brief(r) for r in rows if r["status"] == "found_elsewhere"],

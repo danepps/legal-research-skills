@@ -539,6 +539,40 @@ with tempfile.TemporaryDirectory() as d:
     check(any("| 61 | 61 | matches |" in l for l in rows) and any("| 61 | 63 | differs |" in l for l in rows),
           "and gives the page found and the pin judgment in their rows")
 
+# 2027-01-01: the summary's "checked" is the addendum's own count, and a needs_review quotation is
+# in it (it was compared with a copy); a quotation with no source is not. Invented text.
+MEMO_CHECKED = """# Title
+
+## 1. Analysis
+
+The Court said the citizen keeps "the right to flight for a remedy in the courts."[^1] It said the citizen keeps "the right to fight for a remedy."[^2] Another court said "nothing of the kind was ever held."[^3]
+
+[^1]: *Delta v. Epsilon*, 95 U.S. 60, 61 (1877).
+[^2]: *Id.*
+[^3]: *Omicron v. Pi*, 97 U.S. 70, 71 (1878).
+
+---
+
+Production details: test.
+"""
+
+print("the summary's checked count")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "cases").mkdir()
+    (d / "cases" / "Delta v. Epsilon, 95 U.S. 60 (1877).txt").write_text(DELTA, encoding="utf-8")
+    memo = d / "memo.md"
+    memo.write_text(MEMO_CHECKED, encoding="utf-8")
+    for extra in ([], ["--compact"]):
+        memo.write_text(MEMO_CHECKED, encoding="utf-8")
+        p = subprocess.run([sys.executable, str(SCRIPT), str(memo), "--sources", str(d / "cases"), "--workdir", str(d / "work"), "--append", *extra],
+                           capture_output=True, text=True, encoding="utf-8")
+        out = json.loads(p.stdout)
+        check(out["counts"] == {"needs_review": 1, "verbatim": 1, "no_source": 1} and out.get("checked") == 2,
+              "%s: 'checked' counts the needs_review and the verbatim quotation, not the one with no source (%s, %s)" % (extra or "full", out["counts"], out.get("checked")))
+        check("Of 3 quotations, 2 were checked and 1 could not be checked" in memo.read_text(encoding="utf-8"),
+              "%s: and it is the number the addendum gives" % (extra or "full"))
+
 # 2026-12-11 (T18): a run copy is keyed by its own citation, not by every case its citation names;
 # a source cited by volume, publication and page (an article) is found from a short-form note and
 # from the run's own citation; a supra pointer after a name is resolved; and a quotation with no
