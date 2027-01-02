@@ -244,7 +244,10 @@ class MatcherTests(unittest.TestCase):
         self.assertEqual(lookup_state({"status": 429}), "rate_limited")
         self.assertEqual(lookup_state({"status": 300}), "ambiguous")
         self.assertEqual(lookup_state({"status": 200, "clusters": [{}, {}]}), "ambiguous")
-        self.assertEqual(lookup_state({"status": 200, "clusters": [{}]}), "matched")
+        # A successful request can still return no usable decision identity.
+        self.assertEqual(lookup_state({"status": 200, "clusters": [{}]}), "unresolved")
+        self.assertEqual(lookup_state({"status": 200, "clusters": [{"id": 11}]}), "matched")
+        self.assertEqual(lookup_state({"status": 200, "clusters": [{"case_name": "A v. B"}]}), "matched")
 
 
 class CompletionTests(unittest.TestCase):
