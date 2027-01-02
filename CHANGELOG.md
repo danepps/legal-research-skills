@@ -2,6 +2,13 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.66 (2027-01-02)
+
+- Cite-check keeps decisions with blank reporter pages separate and leaves ambiguous CourtListener matches and docket searches for review. Repeated citations still get separate caption and year checks.
+- Claude and Codex read `supra` ranges, page numbers, Markdown signals and bibliographic fields consistently. A second citation introduced by italicized *See* gets its own support review candidate.
+- Both skills distinguish footnotes inside a quotation from notes following it. A possible match that depends on removing a hyphen within a line requires inspection before verification.
+- A new Claude run retains the complete checked quotation and source. An older finding stays unconfirmed when the only evidence of a recheck is a matching excerpt.
+
 ## 1.6.65 (2027-01-02)
 
 - Cite-check distinguishes cases in the same reporter volume by first page, including citations such as `10 Ill. 2d 5` and `10 Ill. 2d 300`. It keeps their quotations separate and leaves ambiguous short forms unresolved.

@@ -674,16 +674,23 @@ session leave it out: do not look for a memory.md, and do not build one from the
    U.S. Reports pincites are flagged as *probable* syllabus and routed to the LOC bound volume,
    where the verify agent confirms which section the passage actually sits in. **A source is
    always a full citation** (2026-11-12): any resolution left on a bare `Id.` or a `supra` short
-   form is completed from the citation ledger, which resolves every chain, including a stale
+   form is checked against the citation ledger, which can resolve chains, including a stale
    `supra` number matched by author name (`xn`); the quote is then keyed by the ledger key, the
    same key the Zotero pre-lookup used. Units with no resolution, or still on an unresolvable
    cross-reference, are re-asked once in chunks of 7; anything left is verified on its own,
    keyed by footnote, never pooled with other `Id.`s.
+   Review all targets of a `supra` range or list individually. If a single source cannot
+   be established, keep the reference unresolved. When `attribution_review_required`
+   is true, inspect the marker positions and the surrounding text before assigning a source.
+   A footnote inside a quotation may belong to the author being quoted.
 2. **Existence** — `check_cite.py` over the unique reporter cites (CourtListener paces at
    60/min). For a blank first page such as `601 U.S. ___`, keep the case in the inventory.
    Search by the printed case name and docket number when available. Confirm the decision
    against an opened record and disclose any unresolved identity. A slip-opinion pin cannot
-   supply the missing first page. Investigate a lookup miss before drawing any conclusion.
+   supply the missing first page. For ambiguous results, inspect the candidate decisions
+   before giving history or treatment tools a specific `cluster:ID`. A truncated or
+   ambiguous docket search leaves that route unchecked. Investigate a lookup miss
+   before drawing any conclusion.
    CourtListener's citation metadata is uneven and a case can be present with no reporter cite
    attached, so the agent runs `cl_case_tools.py find` (caption search, plus a search for later
    opinions whose text cites the citation string) BEFORE any web escalation. Inspect the
@@ -714,10 +721,12 @@ session leave it out: do not look for a memory.md, and do not build one from the
    presence in the fetched text (typographic folding, marked ellipses/brackets honored) and reports
    the printed page of the match — agent judgment is reserved for substance. Manuscripts get a **version-drift** check (quote
    present in the cited draft but gone/moved in the current SSRN version → `superseded-source`).
+   An `inline_hyphen_candidate` needs inspection of the original page or a cleaner copy.
+   Leave the quotation unverifiable and the pin unjudged until the text is confirmed.
    **Local/Zotero text sweep**: before support, every quote still unverifiable, unverdicted or
    unresolved goes through `scripts/zotero_sweep.py`, which walks the quote's footnote in the
    ledger and runs `verify_quotes.py` against every local or Zotero text the merged pre-lookup holds for any source
-   that note cites or cross-refers to, even with `zotero:false`. Notes name the copy and version. A unique match can replace the verdict (pincite not judged); multiple matches all remain visible with attribution unresolved. A unique match in a different work is flagged for an attribution check.
+   that note cites or cross-refers to, even with `zotero:false`. Notes name the copy and version. A unique match can replace the verdict only when attribution is clear and the verifier requires no further judgment. Pincites stay unjudged. Multiple matches remain visible with attribution unresolved. A unique match in a different work is flagged for an attribution check.
 3b. **Support** (opt-in, 2026-10-24) — the support units whose source a verify agent fetched
    anyway were already judged inside that agent; the rest are bundled by unique source (one
    agent per multi-unit source, three single-unit sources per agent) and read at the pincite
@@ -788,7 +797,9 @@ support, findings, spend, … }`.
   not report is "resolved" only if this run checked that thing again: the `findings` object's
   `coverage` (1.6.38), `support.read` and `history.cases` say what it checked. That takes positive
   evidence that this run examined the same thing and found it right; a whole-draft pass that
-  simply does not mention a finding is not that. By kind: a quotation, the same words of the same
+  simply does not mention a finding is not that. The quotation comparison uses the full
+  checked text and source. An older record cut at the excerpt limit cannot establish a recheck.
+  By kind: a quotation, the same words of the same
   source judged again (or, on a whole-draft run, the source's own words that the earlier finding
   gave, judged as a quotation of that source with no complaint now: the misquotation was
   corrected); a case or secondary source, its cite or key on the pass's list of what it checked; a

@@ -1,5 +1,11 @@
 # Codex plugin changes
 
+## 1.7.32 — 2027-01-02
+
+- Cite-check keeps decisions with blank reporter pages separate and leaves ambiguous CourtListener matches and docket searches for review. Repeated citations still get separate caption and year checks.
+- Claude and Codex read `supra` ranges, page numbers, Markdown signals and bibliographic fields consistently. A second citation introduced by italicized *See* gets its own support review candidate.
+- Both skills distinguish footnotes inside a quotation from notes following it. A possible match that depends on removing a hyphen within a line requires inspection before verification.
+
 ## 1.7.31 — 2027-01-02
 
 - Cite-check recognizes additional state and federal case citations, including `F. App’x`, `Ill. 2d` and `Fed. Cl.`. The review instructions cover searches by name and docket when the first page is blank and a separate check for missed cases inside parentheticals.

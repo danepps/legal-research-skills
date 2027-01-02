@@ -97,7 +97,9 @@ Use `prepared-units.jsonl` as context scaffolding. Give each citation its own ro
 
 For new schema-v6/v7 runs, reconcile every in-scope footnote in `footnote-coverage.jsonl` and every body paragraph in `body-coverage.jsonl`. Set `status: reviewed` and list the corresponding citation `unit_ids`, or use `no_citations`, an empty list, and a concrete `reason`. Body coverage inventories citations located in the body; citations appearing in footnotes remain in footnote coverage. A focused numbered-footnote run excludes body coverage and custom-marked notes. The initializer leaves coverage rows `pending`; the gate rejects omitted locations. This is a lead-reviewed inventory, not a claim that the extractor parses every citation or finds every quotation.
 
-Review styled block quotations and every indented `block_quote_candidates` paragraph. Record `block_quote_review` and `block_quote_reason` in body coverage. For a confirmed indentation candidate, add a prepared unit with the full quotation, `paragraph_number`, and `block_quote: true`; do the same for any other missed block or short quotation. Inspect nested quotes and source attribution. `primary_inferred_from_paragraph: true` is only a suggestion; confirm the source relationship and set the citation unit's `attribution_reviewed: true` before verifying it.
+For a `supra` list or range, check each target separately. A single resolved unit cannot stand for the entire range. Leave uncertain targets unresolved and follow the [recovery instructions](references/cache-recovery.md) for stale references.
+
+Review styled block quotations and every indented `block_quote_candidates` paragraph. Record `block_quote_review` and `block_quote_reason` in body coverage. For a confirmed indentation candidate, add a prepared unit with the full quotation, `paragraph_number`, and `block_quote: true`; do the same for any other missed block or short quotation. Inspect nested quotes and source attribution. If `attribution_review_required` or `primary_inferred_from_paragraph` is true, inspect the marker positions and confirm which source supports the quotation. Set the citation unit's `attribution_reviewed: true` only after review. A note inside the quotation may belong to the author being quoted.
 
 For each unit:
 
@@ -138,7 +140,12 @@ A blank first page such as `601 U.S. ___` still identifies a case citation. Pres
 the blank and any printed caption and docket number in that case's `lookup_citation`.
 Search by case name and docket number when available and inspect the opinion or
 official record before confirming identity. Keep any slip-opinion pin separate.
-Never group cases on a shared volume and blank page alone.
+Never group cases on a shared volume and blank page alone. A repeated published
+citation can reuse its lookup. Compare each occurrence's own caption and year.
+Before confirming identity after an ambiguous, unsuccessful or unavailable lookup,
+record the opened decision in `identity_evidence`. Only supply `cluster:ID` to
+history after confirming the candidate. Keep ambiguous or truncated docket
+searches visible as gaps.
 
 The script compares captions and years deterministically without changing lookup
 found/not-found status. It preserves per-unit inputs and results, including
@@ -173,6 +180,8 @@ python3 "<skill-dir>/scripts/verify_quotes.py" "RUN_DIR/cached-sources/SOURCE.tx
 ```
 
 Use `verbatim` and `normalized` as deterministic match evidence. An `altered` result requires a human/model review of whether the marked brackets or ellipses are honest; set `alteration_reviewed: true` only after that review. `not_found` means only that the quote did not match this retrieved file. Matches require whole source tokens: a `not_found` row with the `partial_token_match` warning means the draft wording occurs in the file only inside a longer word or number (“eligible” within “ineligible”; “$400,” within “$400,000”); the `partial_token_match` field shows the source wording, and the difference is a substantive mismatch to report. A match with the `match_abuts_digits` warning has digits directly after it, usually a flattened footnote call; inspect `match_excerpt` to exclude a truncated number or identifier before relying on it. If no source text could be obtained, add an `unavailable` quote-check row with the reason and concrete unlock path. Never convert a fuzzy hint into source text without opening the indicated passage.
+
+An `inline_hyphen_candidate` means the words could match if an internal hyphen were removed. Inspect the cited page or a cleaner copy and rerun the check against confirmed text. Until then, leave the pin unjudged and disclose the unresolved wording.
 
 Explicit page markers use `<<pg. N>>` at the **start** of the page. Star pagination may be bare (`*516`) or bracketed (`[*516]`); a bracketed marker is never matched as text, so a quotation may cross it. A word split by a soft hyphen at a line end is treated as one word. For markers placed after their page, pass `--marker-follows`. For form-feed text, `--first-page` means the printed number of the first physical text segment, including any cover sheet: remove a nonpaginated cover from the working text copy or use calibrated explicit markers. Check at least one recovered page against a visible or authoritative page before relying on the mapping. Paragraph/section pins are not page numbers; record their direct confirmation in `pincite_verification`, or use `partial` and an unlock path. Review `bracket_map` alongside the complete `match_excerpt`; matching a bracket wildcard does not approve the substitution.
 
