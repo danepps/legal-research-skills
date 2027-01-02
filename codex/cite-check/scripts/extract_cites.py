@@ -24,6 +24,7 @@ if _here not in sys.path:
 
 import md_render
 import bluebook_form
+from case_reporters import reporter_patterns
 import draft_typeface as typeface
 from supra import read_supras, supra_names_target
 from symbol_spacing import collect_symbol_spacing, skipped_symbol_spacing, TEXT_LIMITATION
@@ -51,13 +52,7 @@ def quotation_spans(text: str):
             if not stack:
                 yield start, index + 1, text[start + 1:index]
 
-REPORTER = (
-    r"U\.\s?S\.|S\.\s?Ct\.|L\.\s?Ed\.\s?2d|F\.\s?(?:2d|3d|4th)|"
-    r"F\.\s?Supp\.\s?(?:2d|3d)?|A\.\s?(?:2d|3d)|N\.E\.\s?(?:2d|3d)|"
-    r"N\.W\.\s?(?:2d)?|P\.\s?(?:2d|3d)?|S\.E\.\s?(?:2d)?|S\.W\.\s?(?:2d|3d)?|So\.\s?(?:2d|3d)?|"
-    r"N\.Y\.\s?(?:2d|3d)?|Cal\.\s?(?:2d|3d|4th|5th)?|Mass\.|Va\.|Tex\.|WL"
-)
-CASE_CITE = re.compile(rf"\b\d{{1,4}}\s+(?:{REPORTER})\s+(?:\([^)]*\)\s+)?\d{{1,10}}\b")
+REPORTER_NAMES, REPORTER, CASE_CITE, BLANK_CASE = reporter_patterns(bluebook_form)
 LEADING_ID = re.compile(r"^\s*(?:(?:but\s+)?(?:see(?:\s+also)?|cf\.|accord|contra)\s*[,;]?\s*)?(?:e\.g\.,?\s*)?(?:id\.|ibid\.)", re.IGNORECASE)
 DELETED_TAGS = {W + "del", W + "moveFrom"}
 BLUEBOOK_LIMITATION = "Bluebook citation-form checks could not run because an abbreviation-table data file was missing or unreadable."
@@ -516,6 +511,10 @@ def extract_document(path: Path, min_quote_words: int = 8, include_deleted: bool
     for footnote in parsed["footnotes"]:
         shown = render(footnote["text"])
         footnote.update(cross_reference_metadata(shown))
+        # Markdown rendering strips a blank first page as emphasis marks.
+        if shown != footnote["text"]:
+            blanks = {m.group(0) for m in BLANK_CASE.finditer(footnote["text"])}
+            footnote["case_cites"] = sorted(set(footnote["case_cites"]) | blanks)
         for ref in read_supras(shown):
             entry = {"footnote": note_key(footnote), "name": ref["name"], "notes": ref["notes"], "status": ref["read"]}
             if ref["read"] == "unread":

@@ -5,7 +5,7 @@ Why: the verification pipeline builds its work units from QUOTATIONS (prepare_un
 plus a case-existence pass over reporter cites. An unquoted secondary source therefore
 produced no unit at all, and "every citation checked" quietly meant "every quoted
 passage and every case cite." This script closes the accounting gap: it inventories
-EVERY citation instance in every footnote — quoted or not, case or secondary, and the
+detected citation instances in numbered footnotes — quoted or not, case or secondary, and the
 Id. / supra / short-form cross-references between them — so the workflow can attach a
 disposition to each one (verified / existence-only / finding / unverifiable /
 unchecked / cross-reference) and the report can list what was NOT checked instead of
@@ -41,7 +41,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from extract_cites import (MIN_QUOTE_WORDS, QUOTE_PAT, REPORTER_ANY, SIGNAL_PREFIX,  # noqa: E402
-                           SUPRA, _clean, find_case_cites)
+                           SUPRA, _clean, iter_case_cites, BLANK_CASE)
 
 # ---- clause splitting -------------------------------------------------------
 # A footnote is split into citation clauses on ";" (outside parentheses/quotes) and
@@ -70,7 +70,6 @@ INTERNAL = re.compile(
     r"(?:infra|supra)\s+(?:_+|\(|(?:section|sections|part|parts|§|notes?\s+\d|nn?\.\s?\d|text|introduction|conclusion|appendix))",
     re.IGNORECASE)
 PLACEHOLDER = re.compile(r"(?:^|\s)_{1,3}(?:\s|\.|,|$)")
-SHORT_CASE = re.compile(r"\b(\d{1,4})\s+(%s)\s+at\s+\d{1,4}\b" % REPORTER_ANY)
 STATUTE = re.compile(r"U\.\s?S\.\s?C\.|C\.\s?F\.\s?R\.|\bStat\.\s+\d|§|U\.S\.\s+Const\.|Fed\.\s+R\.|\bR\.\s+\d")
 URL = re.compile(r"https?://|www\.")
 # "110 Harv. L. Rev. 815" — volume, abbreviated journal (must contain a period), page.
@@ -236,6 +235,7 @@ _PIN_TAIL = (r"(\d{1,4}(?:\s*[–-]\s*\d{1,4})?(?:\s*(?:&|,)\s*\d{1,4}(?:\s*[–
 # "at N" counts only after a comma or a period ("Id. at 5", "Doe, supra note 3, at 50",
 # "17 U.S. at 400"), so a title such as "Brown at 50: The Legacy" is not a pincite.
 AT_PIN = re.compile(r"(?:(?<=[,.])|^)\s*at\s+" + _PIN_TAIL)
+SHORT_CASE = re.compile(r"\b(\d{1,4})\s+(%s)\s+at\s+" % REPORTER_ANY + _PIN_TAIL + r"\b")
 CASE_PIN = re.compile(r"\b\d{1,4}\s+(?:%s)\s+(?:\([^)]{1,24}\)\s+)?\d{1,4},\s*" % REPORTER_ANY
                       + _PIN_TAIL)
 SECTION_PIN = re.compile(r"§§?\s*[\w.\-–]+(?:\([\w]+\))*")
@@ -253,12 +253,21 @@ def locate(clause, kind):
     """The pincite / locator this instance points at, as printed ("431", "820–21",
     "§ 1983", "¶ 12"), or "" for a whole-work cite. A whole-work cite is the one the
     support pass cannot read at a page, so the distinction drives its scope."""
-    outer = _strip_parens(clause) if kind != "case" else clause
+    # A pin inside "(citing ...)" belongs to the cited case, not the outer one.
+    outer = _strip_parens(clause)
     m = AT_PIN.search(outer)
     if m:
         return _clean(m.group(1))
-    if kind in ("case", "case-short"):
-        m = CASE_PIN.search(clause)
+    if kind == "case-short":
+        short = SHORT_CASE.search(outer)
+        if short:
+            return _clean(short.group(3))
+    if kind == "case":
+        for paren in parentheticals(clause):
+            slip = re.match(r"\s*slip op\.,?\s+at\s+" + _PIN_TAIL, paren, re.I)
+            if slip:
+                return _clean(slip.group(1))
+        m = CASE_PIN.search(outer)
         if m:
             return _clean(m.group(1))
     if kind == "statute":
@@ -373,15 +382,73 @@ def _bare_journal(outer, jm):
             and re.search(r",\s*$", outer[:jm.start()]) is not None)
 
 
-def classify(clause):
+# A reporter inside "(citing ...)" belongs to that parenthetical. It cannot
+# account for an unread outer caption, or vice versa. Keep the local text so a
+# nested case can also be checked by name, docket and year.
+_VERSUS = re.compile(r"\bv\.\s")
+_CASE_YEAR = re.compile(r"\b(?:1[5-9]|20)\d{2}\b")
+
+
+def _case_mentions(clause):
+    """Yield (nested, reporter or None, context), in draft order.
+
+    A caption followed by a year but no recognized reporter is a possible
+    missed case. Never silently send it to the article/book existence pass.
+    """
+    hits = {a: cite for a, _, cite in iter_case_cites(clause)}
+    hits.update((v.start(), None) for v in _VERSUS.finditer(clause))
+    if not hits:
+        return
+    # Assign each hit to its own authority. A semicolon inside parentheses
+    # separates cases there, but does not split the enclosing citation.
+    starts, ends, scopes = [0], {}, {}
+    delimiters = re.finditer(r"[();]|(?<=\)),?\s+(?:and|or)\s+", clause)
+    events = [(m.start(), m) for m in delimiters]
+    events.extend((pos, None) for pos in hits)
+    for pos, boundary in sorted(events):
+        if boundary is None:
+            scopes.setdefault((len(starts) > 1, starts[-1]), []).append(pos)
+        elif boundary.group() == "(":
+            starts.append(boundary.end())
+        elif boundary.group() == ")":
+            if len(starts) > 1:
+                ends[starts.pop()] = pos
+        else:
+            ends[starts[-1]] = pos
+            starts[-1] = boundary.end()
+    mentions = []
+    for (inside, start), positions in scopes.items():
+        end = ends.get(start, len(clause))
+        context = clause[start:end].strip()
+        for i, pos in enumerate(positions):
+            if hits[pos] is None:
+                following = positions[i + 1] if i + 1 < len(positions) else end
+                if hits.get(following) or not _CASE_YEAR.search(clause, pos, following):
+                    continue
+            mentions.append((pos, inside, hits[pos], context))
+    for _, inside, cite, context in sorted(mentions):
+        yield inside, cite, context
+
+
+def classify(clause, mentions=None):
     """-> (kind, primary_case_cite_or_None, nested_case_cites, supra_note_or_None,
            supra_name_or_None)"""
     outer = _strip_parens(clause)
-    cases_outer = find_case_cites(outer)
-    cases_all = find_case_cites(clause)
-    nested = [c for c in cases_all if c not in cases_outer]
+    if mentions is None:
+        mentions = list(_case_mentions(clause))
+    cases_outer = [c for inside, c, _ in mentions if not inside and c]
+    nested = [c for inside, c, _ in mentions if inside and c]
     if ID_RE.match(clause):
-        return "id", None, nested, None, None
+        return "id", None, cases_outer + nested, None, None
+    if not cases_outer and any(not inside for inside, _, _ in mentions):
+        # A case caption can be part of a law-review article's title. Keep
+        # the journal lookup as well as the separate possible-case warning.
+        journal = JOURNAL.search(outer)
+        if journal and re.search(r"\b(?:L\.\s*J\.|Rev\.|J\.)", journal.group(2)):
+            return "article", None, nested, None, None
+        return "case-unparsed", None, nested, None, None
+    if not outer.strip(" .,") and mentions:
+        return "text", None, nested, None, None
     if not cases_outer and (INTERNAL.match(outer.strip()) or
                             (PLACEHOLDER.search(outer) and not SUPRA.search(outer))):
         return "internal", None, nested, None, None
@@ -404,7 +471,8 @@ def classify(clause):
     # (the year parenthetical is checked on the clause: _strip_parens has removed it from outer)
     if jm and ("." in jm.group(2) or (_bare_journal(outer, jm) and BOOK.search(clause))):
         return "article", None, nested, None, None
-    if BOOK.search(clause):
+    # The date of a nested case alone does not make the outer prose a book.
+    if any(_YEAR_END.search(t) for t in parentheticals(clause)):
         return "book", None, nested, None, None
     words = outer.split()
     if re.search(r"\d", outer):
@@ -430,18 +498,23 @@ def norm(s):
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
 
 
+# The key also covers journals and reporters the case extractor may not know.
+# A series number belongs to the reporter, whether spaced (Ill. 2d) or closed
+# up (N.Y.S.2d). Never accept just its digits as the first page.
 _KEY_RE = re.compile(
-    r"(\d+)\s+(u\.?\s?s\.?|s\.?\s?ct\.?|f\.?\s?(?:2d|3d|4th|supp\.?(?:\s?[23]d)?)?|[a-z.\s]+?)\s+(\d+)")
+    r"\b\d+\s+[a-z.'’]+(?:\s+[a-z.'’]+)*(?:\s*\d+(?:d|th|st|nd|rd))?\s+(\d+\b|_+|[-–—]+)")
 
 
 def source_key(citation):
     s = (citation or "").lower()
-    s = re.sub(r"\([^)]*\)", " ", s)
+    s = re.sub(r"\((?!\s*nos?\.\s*\d)[^)]*\)", " ", s)
     s = re.sub(r",?\s*\bat\s+[\d,\s–-]+", " ", s)
     s = re.sub(r"\bslip op[^,;]*", " ", s)
     m = _KEY_RE.search(s)
     if m:
-        return norm("%s %s %s" % (m.group(1), m.group(2), m.group(3)))
+        # A volume alone cannot identify a slip opinion. Keep the full name
+        # and docket, even when they extend beyond the eight-word fallback.
+        return norm(m.group(0)) if m.group(1).isdigit() else norm(s)
     return " ".join(norm(s).split(" ")[:8])
 
 
@@ -458,10 +531,17 @@ def build_ledger(data):
         text = notes[str(num)]["text"]
         order = 0
         for clause in split_clauses(text):
-            kind, case, nested, sn, sname = classify(clause)
+            mentions = list(_case_mentions(clause))
+            kind, case, nested, sn, sname = classify(clause, mentions)
+            # Use the detected reporter itself for paginated cases. An earlier
+            # number in the clause (e.g. a docket) cannot supply its first page.
+            if case and not BLANK_CASE.fullmatch(case):
+                key = source_key(case)
+            else:
+                key = source_key(clause)
             inst = {
                 "i": len(instances), "note": num, "order": order, "kind": kind,
-                "text": clause, "key": source_key(clause),
+                "text": clause, "key": key,
                 "case_cite": case, "nested_cases": nested,
                 "quoted": _has_quote(clause),
                 "xref_note": sn, "xref_name": sname,
@@ -474,15 +554,20 @@ def build_ledger(data):
             }
             instances.append(inst)
             order += 1
-            for nc in nested:  # a "(quoting X v. Y, 1 U.S. 2)" is a citation too
+            primary = kind in ("case", "case-unparsed")
+            for inside, nc, context in mentions:
+                if primary and not inside and nc == case:
+                    primary = False
+                    continue
+                # Incidental cases are inventoried, but never support units.
                 instances.append({
-                    "i": len(instances), "note": num, "order": order, "kind": "case",
-                    "text": nc, "key": source_key(nc), "case_cite": nc,
-                    "nested_cases": [], "quoted": False, "nested": True,
+                    "i": len(instances), "note": num, "order": order,
+                    "kind": "case" if nc else "case-unparsed",
+                    "text": context, "key": source_key(context if not nc or BLANK_CASE.fullmatch(nc) else nc),
+                    "case_cite": nc, "nested_cases": [], "quoted": False, "nested": True,
                     "xref_note": None, "xref_name": None,
                     "xref_target": None, "xref_status": None,
-                    "signal": "", "pincite": locate(nc, "case"), "parenthetical": "",
-                    "opinion_note": "",
+                    "signal": "", "pincite": "", "parenthetical": "", "opinion_note": "",
                 })
                 order += 1
     # a body quote pinned to a note with exactly one substantive instance is that
@@ -541,7 +626,17 @@ def _resolve_xrefs(instances):
             t, via = x["xref_by_name"], True
         return follow(t, hops + 1, via) if t is not None else (None, via)
 
+    # Index prior cases by the complete volume and reporter. "F." and
+    # "F.3d" must not be treated as the same reporter.
+    def volume_key(text):
+        return re.sub(r"\s+", "", text).replace("’", "'")
+
+    volumes = {}
     for x in instances:
+        if x["kind"] == "case":
+            volume = volume_key(x["case_cite"].rsplit(" ", 1)[0])
+            volumes.setdefault(volume, []).append(x)
+            continue
         status = None
         if x["kind"] == "id":
             # "Id." = the immediately preceding AUTHORITY; an internal "see infra
@@ -576,12 +671,16 @@ def _resolve_xrefs(instances):
             if pick is None:
                 x["xref_by_name"] = _supra_by_name(instances, x, keys)
         elif x["kind"] == "case-short":
-            m = SHORT_CASE.search(_strip_parens(x["text"]))
-            vol, rep = m.group(1), re.sub(r"\s+", "", m.group(2))
-            earlier = [y for y in instances if y["i"] < x["i"] and y["kind"] == "case"
-                       and y["case_cite"] and y["case_cite"].startswith(vol + " ")
-                       and re.sub(r"\s+", "", y["case_cite"].split(" ", 1)[1]).startswith(rep)]
-            x["xref_target"] = earlier[-1]["i"] if earlier else None
+            outer = _strip_parens(x["text"])
+            m = SHORT_CASE.search(outer)
+            earlier = volumes.get(volume_key(m.group(1) + m.group(2)), [])
+            # Multiple first pages share this volume. Only a unique caption
+            # match can distinguish them. Otherwise leave the short form open.
+            if len({y["key"] for y in earlier}) > 1:
+                name = norm(SIGNAL_RE.sub("", outer[:m.start()])).split()
+                earlier = [y for y in earlier if name and name[-1] in
+                           norm(_strip_parens(y["text"]).split(y["case_cite"])[0]).split()]
+            x["xref_target"] = earlier[-1]["i"] if len({y["key"] for y in earlier}) == 1 else None
         else:
             continue
         x["xref_status"] = status or ("resolved" if x["xref_target"] is not None else "unresolved")
@@ -627,10 +726,19 @@ def support_disposition(verdict):
     return None  # "unread" / unknown: the instance keeps its non-support disposition
 
 
+def case_lookup(x):
+    """A blank reporter has no unique page. Label each lookup separately,
+    including its source key so a changed caption cannot clear an old finding."""
+    cite = x["case_cite"]
+    if cite and BLANK_CASE.fullmatch(cite):
+        return "%s [n.%s #%s %s]" % (cite, x["note"], x["i"], x["key"])
+    return cite
+
+
 def assign_dispositions(ledger, case_existence=None, secondary_existence=None,
                         quote_verdicts=None, secondary_pass_ran=True,
                         case_pass_ran=True, support_verdicts=None, cite_mismatches=None):
-    """case_existence: {normalized cite: {"exists": bool|None}}
+    """case_existence: {case_lookup(instance): {"exists": bool|None}}
     secondary_existence: {source key: {"exists": bool|None}}
     quote_verdicts: {instance i: [verdict, ...]} (already joined to instances)
     support_verdicts: {instance i: verdict} from the opt-in support pass
@@ -649,6 +757,10 @@ def assign_dispositions(ledger, case_existence=None, secondary_existence=None,
         sd = support_disposition(support_verdicts.get(x["i"]))
         if k == "text":
             x["disposition"] = "not-a-citation"
+            continue
+        if k == "case-unparsed":
+            x["disposition"] = "unchecked"
+            x["reason"] = "possible case citation with no recognized reporter; check manually"
             continue
         if k == "internal":
             x["disposition"] = "internal-ref"
@@ -681,7 +793,7 @@ def assign_dispositions(ledger, case_existence=None, secondary_existence=None,
             continue
         vs = quote_verdicts.get(x["i"], [])
         if k == "case":
-            ex = case_existence.get(x["case_cite"] or "")
+            ex = case_existence.get(case_lookup(x) or "")
             ran = case_pass_ran
         else:
             ex = secondary_existence.get(x["key"])
@@ -730,7 +842,7 @@ def assign_dispositions(ledger, case_existence=None, secondary_existence=None,
 def compact(ledger):
     """Small form for Workflow args: one short object per instance."""
     return [{"i": x["i"], "n": x["note"], "k": x["kind"], "c": x["text"],
-             "key": x["key"], "case": x["case_cite"], "x": x.get("xref_final"),
+             "key": x["key"], "case": case_lookup(x), "x": x.get("xref_final"),
              "xn": x.get("xref_name_final"),
              "xs": x["xref_status"], "q": x["quoted"],
              "s": x.get("signal", ""), "pin": x.get("pincite", ""),

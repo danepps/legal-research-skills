@@ -44,7 +44,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from citation_ledger import XREF_KINDS, build_ledger  # noqa: E402
 
-SKIP_KINDS = ("text", "internal")
+SKIP_KINDS = ("text", "internal", "case-unparsed")
 # A locator the agent can open directly: a section is a locator, a URL is a page.
 LOCATED_KINDS = ("statute", "internet")
 

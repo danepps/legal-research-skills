@@ -130,6 +130,7 @@ def signal_of(clause):
 _PIN_TAIL = (r"(\d{1,4}(?:\s*[–-]\s*\d{1,4})?(?:\s*(?:&|,)\s*\d{1,4}(?:\s*[–-]\s*\d{1,4})?)*"
              r"(?:\s*(?:&\s*)?nn?\.\s*\d+(?:\s*[–-]\s*\d+)?)?)")
 AT_PIN = re.compile(r"(?:(?<=[,.])|^)\s*at\s+" + _PIN_TAIL)
+SHORT_CASE = re.compile(r"\b\d{1,4}\s+(?:%s)\s+at\s+" % REPORTER_ANY + _PIN_TAIL + r"\b")
 CASE_PIN = re.compile(r"\b\d{1,4}\s+(?:%s)\s+(?:\([^)]{1,24}\)\s+)?\d{1,4},\s*" % REPORTER_ANY
                       + _PIN_TAIL)
 SECTION_PIN = re.compile(r"§§?\s*[\w.\-–]+(?:\([\w]+\))*")
@@ -149,6 +150,13 @@ def locate(clause, kind):
     if m:
         return _clean(m.group(1))
     if kind in ("case", "case-short"):
+        short = SHORT_CASE.search(outer)
+        if short:
+            return _clean(short.group(1))
+        for paren in parentheticals(clause):
+            slip = re.match(r"\s*slip op\.,?\s+at\s+" + _PIN_TAIL, paren, re.I)
+            if slip:
+                return _clean(slip.group(1))
         m = CASE_PIN.search(outer)
         if m:
             return _clean(m.group(1))
@@ -250,7 +258,7 @@ def kind_of(text):
     outer = _strip_parens(text)
     if re.search(r"\b(?:id|ibid)\.", outer, re.I): return "id"
     if re.search(r"supra\s+note", outer, re.I): return "supra"
-    if CASE_CITE.search(outer): return "case"
+    if CASE_CITE.search(outer) or SHORT_CASE.search(outer): return "case"
     if STATUTE.search(outer): return "statute"
     if re.search(r"\bv\.\s+.*\bNo\.\s*\d", outer): return "case"
     if re.search(r"https?://|www\.", outer): return "internet"

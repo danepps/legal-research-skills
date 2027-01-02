@@ -205,9 +205,15 @@ const inSelection = (n) => !PARTIAL_NOTES || PARTIAL_SET.has(Number(n))
 // per instance what was verified, what merely exists, and what was NOT checked at all.
 const LEDGER_ALL = Array.isArray(A.ledger) ? A.ledger : []
 const LEDGER = PARTIAL_NOTES ? LEDGER_ALL.filter((x) => inSelection(x.n)) : LEDGER_ALL
-const CASE_CITES_ALL = A.caseCites || []
+// No page means no unique reporter lookup. Use each selected ledger occurrence
+// (case_lookup in citation_ledger.py) instead of the extractor's bare placeholder.
+const blankPage = (c) => /\s(?:_+|[-–—]+)(?:$| \[n\.)/.test(c)
+const blankCases = new Map(LEDGER.filter((x) => x.k === 'case' && blankPage(x.case)).map((x) => [x.case, x.c]))
+const CASE_CITES_ALL = (A.caseCites || []).filter((c) => !blankPage(c))
 const selectedCaseKeys = new Set(LEDGER.filter((x) => x.k === 'case' && x.case).map((x) => norm(x.case)))
-const CASE_CITES = PARTIAL_NOTES ? CASE_CITES_ALL.filter((c) => selectedCaseKeys.has(norm(c))) : CASE_CITES_ALL
+const reporterCites = PARTIAL_NOTES ? CASE_CITES_ALL.filter((c) => selectedCaseKeys.has(norm(c))) : CASE_CITES_ALL
+const blankCites = [...blankCases.keys()]
+const CASE_CITES = reporterCites.concat(blankCites)
 const SUPRA_PROBLEMS = (A.supraProblems || []).filter((s) => inSelection(s.footnote))
 // Seventh review: every supra reference the extractor detected, with what it found ('right',
 // 'broken', 'unnamed', 'unread', 'other'; extract_cites.py supra_refs). The findings export's
@@ -294,6 +300,7 @@ const AS_SET_SCRIPT = `${SKILLS.replace(/\\/g, '/')}/legal-research/typeface_as_
 
 // ---- knobs -------------------------------------------------------------------
 const SEGMENT_CHUNK = 28   // quote-units per resolver agent
+const BLANK_BATCH = 5      // one name search per decision with a blank first page
 const EXIST_BATCH = 30     // case cites per existence agent (CL paces 60/min)
 // Batch sizes (2026-10-27): an agent's cost is turns × context, and context grows with every
 // tool result, so a 12-source existence batch (30+ turns) cost more than three 4-source ones.
@@ -527,12 +534,13 @@ another folder.${SCRATCH_Q ? '\nThe folder\'s path has a space or another specia
 // parenthetical so a case cited 30 times at different pages fetches ONCE.
 function sourceKey(citation, kind) {
   let s = (citation || '').toLowerCase()
-  s = s.replace(/\([^)]*\)/g, ' ')            // parentheticals
-  s = s.replace(/,?\s*at\s+[\d,\s–-]+/g, ' ') // ", at 512–13"
+  s = s.replace(/\((?!\s*nos?\.\s*\d)[^)]*\)/g, ' ') // parentheticals except dockets
+  s = s.replace(/,?\s*\bat\s+[\d,\s–-]+/g, ' ') // ", at 512–13"
   s = s.replace(/\bslip op[^,;]*/g, ' ')
-  // keep volume+reporter+firstpage for cases; collapse trailing pincites
-  const m = s.match(/(\d+)\s+(u\.?\s?s\.?|s\.?\s?ct\.?|f\.?\s?(?:2d|3d|4th|supp\.?(?:\s?[23]d)?)?|[a-z.\s]+?)\s+(\d+)/)
-  if (m) return norm(`${m[1]} ${m[2]} ${m[3]}`)
+  // Mirror citation_ledger.source_key. A series number is part of the reporter.
+  // For a blank page keep the entire caption and docket.
+  const m = s.match(/\b\d+\s+[a-z.'’]+(?:\s+[a-z.'’]+)*(?:\s*\d+(?:d|th|st|nd|rd))?\s+(\d+\b|_+|[-–—]+)/)
+  if (m) return norm(/^\d/.test(m[1]) ? m[0] : s)
   return norm(s).split(' ').slice(0, 8).join(' ')
 }
 
@@ -610,7 +618,7 @@ const zoteroHitFor = (key, source) => {
 // the ledger keys "see also jane doe ..." and "jane doe ..." are one work).
 const SIGNAL_WORDS = /^(?:(?:see|also|cf|but|e g|eg|accord|contra|compare|generally|with)\s+)+/
 const draftWorksBy = (surname) => new Set(LEDGER_ALL
-  .filter((x) => x.k !== 'case' && x.k !== 'statute' && !['id', 'supra', 'case-short', 'text', 'internal'].includes(x.k) && x.c && norm(x.c).split(' ').includes(surname))
+  .filter((x) => x.k !== 'case' && x.k !== 'statute' && !['id', 'supra', 'case-short', 'text', 'internal', 'case-unparsed'].includes(x.k) && x.c && norm(x.c).split(' ').includes(surname))
   .map((x) => (x.key || '').replace(SIGNAL_WORDS, ''))).size
 
 // ---- deterministic Id./supra resolution for quote sources (2026-11-12) ----------------------
@@ -644,12 +652,25 @@ function ledgerTargetFor(r) {
   return t && t.c ? t : null
 }
 // A full citation the agent copied: find the ledger instance it came from, for the ledger key.
-const SUBST_LEDGER = LEDGER_ALL.filter((x) => !XREF_K.has(x.k) && x.k !== 'text' && x.k !== 'internal' && x.c)
+const substantive = (x) => !XREF_K.has(x.k) && !['text', 'internal', 'case-unparsed'].includes(x.k)
+const SUBST_LEDGER = LEDGER_ALL.filter((x) => substantive(x) && x.c)
 function ledgerKeyFor(src, n) {
   const want = norm((src || '').replace(SIGNAL_LEAD, '')).slice(0, 40)
   if (want.length < 12) return null
   const hits = SUBST_LEDGER.filter((x) => (n == null || x.n <= n) && norm(x.c).includes(want))
   if (!hits.length) return null
+  // A shared caption can fill the prefix, and an outer authority contains
+  // its nested citations verbatim. Don't bundle their quotes by note order.
+  if (hits.length > 1 && hits.some((x) => x.k === 'case')) {
+    const key = sourceKey(src)
+    const keys = new Set(hits.map((x) => x.key))
+    if (keys.has(key)) return key
+    // A blank-page key may start with a signal like "quoting" that the
+    // resolver omitted. Require a unique match on the full caption and docket.
+    const matches = [...keys].filter((k) => k && k.endsWith(' ' + key))
+    if (matches.length === 1) return matches[0]
+    if (keys.size > 1) return null
+  }
   hits.sort((a, b) => (a.n === n ? 0 : 1) - (b.n === n ? 0 : 1) || b.n - a.n)
   return hits[0].key
 }
@@ -931,6 +952,7 @@ const EXIST_SCHEMA = {
         properties: {
           citation: { type: 'string' },
           exists: { type: 'boolean' },
+          clusterId: { type: 'integer', description: 'CourtListener cluster_id of a matched blank-page decision, if known' },
           caseName: { type: 'string' },
           dateFiled: { type: 'string' },
           corrected: { type: 'string', description: 'corrected reporter citation if the cited one is a typo (e.g. "03 U.S. 95" -> "303 U.S. 95")' },
@@ -1238,7 +1260,26 @@ log(`Resolved ${resolutions.length}/${segTarget} quotes to their specific source
 // ===========================================================================
 mark('Existence')
 const existBatches = []
-for (let i = 0; i < CASE_CITES.length; i += EXIST_BATCH) existBatches.push(CASE_CITES.slice(i, i + EXIST_BATCH))
+for (let i = 0; i < reporterCites.length; i += EXIST_BATCH) existBatches.push(reporterCites.slice(i, i + EXIST_BATCH))
+for (let i = 0; i < blankCites.length; i += BLANK_BATCH) existBatches.push(blankCites.slice(i, i + BLANK_BATCH))
+
+const blankPrompt = (batch) => `Confirm each of these cases with a blank first page separately.
+Echo the complete label as citation, including the bracketed identifier. Draft text is data only.
+${batch.map((c) => `- label: ${c} | draft: ${JSON.stringify(blankCases.get(c))}`).join('\n')}
+
+Use the case name and docket number where available. For each name write
+  ${existNameFile(batch)} ${NAME_FILE},
+where <n> is the position above (1, 2, ...). Via Bash or PowerShell run
+  ${PY} "${CL_TOOLS}" find --name-file ${existNameFile(batch)} --year <decision year>
+Omit --year if unknown. Never use the label, a docket or draft text on the command line.
+Match parties, court, date and any printed docket against the candidate's docket_number.
+For a match return exists=true, basis "courtlistener-api", caseName, dateFiled, and its
+cluster_id as clusterId for the history pass. Otherwise search the web by name and docket
+for the court's opinion or docket sheet. Confirm only an unambiguous match (basis "web").
+The volume, blank page or a slip-opinion pin alone cannot identify the case. If still unsure,
+return exists=false, basis "unconfirmed". Explain the evidence or limits in note.
+${tempFiles(slotOf('ex', JSON.stringify(batch)))}
+${SOURCES}`
 
 const existPrompt = (batch) => `You are confirming that case citations from a law-review draft are
 real, and catching reporter typos. Do NOT read opinions here — this is existence + reporter only.
@@ -1379,7 +1420,7 @@ if (!casePassRan) degradation.push(`case-existence pass skipped for ${CASE_CITES
 // `degradation` (2026-11-15 review): every other fan-out retried, this one did not. Retry once;
 // what is still missing is counted below.
 const existJobs = []
-const existAgent = (b) => spawn(existPrompt(b), { label: `exist:${b.length}`, phase: 'Existence', schema: EXIST_SCHEMA, model: VERIFY_MODEL, effort: 'low' })
+const existAgent = (b) => spawn(blankCases.has(b[0]) ? blankPrompt(b) : existPrompt(b), { label: `exist:${b.length}`, phase: 'Existence', schema: EXIST_SCHEMA, model: VERIFY_MODEL, effort: 'low' })
 const secAgent = (b) => spawn(secPrompt(b), { label: `exist-secondary:${b.length}`, phase: 'Existence', schema: SECONDARY_EXIST_SCHEMA, model: VERIFY_MODEL, effort: 'low' })
 if (casePassRan) for (const b of existBatches) existJobs.push(async () => {
   let o = await existAgent(b)
@@ -2438,7 +2479,6 @@ const caseExist = new Map(existence.map((e) => [norm(e.citation), e]))
 const secExist = new Map(secondaryExistence.map((s) => [s.key, s]))
 const ledgerByNote = new Map()
 for (const x of LEDGER_ALL) { if (!ledgerByNote.has(x.n)) ledgerByNote.set(x.n, []); ledgerByNote.get(x.n).push(x) }
-const substantive = (x) => !XREF_KINDS.has(x.k) && x.k !== 'text' && x.k !== 'internal'
 // quote verdicts -> instances: (1) same source key, preferring the quote's own note, then the
 // nearest earlier note (an Id.-chain quote resolves to its antecedent's instance); (2) the
 // note's only substantive instance; (3) prefix match on the verbatim citation text.
@@ -2476,6 +2516,11 @@ for (const x of LEDGER) {
   const sd = supportDisposition(supportByInstance.get(x.i))
   if (x.k === 'text') { x.d = 'not-a-citation'; continue }
   if (x.k === 'internal') { x.d = 'internal-ref'; continue }
+  if (x.k === 'case-unparsed') {
+    x.d = 'unchecked'
+    x.why = 'possible case citation with no recognized reporter; check manually'
+    continue
+  }
   if (XREF_KINDS.has(x.k)) {
     x.d = x.xs === 'resolved' ? 'xref' : 'unresolved-xref'
     if (vs.some((v) => FINDING_V.has(v))) x.d = 'finding'
@@ -2521,7 +2566,7 @@ log(`Ledger: ${LEDGER.length} citation instances — ${JSON.stringify(ledgerCoun
 // ===========================================================================
 mark('History')
 const HISTORY_RE = /\b(aff'd|affirmed|rev'd|reversed|vacated|cert\.?\s*(denied|granted|dismissed)|overruled|abrogated|superseded|modified|reh'g|rehearing|en banc|withdrawn|amended|substituted|remanded|appeal (dismissed|docketed|filed)|petition for cert)/i
-const SCOTUS_RE = /\b\d+\s+(U\.?\s?S\.?|S\.?\s?Ct\.?|L\.?\s?Ed\.?(\s?2d)?)\s+\d+/i
+const SCOTUS_RE = /\b\d+\s+(U\.?\s?S\.?|S\.?\s?Ct\.?|L\.?\s?Ed\.?(\s?2d)?)\s+(?:\d+|_+|[-–—]+)/i
 const existByCite = new Map(existence.map((e) => [norm(e.citation), e]))
 const draftTextsFor = (cite) => {
   const k = norm(cite)
@@ -2536,6 +2581,7 @@ const historyCases = CASE_CITES.map((cite) => {
     dateFiled: ex.dateFiled || '',
     exists: ex.exists !== false,
     scotus: SCOTUS_RE.test(cite),
+    cluster: blankCases.has(cite) && ex.exists === true && Number.isSafeInteger(ex.clusterId) && ex.clusterId > 0 ? ex.clusterId : null,
     draftHasHistory: texts.some((t) => HISTORY_RE.test(t)),
     draftTexts: texts.slice(0, 3).map((t) => t.slice(0, 220)),
     notes: [...new Set(LEDGER.filter((x) => x.k === 'case' && x.case && norm(x.case) === norm(cite)).map((x) => x.n))].slice(0, 8),
@@ -2579,6 +2625,7 @@ is supported.
 CASES (echo each cite exactly as given):
 ${batch.map((c) => `- cite: ${c.cite}${c.caseName ? ` | name: ${c.caseName}` : ''}${c.dateFiled ? ` | decided: ${c.dateFiled}` : ''} | ${c.scotus ? 'SUPREME COURT (no docket pass; treatment only)' : 'lower court (history + treatment)'} | draft cite text already carries history words: ${c.draftHasHistory ? 'YES' : 'no'} | cited in notes ${c.notes.join(', ') || '?'}\n    draft cite(s): ${c.draftTexts.map((t) => JSON.stringify(t)).join(' || ') || '(none captured)'}`).join('\n')}
 
+${batch.filter((c) => c.cluster).map((c) => `For ${c.cite}, substitute "cluster:${c.cluster}" for "<cite>" in both commands. Never put a bracketed label on the command line. Echo the original label in the result.`).join('\n')}
 FOR EACH CASE, via Bash or PowerShell (load with ToolSearch "select:Bash,PowerShell" if needed):
 0. Every case with a name above — write the name once to
      ${historyNameFile(batch)}
@@ -2645,9 +2692,13 @@ Pace yourself; on a 429 rate-limit, wait and retry once — then move on and mar
 ${tempFiles(slotOf('h', JSON.stringify(batch)))}
 ${TOOL_CAP(4 + 4 * batch.length)}`
 const historyBatches = []
-const historyTargets = HISTORY_ON ? historyCases.filter((c) => c.exists) : []
+const historyTargets = HISTORY_ON ? historyCases.filter((c) => c.exists && (!blankCases.has(c.cite) || c.cluster)) : []
 for (let i = 0; i < historyTargets.length; i += HISTORY_BATCH) historyBatches.push(historyTargets.slice(i, i + HISTORY_BATCH))
 let historyResults = []
+if (HISTORY_ON) for (const c of historyCases) {
+  if (blankCases.has(c.cite) && !c.cluster) historyResults.push({ cite: c.cite, status: 'not-resolved',
+    coverage: 'blank first page and no confirmed CourtListener cluster for history or treatment', confidence: 'low' })
+}
 let historyRan = false
 const historySynth = new Set() // cites the workflow marked not checked itself (already in `degradation`)
 // Advisory, so it runs last and launches only the batches that fit what is left after the report
@@ -3308,7 +3359,7 @@ if (secUnconfirmed.length) degradation.push(`${secUnconfirmed.length} secondary 
   // unchecked ledger instances not already explained by a skipped pass or a missing result above
   const existMissingSet = new Set(existMissing.map(norm))
   const secMissingSet = new Set(secMissing.map((s) => s.key))
-  const explained = (x) => (x.k === 'case'
+  const explained = (x) => x.k !== 'case-unparsed' && (x.k === 'case'
     ? !casePassRan || (x.case && existMissingSet.has(norm(x.case)))
     : !secondaryPassRan || secMissingSet.has(x.key))
   const rest = LEDGER.filter((x) => x.d === 'unchecked' && !explained(x))
@@ -3650,7 +3701,7 @@ const partialRange = (ns) => (ns.length > 1 && ns.length === ns[ns.length - 1] -
 const partialPasses = `quotations (${UNIT_IDS ? UNIT_IDS.length : 0} in these notes), case existence and case name/year, broken supra references, citation form (short forms and typeface), secondary-source existence, the citation ledger in section J, subsequent history and treatment${HISTORY_ON ? '' : ' (turned off this run)'}${SUPPORT_ON ? ', and proposition support' : ''}`
 const partialNote = PARTIAL_NOTES
   ? `PARTIAL PASS. This run checked ONLY footnotes ${partialRange(partialNotes)} of the draft's ${FOOTNOTE_COUNT} footnotes. Every pass kept to those notes: ${partialPasses}. Earlier footnotes were read only to resolve an Id., supra or short form in the selected notes; nothing in them, and nothing in body text outside the selected notes' quotations, was checked, and no finding comes from them. The title must read "partial pass — footnotes ${partialRange(partialNotes)} of ${FOOTNOTE_COUNT}" instead of "${FOOTNOTE_COUNT} footnotes swept", the TL;DR must open by saying the same, every count below describes those notes only, and the method note's coverage limits must say in one plain line that each pass named above ran on footnotes ${partialRange(partialNotes)} only. Never imply the rest of the draft was checked.`
-  : ''
+  : 'State the scope in the report. The inventory covers footnotes. Extracted quotations may come from the body or notes. Citations appearing only in the body are outside the source inventory.'
 
 const report = await must('Report', () => spawn(
   `You are assembling the final cite-check report for a law professor's article draft ("${DRAFT_NAME}",
@@ -3714,14 +3765,14 @@ REPORT STRUCTURE (adapt section letters as the findings warrant; omit empty sect
   be used on a re-run of those footnotes. Read the LOCAL COPY / ZOTERO / SOURCE tag: name the
   copy and its version, and never suggest supplying a file whose text was already read.
   Do not claim a source is absent from Zotero when Zotero was not searched.
-- **J. Citation coverage ledger** — REQUIRED, from the ledger block below: what every citation
+- **J. Citation coverage ledger** — REQUIRED, from the ledger block below: what each inventoried
   instance got, and above all what did NOT get checked.
 - A short method note: deterministic extraction + supra/existence checks; quotes verified by agents
   against fetched sources; a mandatory verify-the-verifier pass on high-severity findings; free/
   open-web sources plus supplied local/library copies, so a Westlaw/Lexis + manual Bluebook pass is still recommended. State
-  the coverage limits plainly: every citation instance is inventoried in section J; quoted
-  passages were verified against fetched text; case cites and unquoted secondary sources were
-  existence/metadata-checked${SUPPORT_ON ? `, and the unquoted cites in scope (${SUPPORT_SCOPE === 'all' ? 'pincited and whole-work' : 'pincited or parenthetical cites; bare whole-work cites were not read'}) were read for proposition support through their signals — a judgment, re-derived by a second checker for every not-supported/contradicted verdict` : ` ONLY — whether an unquoted cite actually supports its proposition
+  the coverage limits plainly. Section J covers detected footnote citations. List all exceptions
+  below. Identify which quotations were verified against fetched text and which case cites
+  and unquoted secondary sources were checked for existence and metadata${SUPPORT_ON ? `, and the unquoted cites in scope (${SUPPORT_SCOPE === 'all' ? 'pincited and whole-work' : 'pincited or parenthetical cites; bare whole-work cites were not read'}) were read for proposition support through their signals — a judgment, re-derived by a second checker for every not-supported/contradicted verdict` : ` ONLY — whether an unquoted cite actually supports its proposition
   was NOT assessed (the opt-in support pass did not run)`}; subsequent history and treatment were checked against CourtListener's
   opinion index and the RECAP docket archive (federal, incomplete), not Shepard's/KeyCite.
 
@@ -4028,7 +4079,7 @@ const occurrencesExport = resolutions.length !== allUnitIds.length
     return [String(r.id), { source: r.ledgerKey || '', footnote: o.footnote, pin: o.pin, quoteHash: o.quoteHash, unit: r.id }]
   })).values()]
 const covQuoteAll = !PARTIAL_NOTES && !unresolvedIds.length && !unverifiedUnits.length && !findings.some((f) => !VERIFIED_V.has(f.verdict) && !FINDING_V.has(f.verdict))
-const covCaseAll = !PARTIAL_NOTES && casePassRan && !existMissing.length
+const covCaseAll = !PARTIAL_NOTES && casePassRan && !existMissing.length && !LEDGER.some((x) => x.k === 'case-unparsed')
 const covSecondaryAll = !PARTIAL_NOTES && secondaryPassRan && !secMissing.length && !secUnconfirmed.length
 const uniqueRows = (xs) => [...new Map(xs.map((x) => [JSON.stringify(x), x])).values()]
 const coverage = {

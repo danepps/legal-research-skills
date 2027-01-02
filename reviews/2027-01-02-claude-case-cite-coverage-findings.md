@@ -1,6 +1,10 @@
 # Case citations that Cite-check's patterns miss: what happens to them
 
-Claude traced this on 2027-01-02 at commit `3294476`, at Dan's request. The question was whether a case citation that the Claude extractor fails to recognize is caught later in the run or silently skipped. Nothing has been fixed. This note is for Dan and for whoever takes up the fixes.
+Claude traced this on 2027-01-02 at commit `3294476`, at Dan's request. The question was whether a case citation that the Claude extractor fails to recognize is caught later in the run or silently skipped. The examples and line numbers below describe that commit.
+
+**Follow-up in this PR.** The fixes separate cases and quotations by first page, route blank pages to name and docket searches, and flag possible missed cases for manual checking. The two extractors now share a pattern built from the form checker's reporter list and the state abbreviations in `bluebook_tables.json`. Claude's ordinary inventory remains limited to footnotes. The scope picker and report now say so. The brief supplement adds form review of body citations.
+
+The offline regressions in [test_case_reporters.py](../test_case_reporters.py), [test_case_coverage.py](../claude-code/skills/cite-check/scripts/test_case_coverage.py) and [test_source_keys.py](../claude-code/skills/cite-check/scripts/test_source_keys.py) cover Word and Markdown extraction, ledger entries, verification prompts and quotation grouping. The tests use synthetic drafts and stubbed lookups.
 
 ## Short answer
 
@@ -50,7 +54,7 @@ These get a web search for existence and bibliographic details. They do not get 
 
 Codex's pattern also has gaps. It missed `4 Wheat. 316`, `150 A. 300`, `88 B.R. 2`, both forms of `F. App'x`, `Ill. 2d`, `Va. App.` and `Fed. Cl.` It found `55 Mass. 10`, which Claude's misses.
 
-The effect is smaller. No other Codex script reads the list. The model records every citation itself, and the validator rejects a run that leaves an in-scope footnote or body paragraph unaccounted for. A citation can still be lost if the model overlooks it in a footnote it marks as reviewed, and Codex's protocol says so. This was read in the code and instructions. No Codex run was made.
+The effect is smaller. Codex's support screen uses the same case pattern, but the extracted list does not drive its inventory. The model records every citation itself, and the validator rejects a run that leaves an in-scope footnote or body paragraph unaccounted for. A citation can still be lost if the model overlooks it in a footnote it marks as reviewed, and Codex's protocol says so. This was read in the code and instructions. No Codex run was made.
 
 ## Recommended fixes, in order
 
