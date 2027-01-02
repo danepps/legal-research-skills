@@ -216,7 +216,7 @@ const blankCites = [...blankCases.keys()]
 const CASE_CITES = reporterCites.concat(blankCites)
 const SUPRA_PROBLEMS = (A.supraProblems || []).filter((s) => inSelection(s.footnote))
 // Seventh review: every supra reference the extractor detected, with what it found ('right',
-// 'broken', 'unnamed', 'unread', 'other'; extract_cites.py supra_refs). The findings export's
+// 'broken', 'ambiguous', 'unnamed', 'unread', 'other'; extract_cites.py supra_refs). The findings export's
 // supra coverage is built from it: the references read and judged right are the positive evidence
 // findings_diff.py needs to resolve an earlier supra complaint, and an unread one means the run
 // cannot claim to have read every supra reference. null when the lead did not pass the list (an
@@ -956,7 +956,8 @@ const EXIST_SCHEMA = {
         properties: {
           citation: { type: 'string' },
           exists: { type: 'boolean' },
-          clusterId: { type: 'integer', description: 'CourtListener cluster_id of the confirmed decision, if known' },
+          lookupState: { type: 'string', description: 'lookup_state of the original reporter lookup, even if the name search succeeded' },
+          clusterId: { type: 'integer', description: 'CourtListener cluster_id of the decision confirmed by inspection after a name search' },
           caseName: { type: 'string' },
           dateFiled: { type: 'string' },
           corrected: { type: 'string', description: 'corrected reporter citation if the cited one is a typo (e.g. "03 U.S. 95" -> "303 U.S. 95")' },
@@ -1297,9 +1298,8 @@ ToolSearch "select:Bash,PowerShell" if needed):
   ${PY} "${CHECK_CITE}" ${batch.map((c) => `"${c}"`).join(' ')}
 It returns found, lookup_state and, for a match, case_name, date_filed and any cluster_id.
 
-STEP 2 — for each citation:
-- found + a sensible case name -> exists=true, basis "courtlistener-api", copy cluster_id to
-  clusterId if available, echo caseName/dateFiled
+STEP 2 — for each citation, copy lookup_state to lookupState:
+- found + a sensible case name -> exists=true, basis "courtlistener-api", echo caseName/dateFiled
   EXACTLY as the lookup printed them (case_name, date_filed), even if you expected another case or
   year: the workflow compares them with the draft's own case name and year, so never replace them.
 - NOT found -> a citation that will not resolve is a SEARCH problem, never evidence of a bad cite:
@@ -1313,7 +1313,8 @@ STEP 2 — for each citation:
   Inspect candidates, especially when lookup_state is ambiguous. Confirm the decision against
   the parties, court, date and any printed docket. Never select the first result by default.
   For one confirmed match return exists=true, basis "courtlistener-api", its cluster_id as
-  clusterId and a note naming the name-search route and any different citation.
+  clusterId, caseName and dateFiled exactly as printed, and a note naming the name-search
+  route and any different citation. Preserve the original lookupState.
   The citers_of_cite results may repeat a miscitation. Inspect the decision before confirming it.
   If identity remains unsettled, do ONE web search ("<volume> <reporter> <page>" or the case
   name) to confirm. If it resolves, exists=true, basis "web". If the citation looks malformed
@@ -1661,7 +1662,8 @@ const cmCompared = [] // every full-citation instance whose name or year was com
 for (const x of LEDGER) {
   if (x.k !== 'case' || !x.case) continue
   const e = cmExist.get(norm(x.case))
-  if (!e || e.exists !== true || e.basis !== 'courtlistener-api' || e.corrected || CM_ROUTE.test(e.note || '')) continue
+  if (!e || e.exists !== true || e.basis !== 'courtlistener-api' || e.corrected ||
+      (e.lookupState && e.lookupState !== 'matched') || CM_ROUTE.test(e.note || '')) continue
   const parts = cmDraftParts(x.c, x.case)
   if (!parts) continue
   const caption = (e.caseName || '').trim()
@@ -1784,6 +1786,8 @@ unlock path — do NOT keep retrying):
   never guess a page).
 PIN JUDGMENT (every quote with a pin): besides pinciteFinding, set pinJudgment. "confirmed" means you
 read the cited page in a copy carrying the source's own page numbers and the quoted words are on it.
+For a page list check only the listed pages. For a pin with a footnote, read the specified note
+before confirming the pin. The checker's pincite_ok covers only the page.
 "elsewhere" means you read those page numbers and the words are on another page (give that page in
 pinFoundAt) or the pin falls outside the work. Anything else is "not_judged": no pagination, a copy
 without page numbers, a page you did not read, or any doubt. A quote you mark pincite_off is
@@ -1868,6 +1872,7 @@ For EACH, fetch the source once (${MIRROR_CAP} attempts max), check the one quot
 verdict per the schema. Echo each sourceKey and each quote id exactly. For a quote with a pin, set
 pinJudgment: "confirmed" only if you read the cited page with the source's own page numbers and the
 words are on it; "elsewhere" (with pinFoundAt) if they are on another page; otherwise "not_judged".
+Check only the pages listed. If a pin includes a footnote, read the note before confirming the pin.
 
 SOURCES:
 ${chunk.map((b) => `- key ${b.key} | ${b.kind} | ${b.source}\n    [id ${b.quotes[0].id}] @ ${b.quotes[0].pincite || '(no pincite)'} — "${b.quotes[0].quote}"${b.kind === 'case' || b.kind === 'statute' ? '' : `\n    ${zoteroLine(b.key, b.source)}`}`).join('\n')}
@@ -2598,13 +2603,29 @@ const draftTextsFor = (cite) => {
 const historyCases = CASE_CITES.map((cite) => {
   const ex = existByCite.get(norm(cite)) || {}
   const texts = draftTextsFor(cite)
+  // A reporter lookup is repeatable. Only use an inspected cluster when the
+  // reporter was unavailable or ambiguous, and corroborate it in the tool output.
+  const blank = blankCases.has(cite)
+  const needsCluster = blank || ex.lookupState === 'ambiguous' ||
+    (ex.basis === 'courtlistener-api' && ex.lookupState && ex.lookupState !== 'matched')
+  const cluster = needsCluster && ex.basis === 'courtlistener-api' &&
+    Number.isSafeInteger(ex.clusterId) && ex.clusterId > 0 ? ex.clusterId : null
+  let deferred = ''
+  if (!casePassRan) deferred = 'existence pass skipped (budget)'
+  else if (typeof ex.exists !== 'boolean') deferred = 'no answer from the existence pass (agent failure or omitted citation)'
+  else if (!ex.exists || ex.basis === 'unconfirmed') deferred = 'existence unconfirmed'
+  else if (needsCluster && (!cluster || !ex.caseName?.trim() || !cmYearOf(ex.dateFiled))) {
+    deferred = (blank ? 'blank first page' : 'reporter lookup ' + ex.lookupState) +
+      ' and no confirmed CourtListener cluster with caption and date'
+  }
   return {
     cite,
     caseName: ex.caseName || '',
     dateFiled: ex.dateFiled || '',
-    exists: ex.exists === true,
+    deferred,
+    skipped: typeof ex.exists !== 'boolean',
     scotus: SCOTUS_RE.test(cite),
-    cluster: ex.exists === true && Number.isSafeInteger(ex.clusterId) && ex.clusterId > 0 ? ex.clusterId : null,
+    cluster,
     draftHasHistory: texts.some((t) => HISTORY_RE.test(t)),
     draftTexts: texts.slice(0, 3).map((t) => t.slice(0, 220)),
     notes: [...new Set(LEDGER.filter((x) => x.k === 'case' && x.case && norm(x.case) === norm(cite)).map((x) => x.n))].slice(0, 8),
@@ -2622,6 +2643,9 @@ const HISTORY_SCHEMA = {
         properties: {
           cite: { type: 'string', description: 'the citation, echoed exactly' },
           status: { type: 'string', enum: ['checked', 'not-resolved', 'tool-error', 'skipped'] },
+          originClusterId: { type: 'integer', description: 'cluster_id returned by the history or citing tool for a cluster lookup' },
+          originName: { type: 'string', description: 'case_name returned by the tool for a cluster lookup' },
+          originDate: { type: 'string', description: 'date_filed returned by the tool for a cluster lookup' },
           subsequentHistory: { type: 'string', description: 'the subsequent history found, in Bluebook order with cites, e.g. "aff\'d, 980 F.3d 157 (1st Cir. 2020), rev\'d, 600 U.S. 181 (2023)"; empty if none was found' },
           historyBasis: { type: 'string', enum: ['docket+opinions', 'opinions-only', 'docket-only', 'none-found', 'not-checked'], description: 'what the history rests on' },
           historyFinding: { type: 'string', description: 'ONLY when the draft\'s citation omits history you found (or states history the record contradicts): one line, quoting the draft\'s cite text and giving the history to add. Empty otherwise.' },
@@ -2649,6 +2673,12 @@ CASES (echo each cite exactly as given):
 ${batch.map((c) => `- cite: ${c.cite}${c.caseName ? ` | name: ${c.caseName}` : ''}${c.dateFiled ? ` | decided: ${c.dateFiled}` : ''} | ${c.scotus ? 'SUPREME COURT (no docket pass; treatment only)' : 'lower court (history + treatment)'} | draft cite text already carries history words: ${c.draftHasHistory ? 'YES' : 'no'} | cited in notes ${c.notes.join(', ') || '?'}\n    draft cite(s): ${c.draftTexts.map((t) => JSON.stringify(t)).join(' || ') || '(none captured)'}`).join('\n')}
 
 ${batch.filter((c) => c.cluster).map((c) => `For ${c.cite}, substitute "cluster:${c.cluster}" for "<cite>" in both commands. Never put a bracketed label on the command line. Echo the original label in the result.`).join('\n')}
+Use the reporter citation for all other cases. Check origin.case_name and origin.date_filed
+from history and case.case_name and case.date_filed from citing against the supplied
+name and date. Check the court and printed docket against the draft when available.
+For a cluster lookup copy cluster_id, case_name and date_filed from the tool output to
+originClusterId, originName and originDate. If the tools disagree, or the decision is
+uncertain, return "not-resolved" and explain the gap. Do not report another case's history.
 FOR EACH CASE, via Bash or PowerShell (load with ToolSearch "select:Bash,PowerShell" if needed):
 0. Every case with a name above — write the name once to
      ${historyNameFile(batch)}
@@ -2682,7 +2712,7 @@ FOR EACH CASE, via Bash or PowerShell (load with ToolSearch "select:Bash,PowerSh
    cases are noise, and so is a row where THIS case is the one doing the overruling or
    disapproving: set treatmentFlag false, leave treatment empty, and say what you set aside in note. Copy routes.* counts and
    distinct_cases_returned into treatmentRoutes with most_recent_citing_date.
-3. If the cite does not resolve, the tool says so: run
+3. If a reporter cite does not resolve, the tool says so: run
      ${PY} "${CL_TOOLS}" find --name-file ${historyNameFile(batch)} --cite "<cite>" --year <year>
    and retry with cluster:<id> only after inspecting the decision and confirming its identity.
    Never use the first candidate by default. If nothing resolves, status
@@ -2716,13 +2746,12 @@ Pace yourself; on a 429 rate-limit, wait and retry once — then move on and mar
 ${tempFiles(slotOf('h', JSON.stringify(batch)))}
 ${TOOL_CAP(4 + 4 * batch.length)}`
 const historyBatches = []
-const historyTargets = HISTORY_ON ? historyCases.filter((c) => c.exists && (!blankCases.has(c.cite) || c.cluster)) : []
+const historyScope = HISTORY_ON ? historyCases : []
+const historyTargets = historyScope.filter((c) => !c.deferred)
 for (let i = 0; i < historyTargets.length; i += HISTORY_BATCH) historyBatches.push(historyTargets.slice(i, i + HISTORY_BATCH))
-let historyResults = []
-if (HISTORY_ON) for (const c of historyCases) {
-  if (blankCases.has(c.cite) && !c.cluster) historyResults.push({ cite: c.cite, status: 'not-resolved',
-    coverage: 'blank first page and no confirmed CourtListener cluster for history or treatment', confidence: 'low' })
-}
+const historyResults = historyScope.filter((c) => c.deferred).map((c) => ({
+  cite: c.cite, status: c.skipped ? 'skipped' : 'not-resolved', coverage: c.deferred, confidence: 'low',
+}))
 let historyRan = false
 const historySynth = new Set() // cites the workflow marked not checked itself (already in `degradation`)
 // Advisory, so it runs last and launches only the batches that fit what is left after the report
@@ -2736,7 +2765,18 @@ if (historyBatches.length && !tight(RESERVE_REPORT + COST.history)) {
     return r
   }), historyBatches.map(() => COST.history), RESERVE_REPORT)
   const droppedCites = new Set(histDropped.flatMap((j) => historyBatches[j].map((c) => norm(c.cite))))
-  for (const o of outs.filter(Boolean)) historyResults.push(...(o.cases || []))
+  // An answer cannot establish coverage for another batch or a deferred case.
+  const caption = (s) => (s || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
+  for (const [i, o] of outs.entries()) for (const c of historyBatches[i]) {
+    const rows = (o?.cases || []).filter((h) => h?.cite === c.cite)
+    if (rows.length !== 1) continue
+    const h = rows[0]
+    if (h.status === 'checked' && c.cluster && (h.originClusterId !== c.cluster ||
+        caption(h.originName) !== caption(c.caseName) || h.originDate !== c.dateFiled)) {
+      historyResults.push({ cite: c.cite, status: 'not-resolved', confidence: 'low',
+        coverage: 'history tool did not corroborate the inspected cluster, caption and decision date' })
+    } else historyResults.push(h)
+  }
   const got = new Set(historyResults.map((h) => norm(h.cite)))
   const missed = historyTargets.filter((c) => !got.has(norm(c.cite)))
   for (const c of missed) historySynth.add(norm(c.cite))
@@ -2744,6 +2784,10 @@ if (historyBatches.length && !tight(RESERVE_REPORT + COST.history)) {
   if (droppedCites.size) degradation.push(`subsequent-history / treatment pass: ${droppedCites.size} case cite(s) not launched (budget; history runs last) — listed as not checked`)
   if (missed.length > droppedCites.size) degradation.push(`${missed.length - droppedCites.size} case cite(s) got no subsequent-history result (agent failure) — listed as not checked`)
 } else if (historyBatches.length) {
+  for (const c of historyTargets) {
+    historySynth.add(norm(c.cite))
+    historyResults.push({ cite: c.cite, status: 'skipped', coverage: 'history pass skipped (budget)', confidence: 'low' })
+  }
   degradation.push(`subsequent-history / treatment pass skipped for ${historyTargets.length} case cites (budget)`)
 } else if (!HISTORY_ON && CASE_CITES.length) {
   degradation.push('subsequent-history / treatment pass turned off by the caller (history:false)')
@@ -2824,7 +2868,7 @@ const histLine = (h) => {
     `\n    basis: ${h.historyBasis || 'n/a'}; ${h.coverage || ''}; routes: ${h.treatmentRoutes || 'n/a'}; confidence ${h.confidence || '?'}` +
     (h.note ? `\n    note: ${h.note}` : '')
 }
-log(`History: ${historyResults.length}/${historyTargets.length} cases checked — ${historyFindings.length} missing-history findings, ${treatmentFlags.length} treatment flags, ${historyUnchecked.length} not checked.`)
+log(`History: ${historyResults.length - historyUnchecked.length}/${historyScope.length} cases checked — ${historyFindings.length} missing-history findings, ${treatmentFlags.length} treatment flags, ${historyUnchecked.length} not checked.`)
 
 
 // ===========================================================================
@@ -3357,9 +3401,9 @@ const counts = {
   },
   history: {
     ran: historyRan,
-    casesTargeted: historyTargets.length,
+    casesTargeted: historyScope.length,
     casesChecked: historyResults.filter((h) => h.status === 'checked').length,
-    lowerCourtCases: historyTargets.filter((c) => !c.scotus).length,
+    lowerCourtCases: historyScope.filter((c) => !c.scotus).length,
     missingHistory: historyFindings.length,
     treatmentFlags: treatmentFlags.length,
     notChecked: historyUnchecked.length,
@@ -3390,15 +3434,14 @@ if (secUnconfirmed.length) degradation.push(`${secUnconfirmed.length} secondary 
   if (rest.length) degradation.push(`${rest.length} citation instance(s) were not reached by any pass (no case cite or source key the existence pass could check) — listed as UNCHECKED in section J`)
 }
 {
-  // history entries the agents themselves marked not checked; the workflow's own "skipped"
-  // entries (budget, dead agent) are already in `degradation`
+  // Include deferred cases. Skipped history batches already have a line above.
   const own = historyUnchecked.filter((h) => !historySynth.has(norm(h.cite)))
   const why = (h) => `${h.cite}${(h.note || h.coverage) ? ': ' + String(h.note || h.coverage).slice(0, 120) : ''}`
   const errs = own.filter((h) => h.status === 'tool-error')
   const unres = own.filter((h) => h.status === 'not-resolved')
   const other = own.filter((h) => h.status !== 'tool-error' && h.status !== 'not-resolved')
   if (errs.length) degradation.push(`subsequent-history / treatment: ${errs.length} case cite(s) not checked because the CourtListener tool returned an error (${listCites(errs.map(why), 3)}) — re-run later or check on Westlaw / KeyCite`)
-  if (unres.length) degradation.push(`subsequent-history / treatment: ${unres.length} case cite(s) not checked because the history tools could not resolve the cite (${listCites(unres.map((h) => h.cite))})`)
+  if (unres.length) degradation.push(`subsequent-history / treatment: ${unres.length} case cite(s) not checked because we could not resolve the cite (${listCites(unres.map(why), 3)})`)
   if (other.length) degradation.push(`subsequent-history / treatment: ${other.length} case cite(s) not checked (${listCites(other.map(why), 3)})`)
 }
 {
@@ -3712,8 +3755,10 @@ const urlFindings = verifyResults.map((v) => v.urlFinding).filter(Boolean)
 const supraReport = SUPRA_PROBLEMS.map((s) => `- n.${s.footnote}: "${s.claims}, supra note ${s.supra_note}" — target note ${s.supra_note} does not name ${s.claims} (holds: "${(s.target_excerpt || '').slice(0, 90)}…")`).join('\n')
 // Seventh review: a supra reference the deterministic check could not read is not checked; the
 // report says so (section I) rather than implying every supra reference was looked at.
-const supraUnread = (SUPRA_REFS || []).filter((s) => s.status === 'unread')
-const supraUnreadReport = supraUnread.map((s) => `- n.${s.footnote}: "${String(s.context || '').slice(0, 100)}" — a supra reference the check could not read (not checked; section I)`).join('\n')
+const supraUnread = (SUPRA_REFS || []).filter((s) => s.status === 'unread' || s.status === 'ambiguous')
+const supraUnreadReport = supraUnread.map((s) => s.status === 'ambiguous'
+  ? `- n.${s.footnote}: "${s.name}" matches multiple works in the cited notes (${(s.notes || []).join(', ')}). Confirm the intended work.`
+  : `- n.${s.footnote}: "${String(s.context || '').slice(0, 100)}" — a supra reference the check could not read (not checked; section I)`).join('\n')
 
 // A partial pass (SKILL.md passes the chosen footnotes and their unitIds) must
 // say so in the title and TL;DR: the 2026-10-26 sample run of footnotes 1–30 came back headed
@@ -3797,8 +3842,7 @@ REPORT STRUCTURE (adapt section letters as the findings warrant; omit empty sect
   the coverage limits plainly. Section J covers detected footnote citations. List all exceptions
   below. Identify which quotations were verified against fetched text and which case cites
   and unquoted secondary sources were checked for existence and metadata${SUPPORT_ON ? `, and the unquoted cites in scope (${SUPPORT_SCOPE === 'all' ? 'pincited and whole-work' : 'pincited or parenthetical cites; bare whole-work cites were not read'}) were read for proposition support through their signals — a judgment, re-derived by a second checker for every not-supported/contradicted verdict` : ` ONLY — whether an unquoted cite actually supports its proposition
-  was NOT assessed (the opt-in support pass did not run)`}; subsequent history and treatment were checked against CourtListener's
-  opinion index and the RECAP docket archive (federal, incomplete), not Shepard's/KeyCite.
+  was NOT assessed (the opt-in support pass did not run)`}. ${historyRan ? "For the cases checked in G, identify CourtListener's opinion index and the RECAP docket archive (federal, incomplete) as the sources used for history and treatment." : "State that subsequent history and treatment were not checked."}
 
 CRITICAL — do not resurrect checker artifacts: ${counts.artifactsCaught} high-severity findings were
 re-derived and found to be CHECKER ARTIFACTS (verbatim after all). They are EXCLUDED from the
@@ -3851,7 +3895,7 @@ ${metaFindingsSoft.map((m) => `- ${m}`).join('\n') || '(none)'}
 
 === BROKEN SUPRA REFERENCES (section C) — deterministic, high-confidence ===
 ${supraReport || '(none)'}
-SUPRA REFERENCES NOT READ (section I, one line each: not checked this run — check by hand):
+SUPRA REFERENCES NEEDING REVIEW (section I, one line each, check by hand):
 ${supraUnreadReport || '(none)'}
 
 === CASE EXISTENCE ===
@@ -3865,7 +3909,7 @@ ${citeMeta.map(citeMetaLine).join('\n') || '(none)'}
 ${urlFindings.map((u) => `- ${u}`).join('\n') || '(none)'}
 
 === SUBSEQUENT HISTORY & TREATMENT (section G — advisory) ===
-${historyRan ? `${counts.history.casesChecked} of ${counts.history.casesTargeted} case cites checked (${counts.history.lowerCourtCases} lower-court cases got the docket/same-litigation pass; Supreme Court cites got the treatment probe only).` : `PASS DID NOT RUN (${degradation.find((d) => /history/.test(d)) || 'no case cites'}) — say so in section G in one sentence.`}
+${historyRan ? `${counts.history.casesChecked} of ${counts.history.casesTargeted} case cites checked. The scope includes ${counts.history.lowerCourtCases} lower-court cases. Supreme Court cites receive the treatment probe only.` : `PASS DID NOT RUN (${degradation.find((d) => /history/.test(d)) || 'no case cites'}). List each unchecked case below with the reason.`}
 ADD SUBSEQUENT HISTORY (the draft's cite omits an outcome the record shows):
 ${historyFindings.map(histLine).join('\n') || '(none)'}
 TREATMENT FLAGS (a later case says this one was overruled / abrogated / limited — the author must confirm how the draft uses it):

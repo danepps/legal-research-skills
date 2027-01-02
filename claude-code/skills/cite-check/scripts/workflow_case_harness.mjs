@@ -8,6 +8,7 @@
 //   _stub.existence   { "<reporter cite>": { exists, caseName, dateFiled, basis, note, corrected } }
 //                     what the case-existence agent returns per cite (default: exists, courtlistener-api,
 //                     no caption); a cite mapped to null is left out of the agent's answer
+//   _stub.deadExistence   return no answer on either attempt
 //   _stub.secondary   { "<source key>": { exists, basis, metadataFindings } } (default: exists, web)
 //   _stub.history     { "<reporter cite>": { status, note } } (default: checked)
 //   _stub.quotes      { "<unit id>": "<verdict>" } (default: verbatim)
@@ -50,6 +51,7 @@ async function agent(prompt, opts) {
   }
   if (L.startsWith('exist')) {
     existencePrompts.push(prompt)
+    if (stub.deadExistence) return null
     const cmd = prompt.split('\n').find((l) => l.includes('check_cite.py')) || ''
     const cites = [...cmd.matchAll(/"(\d+ [A-Za-z0-9.’' ]+ \d+)"/g),
       ...prompt.matchAll(/^- label: (.+?) \| draft: /gm)].map((m) => m[1])

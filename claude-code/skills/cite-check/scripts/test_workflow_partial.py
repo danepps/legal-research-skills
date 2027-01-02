@@ -164,6 +164,10 @@ with tempfile.TemporaryDirectory() as td:
     unread = run(dict(args, supraRefs=list(args["supraRefs"]) + [{"footnote": 2, "name": "", "notes": [], "status": "unread", "context": "Arbor, supra note 2a"}]))
     ucov = unread["findingsExport"]["coverage"]["supra"]
     check(ucov.get("all") is False and ucov.get("unread") == 1, "a supra reference the extractor could not read: supra all:false, unread 1 (%s)" % ucov)
+    tied = run(dict(args, supraRefs=[{"footnote": 3, "name": "Amar", "notes": [2], "status": "ambiguous"}]))
+    scov = tied["findingsExport"]["coverage"]["supra"]
+    check(not scov["all"] and not scov["checked"] and '"Amar" matches multiple works' in tied["reportSupra"],
+          "an ambiguous short form stays visible and cannot clear an earlier finding")
     # (seventh review) the form linter covered the whole draft only if it listed every finding and
     # read every note and paragraph's typeface
     for name, fc in (("the short-form list was cut off", dict(args["formChecks"], short_form_truncated=True)),

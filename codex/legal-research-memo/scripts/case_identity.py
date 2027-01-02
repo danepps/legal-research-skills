@@ -75,7 +75,7 @@ def cluster_for_history(target, rows=None):
 
 
 _DOCKET = re.compile(
-    r"(?<!\d)(?:(\d+)\s*:\s*)?(\d{2})\s*-?\s*(cv|cr|mc|md|bk|ap)\s*-?\s*(\d+)\b", re.I)
+    r"(?<!\d)(?:(\d+)\s*:\s*)?(\d{2})\s*-?\s*([a-z]{2,3})\s*-?\s*(\d+)\b", re.I)
 
 
 def docket_core(text):

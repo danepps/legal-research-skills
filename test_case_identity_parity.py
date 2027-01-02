@@ -80,6 +80,17 @@ class IdentityTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     cl_case_tools.find_recap_docket(court, core, 3)
 
+    def test_other_docket_types(self):
+        for kind in ("mj", "po", "civ"):
+            with self.subTest(kind=kind):
+                core = "23-" + kind + "-0123"
+                docket = "1:23" + kind.upper() + "0123-ABC"
+                self.assertEqual(case_history.docket_core(docket), core)
+                twin = {"court_id": "nysd", "docketNumber": core, "docket_id": 12}
+                other = dict(twin, docketNumber="2:" + core, docket_id=13)
+                with patch.object(cl_case_tools, "search", return_value={"results": [twin, other]}):
+                    self.assertEqual(cl_case_tools.find_recap_docket("nysd", docket, 3)["docket_id"], 12)
+
     def test_citation_aliases(self):
         for cite, count in (("601 U.S. ___", 2), ("601 U.S. —", 2), ("601 U.S. 55", 1)):
             with self.subTest(cite=cite):
@@ -125,7 +136,9 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         out = json.loads(proc.stdout)
         self.assertEqual(len(out["existencePrompts"]), 1)
-        self.assertIn("cluster:11", out["historyPrompt"])
+        self.assertNotIn("cluster:11", out["historyPrompt"])
+        self.assertIn("- cite: " + cite, out["historyPrompt"])
+        self.assertEqual(out["counts"]["history"]["casesChecked"], 1)
         self.assertCountEqual([(r["footnote"], r["field"]) for r in out["items"]
                                if r["kind"] == "case-metadata"], expected)
 
