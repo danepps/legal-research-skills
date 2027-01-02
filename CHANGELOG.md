@@ -2,6 +2,12 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.65 (2027-01-02)
+
+- Cite-check distinguishes cases in the same reporter volume by first page, including citations such as `10 Ill. 2d 5` and `10 Ill. 2d 300`. It keeps their quotations separate and leaves ambiguous short forms unresolved.
+- Claude and Codex recognize more state and federal reporters, including Word’s curly apostrophe in `F. App’x`. Cases with a blank first page get a name and docket search.
+- Claude lists possible missed cases with `v.` and a year as unchecked, including those inside parentheticals. Its ordinary inventory covers footnote citations. It also checks extracted quotations from both the body and notes.
+
 ## 1.6.64 (2027-01-01)
 
 - Ask Proofread to **format a brief** in a new Word copy. Preserve existing house styles, fill selected gaps or style a plain draft. Request a live table of contents with linked headings and dot leaders. An optional two-export check compares page numbers against printed headings.

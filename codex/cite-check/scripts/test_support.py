@@ -84,6 +84,9 @@ class ExtractionTests(unittest.TestCase):
     def test_pins_and_parentheticals(self):
         examples = [
             ('See A v. B, 326 U.S. 310, 316 (66 S. Ct. 154) (1945).', 'case', '316'),
+            ('Alpha, 10 Ill. 2d at 7.', 'case', '7'),
+            ('Doe v. Roe, 601 U.S. ___ (2024) (slip op., at 7).', 'case', '7'),
+            ('Alpha v. Beta, 10 Ill. 2d 5 (1956).', 'case', ''),
             ('Id. at 820–21.', 'id', '820–21'),
             ('Doe, Title, 110 Harv. L. Rev. 815, 820 (1997).', 'article', '820'),
             ('Doe, Finance 45 (2d ed. 2010).', 'book', '45'),

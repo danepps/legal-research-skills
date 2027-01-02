@@ -27,6 +27,7 @@ const labels = []
 const logs = []
 let reportPrompt = ''
 let historyPromptSeen = ''
+const existencePrompts = []
 let historySchema
 const metadataSchemas = {}
 const metadataPrompts = {}
@@ -48,8 +49,10 @@ async function agent(prompt, opts) {
     return { sources: [...prompt.matchAll(/- key (.+?) \| /g)].map((m) => ({ key: m[1], exists: true, basis: 'web', ...((stub.secondary || {})[m[1]] || {}) })) }
   }
   if (L.startsWith('exist')) {
+    existencePrompts.push(prompt)
     const cmd = prompt.split('\n').find((l) => l.includes('check_cite.py')) || ''
-    const cites = [...cmd.matchAll(/"(\d+ [A-Za-z0-9. ]+ \d+)"/g)].map((m) => m[1])
+    const cites = [...cmd.matchAll(/"(\d+ [A-Za-z0-9.’' ]+ \d+)"/g),
+      ...prompt.matchAll(/^- label: (.+?) \| draft: /gm)].map((m) => m[1])
     const ex = stub.existence || {}
     return { results: cites.filter((c) => ex[c] !== null).map((c) => ({ citation: c, exists: true, basis: 'courtlistener-api', ...(ex[c] || {}) })) }
   }
@@ -99,6 +102,8 @@ console.log(JSON.stringify({
   reportHistory: section('=== SUBSEQUENT HISTORY & TREATMENT', 'NOT CHECKED / NOT RESOLVED'),
   reportNotChecked: section('NOT CHECKED / NOT RESOLVED', '==='),
   historyPrompt: historyPromptSeen,
+  existencePrompts,
+  reportLedger: section('=== CITATION COVERAGE LEDGER', '\n==='),
   reportAsksForSection: /Case name or year does not match the reporter cite/.test(reportPrompt) && /never write that case cites were confirmed with no issues/.test(reportPrompt),
   logs,
 }))

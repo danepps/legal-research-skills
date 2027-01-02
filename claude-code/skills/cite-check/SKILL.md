@@ -1,13 +1,13 @@
 ---
 name: cite-check
-description: Verify every citation and quotation in a draft against the real sources — cases via CourtListener + official reporters, scholarship via the user's source folder, Zotero library, then the open web — and return a graded, footnote-by-footnote report with an advisory history and treatment section, a "since the last report" diff on re-runs, plus a citation-form section (short cites per Bluebook R. 10.9/4.2 and italics/small caps per R. 2.1(a)) decided from the draft alone, and an OPT-IN proposition-support pass at the pincite (overstatement is a confirm item). Trigger when the user wants a draft cite-checked ("cite-check this", "check the citations/quotes in this draft", "run cite-check on <file>"). Input: a .docx with real Word footnotes (markdown/plain-text fallback). No comprehensive Bluebook lint. On explicit request, check brief citations for practitioner form, intervening cites and pinpoint drift.
+description: Check footnote citations and quotations from the body and notes against the real sources — cases via CourtListener + official reporters, scholarship via the user's source folder, Zotero library, then the open web — and return a graded, footnote-by-footnote report with an advisory history and treatment section, a "since the last report" diff on re-runs, plus a citation-form section (short cites per Bluebook R. 10.9/4.2 and italics/small caps per R. 2.1(a)) decided from the draft alone, and an OPT-IN proposition-support pass at the pincite (overstatement is a confirm item). Trigger when the user wants a draft cite-checked ("cite-check this", "check the citations/quotes in this draft", "run cite-check on <file>"). Input: a .docx with real Word footnotes (markdown/plain-text fallback). No comprehensive Bluebook lint. On explicit request, check brief citations for practitioner form, intervening cites and pinpoint drift.
 ---
 
 # Cite Check
 
-A verification pass over a finished or in-progress article draft. Every authority is checked for
-existence; every quotation is checked verbatim against the real source; every URL is confirmed to
-resolve; pincites are sanity-checked where the source's pagination is recoverable. Deterministic
+Check footnote citations and extracted quotations from the body and notes of an article draft.
+**Citations appearing only in the body are outside the ordinary citation inventory**, even on a
+whole-draft run. Check source identity, quotation wording, URLs and recoverable pincites. Deterministic
 scripts do extraction and cross-reference resolution for near-zero tokens; model agents do the
 quote/pincite verification in a unique-source fan-out, with a **mandatory second check on every
 high-severity finding** so a checker artifact never reaches the report.
@@ -30,7 +30,7 @@ path that holds the draft's own name (the draft, and files named after it): a `$
 in a file name is changed there too, so write that path the same way to a file and pass it with
 `--src-file`, `--dst-file` or `--out-file`, as the commands below do.
 
-**Check brief citations.** For an explicit request to review brief citations or practitioner forms, add the [brief citation supplement](references/brief-citations.md) to this workflow. Keep the same scope, source permissions and opt-in support decision. Run the supplement before delivery. Ordinary Cite-check is unchanged.
+**Check brief citations.** For an explicit request to review brief citations or practitioner forms, add the [brief citation supplement](references/brief-citations.md) to this workflow. Keep the same scope, source permissions and opt-in support decision. Run the supplement before delivery. It adds manual review of body citations for form and citation chains. It does not establish source identity, quotation accuracy, pin accuracy or support for those citations.
 
 It reuses the **legal-research** skill's machinery (`check_cite.py`, `fetch_page.py`, the
 CourtListener token, the budget-degradation ladder) and its house rules (open-web only, never verify
@@ -48,20 +48,22 @@ is Shepard's/KeyCite and the report says so.
 
 **Coverage ledger (added 2026-09-06) — and what is still NOT checked.** Quote-verification
 units are built from *quotations*; on their own they left every unquoted secondary source
-unaccounted for. Now `scripts/citation_ledger.py` inventories **every citation instance** in
-every footnote (case or secondary, quoted or not, with `Id.`/`supra`/short-form chains
+unaccounted for. Now `scripts/citation_ledger.py` inventories the citations it recognizes in
+each footnote (case or secondary, quoted or not, with `Id.`/`supra`/short-form chains
 resolved), a secondary-source existence pass covers the unquoted articles/books/statutes/URLs,
 and the report's section J gives each instance a disposition — `verified`, `finding`,
 `existence-only`, `unverifiable`, `unchecked`, `xref`, `unresolved-xref`, plus the support
 pass's `supported` / `support-confirm` / `support-finding` / `support-unverifiable` — and lists
-the unchecked ones by footnote. Two limits remain and the report must say so: (1) **proposition
-support** — whether an unquoted cite actually stands for the sentence it hangs on — is assessed
-ONLY when the opt-in support pass runs (below); otherwise `existence-only` means exactly that;
-(2) pincites are checked only where a quotation anchors them, or where the support pass read
-the page. Treat `existence-only` as "real source, unread," never as "passed."
+the unchecked ones by footnote. Keep a separate `unchecked` entry for each possible case the
+parser missed in a clause or parenthetical with `v.` and a year. A check of the enclosing source
+cannot confirm the nested case. State the footnote scope and two further limits in the report.
+The opt-in **proposition support** pass alone checks whether an unquoted cite supports its
+sentence. Pincite checks require a quotation or a support check at the cited page. Describe
+`existence-only` as "real source, unread."
 
-**Proposition support (OPT-IN, added 2026-10-24).** With `support:true`, every unquoted citation
-instance the ledger inventories becomes a *support unit*: the body sentence its footnote marker
+**Proposition support (OPT-IN, added 2026-10-24).** With `support:true`, the ledger builds a
+*support unit* for each unquoted authority it can identify outside a nested citation.
+Possible cases without a recognized reporter remain unchecked. Each unit includes the body sentence its footnote marker
 sits in (or, for a mid-sentence marker, the clause before it), the full footnote, its Bluebook
 signal, its pincite (a bare `Id.` inherits its antecedent's page; a bare `Author, supra note N`
 does not — it is the whole work), its proposition parenthetical and any separate-opinion note the
@@ -160,7 +162,7 @@ prose, cite-check verifies the authorities** — they now happen to share the ci
 ### 1. Parse the request
 - **draftPath** — path to the draft (required). `.docx` with real Word footnotes is canonical;
   `.md`/`.txt` with pandoc-style `[^n]` footnotes works as a fallback.
-- **footnotes** — optional partial pass, e.g. "footnotes 45–80" or a list. Default: whole draft.
+- **footnotes** — optional partial pass, e.g. "footnotes 45–80" or a list. Default: whole draft (all footnotes and extracted quotations).
 - **deep** — optional; heavier verification (medium-effort verify agents, higher soft cap). Turn on
   for a near-final draft or when the user says "deep"/"thorough".
 - **support** — optional, OFF by default. On when the user asks whether the cites actually
@@ -217,8 +219,8 @@ skill's picker.
 
 | Option | Args | Description shown |
 |---|---|---|
-| Whole draft | `footnotes` unset | Every footnote and every citation in the body. |
-| Sample: footnotes 1–10 | `footnotes: 1-10` | A small test run, to see the report and the cost before checking everything. Body citations outside those notes are not checked. |
+| Whole draft | `footnotes` unset | All footnotes and extracted quotations in the body and notes. Excludes citations appearing only in the body. |
+| Sample: footnotes 1–10 | `footnotes: 1-10` | Try the first ten footnotes and their linked quotations to see the report and cost. |
 | Specific footnotes | `footnotes:` the range typed | Type the notes in the Other box, e.g. 45–80 or 3, 7, 12–20. |
 
 A Sample or Specific answer is a partial pass (step 3, `prepare_units.py --footnotes`), so the
@@ -237,7 +239,7 @@ near-final the draft is, which the user knows and you do not.
 
 | Option | Args | Description shown |
 |---|---|---|
-| Off (default) | `support:false` | Unquoted citations are confirmed to exist but not read. The report says so and marks them existence-only. |
+| Off (default) | `support:false` | Check whether unquoted sources exist. Only confirmed sources qualify as existence-only. |
 | Pincited cites | `support:true, supportScope:"pincited"` | Each unquoted citation with a page, section or parenthetical is read at that place and judged through its signal. The most expensive part of a run; before launching, the cost estimate (step 3a) says what it will cost on this draft. Possible overstatement is reported as something to confirm, never as an error. |
 | All cites | `support:true, supportScope:"all"` | Also reads bare whole-work citations with no pincite. The most expensive option and the most prone to checker artifacts; for a final pre-submission run. |
 
@@ -678,11 +680,14 @@ session leave it out: do not look for a memory.md, and do not build one from the
    cross-reference, are re-asked once in chunks of 7; anything left is verified on its own,
    keyed by footnote, never pooled with other `Id.`s.
 2. **Existence** — `check_cite.py` over the unique reporter cites (CourtListener paces at
-   60/min). A cite that does not resolve is a search problem, never evidence of a bad cite:
+   60/min). For a blank first page such as `601 U.S. ___`, keep the case in the inventory.
+   Search by the printed case name and docket number when available. Confirm the decision
+   against an opened record and disclose any unresolved identity. A slip-opinion pin cannot
+   supply the missing first page. Investigate a lookup miss before drawing any conclusion.
    CourtListener's citation metadata is uneven and a case can be present with no reporter cite
    attached, so the agent runs `cl_case_tools.py find` (caption search, plus a search for later
-   opinions whose text cites the citation string, which proves the cite real even when the
-   opinion itself is not indexed) BEFORE any web escalation; reporter typos proposed. **Case name
+   opinions whose text cites the citation string) BEFORE any web escalation. Inspect the
+   cited passage to confirm it concerns the same case. **Case name
    and year against the lookup** (2026-11-23): the workflow then compares, with no model, every
    full case citation in the ledger with the caption and date its reporter cite resolved to in
    CourtListener's citation lookup. A name is flagged only when no distinctive party word of the
@@ -952,6 +957,8 @@ support, findings, spend, … }`.
   reporter cite resolves to, and point to the report's "Case name or year does not match the
   reporter cite" section. Never describe the case cites as confirmed without issues while it is
   non-zero, and do not say which part of the cite is wrong.
+- State in the report and on delivery that the citation inventory covers footnotes and
+  excludes body-only citations. Describe any requested brief supplement separately.
 - Present the TL;DR counts and point to the "Needs your attention" section. Mention section G in
   one sentence when `counts.history.missingHistory` or `counts.history.treatmentFlags` is non-zero
   (advisory: confirm on supremecourt.gov / Westlaw before changing a cite); if

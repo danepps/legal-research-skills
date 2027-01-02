@@ -50,6 +50,7 @@ from xml.etree import ElementTree as ET
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+from case_reporters import reporter_patterns
 import md_render  # noqa: E402  (Markdown as a reader sees it; shared with findings_diff.py)
 
 # Shared citation-FORM library (Bluebook typeface + short forms + the .docx
@@ -88,59 +89,24 @@ SIGNAL_PREFIX = (r"(?:(?:but\s+)?(?:see|cf\.|compare|accord|contra|e\.g\.)"
                  r"(?:\s+(?:also|generally))?,?(?:\s*e\.g\.,?)?\s+)?")
 LEADING_ID = re.compile(SIGNAL_PREFIX + r"id\.", re.IGNORECASE)
 
-# Reporter-citation regex — deliberately loose; the goal is to surface the raw
-# cite strings for check_cite.py (CourtListener's lookup does the real parsing),
-# not to be an authoritative Bluebook parser. Feed it raw footnote text.
-REPORTER_OFFICIAL = (
-    r"U\.\s?S\.|S\.\s?Ct\.|L\.\s?Ed\.(?:\s?2d)?|F\.\s?(?:2d|3d|4th|Supp\.(?:\s?[23]d)?|App'?x)?|"
-    r"Cal\.(?:\s?(?:2d|3d|4th|5th|App\.))?|N\.\s?[EWY]\.\s?(?:2d|3d)?|S\.\s?[EW]\.\s?(?:2d|3d)?|"
-    r"A\.\s?(?:2d|3d)|So\.\s?(?:2d|3d)|P\.\s?(?:2d|3d)|Fed\.\s?Appx\.|B\.\s?R\."
-)
-# Nominative U.S. Reports volumes cited on their own ("5 Wall. 100"). Kept out
-# of the parallel-cite parenthetical pattern below, which must see the OFFICIAL
-# reporter there ("4 Wheat. (17 U.S.) 316"), or "17 U.S. (4 Wheat.) 316" would
-# read as a second cite "4 Wheat. 316".
-REPORTER_NOMINATIVE = r"Dall\.|Cranch|Wheat\.|Pet\.|How\.|Black|Wall\."
-REPORTER = REPORTER_OFFICIAL + "|" + REPORTER_NOMINATIVE
-# First-series regional reporters are a bare letter ("150 A. 300", "12 P. 34");
-# they only count as a cite when not preceded by "Vol."/"No."/"at" and when a
-# citation-shaped tail follows, so "Vol. 3 A. 5 (1990)" is not a case.
-REPORTER_BARE = r"A\.|P\.|So\."
-# Every reporter form a SHORT cite ("Smith, 150 A. at 302") may use.
-REPORTER_ANY = REPORTER + "|" + REPORTER_BARE
-# Early-Republic cites carry a parallel NOMINATIVE reporter, in either order:
-#   "3 U.S. (3 Dall.) 171"      — official first, nominative parenthetical
-#   "4 Wheat. (17 U.S.) 316"    — nominative first, official parenthetical
-# Neither matched the plain pattern (the parenthetical sits exactly where the
-# page number is expected), so Marbury, Hylton and McCulloch were skipped by the
-# existence check entirely — silently, since a cite that never matches is never
-# reported as unverified. Found 2026-08-10 while building /proofread's
-# short-form check, which had the same blind spot.
-CASE_CITE = re.compile(
-    r"\b\d{1,4}\s+(?:%s)\s+(?:\([^)]{1,24}\)\s+)?\d{1,4}\b" % REPORTER)
-CASE_CITE_INVERTED = re.compile(
-    r"\b\d{1,4}\s+[A-Z][\w.'’]{0,12}\.?\s+\((\d{1,4})\s+(%s)\)\s+(\d{1,4})\b" % REPORTER_OFFICIAL)
-CASE_CITE_BARE = re.compile(
-    r"(?<!Vol\.\s)(?<!vol\.\s)(?<!No\.\s)(?<!\bat\s)\b\d{1,4}\s+(?:%s)\s+\d{1,4}\b"
-    r"(?=\s*[,(;.]|\s+at\b)" % REPORTER_BARE)
-WL_CITE = re.compile(r"\b(?:18|19|20)\d{2}\s+WL\s+\d{3,}\b")
-_PARALLEL_PAREN = re.compile(r"\s*\([^)]{1,24}\)\s*")
+REPORTER_NAMES, REPORTER_ANY, CASE_CITE, BLANK_CASE = reporter_patterns(citeform)
 
 
-def normalize_case_cite(s):
-    """Drop a parallel-reporter parenthetical so the cite is what CourtListener
-    actually looks up: "3 U.S. (3 Dall.) 171" -> "3 U.S. 171"."""
-    return _clean(_PARALLEL_PAREN.sub(" ", s))
+def iter_case_cites(text):
+    """Yield each occurrence and its CourtListener lookup form, in draft order."""
+    for m in CASE_CITE.finditer(text):
+        cite = m.group(0)
+        if m["official"]:
+            cite = m["official"] + " " + m["page"]
+        elif m["parallel"]:
+            cite = cite.replace(m["parallel"], "")
+        yield m.start(), m.end(), _clean(cite)
 
 
 def find_case_cites(text):
-    """Reporter cites in `text`, normalized, both parallel-cite orders."""
-    out = {normalize_case_cite(m.group(0)) for m in CASE_CITE.finditer(text)}
-    out |= {"%s %s %s" % (m.group(1), m.group(2), m.group(3))
-            for m in CASE_CITE_INVERTED.finditer(text)}
-    out |= {_clean(m.group(0)) for m in CASE_CITE_BARE.finditer(text)}
-    out |= {_clean(m.group(0)) for m in WL_CITE.finditer(text)}
-    return sorted(out)
+    return sorted({cite for _, _, cite in iter_case_cites(text)})
+
+
 # ---- supra cross-references (seventh review, 2026-12-12) --------------------
 # A DETECTOR and a READER, kept apart. The detector is crude on purpose: the word "supra" in any
 # case. The reader takes "Name, supra note N" (and "n. N", "nn. N–M", "fn. N", "notes N, M",

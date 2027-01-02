@@ -93,7 +93,7 @@ Read [references/verification-protocol.md](references/verification-protocol.md) 
 
 ### 3. Segment with draft-grounded fields
 
-Use `prepared-units.jsonl` as context scaffolding. Convert every citation instance—not only every quotation—into `citation-units.jsonl`.
+Use `prepared-units.jsonl` as context scaffolding. Give each citation its own row in `citation-units.jsonl`. Before marking a location reviewed, compare every clause and parenthetical containing `v.` and a year with the case rows, including cases nested inside other citations. Add missed cases even when the reporter is unfamiliar. If identity remains unresolved, give the case its own unresolved source ID and an `unverified` verdict with an unlock path. List it under **Couldn't check**.
 
 For new schema-v6/v7 runs, reconcile every in-scope footnote in `footnote-coverage.jsonl` and every body paragraph in `body-coverage.jsonl`. Set `status: reviewed` and list the corresponding citation `unit_ids`, or use `no_citations`, an empty list, and a concrete `reason`. Body coverage inventories citations located in the body; citations appearing in footnotes remain in footnote coverage. A focused numbered-footnote run excludes body coverage and custom-marked notes. The initializer leaves coverage rows `pending`; the gate rejects omitted locations. This is a lead-reviewed inventory, not a claim that the extractor parses every citation or finds every quotation.
 
@@ -133,6 +133,12 @@ for draft grounding and unavailable access. Run:
 ```bash
 python3 "<skill-dir>/scripts/check_cite.py" --units-file "RUN_DIR/citation-units.jsonl" --output "RUN_DIR/case-identity-checks.jsonl"
 ```
+
+A blank first page such as `601 U.S. ___` still identifies a case citation. Preserve
+the blank and any printed caption and docket number in that case's `lookup_citation`.
+Search by case name and docket number when available and inspect the opinion or
+official record before confirming identity. Keep any slip-opinion pin separate.
+Never group cases on a shared volume and blank page alone.
 
 The script compares captions and years deterministically without changing lookup
 found/not-found status. It preserves per-unit inputs and results, including
