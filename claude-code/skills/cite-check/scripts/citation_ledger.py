@@ -43,7 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from extract_cites import quote_matches, PAGE_LOCATORS, _clean, iter_case_cites, BLANK_CASE
 from citation_clauses import (SIGNAL_RE, clause_spans, internal_reference, outer_supras,
                               signal_of, split_clauses, supra_pin)
-from supra import LEADING_ID, matching_works
+from supra import LEADING_ID, matching_works, title_mismatch
 from md_render import render_inline
 
 PLACEHOLDER = re.compile(r"(?:^|\s)_{1,3}(?:\s|\.|,|$)")
@@ -505,13 +505,20 @@ def _resolve_xrefs(instances):
             pick = None
             matches = _supra_matches(x["xref_name"], cands)
             if not matches and cands:
-                status = "name-mismatch"
+                # Finding the author but not this title does not establish
+                # renumbering. Never borrow a different note's work for it.
+                mismatch = title_mismatch(x["xref_name"], (y["rendered"] for y in cands))
+                if mismatch:
+                    x["xref_reason"] = mismatch
+                    status = "unresolved"
+                else:
+                    status = "name-mismatch"
             # A matching surname cannot distinguish two works in the same
             # note. Never resolve an ambiguous reference by citation order.
             if len({y["key"] for y in matches}) == 1:
                 pick = matches[0]
             x["xref_target"] = pick["i"] if pick else None
-            if not matches:
+            if not matches and not x.get("xref_reason"):
                 x["xref_by_name"] = _supra_by_name(instances, x)
         elif x["kind"] == "case-short":
             outer = _strip_parens(x["rendered"])
@@ -614,6 +621,10 @@ def assign_dispositions(ledger, case_existence=None, secondary_existence=None,
                 x["disposition"] = "unresolved-xref"
                 x["reason"] = ("supra names an author who is not cited in note %s — "
                                "likely a renumbered footnote" % x["xref_note"])
+            elif x.get("xref_reason"):
+                x["disposition"] = "unresolved-xref"
+                x["reason"] = ("note %s cites the author, but the short title does not identify "
+                               "a work by that author" % x["xref_note"])
             elif x["xref_status"] != "resolved":
                 x["disposition"] = "unresolved-xref"
                 x["reason"] = ("multiple supra targets require individual review" if len(x.get("xref_notes", [])) > 1

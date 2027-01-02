@@ -237,14 +237,91 @@ class ShortTitleTests(PairedDraft):
         for n in (3, 10):
             self.assertEqual(hints[n]["kind_hint"], "internal")
             self.assertEqual(ledger[n]["disposition"], "internal-ref")
-        for n in (7, 8, 14):
+        for n in (7, 8, 12, 14):
             self.assertEqual(hints[n]["kind_hint"], "supra")
             self.assertEqual(ledger[n]["disposition"], "unresolved-xref")
             self.assertIsNone(ledger[n]["xref_target"])
             self.assertIsNone(ledger[n].get("xref_name_final"))
         self.assertEqual(ledger[9]["xref_status"], "resolved")
         self.assertEqual(hints[9]["kind_hint"], "supra")
-        self.assertFalse({3, 7, 8, 10, 14}.intersection(u["note"] for u in self.units))
+        self.assertFalse({3, 7, 8, 10, 12, 14}.intersection(u["note"] for u in self.units))
+
+
+class SupraAuthorTests(PairedDraft):
+    canons = "Cass R. Sunstein, Nondelegation Canons, 67 U. Chi. L. Rev. 315 (2000)."
+    other = "Cass R. Sunstein, Testing the Delegation Canons in Context, 10 Example L.J. 10 (2001)."
+    hart = "Henry M. Hart, Jr. & Albert M. Sacks, The Legal Process 100 (1994)."
+    notes = [
+        canons.rstrip(".") + "; " + other,
+        "Sunstein, Delegation Canons, supra note 1, at 27.",
+        hart,
+        "Hart, Jr. & Sacks, supra note 3, at 150.",
+        "Sunstein, Canons, supra note 1, at 330.",
+        "Hart & Sacks, supra note 3, at 151.",
+        canons,
+        "Sunstein, Canons, supra note 7, at 330.",
+        "Hart, Jr. & Sacks, supra note 3, at 152 (“This synthetic quotation tests retrieval of the cited source note.”).",
+    ]
+
+    def test_undeclared_title_and_author_suffix(self):
+        ledger = {x["note"]: x for x in self.ledger["instances"]}
+        hints = {x["footnote_number"]: x for x in self.hints}
+        units = {u["note"]: u for u in self.units}
+        for note, target, source, pin in [(2, 1, self.other, "27"), (4, 3, self.hart, "150"),
+                                          (6, 3, self.hart, "151"), (8, 7, self.canons, "330")]:
+            with self.subTest(note=note):
+                for extraction in (self.claude, self.codex):
+                    ref, = [r for r in extraction["supra_refs"] if r["footnote"] == note]
+                    self.assertEqual((ref["notes"], ref["status"]), ([target], "right"))
+                self.assertEqual(ledger[note]["xref_status"], "resolved")
+                resolved = self.ledger["instances"][ledger[note]["xref_target"]]
+                self.assertEqual((resolved["note"], resolved["text"]), (target, source))
+                self.assertEqual((units[note]["source"], units[note]["pincite"]), (source, pin))
+                self.assertEqual((hints[note]["xref_notes"], hints[note]["pincite"]), ([target], pin))
+
+    def test_short_title_shared_by_two_works_stays_ambiguous(self):
+        for extraction in (self.claude, self.codex):
+            ref, = [r for r in extraction["supra_refs"] if r["footnote"] == 5]
+            self.assertEqual(ref["status"], "ambiguous")
+            self.assertEqual(extraction["supra_problem_candidates"], [])
+        ambiguous, = [x for x in self.ledger["instances"] if x["note"] == 5]
+        self.assertEqual(ambiguous["xref_status"], "unresolved")
+        self.assertIsNone(ambiguous["xref_target"])
+        self.assertIsNone(ambiguous.get("xref_name_final"))
+        self.assertFalse(any(u["note"] == 5 for u in self.units))
+
+    def test_quoted_supra_carries_the_distant_target(self):
+        claude, = json.loads(run(sys.executable, CLAUDE / "prepare_units.py", self.ex))["units"]
+        codex = json.loads(run(sys.executable, CODEX / "prepare_units.py", self.ex.with_suffix(".codex.json")))
+        for unit in (claude, codex):
+            self.assertEqual(unit["supra_targets"]["3"], self.hart)
+        quoted, = [x for x in self.ledger["instances"] if x["note"] == 9]
+        self.assertTrue(quoted["quoted"])
+        self.assertEqual(quoted["xref_status"], "resolved")
+        self.assertEqual(self.ledger["instances"][quoted["xref_target"]]["text"], self.hart)
+
+
+class UnconfirmedTitleTests(PairedDraft):
+    notes = [
+        "Cass R. Sunstein, The Cost of Rights, 99 Example L.J. 12 (2002).",
+        "Cass R. Sunstein, Nondelegation Canons, 67 U. Chi. L. Rev. 315 (2000) (discussing Cost of Rights).",
+        "Sunstein, Cost of Rights, supra note 2, at 330.",
+        "Id. at 331.",
+    ]
+
+    def test_unknown_title_never_borrows_another_note(self):
+        for extraction in (self.claude, self.codex):
+            ref, = extraction["supra_refs"]
+            self.assertEqual(ref["status"], "title-unconfirmed")
+            self.assertEqual(extraction["supra_problem_candidates"], [])
+        citation_ledger.assign_dispositions(self.ledger)
+        by_note = {x["note"]: x for x in self.ledger["instances"]}
+        self.assertIn("short title", by_note[3]["reason"])
+        self.assertNotIn("renumber", by_note[3]["reason"])
+        for n in (3, 4):
+            self.assertEqual(by_note[n]["disposition"], "unresolved-xref")
+            self.assertIsNone(by_note[n].get("xref_name_final"))
+            self.assertFalse(any(u["note"] == n for u in self.units))
 
 
 if __name__ == "__main__":

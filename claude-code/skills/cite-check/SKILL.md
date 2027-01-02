@@ -684,6 +684,11 @@ session leave it out: do not look for a memory.md, and do not build one from the
    keyed by footnote, never pooled with other `Id.`s.
    Treat standalone links to the draft's own notes and accompanying text as internal.
    For an external `supra`, match the author and short title to the same work.
+   Prefer a declared short form. A short title can be a consecutive phrase
+   anywhere in the work's title when the author is named. Keep suffixes such
+   as “Jr.” with their authors. If the author appears but the short title is
+   unconfirmed, flag the reference for review. A title mismatch alone does
+   not establish renumbering.
    Review all targets of a `supra` range or list individually. If a single source cannot
    be established, keep the reference unresolved. When `attribution_review_required`
    is true, inspect the marker positions and the surrounding text before assigning a source.
@@ -695,9 +700,10 @@ session leave it out: do not look for a memory.md, and do not build one from the
    supply the missing first page. For ambiguous results, inspect the candidate decisions
    before giving history or treatment tools a specific `cluster:ID`. Use the reporter
    citation for an unambiguous lookup. For a cluster lookup, compare the returned
-   ID, caption and decision date with the inspected decision. A truncated or
-   ambiguous docket search leaves that route unchecked. Investigate a lookup miss
-   before drawing any conclusion.
+   ID, full caption and decision day with the inspected decision. Allow harmless
+   differences in spacing, punctuation and timestamp format. Leave duplicate
+   replies and truncated or ambiguous docket searches unchecked. Investigate
+   a lookup miss before drawing any conclusion.
    CourtListener's citation metadata is uneven and a case can be present with no reporter cite
    attached, so the agent runs `cl_case_tools.py find` (caption search, plus a search for later
    opinions whose text cites the citation string) BEFORE any web escalation. Inspect the

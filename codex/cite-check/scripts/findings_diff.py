@@ -124,7 +124,7 @@ def snapshot(run):
     selected = manifest.get("selected_footnotes")
     given = isinstance(refs, list)
     refs = [r for r in refs or [] if not selected or r["footnote"] in selected]
-    unread = sum(r["status"] in {"unread", "ambiguous"} for r in refs)
+    unread = sum(r["status"] in {"unread", "ambiguous", "title-unconfirmed"} for r in refs)
     whole = (manifest["scope"] in {"standard", "deep"} and not manifest.get("selected_footnotes")
              and manifest.get("completion_target", manifest.get("status")) in {"complete", "complete_with_limits"})
     coverage = {"partial": not whole, "footnotes": manifest.get("selected_footnotes"),

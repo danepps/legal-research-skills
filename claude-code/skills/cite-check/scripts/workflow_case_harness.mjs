@@ -11,6 +11,7 @@
 //   _stub.deadExistence   return no answer on either attempt
 //   _stub.secondary   { "<source key>": { exists, basis, metadataFindings } } (default: exists, web)
 //   _stub.history     { "<reporter cite>": { status, note } } (default: checked)
+//   _stub.historyRows  explicit history reply array for missing or repeated echoes
 //   _stub.quotes      { "<unit id>": "<verdict>" } (default: verbatim)
 //   _stub.verifyMeta  metadataFindings array (strings or { differs, text } objects) returned by
 //                     every quote-verify agent (default: none)
@@ -61,6 +62,7 @@ async function agent(prompt, opts) {
   if (L.startsWith('history')) {
     historyPromptSeen = historyPromptSeen || prompt
     historySchema = opts.schema.properties.cases.items
+    if (Array.isArray(stub.historyRows)) return { cases: stub.historyRows }
     const h = stub.history || {}
     return { cases: [...prompt.matchAll(/- cite: ([^|]+?) \|/g)].map((m) => m[1].trim()).map((c) => ({ cite: c, status: 'checked', historyBasis: 'none-found', confidence: 'moderate', ...(h[c] || { treatmentReadInFull: true }) })) }
   }

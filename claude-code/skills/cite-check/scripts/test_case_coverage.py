@@ -111,7 +111,8 @@ class CaseCoverage(unittest.TestCase):
             self.skipTest("workflow needs Node")
         args = dict(extractPath=self.path.as_posix(), footnoteCount=6, unitCount=0,
                     caseCites=self.data["unique_case_cites"], ledger=self.rows, secondaryCites=[],
-                    history=True, support=False, zotero=False, **kwargs)
+                    history=True, support=False, zotero=False)
+        args.update(kwargs)
         path = self.path.with_name("args.json")
         path.write_bytes(json.dumps(args).encode("utf-8"))
         result = subprocess.run(["node", HERE / "workflow_case_harness.mjs",
@@ -211,6 +212,63 @@ class CaseCoverage(unittest.TestCase):
                 self.assertIn(cite, out["reportNotChecked"])
                 self.assertFalse(out["findings"]["history"]["cases"][0]["treatmentChecked"])
                 self.assertEqual(out["counts"]["history"]["treatmentFlags"], 0)
+
+    def test_history_keeps_original_label_after_spacing_edits(self):
+        cite = self.rows[0]["case"]
+        row = dict(cite=" 10\u00a0 Ill.2d  5 ", treatmentFlag=True,
+                   treatment="Overruled by Other", treatmentReadInFull=True)
+        out = self.workflow(footnotes=[1, 2], unitIds=[], _stub={"history": {cite: row}})
+        self.assertEqual(out["counts"]["history"]["casesChecked"], 2)
+        self.assertEqual([item["cite"] for item in out["items"] if item["kind"] == "treatment"], [cite])
+        self.assertIn(cite + " (n.1)", out["reportHistory"])
+        self.assertTrue(all(c["historyChecked"] and c["treatmentChecked"]
+                            for c in out["findings"]["history"]["cases"]))
+
+    def test_history_rejects_ambiguous_or_wrong_echoes(self):
+        cite = self.rows[0]["case"]
+        row = dict(cite=cite, status="checked", historyBasis="none-found", treatmentReadInFull=True,
+                   treatmentFlag=True, treatment="Overruled by Other")
+        reformatted = dict(row, cite="10  Ill.2d 5")
+        for requests, answers in [
+                ([cite], [dict(row, cite="10 Ill. 2d 50")]),
+                ([cite], [row, reformatted]),
+                ([cite, "10 Ill.2d 5"], [reformatted])]:
+            with self.subTest(requests=requests, answers=answers):
+                out = self.workflow(caseCites=requests, _stub={"historyRows": answers})
+                self.assertEqual(out["counts"]["history"]["casesChecked"], 0)
+                self.assertFalse(any(c["treatmentChecked"] for c in out["findings"]["history"]["cases"]))
+                self.assertEqual(out["counts"]["history"]["treatmentFlags"], 0)
+                for request in requests:
+                    self.assertIn(request, out["reportNotChecked"])
+
+    def test_cluster_corroboration_allows_typography_and_full_dates_only(self):
+        cite = self.rows[2]["case"]
+        ex = dict(clusterId=42, caseName="O’Neil–Smith, Inc. v. U. S.", dateFiled="2024-02-29T00:00:00Z")
+        receipt = dict(cite=cite.replace("U.S.", "U. S."), originClusterId=42,
+                       originName=" O'NEIL-SMITH  INC v US ", originDate="2024-2-29",
+                       treatmentReadInFull=True, treatmentFlag=True, treatment="Overruled by Other")
+
+        def run(existence, history):
+            return self.workflow(footnotes=[3], unitIds=[], _stub={
+                "existence": {cite: existence}, "history": {cite: history}})
+
+        out = run(ex, receipt)
+        self.assertEqual(out["history"][0]["cite"], cite)
+        self.assertTrue(out["findings"]["history"]["cases"][0]["treatmentChecked"])
+        for wrong in ({"originName": "O'Neil-Smith Inc v UK"}, {"originName": "O'Neil-Smith II Inc v US"},
+                      {"originDate": "2024-02-28"}, {"originDate": "2024-02-29 extra"},
+                      {"originDate": "2024"}, {"originClusterId": 41},
+                      {"cite": "601 U.S. ___"}, {"cite": cite.replace("#2", "#3")}):
+            with self.subTest(wrong=wrong):
+                out = run(ex, {**receipt, **wrong})
+                self.assertIn(cite, out["reportNotChecked"])
+                self.assertFalse(out["findings"]["history"]["cases"][0]["treatmentChecked"])
+                self.assertEqual(out["counts"]["history"]["treatmentFlags"], 0)
+        for date in ("2024", "2023-02-29", "02/03/2024"):
+            with self.subTest(date=date):
+                out = run(dict(ex, dateFiled=date), dict(receipt, originDate=date))
+                self.assertFalse(out["historyPrompt"])
+                self.assertIn(cite, out["reportNotChecked"])
 
 
 if __name__ == "__main__":

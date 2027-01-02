@@ -715,12 +715,11 @@ def main(argv):
     body_quotes = find_body_quotes(paras, id2num, extra.get("block_paras", set()))
     footnote_quotes = find_footnote_quotes(notes_by_num)
 
-    # Deterministic broken-supra pass: a "Name, supra note N" whose target note
-    # N does not name Name as its author or title (supra_names_target) is a
-    # renumbering break (the classic post-edit error). Report candidates; the
-    # report stage confirms. (seventh review) Every supra reference detected is
+    # Report possible broken references separately from uncertain short titles.
+    # Every supra reference detected is
     # also listed in supra_refs with what was found: 'right' (read, and all listed
-    # targets name it), 'ambiguous' (multiple works fit), 'broken',
+    # targets name it), 'ambiguous' (multiple works fit), 'title-unconfirmed'
+    # (the author is present but the short title needs review), 'broken',
     # 'unnamed' (no name to check), 'unread' (could
     # not be read: no coverage can be claimed for it) or 'other' (names no note).
     # The workflow exports the 'right' ones as the positive evidence that lets

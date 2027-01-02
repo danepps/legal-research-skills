@@ -216,7 +216,7 @@ const blankCites = [...blankCases.keys()]
 const CASE_CITES = reporterCites.concat(blankCites)
 const SUPRA_PROBLEMS = (A.supraProblems || []).filter((s) => inSelection(s.footnote))
 // Seventh review: every supra reference the extractor detected, with what it found ('right',
-// 'broken', 'ambiguous', 'unnamed', 'unread', 'other'; extract_cites.py supra_refs). The findings export's
+// 'broken', 'ambiguous', 'title-unconfirmed', 'unnamed', 'unread', 'other'; extract_cites.py supra_refs). The findings export's
 // supra coverage is built from it: the references read and judged right are the positive evidence
 // findings_diff.py needs to resolve an earlier supra complaint, and an unread one means the run
 // cannot claim to have read every supra reference. null when the lead did not pass the list (an
@@ -2613,13 +2613,46 @@ log(`Ledger: ${LEDGER.length} citation instances — ${JSON.stringify(ledgerCoun
 mark('History')
 const HISTORY_RE = /\b(aff'd|affirmed|rev'd|reversed|vacated|cert\.?\s*(denied|granted|dismissed)|overruled|abrogated|superseded|modified|reh'g|rehearing|en banc|withdrawn|amended|substituted|remanded|appeal (dismissed|docketed|filed)|petition for cert)/i
 const SCOTUS_RE = /\b\d+\s+(U\.?\s?S\.?|S\.?\s?Ct\.?|L\.?\s?Ed\.?(\s?2d)?)\s+(?:\d+|_+|[-–—]+)/i
-const existByCite = new Map(existence.map((e) => [norm(e.citation), e]))
+// Keep the volume, first page and entire blank-page label. Allow spacing inside the
+// reporter ("Ill. 2d"/"Ill.2d"), but only use a reformatted echo if one request fits.
+const historyText = (s) => typeof s === 'string' ? s.normalize('NFC').toLowerCase().trim()
+  .replace(/\s+/g, ' ').replace(/[‘’]/g, "'").replace(/[‐‑–—]/g, '-') : ''
+const historyKey = (cite) => historyText(cite).replace(/^(\d+) (.+?) (\d+|_+|-+)(?= \[n\.|$)/,
+  (_, volume, reporter, page) => volume + ' ' + reporter.replace(/ /g, '') + ' ' + page)
+const historyLabels = new Set(CASE_CITES)
+const historyAliases = new Map()
+for (const cite of CASE_CITES) {
+  const key = historyKey(cite)
+  historyAliases.set(key, historyAliases.has(key) ? null : cite)
+}
+const historyLabel = (cite) => historyLabels.has(cite) ? cite : historyAliases.get(historyKey(cite))
+const existByCite = new Map()
+for (const e of existence) {
+  const label = historyLabel(e.citation)
+  if (label) existByCite.set(label, existByCite.has(label) ? null : e)
+}
+// Compare the complete caption, including every party and number. The looser draft
+// comparison (cmNameMatches) can succeed on a single shared party.
+const historyCaption = (s) => historyText(s).replace(/ v\. /g, ' v ')
+  .replace(/\b([a-z])\. *(?=[a-z]\.)/g, '$1') // U. S. / U.S. / US
+  .replace(/(\p{L})\.(?=[\s,]|$)/gu, '$1').replace(/, /g, ' ')
+// Search dates may include a time. Compare the recorded calendar day, without a
+// timezone conversion or guesses about incomplete or ambiguous numeric dates.
+function historyDay(value) {
+  if (typeof value !== 'string') return ''
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[t ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/i.exec(value.trim())
+  if (!m || !cmYearOf(m[1])) return ''
+  const [year, month, day] = m.slice(1).map(Number)
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+  const days = [0, 31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  return day > 0 && day <= days[month] ? [year, month, day].join('-') : ''
+}
 const draftTextsFor = (cite) => {
   const k = norm(cite)
   return LEDGER.filter((x) => x.k === 'case' && x.case && norm(x.case) === k).map((x) => x.c)
 }
 const historyCases = CASE_CITES.map((cite) => {
-  const ex = existByCite.get(norm(cite)) || {}
+  const ex = existByCite.get(cite) || {}
   const texts = draftTextsFor(cite)
   // A reporter lookup is repeatable. Only use an inspected cluster when the
   // reporter was unavailable or ambiguous, and corroborate it in the tool output.
@@ -2632,7 +2665,7 @@ const historyCases = CASE_CITES.map((cite) => {
   if (!casePassRan) deferred = 'existence pass skipped (budget)'
   else if (typeof ex.exists !== 'boolean') deferred = 'no answer from the existence pass (agent failure or omitted citation)'
   else if (!ex.exists || ex.basis === 'unconfirmed') deferred = 'existence unconfirmed'
-  else if (needsCluster && (!cluster || !ex.caseName?.trim() || !cmYearOf(ex.dateFiled))) {
+  else if (needsCluster && (!cluster || !/\p{L}/u.test(historyCaption(ex.caseName)) || !historyDay(ex.dateFiled))) {
     deferred = (blank ? 'blank first page' : 'reporter lookup ' + ex.lookupState) +
       ' and no confirmed CourtListener cluster with caption and date'
   }
@@ -2782,28 +2815,32 @@ if (historyBatches.length && !tight(RESERVE_REPORT + COST.history)) {
     if (!r) { log(`history batch ${i} died — retrying once`); r = await hAgent(b, i) }
     return r
   }), historyBatches.map(() => COST.history), RESERVE_REPORT)
-  const droppedCites = new Set(histDropped.flatMap((j) => historyBatches[j].map((c) => norm(c.cite))))
+  const droppedCites = new Set(histDropped.flatMap((j) => historyBatches[j].map((c) => c.cite)))
   // An answer cannot establish coverage for another batch or a deferred case.
-  const caption = (s) => (s || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
   for (const [i, o] of outs.entries()) for (const c of historyBatches[i]) {
-    const rows = (o?.cases || []).filter((h) => h?.cite === c.cite)
-    if (rows.length !== 1) continue
+    const rows = (o?.cases || []).filter((h) => historyLabel(h?.cite) === c.cite)
+    if (rows.length > 1) {
+      historyResults.push({ cite: c.cite, status: 'not-resolved', confidence: 'low',
+        coverage: 'multiple history results returned for the same citation' })
+      continue
+    }
+    if (!rows.length) continue
     const h = rows[0]
     if (h.status === 'checked' && c.cluster && (h.originClusterId !== c.cluster ||
-        caption(h.originName) !== caption(c.caseName) || h.originDate !== c.dateFiled)) {
+        historyCaption(h.originName) !== historyCaption(c.caseName) || historyDay(h.originDate) !== historyDay(c.dateFiled))) {
       historyResults.push({ cite: c.cite, status: 'not-resolved', confidence: 'low',
         coverage: 'history tool did not corroborate the inspected cluster, caption and decision date' })
-    } else historyResults.push(h)
+    } else historyResults.push({ ...h, cite: c.cite })
   }
-  const got = new Set(historyResults.map((h) => norm(h.cite)))
-  const missed = historyTargets.filter((c) => !got.has(norm(c.cite)))
-  for (const c of missed) historySynth.add(norm(c.cite))
-  for (const c of missed) historyResults.push({ cite: c.cite, status: 'skipped', coverage: droppedCites.has(norm(c.cite)) ? 'not launched (budget: history runs last, after the quote and support passes)' : 'no result returned (agent failure)', confidence: 'low' })
+  const got = new Set(historyResults.map((h) => h.cite))
+  const missed = historyTargets.filter((c) => !got.has(c.cite))
+  for (const c of missed) historySynth.add(c.cite)
+  for (const c of missed) historyResults.push({ cite: c.cite, status: 'skipped', coverage: droppedCites.has(c.cite) ? 'not launched (budget: history runs last, after the quote and support passes)' : 'no result returned (agent failure)', confidence: 'low' })
   if (droppedCites.size) degradation.push(`subsequent-history / treatment pass: ${droppedCites.size} case cite(s) not launched (budget; history runs last) — listed as not checked`)
   if (missed.length > droppedCites.size) degradation.push(`${missed.length - droppedCites.size} case cite(s) got no subsequent-history result (agent failure) — listed as not checked`)
 } else if (historyBatches.length) {
   for (const c of historyTargets) {
-    historySynth.add(norm(c.cite))
+    historySynth.add(c.cite)
     historyResults.push({ cite: c.cite, status: 'skipped', coverage: 'history pass skipped (budget)', confidence: 'low' })
   }
   degradation.push(`subsequent-history / treatment pass skipped for ${historyTargets.length} case cites (budget)`)
@@ -2873,12 +2910,12 @@ const unreadTreatment = historyTruncated.filter((h) => treatmentReading(h) === f
 const conflictingTreatment = historyTruncated.filter((h) => treatmentReading(h) === null)
 if (unreadTreatment.length) degradation.push(`subsequent-history / treatment pass: the citing output was not read in full for ${unreadTreatment.length} case cite(s) (${unreadTreatment.map((h) => h.cite).join('; ')}), so treatment for ${unreadTreatment.length === 1 ? 'it is' : 'them is'} unchecked`)
 if (conflictingTreatment.length) degradation.push(`subsequent-history / treatment pass: conflicting reading-completeness claims for ${conflictingTreatment.length} case cite(s) (${conflictingTreatment.map((h) => h.cite).join('; ')}); clarify treatmentReadInFull; treatment is unchecked`)
-const historyByCite = new Map(historyResults.map((h) => [norm(h.cite), h]))
+const historyByCite = new Map(historyResults.map((h) => [h.cite, h]))
 const historyFindings = historyResults.filter((h) => h.status === 'checked' && h.historyFinding)
 const treatmentFlags = historyResults.filter((h) => h.status === 'checked' && h.treatment)
 const historyUnchecked = historyResults.filter((h) => h.status !== 'checked')
 const histLine = (h) => {
-  const c = historyCases.find((x) => norm(x.cite) === norm(h.cite)) || {}
+  const c = historyCases.find((x) => x.cite === h.cite) || {}
   return `- ${h.cite}${c.notes && c.notes.length ? ` (n.${c.notes.join(', n.')})` : ''}` +
     (h.historyFinding ? `\n    history: ${h.historyFinding}` : '') +
     (h.subsequentHistory && !h.historyFinding ? `\n    record shows: ${h.subsequentHistory}` : '') +
@@ -3453,7 +3490,7 @@ if (secUnconfirmed.length) degradation.push(`${secUnconfirmed.length} secondary 
 }
 {
   // Include deferred cases. Skipped history batches already have a line above.
-  const own = historyUnchecked.filter((h) => !historySynth.has(norm(h.cite)))
+  const own = historyUnchecked.filter((h) => !historySynth.has(h.cite))
   const why = (h) => `${h.cite}${(h.note || h.coverage) ? ': ' + String(h.note || h.coverage).slice(0, 120) : ''}`
   const errs = own.filter((h) => h.status === 'tool-error')
   const unres = own.filter((h) => h.status === 'not-resolved')
@@ -3774,10 +3811,15 @@ const urlFindings = verifyResults.map((v) => v.urlFinding).filter(Boolean)
 const supraReport = SUPRA_PROBLEMS.map((s) => `- n.${s.footnote}: "${s.claims}, supra note ${s.supra_note}" — target note ${s.supra_note} does not name ${s.claims} (holds: "${(s.target_excerpt || '').slice(0, 90)}…")`).join('\n')
 // Seventh review: a supra reference the deterministic check could not read is not checked; the
 // report says so (section I) rather than implying every supra reference was looked at.
-const supraUnread = (SUPRA_REFS || []).filter((s) => s.status === 'unread' || s.status === 'ambiguous')
-const supraUnreadReport = supraUnread.map((s) => s.status === 'ambiguous'
-  ? `- n.${s.footnote}: "${s.name}" matches multiple works in the cited notes (${(s.notes || []).join(', ')}). Confirm the intended work.`
-  : `- n.${s.footnote}: "${String(s.context || '').slice(0, 100)}" — a supra reference the check could not read (not checked; section I)`).join('\n')
+const supraUnread = (SUPRA_REFS || []).filter((s) => ['unread', 'ambiguous', 'title-unconfirmed'].includes(s.status))
+const supraUnreadReport = supraUnread.map((s) => {
+  const notes = (s.notes || []).join(', ')
+  if (s.status === 'title-unconfirmed')
+    return `- n.${s.footnote}: "${s.name}" — the cited notes (${notes}) include the author. Confirm the short title and intended work.`
+  if (s.status === 'ambiguous')
+    return `- n.${s.footnote}: "${s.name}" matches multiple works in the cited notes (${notes}). Confirm the intended work.`
+  return `- n.${s.footnote}: "${String(s.context || '').slice(0, 100)}" — a supra reference the check could not read (not checked; section I)`
+}).join('\n')
 
 // A partial pass (SKILL.md passes the chosen footnotes and their unitIds) must
 // say so in the title and TL;DR: the 2026-10-26 sample run of footnotes 1–30 came back headed
@@ -3816,7 +3858,7 @@ REPORT STRUCTURE (adapt section letters as the findings warrant; omit empty sect
   quotes, superseded-source${SUPPORT_ON ? ', and CONTRADICTED support findings' : ''}), each with draft text vs. source text and the fix. These are the ones
   that would embarrass in print.
 - **B. Verbatim slips (smaller)** — real but minor (a dropped word, a spelling, an unmarked comma).
-- **C. Broken supra references** — from the deterministic supra check below (a renumbering artifact).
+- **C. Broken supra references** — from the deterministic supra check below. Only attribute a break to renumbering when the draft supports it.
 - **Case name or year does not match the reporter cite** — its own section, under exactly that
   heading, right after C (keep the letters of the other sections). From the CASE NAME / YEAR
   block below: one item per line given there, keeping the draft's citation text as the find-string
@@ -3993,7 +4035,7 @@ UNCHECKED (no pass reached them):
 ${LEDGER.filter((x) => x.d === 'unchecked').map(ledgerLine).join('\n') || '(none)'}
 UNVERIFIABLE (existence could not be confirmed from free sources; quote-level unverifiables are already in section I):
 ${LEDGER.filter((x) => x.d === 'unverifiable').map(ledgerLine).join('\n') || '(none)'}
-UNRESOLVED CROSS-REFERENCES (Id./supra/short form with no findable antecedent — usually a renumbering break; overlaps section C where the deterministic supra check also fired):
+UNRESOLVED CROSS-REFERENCES (Id./supra/short form without a unique antecedent. Check sections C and I for details):
 ${LEDGER.filter((x) => x.d === 'unresolved-xref').map(ledgerLine).join('\n') || '(none)'}
 
 === CITATION FORM (own section, AFTER the substance sections) ===
@@ -4251,7 +4293,7 @@ return {
     history: {
       on: HISTORY_ON, ran: historyRan,
       cases: historyCases.map((c) => {
-        const h = historyByCite.get(norm(c.cite))
+        const h = historyByCite.get(c.cite)
         const checked = !!h && h.status === 'checked'
         const historyChecked = checked && ['docket+opinions', 'opinions-only', 'docket-only', 'none-found'].includes(h.historyBasis)
         const treatmentChecked = checked && treatmentReading(h) === true && !h.treatmentLimit

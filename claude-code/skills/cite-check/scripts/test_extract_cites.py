@@ -383,6 +383,8 @@ SB = [
     ("See Vale, supra note 1", "See Mara Vale, Tide Law, 30 Example L.J. 5 (2010)."),
     ("Vale, supra note 1", "See, e.g., Mara Vale, Tide Law, 30 Example L.J. 5 (2010)."),
     ("Vale & Park, supra note 1", "Mara Vale & Lena Park, Tide Law, 30 Example L.J. 5 (2010)."),
+    ("Hart, Jr. & Sacks, Legal Process, supra note 1", "HENRY M. HART, JR. & ALBERT M. SACKS, THE LEGAL PROCESS 100 (1994)."),
+    ("Sacks, Process, supra note 1", "Henry M. Hart, Jr. & Albert M. Sacks, The Legal Process 100 (1994)."),
     ("Park, supra note 1", "Mara Vale & Lena Park, Tide Law, 30 Example L.J. 5 (2010)."),
     ("Vale et al., supra note 1", "Mara Vale et al., Tide Law, 30 Example L.J. 5 (2010)."),
     ("Harbor Policy Institute, supra note 1", "Harbor Policy Institute, Annual Report 4 (2019)."),
@@ -412,6 +414,11 @@ for ref, target in SB:
     check("%r against %r: read and right (%s)" % (ref, target, rs), ok)
 print("  breadth: %d of %d ordinary references right" % (right, len(SB)))
 for ref, target in (("Park, supra note 1", "Mara Vale, The Legacy of Park, 3 Example L. Rev. 7 (2001)."),
+                    ("Hart, Jr. & Sacks, supra note 1", "Henry M. Hart & Albert M. Sacks, Jr., The Legal Process (1994)."),
+                    ("Hart, Jr. & Sacks, supra note 1", "Henry M. Hart, Jr., Another Work (1994)."),
+                    ("Hart & Sacks, supra note 1", "Jane Smith, The Hart Doctrine (1994)."),
+                    ("Hart, Jr. & Sacks, Legal Process, supra note 1", "Henry M. Hart, Jr. & Jane Doe, The Legal Process (1994)."),
+                    ("Sunstein, Delegation Canons, supra note 1", "Cass R. Sunstein, Nondelegation Canons (2000)."),
                     ("Park, supra note 1", "Mara Vale, Parking Law, 3 Example L. Rev. 7 (2001)."),
                     ("Park, supra note 1", "Mara Parker, Tide Law, 3 Example L. Rev. 7 (2001)."),
                     ("Park, supra note 1", "Mara Vale, Tide Law (Park ed.), 3 Example L. Rev. 7 (2001)."),
