@@ -31,7 +31,10 @@ def lookup_state(result, requested=""):
     if (status == 200 and isinstance(clusters, list) and len(clusters) == 1
             and isinstance(clusters[0], dict) and not blank_page(requested)
             and not blank_page(result.get("citation"))):
-        return "matched"
+        record = clusters[0]
+        name = record.get("case_name")
+        if positive_id(record.get("id")) or (isinstance(name, str) and name.strip()):
+            return "matched"
     return "unresolved"
 
 
@@ -71,18 +74,29 @@ def cluster_for_history(target, rows=None):
     return cid
 
 
+_DOCKET = re.compile(
+    r"(?<!\d)(?:(\d+)\s*:\s*)?(\d{2})\s*-?\s*(cv|cr|mc|md|bk|ap)\s*-?\s*(\d+)\b", re.I)
+
+
 def docket_core(text):
-    """Match a docket without its office and judge suffix, including '04cv2688'."""
-    match = re.search(r"(?<!\d)(\d{2})\s*-?\s*(cv|cr|mc|md|bk|ap)\s*-?\s*(\d+)\b", text or "", re.I)
-    return "-".join(match.groups()).lower() if match else None
+    """Search without the office or judge suffix, including forms like '04cv2688'."""
+    match = _DOCKET.search(text or "")
+    return "-".join(match.groups()[1:]).lower() if match else None
+
+
+def docket_office(text):
+    match = _DOCKET.search(text or "")
+    return match[1] if match else None
 
 
 def object_id(value):
     return str(value).rstrip("/").split("/")[-1] if value is not None else None
 
 
-def recap_twin(packet, court_id, core, linked_id):
+def recap_twin(packet, court_id, docket_number, linked_id):
     """Only a complete search and one distinct same-court replacement can select a docket."""
+    core = docket_core(docket_number)
+    office = docket_office(docket_number)
     rows = packet.get("results") or []
     count = packet.get("count")
     if packet.get("status", "checked") != "checked":
@@ -92,6 +106,11 @@ def recap_twin(packet, court_id, core, linked_id):
         raise ValueError("Truncated RECAP docket search. Inspect candidates before choosing a twin.")
     matches = {}
     for row in rows:
+        # A scraper can omit the office. Two explicit, different offices
+        # identify different dockets even when the court and number agree.
+        candidate_office = docket_office(row.get("docketNumber"))
+        if office and candidate_office and office != candidate_office:
+            continue
         did = positive_id(object_id(row.get("docket_id")))
         if (did and did != positive_id(object_id(linked_id))
                 and court_id and object_id(row.get("court_id")) == court_id

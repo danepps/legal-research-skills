@@ -57,10 +57,20 @@ class IdentityTests(unittest.TestCase):
                             with self.assertRaises(ValueError):
                                 resolve(text)
 
+    def test_empty_clusters_do_not_confirm_identity(self):
+        for clusters in ([{}], [{"case_name": "  "}], [{"id": 0}], [None], {"id": 1}):
+            row = {"status": 200, "clusters": clusters}
+            self.assertEqual(check_cite.lookup_state(row), "unresolved")
+            with patch.object(cl_case_tools, "request", return_value=[row]):
+                self.assertEqual(cl_case_tools.lookup_cite("10 Ill. 2d 5")["lookup_state"], "unresolved")
+
     def test_docket_twin_selection(self):
         court, core = "nysd", "23-cv-12345"
         twin = {"court_id": court, "docketNumber": core, "docket_id": 12}
         linked = dict(twin, docket_id=3)
+        packet = {"results": [dict(twin, docketNumber="2:" + core)]}
+        with patch.object(cl_case_tools, "search", return_value=packet):
+            self.assertIsNone(cl_case_tools.find_recap_docket(court, "1:" + core, 3))
         others = [dict(twin, court_id="mad", docket_id=8), dict(twin, docketNumber="23-cv-55555", docket_id=10)]
         with patch.object(cl_case_tools, "search", return_value={"results": [linked, twin, *others]}):
             self.assertEqual(cl_case_tools.find_recap_docket(court, core, 3)["docket_id"], 12)

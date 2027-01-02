@@ -122,7 +122,7 @@ def build_history(target, limit=100):
                         candidates = search(f"docketNumber:{phrase(core)}", type="d", court=court_id, limit=5)
                         docket["recap_search"] = candidates
                         try:
-                            twin = recap_twin(candidates, court_id, core, docket_id)
+                            twin = recap_twin(candidates, court_id, meta["docket_number"], docket_id)
                         except ValueError as exc:
                             docket.update(status="partial", reason=str(exc))
                         else:

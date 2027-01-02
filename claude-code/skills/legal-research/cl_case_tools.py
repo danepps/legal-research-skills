@@ -545,7 +545,7 @@ def find_recap_docket(court_id, docket_number, linked_id=None):
     if not core or not court_id:
         return None
     got = search({"type": "d", "q": f'docketNumber:"{core}"', "court": court_id, "order_by": "dateFiled asc"})
-    row = recap_twin(got, court_id, core, linked_id)
+    row = recap_twin(got, court_id, docket_number, linked_id)
     if not row:
         return None
     return {"docket_id": int(object_id(row["docket_id"])), "docket_number": row["docketNumber"],
