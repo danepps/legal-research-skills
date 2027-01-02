@@ -40,28 +40,11 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from extract_cites import (MIN_QUOTE_WORDS, QUOTE_PAT, REPORTER_ANY, SIGNAL_PREFIX,  # noqa: E402
-                           SUPRA, _clean, iter_case_cites, BLANK_CASE)
+from extract_cites import quote_matches, REPORTER_ANY, _clean, iter_case_cites, BLANK_CASE
+from citation_clauses import SIGNAL_RE, clause_spans, outer_supras, signal_of, split_clauses, supra_pin
+from supra import LEADING_ID, SUPRA_WORD, supra_names_target
+from md_render import render_inline
 
-# ---- clause splitting -------------------------------------------------------
-# A footnote is split into citation clauses on ";" (outside parentheses/quotes) and
-# on a sentence break followed by a Bluebook signal ("... . See ...", "... . Id. ...").
-# The period must not be the one inside "cf." / "e.g." that precedes the next
-# signal word ("But cf. Id." is one clause), and the signal may be followed by
-# a comma ("See, e.g., X") as well as whitespace.
-_SIGNAL_AFTER_PERIOD = re.compile(
-    r"(?<!\bcf)(?<!\be\.g)\.\s+(?=(?:See|Cf\.|But\s+(?:see|cf\.)|Compare|Accord|Contra|"
-    r"E\.g\.,|Id\.)[\s,])")
-# A sentence break right after a citation (a closing parenthetical or a page number,
-# then ". " and a capital) also ends the clause: "See A, 1 U.S. 2 (2000). For the contrary
-# view, see B ..." used to stay one clause, which made B a nested cite and dropped it from
-# the support units (Codex review, 2026-10-25).
-_SENTENCE_AFTER_CITE = re.compile(r"(?<=[)\d])\.\s+(?=[A-Z])")
-
-# SIGNAL_PREFIX (a Bluebook signal that may sit in front of "id.") is shared
-# with extract_cites.py's leading_id so the two never disagree.
-
-ID_RE = re.compile("^" + SIGNAL_PREFIX + r"id\.", re.IGNORECASE)
 # Internal cross-references ("See infra Section I.D.1", "supra Part II", "infra notes 40–45
 # and accompanying text") and unfilled placeholders ("infra _") are not citations to a
 # source; they are inventoried so nothing is dropped, but never verified.
@@ -86,80 +69,6 @@ YEAR = re.compile(r"\(\d{4}\)")
 _PAREN = re.compile(r"\([^()]*\)")
 
 
-def _depth_split(text, sep=";"):
-    """Split on `sep` outside parentheses and double quotes."""
-    parts, buf, depth, inq = [], [], 0, False
-    for ch in text:
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth = max(0, depth - 1)
-        elif ch == "“":
-            inq = True
-        elif ch == "”":
-            inq = False
-        elif ch == '"':
-            inq = not inq
-        if ch == sep and depth == 0 and not inq:
-            parts.append("".join(buf))
-            buf = []
-        else:
-            buf.append(ch)
-    parts.append("".join(buf))
-    return parts
-
-
-def _signal_split(clause):
-    """Split at ". See ..." style breaks, and at a sentence break that follows a
-    citation, when they sit outside parentheses."""
-    out, start = [], 0
-    breaks = sorted({(m.start(), m.end()) for pat in (_SIGNAL_AFTER_PERIOD, _SENTENCE_AFTER_CITE)
-                     for m in pat.finditer(clause)})
-    for b0, b1 in breaks:
-        if b0 < start:
-            continue
-        if clause[:b0].count("(") > clause[:b0].count(")"):
-            continue  # inside a parenthetical
-        out.append(clause[start:b0 + 1])
-        start = b1
-    out.append(clause[start:])
-    return out
-
-
-def _split_compare_with(clause):
-    """Keep both authorities in 'Compare A, with B' as support units.
-
-    Without this split, classify() treats B as an incidental nested case and
-    prepare_support_units.py silently drops it. The connection is recorded as
-    'compare with' on the second authority, not as a direct-support citation.
-    Do not split on 'with' inside a parenthetical.
-    """
-    if not re.match(r"^compare\s+", clause, re.IGNORECASE):
-        return [clause]
-    for m in re.finditer(r"\bwith\s+(?=[A-Z])", clause, re.IGNORECASE):
-        before = clause[:m.start()]
-        if before.count("(") != before.count(")"):
-            continue
-        if before.count('"') % 2:
-            continue
-        left = before.rstrip(" ,")
-        right = clause[m.end():].strip()
-        if left and right:
-            return [left, "compare with " + right]
-    return [clause]
-
-
-def split_clauses(text):
-    text = re.sub(r"^\s*\.?\s*", "", text or "")  # Word's leading ". "
-    clauses = []
-    for part in _depth_split(text):
-        for c in _signal_split(part):
-            c = c.strip()
-            if c:
-                clauses.extend(_split_compare_with(c))
-    return clauses
-
-
 def _strip_parens(s):
     prev = None
     while prev != s:
@@ -181,7 +90,7 @@ def supra_name_keys(outer):
     before "supra" (up to three, so "Merrill, Landscape, supra" yields both
     "merrill" and "landscape"; "Bradley & Goldsmith, supra" yields "bradley").
     A target note matches if ANY key appears in it."""
-    sm = SUPRA.search(outer)
+    sm = SUPRA_WORD.search(outer)
     if not sm:
         return []
     chunks = [c.strip() for c in outer[:sm.start()].split(",") if c.strip()][-3:]
@@ -203,33 +112,6 @@ def supra_name_keys(outer):
 # "see generally" = background; "compare ... with" = comparison; "but see"/"contra"
 # = CONTRARY authority. A support checker that reads a "but see" cite as a support
 # claim manufactures a false finding, so the signal is recorded per instance.
-_SIGNAL_ALT = (r"see,?\s+e\.g\.,?|see\s+also\s+generally|see\s+also|see\s+generally|but\s+see|but\s+cf\.|cf\.|see|"
-               r"compare\s+with|compare|accord|contra|e\.g\.,?")
-SIGNAL_RE = re.compile(r"^(" + _SIGNAL_ALT + r")(?=[\s,])", re.IGNORECASE)
-# A signal after introductory prose ("For a contrary view, cf. Smith"): the prefix must
-# itself carry no citation (no digit), so a signal word inside a cite never counts.
-_SIGNAL_INNER = re.compile(r"(?:^|[,;:.]\s+)(" + _SIGNAL_ALT + r")(?=[\s,])", re.IGNORECASE)
-
-
-def signal_of(clause):
-    c = (clause or "").strip()
-    # markdown drafts italicize signals ("*See*", "_Cf._"); the marks are not text
-    c = re.sub(r"[*_]", "", c[:40]) + c[40:]
-    c = c.lstrip()
-    m = SIGNAL_RE.match(c)
-    if not m:
-        for im in _SIGNAL_INNER.finditer(c):
-            if not re.search(r"\d", c[:im.start(1)]):
-                m = im
-                break
-    if not m:
-        return ""
-    sig = re.sub(r"\s+", " ", m.group(1).lower()).rstrip(",")
-    if sig == "see also generally":  # the "generally" carries the meaning: background, not support
-        return "see generally"
-    return "see, e.g." if sig.replace(",", "") == "see e.g." else sig
-
-
 _PIN_TAIL = (r"(\d{1,4}(?:\s*[–-]\s*\d{1,4})?(?:\s*(?:&|,)\s*\d{1,4}(?:\s*[–-]\s*\d{1,4})?)*"
              r"(?:\s*(?:&\s*)?nn?\.\s*\d+(?:\s*[–-]\s*\d+)?)?)")
 # "at N" counts only after a comma or a period ("Id. at 5", "Doe, supra note 3, at 50",
@@ -258,6 +140,10 @@ def locate(clause, kind):
     m = AT_PIN.search(outer)
     if m:
         return _clean(m.group(1))
+    if kind == "supra":
+        page = supra_pin(clause, outer_supras(clause), _PIN_TAIL)
+        if page:
+            return page
     if kind == "case-short":
         short = SHORT_CASE.search(outer)
         if short:
@@ -430,15 +316,18 @@ def _case_mentions(clause):
         yield inside, cite, context
 
 
-def classify(clause, mentions=None):
+def classify(clause, mentions=None, refs=None):
     """-> (kind, primary_case_cite_or_None, nested_case_cites, supra_note_or_None,
            supra_name_or_None)"""
+    if refs is None:
+        clause = render_inline(clause)
+        refs = outer_supras(clause)
     outer = _strip_parens(clause)
     if mentions is None:
         mentions = list(_case_mentions(clause))
     cases_outer = [c for inside, c, _ in mentions if not inside and c]
     nested = [c for inside, c, _ in mentions if inside and c]
-    if ID_RE.match(clause):
+    if LEADING_ID.match(clause):
         return "id", None, cases_outer + nested, None, None
     if not cases_outer and any(not inside for inside, _, _ in mentions):
         # A case caption can be part of a law-review article's title. Keep
@@ -449,16 +338,14 @@ def classify(clause, mentions=None):
         return "case-unparsed", None, nested, None, None
     if not outer.strip(" .,") and mentions:
         return "text", None, nested, None, None
-    if not cases_outer and (INTERNAL.match(outer.strip()) or
-                            (PLACEHOLDER.search(outer) and not SUPRA.search(outer))):
+    if refs and not cases_outer:
+        # The legacy scalar can only describe one unambiguous target. Never
+        # let the first number of a range stand for every cited source.
+        if len(refs) == 1 and len(refs[0]["notes"]) == 1:
+            return "supra", None, nested, refs[0]["notes"][0], refs[0]["name"] or None
+        return "supra", None, nested, None, None
+    if not cases_outer and (INTERNAL.match(outer.strip()) or PLACEHOLDER.search(outer)):
         return "internal", None, nested, None, None
-    sm = SUPRA.search(outer)
-    if sm and not cases_outer:
-        name = None
-        nm = re.search(r"([A-Z][A-Za-z'\-]{1,}(?:\s+&\s+[A-Z][A-Za-z'\-]{1,})?),?\s+supra", outer)
-        if nm:
-            name = nm.group(1)
-        return "supra", None, nested, int(sm.group(1)), name
     if cases_outer:
         return "case", cases_outer[0], cases_outer[1:] + nested, None, None
     if SHORT_CASE.search(outer):
@@ -486,11 +373,6 @@ def classify(clause, mentions=None):
             and (signal_of(outer) or _CITE_TOKEN.search(outer))):
         return "other", None, nested, None, None
     return "text", None, nested, None, None
-
-
-def _has_quote(clause):
-    return any(len(_clean(m.group(1)).split()) >= MIN_QUOTE_WORDS
-               for m in QUOTE_PAT.finditer(clause))
 
 
 # ---- source key: MUST mirror sourceKey() in cite-check.workflow.js ------------
@@ -530,28 +412,35 @@ def build_ledger(data):
     for num in sorted(int(k) for k in notes):
         text = notes[str(num)]["text"]
         order = 0
-        for clause in split_clauses(text):
+        markdown = not data.get("source") or str(data["source"]).lower().endswith((".md", ".markdown"))
+        for span in clause_spans(text, markdown=markdown):
+            clause = span["rendered"]
             mentions = list(_case_mentions(clause))
-            kind, case, nested, sn, sname = classify(clause, mentions)
+            refs = outer_supras(clause)
+            kind, case, nested, sn, sname = classify(clause, mentions, refs)
+            if kind in {"text", "other", "article", "book"} and URL.search(span["text"]):
+                kind = "internet"
             # Use the detected reporter itself for paginated cases. An earlier
             # number in the clause (e.g. a docket) cannot supply its first page.
             if case and not BLANK_CASE.fullmatch(case):
                 key = source_key(case)
             else:
-                key = source_key(clause)
+                key = source_key(span["text"])
             inst = {
+                **span,
                 "i": len(instances), "note": num, "order": order, "kind": kind,
-                "text": clause, "key": key,
+                "key": key,
                 "case_cite": case, "nested_cases": nested,
-                "quoted": _has_quote(clause),
+                "quoted": bool(quote_matches(clause)),
                 "xref_note": sn, "xref_name": sname,
                 "xref_target": None, "xref_status": None,
                 # support-pass inputs (2026-10-24)
-                "signal": signal_of(clause),
                 "pincite": locate(clause, kind),
                 "parenthetical": proposition_parenthetical(clause),
                 "opinion_note": opinion_note(clause),
             }
+            if kind == "supra":
+                inst["xref_notes"] = [n for r in refs for n in r["notes"]]
             instances.append(inst)
             order += 1
             primary = kind in ("case", "case-unparsed")
@@ -608,6 +497,7 @@ def _supra_by_name(instances, x, keys):
     if not keys:
         return None
     hits = [y for y in instances if y["i"] < x["i"] and not y.get("nested")
+            and y["note"] != x["xref_note"]
             and y["kind"] not in XREF_KINDS + ("text", "internal")
             and all(k in _surname(y["text"]) for k in keys)]
     if not hits or len({y["key"] for y in hits}) != 1:
@@ -645,33 +535,36 @@ def _resolve_xrefs(instances):
                     and y["kind"] not in ("text", "internal") and not y.get("nested")]
             x["xref_target"] = prev[-1]["i"] if prev else None
         elif x["kind"] == "supra":
+            if x["xref_note"] is None:
+                x["xref_status"] = "unresolved"
+                continue
             cands = [y for y in instances if y["note"] == x["xref_note"]
                      and y["kind"] not in XREF_KINDS + ("text", "internal") and not y.get("nested")]
             # A target note holding only Id./short forms is left UNRESOLVED on purpose: a
             # "supra note N" must point at the note with the full citation, and on the real
             # test draft every such case was a renumbering break, not a chain to follow.
             pick = None
-            keys = supra_name_keys(_strip_parens(x["text"]))
+            keys = supra_name_keys(_strip_parens(x["rendered"]))
             if x["xref_name"]:
                 keys.append(_surname(x["xref_name"].split("&")[0]))
             keys = [k for k in keys if k]
+            matches = cands
             if keys:
-                for y in cands:
-                    if any(k in _surname(y["text"]) for k in keys):
-                        pick = y
-                        break
-                if pick is None and cands:
+                matches = [y for y in cands if supra_names_target(x["xref_name"] or "", y["rendered"])]
+                if not matches and cands:
                     # The note exists and holds a full cite, but not of the author
                     # this supra names: the classic post-edit renumbering break.
                     # Never silently fall back to "whatever is in note N".
                     status = "name-mismatch"
-            elif cands:
-                pick = cands[0]
+            # A matching surname cannot distinguish two works in the same
+            # note. Never resolve an ambiguous reference by citation order.
+            if len({y["key"] for y in matches}) == 1:
+                pick = matches[0]
             x["xref_target"] = pick["i"] if pick else None
-            if pick is None:
+            if not matches:
                 x["xref_by_name"] = _supra_by_name(instances, x, keys)
         elif x["kind"] == "case-short":
-            outer = _strip_parens(x["text"])
+            outer = _strip_parens(x["rendered"])
             m = SHORT_CASE.search(outer)
             earlier = volumes.get(volume_key(m.group(1) + m.group(2)), [])
             # Multiple first pages share this volume. Only a unique caption
@@ -773,7 +666,8 @@ def assign_dispositions(ledger, case_existence=None, secondary_existence=None,
                                "likely a renumbered footnote" % x["xref_note"])
             elif x["xref_status"] != "resolved":
                 x["disposition"] = "unresolved-xref"
-                x["reason"] = "cross-reference target could not be resolved from the draft"
+                x["reason"] = ("multiple supra targets require individual review" if len(x.get("xref_notes", [])) > 1
+                               else "cross-reference target could not be resolved from the draft")
             else:
                 x["disposition"] = "xref"
                 x["reason"] = "resolves to instance %d (n.%d)" % (
@@ -844,6 +738,7 @@ def compact(ledger):
     return [{"i": x["i"], "n": x["note"], "k": x["kind"], "c": x["text"],
              "key": x["key"], "case": case_lookup(x), "x": x.get("xref_final"),
              "xn": x.get("xref_name_final"),
+             **({"xref_notes": x["xref_notes"]} if len(x.get("xref_notes", [])) > 1 else {}),
              "xs": x["xref_status"], "q": x["quoted"],
              "s": x.get("signal", ""), "pin": x.get("pincite", ""),
              "par": bool(x.get("parenthetical"))} for x in ledger["instances"]]

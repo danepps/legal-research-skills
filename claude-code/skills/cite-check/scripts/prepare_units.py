@@ -121,6 +121,8 @@ def build_units(data):
             "supra_targets": supra_targets(notes, home, ante) if home else {},
             "syllabus_hint": syllabus_hint(home.get("text", "")),
             "block_quote": bool(q.get("block_quote")),
+            **{k: q[k] for k in ('quote_span', 'footnote_markers', 'attribution_review_required')
+               if k in q},
             "quote_marks": q.get("quote_marks", "double"),
             "footnotes_in_quote": q.get("footnotes_in_quote", []),
         })
@@ -138,6 +140,8 @@ def build_units(data):
         key = (u["footnote"], u["quote"])
         if key in seen:
             seen[key].setdefault("also_in", []).append(u["loc"])
+            if u.get("attribution_review_required"):
+                seen[key]["attribution_review_required"] = True
             continue
         seen[key] = u
         deduped.append(u)

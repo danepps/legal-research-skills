@@ -2,12 +2,16 @@
 import re
 from collections import Counter
 
+from citation_clauses import outer_supras
+from md_render import render_inline
+from supra import LEADING_ID
+
 SHORT = re.compile(r"^(?:(?:see(?:\s+also)?|cf\.)\s+)?(?:id|ibid)\b|\bsupra(?:\s+(?:note|at)\b|[.,;]?\s*$)", re.I)
-SUPRA_NOTE = re.compile(r"\bsupra\s+note\s+(\d+)\b", re.I)
 
 
 def short_reference(text):
-    return bool(SHORT.search(str(text or "").strip()))
+    shown = render_inline(text).strip()
+    return bool(LEADING_ID.match(shown) or SHORT.search(shown) or any(r["notes"] for r in outer_supras(shown)))
 
 
 def resolution_errors(units, sources, verdicts=()):
@@ -16,6 +20,29 @@ def resolution_errors(units, sources, verdicts=()):
     by_source = {s.get("source_id"): s for s in sources}
     note_numbers = {u['note_id']: u['footnote_number'] for u in units
                     if u.get('note_id') and u.get('footnote_number') is not None}
+    def note_of(unit):
+        number = unit.get("footnote_number")
+        return number if number is not None else note_numbers.get(unit.get("note_id"))
+
+    # The reviewer may split a range into several individual citation units.
+    # Each unit must repeat the reference or transcribe a slice naming its
+    # assigned target. Another Id. in the same note is not part of the range.
+    def location(unit):
+        return note_of(unit) or unit.get("note_id"), unit.get("paragraph_number")
+
+    resolved_notes = {}
+    for unit in units:
+        target = by_id.get(unit.get("antecedent_unit_id"))
+        where = location(unit)
+        if target and unit.get("xref_status") == "resolved" and where != (None, None):
+            piece = render_inline(unit.get("draft_citation_text")).strip()
+            if piece and not LEADING_ID.match(piece):
+                resolved_notes.setdefault(where, []).append((note_of(target), piece))
+
+    def reviewed_targets(unit, shown):
+        return {n for n, piece in resolved_notes.get(location(unit), [])
+                if piece == shown or (piece in shown and re.search(rf"(?<!\d){n}(?!\d)", piece))}
+
     counts = Counter(u.get("source_id") for u in units)
     verified = {v.get("unit_id") for v in verdicts if v.get("status") == "verified"}
     for u in units:
@@ -49,13 +76,14 @@ def resolution_errors(units, sources, verdicts=()):
             if target not in by_id:
                 errors.append(f"{cid}: cross-reference needs an existing antecedent unit")
                 break
-            cited_note = SUPRA_NOTE.search(str(current.get("draft_citation_text") or ""))
-            if cited_note and current.get("xref_status") == "resolved":
-                target_note = by_id[target].get("footnote_number")
-                if target_note is None:
-                    target_note = note_numbers.get(by_id[target].get("note_id"))
-                if target_note != int(cited_note.group(1)):
+            if current.get("xref_status") == "resolved":
+                shown = render_inline(current.get("draft_citation_text")).strip()
+                refs = outer_supras(shown)
+                cited = {n for ref in refs for n in ref["notes"]}
+                if cited and note_of(by_id[target]) not in cited:
                     errors.append(f"{cid}: supra target does not match cited note; confirm and disclose recovery or leave unresolved")
+                elif len(cited) > 1 and not cited <= reviewed_targets(current, shown):
+                    errors.append(f"{cid}: multiple supra targets need a reviewed antecedent for each note or an unresolved reference")
             current = by_id[target]
             if current.get("source_id") != sid or current.get("xref_status") == "unresolved":
                 errors.append(f"{uid}: cross-reference chain does not establish the assigned source")

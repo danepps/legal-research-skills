@@ -2,6 +2,11 @@
 import re
 import unicodedata
 
+# Shared by the note parser and the citation ledger, after rendering.
+SIGNAL_PREFIX = (r"(?:(?:but\s+)?(?:see|cf\.|compare|accord|contra|e\.g\.)"
+                 r"(?:\s+(?:also|generally))?,?(?:\s*e\.g\.,?)?\s+)?")
+LEADING_ID = re.compile(r"^\s*\.?\s*" + SIGNAL_PREFIX + r"(?:id|ibid)\.", re.I)
+
 SUPRA_WORD = re.compile(r"\bsupra\b", re.IGNORECASE)
 _NUM_SEP = r"(?:\s*(?:[-‐‑‒–—―−]|,|&|\band\b)\s*)"
 SUPRA_AFTER = re.compile(
@@ -14,6 +19,8 @@ _NAME_TOK = r"[^\W\d_][\w'’\-.]*"
 SUPRA_BEFORE = re.compile(
     r"(" + _NAME_TOK + r"(?:\s+(?:&|and)\s+" + _NAME_TOK + r"|\s+" + _NAME_TOK + r"){0,3})"
     r"(?:\s+et\s+al\.?)?\s*,?\s*$")
+
+
 def _clean(s):
     return re.sub(r"\s+", " ", s or "").strip()
 
@@ -39,7 +46,7 @@ _ABBR_RE = re.compile(r"(?<![A-Za-z'])(?:" + "|".join(re.escape(a) for a in
 # A sentence may end ".”[[FN:12]] " — the footnote marker(s) belong to the
 # sentence they follow and must not block the split (they did: every quoted
 # sentence came back with its neighbors attached).
-_SENT_SPLIT = re.compile(r"(?<=[.!?])([\)\"”]?(?:\[\[FN:[^\]]+\]\])*)\s+(?=[\"“\[A-Z0-9])")
+_SENT_SPLIT = re.compile(r'(?<=[.!?])((?:[)"”’]|\[\[FN:[^\]]+\]\])*)\s+(?=["“‘\[A-Z0-9])')
 
 
 def sentence_spans(text):
@@ -108,19 +115,20 @@ def read_supras(text):
             after = None
         if after:
             numbers = after.group(1)
-            plural = re.search(r"(?:notes|nn|fns)\.?\s*$", text[m.end():after.start(1)], re.I)
+            plural = re.search(r"(?:notes|nn|fns|footnotes)\.?\s*$", text[m.end():after.start(1)], re.I)
             # A comma and a page after singular "note 4" are a pin.
             if not plural:
                 numbers = numbers.split(",")[0]
             notes = []
-            for segment in re.split(r"\s*(?:,|&|\band\b)\s*", numbers):
+            for segment in re.split(r"\s*(?:,|&|\band\b)\s*", numbers, flags=re.I):
                 bounds = [int(n) for n in re.findall(r"\d+", segment)]
-                if len(bounds) == 2 and not bounds[0] <= bounds[1] <= bounds[0] + 1000:
+                if len(bounds) > 2 or not bounds[0] <= bounds[-1] <= bounds[0] + 1000:
                     break
                 notes.extend(range(bounds[0], bounds[-1] + 1))
             else:
                 name = _claimed_name(prefix)
-                out.append({"name": name, "notes": notes, "read": "read" if name else "unnamed", "start": m.start()})
+                out.append({"name": name, "notes": notes, "read": "read" if name else "unnamed", "start": m.start(),
+                            "end": after.start(1) + len(numbers)})
                 continue
             out.append({"name": "", "notes": [], "read": "unread", "start": m.start(), "context": text[m.start():after.end()]})
             continue
@@ -202,3 +210,19 @@ def supra_names_target(name, target_text):
             or claimed in shorts)
 
 
+def check_supra(ref, targets):
+    """Check every referenced note. A name in one cannot clear the others.
+
+    targets maps printed numbers to rendered text. With several named authors
+    and several notes, each note must name at least one of those authors.
+    """
+    if not ref["notes"]:
+        return ref["read"], []
+    names = [ref["name"]]
+    if len(ref["notes"]) > 1:
+        names = re.split(r"\s+(?:&|and)\s+", ref["name"])
+    failed = [n for n in ref["notes"] if not targets.get(n) or
+              (ref["name"] and not any(supra_names_target(name, targets[n]) for name in names))]
+    if not ref["name"]:
+        return "unnamed", failed
+    return ("broken" if failed else "right"), failed

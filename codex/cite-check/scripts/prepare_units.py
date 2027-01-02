@@ -92,6 +92,8 @@ def build_prepared_units(data: dict, footnotes: set[int] | None = None) -> list[
                 "syllabus_hint": syllabus_hint(str(home.get("text", ""))),
                 "primary_inferred_from_paragraph": row.get("primary_inferred_from_paragraph", False),
                 "block_quote": row.get("block_quote", False),
+                **{k: row[k] for k in ('quote_span', 'footnote_markers', 'attribution_review_required', 'footnote_basis')
+                   if k in row},
             }
         )
 
