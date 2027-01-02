@@ -66,9 +66,43 @@ def sentence_spans(text):
     return [(s, e) for (s, e) in spans if text[s:e].strip()]
 
 
-def _surname(s):
+def top_level(text):
+    """Positions outside parentheses, nested double quotations and link labels."""
+    depth, brackets, quotes = 0, 0, []
+    for i, ch in enumerate(text):
+        if not depth and not brackets and not quotes:
+            yield i
+        if ch == '“':
+            quotes.append(ch)
+        elif ch == '”' and quotes:
+            quotes.pop()
+        elif ch == '"':
+            if quotes and quotes[-1] == '"':
+                quotes.pop()
+            else:
+                quotes.append(ch)
+        elif not quotes:
+            if ch == '(':
+                depth += 1
+            elif ch == ')':
+                depth = max(0, depth - 1)
+            elif ch == '[':
+                brackets += 1
+            elif ch == ']':
+                brackets = max(0, brackets - 1)
+
+
+def outside(text, index):
+    return index in top_level(text)
+
+
+def _fold(s):
     s = unicodedata.normalize("NFKD", str(s or ""))
-    return re.sub(r"[^a-z]", "", "".join(ch for ch in s if not unicodedata.combining(ch)).lower())
+    return "".join(ch for ch in s if not unicodedata.combining(ch)).lower()
+
+
+def _surname(s):
+    return re.sub(r"[^a-z]", "", _fold(s))
 
 
 _SIGNAL_WORDS = {"see", "cf", "but", "accord", "compare", "contra", "eg", "also", "generally", "id", "and", "with"}
@@ -160,12 +194,16 @@ _LEAD_SIGNAL = re.compile(r"^\s*(?:(?:but\s+)?(?:see|cf\.?|compare|accord|contra
                           r"(?:e\.\s?g\.,?\s*)?)+", re.IGNORECASE)
 _MID_SIGNAL = re.compile(r"(?:^|[\s,])(?:but\s+)?(?:see|cf\.|compare|accord|contra)\b(?:\s+(?:also|generally))?,?", re.IGNORECASE)
 _HEREINAFTER = re.compile(r"\[\s*hereinafter\s+([^\]]{1,200})\]", re.IGNORECASE)
+# A new signal after a complete citation starts its own work even when the
+# draft uses a comma instead of a semicolon. Both extractors use this boundary.
+CITE_COMMA = re.compile(r"(?<=\)),\s+[*_\[]*(?:(?:but\s+)?(?:see|cf\.)|accord|contra)(?=[\s,*_\]])", re.I)
 _ARTICLES = {"the", "a", "an"}
 
 
 def _words(text):
-    """Whole words for title phrases and declared short forms, keeping connectors."""
-    return [w for part in text.replace("&", " and ").split() if (w := _surname(part))]
+    """Keep connectors and numbers. Rule 11 and Rule 37 are different titles."""
+    return [w for part in _fold(text).replace("&", " and ").split()
+            if (w := re.sub(r"[^a-z0-9]", "", part))]
 
 
 def _title_words(text):
@@ -174,18 +212,28 @@ def _title_words(text):
 
 
 def _target_clauses(text):
-    """Keep each author's name and title together, even in a string cite."""
-    for s, e in sentence_spans(text or ""):
-        for clause in text[s:e].split(";"):
-            if clause.strip():
+    """Split only at outer boundaries, before examining names or signals."""
+    if not text:
+        return
+    stops = {end for _, end in sentence_spans(text)}
+    commas = {m.start() for m in CITE_COMMA.finditer(text)}
+    start = 0
+    for i in top_level(text):
+        separator = text[i] == ";" or i in commas
+        if separator or i in stops:
+            if clause := text[start:i].strip():
                 yield _LEAD_SIGNAL.sub("", clause).strip()
+            start = i + 1 if separator else i
+    if clause := text[start:].strip():
+        yield _LEAD_SIGNAL.sub("", clause).strip()
 
 
 def _target_pieces(text):
     for clause in _target_clauses(text):
         yield clause
         for signal in _MID_SIGNAL.finditer(clause):
-            yield clause[signal.end():].strip()
+            if outside(clause, signal.start()):
+                yield clause[signal.end():].strip()
 
 
 def _author_token(words, i):
@@ -257,7 +305,8 @@ def supra_match(name, target_text):
     if not name:
         return 0
     claimed = _words(name)
-    if claimed and any(claimed == _words(m[1]) for m in _HEREINAFTER.finditer(target_text or "")):
+    if claimed and any(claimed == _words(m[1]) and outside(target_text, m.start())
+                       for m in _HEREINAFTER.finditer(target_text or "")):
         return 2
     return int(any(author and title for author, title in _claim_matches(name, target_text)))
 

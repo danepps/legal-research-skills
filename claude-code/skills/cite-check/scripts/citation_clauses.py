@@ -6,7 +6,7 @@ Use the rendered text for parsing and the original slice for evidence.
 import re
 
 from md_render import render_inline
-from supra import SIGNAL_PREFIX, read_supras
+from supra import CITE_COMMA, SIGNAL_PREFIX, outside, read_supras, top_level
 
 
 # Include the introductory signal in the exact slice. In 'Compare X, with Y'
@@ -21,36 +21,6 @@ _AFTER_SIGNAL = re.compile(
 _AFTER_CITE = re.compile(r"(?<=[)\d])\.\s+(?=[*_\[]*[A-Z])")
 _WITH = re.compile(r"(?<!\S)[*_]*with[*_]*(?=\s)", re.I)
 _ENTITY = re.compile(r"&(?:[A-Za-z]+|#\d+|#[xX][0-9a-fA-F]+);")
-
-
-def _top_level(text):
-    """Positions outside parentheses, nested double quotations and link labels."""
-    depth, brackets, quotes = 0, 0, []
-    for i, ch in enumerate(text):
-        if not depth and not brackets and not quotes:
-            yield i
-        if ch == '“':
-            quotes.append(ch)
-        elif ch == '”' and quotes:
-            quotes.pop()
-        elif ch == '"':
-            if quotes and quotes[-1] == '"':
-                quotes.pop()
-            else:
-                quotes.append(ch)
-        elif not quotes:
-            if ch == '(':
-                depth += 1
-            elif ch == ')':
-                depth = max(0, depth - 1)
-            elif ch == '[':
-                brackets += 1
-            elif ch == ']':
-                brackets = max(0, brackets - 1)
-
-
-def outside(text, index):
-    return index in _top_level(text)
 
 
 def signal_of(clause):
@@ -72,10 +42,11 @@ def signal_of(clause):
 def _boundaries(text):
     """A separator within a quotation or explanatory parenthetical stays put."""
     stops = {m.start() for pat in (_AFTER_SIGNAL, _AFTER_CITE) for m in pat.finditer(text)}
+    commas = {m.start() for m in CITE_COMMA.finditer(text)}
     entities = {m.end() - 1 for m in _ENTITY.finditer(text)}
     start = re.match(r"\s*\.?\s*", text).end()
-    for i in _top_level(text):
-        if i in stops or (text[i] == ";" and i not in entities):
+    for i in top_level(text):
+        if i in stops or i in commas or (text[i] == ";" and i not in entities):
             yield start, i + 1 if i in stops else i
             start = i + 1
     yield start, len(text)

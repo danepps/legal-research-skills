@@ -301,6 +301,44 @@ class SupraAuthorTests(PairedDraft):
         self.assertEqual(self.ledger["instances"][quoted["xref_target"]]["text"], self.hart)
 
 
+class TitleBoundaryTests(PairedDraft):
+    sanctions = "Jane Smith, Sanctions Under Rule 37, 55 Example L.J. 100 (2020) [hereinafter Smith, Rule 37]."
+    nested = "Jane Smith, Statutory Canons, 12 Yale L.J. 10 (2025)"
+    outer = "Jane Doe, An Article, 10 Yale L.J. 10 (2024)"
+    notes = [
+        sanctions,
+        "Smith, Rule 11, supra note 1, at 134.",
+        "Id. at 135.",
+        "Smith, Rule 37, supra note 1, at 134.",
+        outer + " (for more, see " + nested + ").",
+        "Smith, Canons, supra note 5, at 34.",
+        "Id. at 35.",
+        outer + " (discussing a related question; see " + nested + ").",
+        "Smith, Canons, supra note 8, at 36.",
+        outer + " (discussing a related question. See " + nested + ").",
+        "Smith, Canons, supra note 10, at 37.",
+        outer + ", see also " + nested + ".",
+        "Smith, Canons, supra note 12, at 38.",
+        "Jane Smith, Reading Canons, 10 Yale L.J. 10 (2024), see also " + nested + ".",
+        "Smith, Canons, supra note 14, at 39.",
+    ]
+
+    def test_numbers_and_nested_citations_cannot_supply_a_match(self):
+        for extraction in (self.claude, self.codex):
+            refs = {r["footnote"]: r["status"] for r in extraction["supra_refs"]}
+            self.assertEqual(refs, {2: "title-unconfirmed", 4: "right", 6: "broken", 9: "broken",
+                                    11: "broken", 13: "right", 15: "ambiguous"})
+        ledger = {x["note"]: x for x in self.ledger["instances"]}
+        units = {u["note"]: u for u in self.units}
+        for n in (2, 3, 6, 7, 9, 11, 15):
+            self.assertIsNone(ledger[n].get("xref_final"))
+            self.assertIsNone(ledger[n].get("xref_name_final"))
+            self.assertNotIn(n, units)
+        self.assertEqual(units[4]["source"], self.sanctions)
+        self.assertIn(self.nested, units[13]["source"])
+        self.assertNotIn(self.outer, units[13]["source"])
+
+
 class UnconfirmedTitleTests(PairedDraft):
     notes = [
         "Cass R. Sunstein, The Cost of Rights, 99 Example L.J. 12 (2002).",
