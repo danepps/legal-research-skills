@@ -66,6 +66,22 @@ class RecoveryTests(unittest.TestCase):
             'evidence': 'Words occur in B; draft attribution still unresolved.'}])
         self.assertEqual(validate_recovery(self.run, report), [])
 
+    def test_inline_hyphen_candidate_needs_review(self):
+        path = self.run / 'S2.txt'
+        path.write_text('The exact pas-sage appears here.', encoding="utf-8")
+        self.sources[1]['source_sha256'] = file_sha256(path)
+        self.save()
+        result, report = self.artifact()
+        match = result['results'][0]['attempts'][1]['match']
+        self.assertEqual(match['status'], 'not_found')
+        self.assertEqual(match['inline_hyphen_candidate']['excerpt'], 'The exact pas-sage')
+        self.assertIn('possible inline hyphen join', report)
+        self.assertTrue(any('needs review' in e for e in validate_recovery(self.run, report)))
+        write(self.run, 'cache-recovery-reviews.jsonl', [{'prepared_unit_id': 'P1', 'source_id': 'S2',
+            'source_sha256': self.sources[1]['source_sha256'], 'disposition': 'context_issue',
+            'evidence': 'The scanned text is ambiguous. The original is unavailable.'}])
+        self.assertEqual(validate_recovery(self.run, report), [])
+
     def test_all_hits_retained_and_file_normalized_once(self):
         (self.run / 'S1.txt').write_text('The exact passage also appears in this source.', encoding="utf-8")
         self.sources[0]['source_sha256'] = file_sha256(self.run / 'S1.txt')

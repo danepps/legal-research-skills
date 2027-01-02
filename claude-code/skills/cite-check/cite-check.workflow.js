@@ -787,6 +787,10 @@ the closest source passage. Rules:
   "altered_marked" (unless the marked alterations misrepresent the source — that judgment is yours).
   Do NOT overrule it by re-comparing characters yourself; your judgment is for SUBSTANCE (framing
   fidelity, meaning, metadata, honesty of alterations), not character comparison.
+- If inline_hyphen_candidate appears, the only candidate needs a hyphen removed inside a
+  printed line. Inspect the original page or a cleaner copy for a line wrap and rerun on
+  confirmed text. A meaningful hyphen can change the words. If uncertain, return unverifiable
+  and explain what needs checking. Leave the pin unjudged.
 - not_found with a close hint: read the word_diff before concluding anything. draft_only /
   source_only / changed words are SUBSTANTIVE — a dropped or altered word is the candidate finding;
   copy the exact source language from the hint into sourceText. Entries under "cosmetic" are
@@ -1150,7 +1154,10 @@ extractor paired a body quote with its footnote. "sentence-after" / "sentence-be
 "paragraph-after" / "paragraph-before" mean NO marker sat in the quote's own sentence, so the
 pairing is a paragraph-level GUESS: check whether home_note actually cites a source for this
 quote, look at the neighbouring notes in antecedents, and say in resolutionNote which note you
-settled on and why. A null footnote means no marker anywhere in the paragraph.
+settled on and why. When attribution_review_required is true, inspect footnote_markers
+and the surrounding passage. An internal note may belong to the quoted source. Explain
+the choice in resolutionNote and leave the source unknown if attribution is uncertain.
+A null footnote supplies no automatic attribution.
 
 STEP 2 — for EACH unit, determine the SPECIFIC source the quote is attributed to:
 - If the home_note gives an explicit citation and the quote sits in a parenthetical of ONE cite in a
@@ -1161,6 +1168,7 @@ STEP 2 — for EACH unit, determine the SPECIFIC source the quote is attributed 
 - If the chain runs through "supra note N", follow it: the real source is the one defined in
   supra_targets[N] (e.g. an "Id. at 522" whose antecedent says "Nelson, supra note 19" resolves to
   the work defined in note 19, at 522 — NOT to the nearest full cite of that author).
+  For a range or list, inspect each target. Never default to the first one.
 - Classify the source kind (case/statute/article/book/internet). Mark manuscript=true for any
   working paper / "forthcoming" / SSRN preprint / slip opinion. Set syllabus=true when the pincite
   is the first page of a U.S. Reports cite (syllabus_hint is a clue) or otherwise points at front
@@ -2015,6 +2023,10 @@ const SWEEP_SCHEMA = {
   properties: { results: { type: 'array', items: { type: 'object', required: ['id', 'found'], properties: {
     id: { type: 'integer' }, footnote: { type: 'integer' }, found: { type: 'boolean' }, status: { type: 'string' },
     file: { type: 'string' }, key: { type: 'string' }, item: { type: 'string' }, library: { type: 'string' },
+    needsReview: { type: 'boolean' },
+    inlineHyphenCandidates: { type: 'array', items: { type: 'object', properties: {
+      key: { type: 'string' }, candidate: { type: 'string' },
+    } } },
     attributionUnresolved: { type: 'boolean' }, matches: { type: 'array', items: { type: 'object' } },
     origin: { type: 'string' }, fileName: { type: 'string' }, versionNote: { type: 'string' },
     title: { type: 'string' }, page_in_file: { type: 'integer' }, matched: { type: 'string' },
@@ -2039,7 +2051,18 @@ exactly as printed (omit a field the row does not have). Do not add, drop, or ch
 ${TOOL_CAP(3)}`, { label: `zotero-sweep:${k}`, phase: 'Verify', schema: SWEEP_SCHEMA, model: VERIFY_MODEL, effort: 'low' })))
     const want = new Set(sweepIds)
     for (const o of outs.filter(Boolean)) for (const r of (o.results || [])) {
-      if (!r.found || !want.has(r.id) || sweptIds.has(r.id)) continue
+      if (!want.has(r.id) || sweptIds.has(r.id)) continue
+      if (r.needsReview || r.inlineHyphenCandidates?.length || r.matches?.some((m) => m.requires_judgment)) {
+        const hint = r.inlineHyphenCandidates?.[0]
+        const note = hint
+          ? "Possible hyphenated match in " + hint.key + ". Inspect the original page before joining words."
+          : "Inspect the candidate passage and confirm attribution in context before accepting the match."
+        const prior = verdictNow.get(r.id)
+        if (prior) prior.note = [prior.note, note].filter(Boolean).join(' ')
+        degradation.push(`Quote ${r.id} (n.${r.footnote ?? UNIT_NOTES.get(r.id) ?? '?'}), text sweep inconclusive. ${note}`)
+        continue
+      }
+      if (!r.found) continue
       const matches = r.matches || (r.matched ? [r] : [])
       const usable = matches.filter((m) => m.origin !== 'local' || localIdentityChecks.some((c) => c.key === m.key && c.status === 'confirmed'))
       if (!usable.length) continue
@@ -2522,6 +2545,7 @@ for (const x of LEDGER) {
   }
   if (XREF_KINDS.has(x.k)) {
     x.d = x.xs === 'resolved' ? 'xref' : 'unresolved-xref'
+    if (x.xref_notes?.length > 1) x.why = 'multiple supra targets require individual review'
     if (vs.some((v) => FINDING_V.has(v))) x.d = 'finding'
     else if (sd && x.xs === 'resolved') x.d = sd
     continue

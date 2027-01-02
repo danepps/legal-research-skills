@@ -251,6 +251,10 @@ with tempfile.TemporaryDirectory() as td:
     r = run("sweep", {"zotero": True, "zoteroLookupPath": os.path.join(td, "zl.json"), "zoteroHits": {}})
     check(any(a.startswith("zotero-sweep") for a in r["agents"]), "unverifiable quotes go to the pre-report Zotero sweep")
     check(r["counts"]["unverifiable"] == 0 and r["counts"]["verbatim"] >= 1, "a sweep match replaces the unverifiable verdict (%s)" % r["counts"])
+    r = run("sweep-hyphen", {"zotero": True, "zoteroLookupPath": os.path.join(td, "zl.json"), "zoteroHits": {}})
+    check(r["counts"]["unverifiable"] == 1 and not r["coverage"]["quote"]["checked"]
+          and any("Possible hyphenated match" in d for d in r["degradation"]),
+          "a possible hyphen join in the sweep is disclosed and remains unverified")
     r = run("sweep")
     check(not any(a.startswith("zotero-sweep") for a in r["agents"]), "no sweep when no Zotero pre-lookup ran")
     os.environ["REPORT_PROMPT_OUT"] = os.path.join(td, "report_prompt.txt")

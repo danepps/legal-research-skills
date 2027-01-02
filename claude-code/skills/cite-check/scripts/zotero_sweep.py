@@ -17,7 +17,8 @@ Prints one JSON object: {"results": [{id, footnote, found, status, file, key, it
 page_in_file, matched, tried}]}. `found` is true when verify_quotes matched the quote (verbatim,
 normalized, or altered with marked alterations) in one of the files; `status` is its tier.
 `page_in_file` counts PDF pages from 1, so a cover page shifts it from the printed page: the sweep
-never judges a pincite. Exit 0 always (2 on usage errors).
+never judges a pincite. A needsReview row carries candidates only. It cannot
+replace a verdict automatically. Exit 0 always (2 on usage errors).
 """
 import json
 import os
@@ -101,15 +102,19 @@ def sweep(extract, lookup, ids):
             record = plan.setdefault(path, {})
             record.setdefault(k, (e, []))[1].append(uid)
             if path not in tried[uid]: tried[uid].append(path)
-    hits = {}
+    hits, candidates = {}, {}
     for path, records in plan.items():
         uids = set(i for e, ids in records.values() for i in ids)
         res = run_verify(path, [{"id": i, "quote": units[i]["quote"]} for i in uids])
         for k, (e, matched_ids) in records.items():
             for i in set(matched_ids):
                 r = res.get(i) or {}
+                if r.get("inline_hyphen_candidate"):
+                    candidates.setdefault(i, []).append({
+                        "key": k, "candidate": r["inline_hyphen_candidate"]["excerpt"][:280]})
                 if r.get("status") in FOUND:
-                    hits.setdefault(i, []).append({"status": r["status"], "file": path, "key": k, "item": e.get("itemKey", ""),
+                    hits.setdefault(i, []).append({"status": r["status"],
+                               "requires_judgment": bool(r.get("requires_judgment")), "file": path, "key": k, "item": e.get("itemKey", ""),
                                "library": e.get("library", ""), "title": e.get("title", ""),
                                "origin": e.get("origin", "zotero"), "fileName": e.get("fileName", ""),
                                "versionNote": e.get("versionNote", ""),
@@ -119,8 +124,13 @@ def sweep(extract, lookup, ids):
         u = units.get(uid) or {}
         h = hits.get(uid)
         row = {"id": uid, "footnote": u.get("footnote"), "found": bool(h), "tried": tried.get(uid, [])}
-        row.update(matches=h or [], attributionUnresolved=len(h or []) > 1)
-        if h and len(h) == 1:
+        uncertain = bool(u.get("attribution_review_required"))
+        row.update(matches=h or [], attributionUnresolved=uncertain or len(h or []) > 1)
+        if uid in candidates:
+            row["inlineHyphenCandidates"] = candidates[uid]
+        if uncertain or uid in candidates or any(m["requires_judgment"] for m in h or []):
+            row["needsReview"] = True
+        elif h and len(h) == 1:
             row.update(h[0])
         out.append(row)
     return {"results": out}

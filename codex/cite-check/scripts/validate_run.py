@@ -730,6 +730,11 @@ def main() -> int:
                 if status not in QUOTE_CHECK_STATUSES:
                     errors.append(f"quote-checks.jsonl row {index}: invalid status {status!r}")
                     continue
+                if check.get("inline_hyphen_candidate") and (
+                    status != "not_found" or check.get("requires_judgment") is not True
+                    or check.get("pinJudgment") != "not_judged" or check.get("pincite_ok") is not None
+                ):
+                    errors.append(f"quote-checks.jsonl row {index}: inline hyphen candidate cannot verify text or page")
                 if status == "unavailable":
                     if not nonempty_string(check.get("reason")):
                         errors.append(
@@ -779,10 +784,10 @@ def main() -> int:
                 verdict = verdict_by_unit.get(unit_id)
                 if verdict is None:
                     continue
-                if (prepared_row.get("primary_inferred_from_paragraph")
+                if ((prepared_row.get("primary_inferred_from_paragraph") or prepared_row.get("attribution_review_required"))
                         and verdict.get("status") == "verified"
                         and unit_by_id.get(unit_id, {}).get("attribution_reviewed") is not True):
-                    errors.append(f"paragraph-inferred attribution needs explicit review: {unit_id}")
+                    errors.append(f"uncertain attribution needs explicit review: {unit_id}")
                 adequate_matches = [
                     check
                     for check in checks

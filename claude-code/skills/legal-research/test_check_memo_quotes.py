@@ -714,6 +714,7 @@ with tempfile.TemporaryDirectory() as d:
 
     # (b): the real verifier's text with check_quote raising on one quotation, loaded in process.
     (d / "raising").mkdir()
+    (d / "raising" / "quote_matching.py").write_bytes(REAL_VERIFIER.with_name("quote_matching.py").read_bytes())
     (d / "raising" / "verify_quotes.py").write_text(REAL_VERIFIER.read_text(encoding="utf-8") + RAISING, encoding="utf-8")
     (d / "runner.py").write_text(RUNNER, encoding="utf-8")
     memo.write_text(MEMO_RAISE, encoding="utf-8")

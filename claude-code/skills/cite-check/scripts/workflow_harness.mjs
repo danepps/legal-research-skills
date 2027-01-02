@@ -125,6 +125,8 @@ async function agent(prompt, opts) {
   if (L.startsWith('verify-tail')) return { sources: [] }
   if (L.startsWith('zotero-sweep')) {
     const sw = (prompt.match(/--ids ([\d ]+)/) || [, ''])[1].trim().split(/\s+/).filter(Boolean).map(Number)
+    if (scenario === 'sweep-hyphen') return { results: sw.map((id) => ({ id, found: false, needsReview: true,
+      inlineHyphenCandidates: [{ key: '17 u s 316', candidate: 'estab-lished' }] })) }
     return { results: sw.map((id) => ({ id, found: true, status: 'verbatim', key: '17 u s 316', item: 'Z1', library: 'zotero-group', title: 'McCulloch text', page_in_file: 3, matched: 'the power to tax involves the power to destroy' })) }
   }
   if (L.startsWith('verify')) {
@@ -139,7 +141,7 @@ async function agent(prompt, opts) {
       verdicts: qids.map((id) => ({ id, verdict: 'verbatim', severity: 'low', basis: 'direct-full-text', ...((CUSTOM.verdicts || {})[id] || {}) })), supportVerdicts: [] }
     return { sourceKey: key, sourceIdentified: 'CourtListener', fetchBasis: 'authoritative-reproduction',
       ...(scenario === 'metadata' ? { metadataFindings: [{ text: META_VERIFY_TEXT, differs: true }] } : {}),
-      verdicts: qids.map((id) => ({ id, verdict: scenario === 'sweep' ? 'unverifiable' : 'verbatim', severity: 'low', basis: 'authoritative-reproduction', ...(scenario === 'metadata' ? { pinciteFinding: 'pin confirmed at 431', pinJudgment: 'confirmed' } : {}) })),
+      verdicts: qids.map((id) => ({ id, verdict: ['sweep', 'sweep-hyphen'].includes(scenario) ? 'unverifiable' : 'verbatim', severity: 'low', basis: 'authoritative-reproduction', ...(scenario === 'metadata' ? { pinciteFinding: 'pin confirmed at 431', pinJudgment: 'confirmed' } : {}) })),
       supportVerdicts: sids.map((id) => ({ ...supportVerdict(id), sourceKey: scenario === 'bad-results' ? 'wrong-source' : key })) }
   }
   if (L.startsWith('support-tail') || L.startsWith('support')) {
