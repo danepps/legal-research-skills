@@ -54,6 +54,14 @@ class LocalTests(unittest.TestCase):
     def lookup(self):
         return run([SOURCE], [self.folder], self.cache)
 
+    def test_signal_and_hereinafter_are_not_authors(self):
+        self.file()
+        cite = "*See*, e.g., " + CITE.rstrip(".") + " [hereinafter Vale, Lanterns]."
+        hit = run([dict(SOURCE, cite=cite)], [self.folder], self.cache)["sources"]["copper"]
+        self.assertTrue(hit["matched"])
+        self.assertEqual(hit["citedFirstPage"], "41")
+        self.assertEqual(zotero_lookup.parse_cite(cite)["authors"], "Mina Vale")
+
     def test_clean_match_and_verification(self):
         path = self.file(); before = path.read_bytes()
         result = self.lookup(); hit = result["sources"]["copper"]

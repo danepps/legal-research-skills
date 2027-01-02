@@ -20,6 +20,7 @@ if _here not in sys.path:
     sys.path.insert(0, _here)
 
 import zotero_lookup as zotero
+from bibliography import parse_cite
 from local_sources import discover_folders, index_folders, match, protect_output, version_evidence, write_json, editions, extract_chosen, public_candidate
 from source_options import validate_plan
 
@@ -29,7 +30,7 @@ def run(sources, folders, cache, *, exclude=()):
     report = {"origin": "local", "folders": list(map(str, folders)), "folderErrors": errors,
               "files": files, "sources": {}, "unmatched": [], "zoteroSearched": False}
     for source in sources:
-        fields = zotero.parse_cite(source["cite"], source["kind"])
+        fields = parse_cite(source["cite"])
         fields["edition"] = next(iter(editions(source["cite"])), "")
         chosen, candidates = match(fields, files)
         chosen = extract_chosen(chosen, cache)
