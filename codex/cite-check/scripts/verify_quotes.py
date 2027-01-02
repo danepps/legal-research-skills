@@ -40,7 +40,7 @@ if _here not in sys.path:
     sys.path.insert(0, _here)
 
 
-from quote_matching import (BRACKET_STAR, SOFT_HYPHEN, normalize, page_spans,
+from quote_matching import (BRACKET_STAR, SOFT_HYPHEN, joining_dash, normalize, page_spans,
                             parse_pincite, printed_page, record_inline_candidate, word_diff,
                             matching_offset, next_occurrence, occurrence_count)
 
@@ -63,7 +63,6 @@ MAX_ELLIPSIS_GAP = 600
 # footnote calls produce are accepted with a warning instead: a word followed
 # directly by digits, and a number, a period, then one to three digits before a
 # new sentence.
-JOINING_HYPHENS = frozenset("-\u2010\u2011")
 APOSTROPHES = frozenset("'\u2019\u02bc")
 SENTENCE_OPENERS = frozenset("'\"\u2018\u201c([")
 EdgeCheck = Any
@@ -195,7 +194,7 @@ def is_joining_hyphen(raw: str, index: int, forward: dict[int, int]) -> bool:
     """Report whether raw[index] is one hyphen joining two word halves: a
     letter directly before it, and a letter directly after it or after a line
     or page break."""
-    if character_at(raw, index) not in JOINING_HYPHENS or not letter_precedes(raw, index):
+    if not joining_dash(raw, index) or not letter_precedes(raw, index):
         return False
     cursor, whitespace, line_break = gap_after(raw, index + 1, forward)
     return character_class(character_at(raw, cursor)) == "L" and (not whitespace or line_break)
@@ -230,7 +229,7 @@ def hyphen_joins_before(
     if raw[cursor - 1] == SOFT_HYPHEN:
         if not whitespace:  # mid-line: the cut classifier sees the adjacent letters
             return False
-    elif raw[cursor - 1] not in JOINING_HYPHENS or (whitespace and not line_break):
+    elif not joining_dash(raw, cursor - 1) or (whitespace and not line_break):
         return False
     cursor -= 1
     while cursor > 0 and is_format_character(raw[cursor - 1]):
@@ -250,7 +249,7 @@ def hyphen_joins_after(raw: str, index: int, forward: dict[int, int]) -> bool:
     while cursor < len(raw) and is_format_character(raw[cursor]):
         soft = soft or raw[cursor] == SOFT_HYPHEN
         cursor += 1
-    if cursor < len(raw) and raw[cursor] in JOINING_HYPHENS:
+    if joining_dash(raw, cursor):
         cursor += 1
         soft = False
     elif not soft:
@@ -468,7 +467,8 @@ def pin_evidence(result: dict[str, Any]) -> dict[str, str]:
     end = result.get("page_end", start)
     if (pin and start is not None and end is not None and not result.get("requires_judgment")
             and result.get("status") in {"verbatim", "normalized", "altered"}):
-        if result.get("pincite_ok") is True and pin[0] <= start <= end <= pin[1]:
+        if (result.get("pincite_ok") is True and not pin.has_note
+                and any(lo <= start <= end <= hi for lo, hi in pin.ranges)):
             return {"pinJudgment": "confirmed"}
         if result.get("pincite_ok") is False:
             return {"pinJudgment": "elsewhere", "pinFoundAt": str(start) if start == end else f"{start}-{end}"}
@@ -551,17 +551,17 @@ def check_quote(
         segments = marked_segments(folded_quote)
         marked = ELLIPSIS.search(folded_quote) or BRACKET.search(folded_quote)
         if marked and segments:
-            marked_match = match_marked(
-                folded_source,
-                [segment_pattern(segment) for segment in segments],
-                edges_in(True),
-                [bracket_edges(segment) for segment in segments],
-            )
-            # An empty match (a bare "[T]" against an empty file) locates nothing.
-            if marked_match and marked_match[1] > marked_match[0]:
+            patterns = [segment_pattern(segment) for segment in segments]
+            free = [bracket_edges(segment) for segment in segments]
+            for key in (True, "dehyphenated"):
+                if key not in views:
+                    continue
+                marked_match = match_marked(views[key][0], patterns, edges_in(key), free)
+                if not marked_match or marked_match[1] <= marked_match[0]:  # a bare "[T]" can match nothing
+                    continue
                 start, end, gaps, matched_segments = marked_match
                 status = "altered"
-                selected_view = True
+                selected_view = key
                 span = (start, end)
                 result["alteration_reviewed"] = False
                 result["requires_judgment"] = True
@@ -573,6 +573,7 @@ def check_quote(
                 ]
                 if any(gap > MAX_ELLIPSIS_GAP for gap in gaps):
                     result["warnings"].append("large_gap_between_ellipsis_segments")
+                break
 
     if status is None:
         result["status"] = "not_found"
@@ -632,13 +633,14 @@ def check_quote(
         result["warnings"].append("non_page_pincite_requires_separate_verification")
     if parsed_pin:
         result["pincite"] = str(pincite)
+        if parsed_pin.has_note:
+            result["warnings"].append("footnote_requires_separate_verification")
         if page is None:
             result["pincite_ok"] = None
             result["warnings"].append("pincite_not_judged_without_page_mapping")
         else:
-            low, high = parsed_pin
             page_end = int(result.get("page_end", page))
-            result["pincite_ok"] = any(low <= value <= high for value in range(page, page_end + 1))
+            result["pincite_ok"] = parsed_pin.overlaps(page, page_end)
             if marker == "form_feed":
                 result["warnings"].append("printed_page_depends_on_asserted_first_page")
     result.update(pin_evidence(result))
@@ -745,7 +747,7 @@ def read_pages(raw: str, request: str, first_page: int | None = None,
                marker_follows: bool = False, limit: int = 12000) -> str:
     """Read raw page text using exactly the matcher's boundary detection."""
     requested = parse_pincite(request)
-    if requested is None:
+    if requested is None or len(requested.ranges) != 1:
         raise ValueError("--page requires a printed page or range, for example 431-32")
     spans, marker = page_spans(raw, marker_follows)
     if not spans:
@@ -772,7 +774,7 @@ def read_pages(raw: str, request: str, first_page: int | None = None,
             end = spans[index + 1][0] if index + 1 < len(spans) else len(raw)
             pages.append((number, raw[right:end]))
     available = {number for number, _ in pages}
-    low, high = requested
+    low, high = requested.ranges[0]
     if not available or high - low + 1 > len(available) or any(n not in available for n in range(low, high + 1)):
         extent = f"{min(available)}-{max(available)}" if available else "none"
         raise ValueError(f"Requested page(s) {request} unavailable; available page range: {extent} (gaps may exist).")

@@ -4,28 +4,43 @@ import re
 from supra import sentence_spans
 
 FN_MARKER = re.compile(r"\[\[FN:([^\]]+)\]\]")
+_DOUBLE = re.compile(r'[“”"]')
 # A typographic apostrophe in a contraction or possessive cannot open a quote.
 _SINGLE = re.compile(r"""(?<![^\s(\[“"])‘(.+?)’(?=[\s.,;:!?)\]”"\[]|$)""")
 
 
+def _opens(text, index):
+    """Resolve a straight mark inside a quotation by its adjacent text."""
+    if text[index] != '"':
+        return text[index] == '“'
+    return ((index == 0 or text[index - 1].isspace() or text[index - 1] in '([{“‘')
+            and index + 1 < len(text)
+            and (text[index + 1].isalnum() or text[index + 1] in '([{“‘')
+            and not FN_MARKER.match(text, index + 1))
+
+
 def quotation_spans(text):
-    """Yield outer quotations, preserving quotation marks nested inside them."""
+    """Yield outermost completed spans, even after an orphan opening mark."""
     stack = []
     spans = []
-    for index, ch in enumerate(text):
-        if ch not in '“”"':
-            continue
-        opens = ch == '“' or (ch == '"' and (
-            not stack or (index > 0 and text[index - 1].isspace()
-                          and index + 1 < len(text) and text[index + 1].isalnum())))
-        if opens:
+    for mark in _DOUBLE.finditer(text):
+        index = mark.start()
+        if mark[0] == '"' and index and text[index - 1].isdigit():
+            # A measurement (12" wide) cannot open a quote. Within a
+            # quotation leave room for its closing mark, but allow the
+            # quotation itself to end with a number ("enacted in 1998").
             if not stack:
-                start = index
-            stack.append(ch)
-        elif stack and ((ch == '”' and stack[-1] == '“') or (ch == '"' and stack[-1] == '"')):
-            stack.pop()
-            if not stack:
-                spans.append((start, index + 1))
+                continue
+            if len(stack) == 1 and text[index + 1:index + 2].isspace():
+                following = _DOUBLE.search(text, index + 1)
+                if following and not _opens(text, following.start()):
+                    continue
+        if (not stack and mark[0] == '"') or _opens(text, index):
+            stack.append(index)
+        elif stack:
+            # Straight and typographic marks can close each other. Save
+            # every pair now, then suppress only those inside a closed pair.
+            spans.append((stack.pop(), index + 1))
     spans.extend(m.span() for m in _SINGLE.finditer(text))
     previous_end = 0
     for start, end in sorted(spans):
@@ -37,7 +52,7 @@ def quotation_spans(text):
 def block_text(paragraph):
     """A block may have a trailing marker outside its enclosing quotation marks."""
     text = FN_MARKER.sub("", paragraph).strip()
-    if len(text) >= 2 and text[0] + text[-1] in ('“”', '""', '‘’'):
+    if len(text) >= 2 and text[0] + text[-1] in ('“”', '""', '“"', '"”', '‘’'):
         return text[1:-1].strip()
     return text
 

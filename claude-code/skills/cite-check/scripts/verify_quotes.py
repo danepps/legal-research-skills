@@ -56,11 +56,10 @@ from difflib import SequenceMatcher
 _here = os.path.dirname(os.path.realpath(__file__))
 if _here not in sys.path:
     sys.path.insert(0, _here)
-from quote_matching import (BRACKET_STAR as BRACKET_STAR_RE, normalize as normalize_source,
+from quote_matching import (BRACKET_STAR as BRACKET_STAR_RE, joining_dash, normalize as normalize_source,
                             page_spans, parse_pincite, printed_page, record_inline_candidate,
                             word_diff, matching_offset)
 
-JOIN_DASHES = frozenset("-\u2010\u2011")
 # 3-4 dots with optional single spaces (covers "...", ". . .", four-dot close).
 ELLIPSIS_RE = re.compile(r"\.[ ]?\.[ ]?\.(?:[ ]?\.)?")
 BRACKET_RE = re.compile(r"\[([^\][]{0,80})\]")
@@ -192,7 +191,7 @@ def _letter_before(raw, j):
 def _hyphen_joins_at(raw, k, fwd):
     """Is raw[k] ONE hyphen joining two word halves: a letter right before it,
     and a letter right after it or after a line or page break?"""
-    if _at(raw, k) not in JOIN_DASHES or not _letter_before(raw, k):
+    if not joining_dash(raw, k) or not _letter_before(raw, k):
         return False
     j, ws, brk = _gap_after(raw, k + 1, fwd)
     return _cls(_at(raw, j)) == "L" and (not ws or brk)
@@ -221,7 +220,7 @@ def _hyphen_before(raw, a, back, fwd=None):
     if raw[j - 1] == SOFT_HYPHEN:
         if not ws:                  # mid-line: the views drop it and the letters touch
             return False
-    elif raw[j - 1] not in JOIN_DASHES or (ws and not brk):
+    elif not joining_dash(raw, j - 1) or (ws and not brk):
         return False
     j -= 1
     while j > 0 and _is_cf(raw[j - 1]):
@@ -241,7 +240,7 @@ def _hyphen_after(raw, b, fwd):
     while j < n and _is_cf(raw[j]):
         soft = soft or raw[j] == SOFT_HYPHEN
         j += 1
-    if j < n and raw[j] in JOIN_DASHES:
+    if joining_dash(raw, j):
         j, soft = j + 1, False
     elif not soft:
         return False
@@ -519,11 +518,17 @@ def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
         marked = (len(segs) > 1 or BRACKET_RE.search(q_fold)
                   or ELLIPSIS_RE.search(q_fold))
         if segs and marked:
-            res = chain_match(fsrc_norm, [segment_regex(s) for s in segs],
-                              edge=edges_in(fview), free=[segment_free_edges(s) for s in segs])
-            if res and res[1] > res[0]:   # an empty match (a bare "[T]") locates nothing
+            patterns = [segment_regex(s) for s in segs]
+            free = [segment_free_edges(s) for s in segs]
+            for key in (True, "dehyphenated"):
+                if key not in views:
+                    continue
+                view = views[key]
+                res = chain_match(view[0], patterns, edge=edges_in(view), free=free)
+                if not res or res[1] <= res[0]:  # a bare "[T]" can match nothing
+                    continue
                 s, e, gaps = res
-                status, span, mv = "altered", (s, e), fview
+                status, span, mv = "altered", (s, e), view
                 out["note"] = ("matches with the draft's marked alterations honored "
                                f"({len(segs)} segment(s), gaps {gaps or 'n/a'})")
                 for seg in segs:
@@ -532,6 +537,7 @@ def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
                 for g in gaps:
                     if g > MAX_GAP_WARN:
                         out["warnings"].append(f"large_gap({g} chars between ellipsis segments)")
+                break
 
     if status is None:
         out["status"] = "not_found"
@@ -613,10 +619,10 @@ def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
             out["page_end"] = pg_end
     if pr:
         out["pincite"] = pincite
+        if pr.has_note:
+            out["warnings"].append("footnote_requires_separate_verification")
         if pg is not None:
-            lo, hi = pr
-            match_pages = range(pg, (out.get("page_end") or pg) + 1)
-            out["pincite_ok"] = any(lo <= p <= hi for p in match_pages)
+            out["pincite_ok"] = pr.overlaps(pg, out.get("page_end") or pg)
         else:
             out["pincite_ok"] = None
             out["warnings"].append("pincite not judged — no page boundaries in source text")
@@ -627,7 +633,7 @@ def _page_in(page, pr):
     if page is None or pr is None:
         return False
     a, b = page if isinstance(page, tuple) else (page, page)
-    return a is not None and b is not None and a <= pr[1] and b >= pr[0]
+    return a is not None and b is not None and pr.overlaps(a, b)
 
 
 def print_page(raw, spec, first_page, max_chars):

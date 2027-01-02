@@ -121,6 +121,29 @@ class QuoteConvergence(unittest.TestCase):
                 self.assertEqual((wrapped["page"], wrapped["page_end"]), (12, 13))
                 self.assertEqual(later["page"], 13)
 
+    def test_discrete_pages_and_footnote_pins(self):
+        phrase = "The court rejected the appeal."
+        repeated = "The objection was timely."
+        source = (f"<<pg. 2>> {phrase} <<pg. 8>> A separate holding. {repeated} "
+                  f"<<pg. 9>> {repeated} <<pg. 517>> A later page. <<pg. 1160>> The last page.")
+        items = [(phrase, "2, 3"), (phrase, "2 & n.4"), (phrase, "7, 9"),
+                 ("A separate holding.", "7, 9"), (repeated, "7, 9"),
+                 ("A later page.", "at *516–17, *520"), (phrase, "3 nn.2–4"),
+                 ("The last page.", "1150, 1160"), (phrase, "2, ¶ 3"), (phrase, "2, 7–5"), (phrase, "2,")]
+        for package, artifact in ((CLAUDE, False), (CODEX, False), (CODEX, True)):
+            with self.subTest(package=package, artifact=artifact):
+                rows = self.verify(package, source, items, artifact=artifact)
+                self.assertEqual([r["pincite_ok"] for r in rows],
+                                 [True, True, False, False, True, True, False, True, None, None, None])
+                self.assertEqual(rows[4]["page"], 9)
+                self.assertEqual(rows[4]["match_start"], source.rindex(repeated))
+                self.assertIn("footnote_requires_separate_verification", rows[1]["warnings"])
+                if package == CODEX:
+                    self.assertEqual(rows[0]["pinJudgment"], "confirmed")
+                    self.assertEqual(rows[1]["pinJudgment"], "not_judged")
+                    self.assertEqual(rows[3]["pinJudgment"], "elsewhere")
+                    self.assertEqual(rows[3]["pinFoundAt"], "8")
+
     def test_omissions_repeated_passages_and_pagination(self):
         phrase = "The judge explained the rule with care."
         source = f"[*516] {phrase} [*517] A second page. [*518] {phrase}"

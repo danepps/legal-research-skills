@@ -5,7 +5,7 @@ import re
 import unicodedata
 from bisect import bisect_right
 from difflib import SequenceMatcher
-from typing import Any
+from typing import Any, NamedTuple
 
 
 FOLD: dict[str, str] = {}
@@ -32,6 +32,16 @@ PAGE_MARKER = re.compile(r"<<pg\.\s*(\d+)>>")
 STAR_MARKER = re.compile(r"\[\*(\d{1,4})\]|(?<!\*)\*(?!\*)(\d{1,4})(?!\d)")
 BRACKET_STAR = re.compile(r"\[\*{1,3}\d{1,4}\]")
 SOFT_HYPHEN = "\u00ad"
+
+
+def joining_dash(raw: str, index: int) -> bool:
+    """A hyphen or an en dash between adjacent letters, as in Sarbanes–Oxley."""
+    if not 0 <= index < len(raw):
+        return False
+    if raw[index] in "-‐‑":
+        return True
+    return (raw[index] == "–" and 0 < index < len(raw) - 1
+            and raw[index - 1].isalpha() and raw[index + 1].isalpha())
 
 
 def page_spans(raw: str, marker_follows: bool = False) -> tuple[list[tuple[int, int, int | None]], str]:
@@ -145,7 +155,7 @@ def normalize(
                 index += 1
                 continue
         if fold:
-            if character in "‒–—―−":
+            if character in "‒–—―−" and not joining_dash(raw, index):
                 pending_space = True
                 index += 1
                 continue
@@ -235,24 +245,43 @@ def printed_page(
     return first_page + boundary_index + (1 if first_boundary_starts_after_text else 0)
 
 
-def parse_pincite(value: object) -> tuple[int, int] | None:
+class PagePin(NamedTuple):
+    ranges: tuple[tuple[int, int], ...]
+    has_note: bool
+
+    def overlaps(self, start: int, end: int) -> bool:
+        return any(start <= hi and end >= lo for lo, hi in self.ranges)
+
+
+def parse_pincite(value: object) -> PagePin | None:
+    """Read every page component or decline the whole pin. Never fill gaps in a list."""
     if value in (None, ""):
         return None
-    text = str(value).strip()
-    matched = re.fullmatch(r"(?:at\s+)?\*?(\d+)(?:\s*[-–]\s*(\d+))?(?:\s+n\.\s*\d+)?", text, re.IGNORECASE)
-    if not matched:
-        return None
-    numbers = [part for part in matched.groups() if part is not None]
-    start = int(numbers[0])
-    end = start
-    if len(numbers) > 1:
-        endpoint = numbers[1]
-        if int(endpoint) < start and len(endpoint) < len(numbers[0]):
-            endpoint = numbers[0][: len(numbers[0]) - len(endpoint)] + endpoint
-        end = int(endpoint)
+    text = re.sub(r"^at\s+", "", str(value).strip(), flags=re.I)
+    note = re.search(r"(?:&\s*)?nn?\.\s*\d+(?:\s*[-–]\s*\d+)?$", text, re.I)
+    if note:
+        text = text[:note.start()]
+    ranges = []
+    for part in re.split(r"[,&]", text):
+        match = re.fullmatch(r"\*?(\d{1,9})(?:\s*[-–]\s*\*?(\d{1,9}))?", part.strip())
+        if not match:
+            return None
+        first, last = match.groups()
+        start = int(first)
+        if last and len(last) < len(first):
+            last = first[:-len(last)] + last  # 516–17
+        end = int(last) if last else start
         if end < start:
-            return None  # A reversed range cannot confirm the first page.
-    return start, end
+            return None
+        ranges.append((start, end))
+    # A quotation can span consecutive listed pages. Merge only touching ranges.
+    merged = []
+    for lo, hi in sorted(ranges):
+        if merged and lo <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+        else:
+            merged.append((lo, hi))
+    return PagePin(tuple(merged), note is not None)
 
 
 # An inline hyphen can be a real change of meaning, especially after a
@@ -386,7 +415,7 @@ def matching_offset(
     while position >= 0:
         page = printed_page(boundaries, marker, first_page, position)
         end_page = printed_page(boundaries, marker, first_page, position + len(needle) - 1)
-        if page is not None and end_page is not None and page <= pin[1] and end_page >= pin[0]:
+        if page is not None and end_page is not None and pin.overlaps(page, end_page):
             return position
         position = next_occurrence(source, needle, position + max(1, len(needle)), edge)
     return first
