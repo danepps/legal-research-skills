@@ -71,7 +71,8 @@ for raw, want in [("Civil Action No. 14-cv-14176-ADB", "14-cv-14176"), ("1:14-cv
 rows = [{"cluster_id": 1, "case": "A v. B", "date": "2020"}, {"cluster_id": 1, "case": "A v. B (dissent)", "date": "2020"},
         {"cluster_id": None, "case": "C v. D", "date": "2021"}, {"cluster_id": None, "case": "c v d", "date": "2021"},
         {"cluster_id": 2, "case": "E v. F", "date": "2022"}]
-check("dedupe_rows: by cluster id, then by name+date", [r["case"] for r in clt.dedupe_rows(rows)] == ["A v. B", "C v. D", "E v. F"])
+check("dedupe_rows: cluster id merges, name and date alone do not",
+      [r["case"] for r in clt.dedupe_rows(rows)] == ["A v. B", "C v. D", "c v d", "E v. F"])
 check("is_scotus_cite U.S.", clt.is_scotus_cite("600 U.S. 181") and clt.is_scotus_cite("143 S. Ct. 2141") and clt.is_scotus_cite("216 L. Ed. 2d 857"))
 check("is_scotus_cite lower", not clt.is_scotus_cite("980 F.3d 157") and not clt.is_scotus_cite("397 F. Supp. 3d 126"))
 check("signals scan", clt.scan_signals("we conclude Roe was overruled by Dobbs and is no longer good law") == ["overruled", "no_longer_good_law"])

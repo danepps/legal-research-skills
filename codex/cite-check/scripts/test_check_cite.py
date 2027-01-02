@@ -308,7 +308,7 @@ class DraftComparisonTests(unittest.TestCase):
             {'case_name': 'Thomas v. Arizona', 'date_filed': '1958-06-30'}]}]
         with patch.object(self.m, 'request_json', return_value=response) as request:
             rows = self.m.screen_units(units)
-        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_count, 1)  # one reporter lookup, two comparisons
         self.assertEqual([r['unit_id'] for r in rows], ['U1', 'U2'])
         self.assertEqual(rows[0]['identity_comparison']['caption']['result'], 'mismatch')
         self.assertEqual(rows[1]['identity_comparison']['caption']['result'], 'match')
@@ -319,6 +319,21 @@ class DraftComparisonTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.m.screen_units(bad)
             request.assert_not_called()
+
+    def test_blank_page_still_needs_each_caption_and_inspection(self):
+        units = [dict(unit_id=f"U{i}", source_id=f"S{i}", source_type="case",
+                      lookup_citation="601 U.S. ___", draft_case_name=caption, draft_year=2024)
+                 for i, caption in enumerate(("Doe v. Roe", "Alpha v. Beta"))]
+        response = [{"status": 200, "clusters": [{"id": 11, "case_name": "Doe v. Roe"}]}]
+        packet = {"caption": {"status": "checked"}, "citation_text": {"status": "checked"}}
+        with patch.object(self.m, "request_json", return_value=response), \
+                patch.object(self.m, "fallback_searches", return_value=packet) as search:
+            rows = self.m.screen_units(units)
+        self.assertEqual([call.args[1] for call in search.call_args_list], ["Doe v. Roe", "Alpha v. Beta"])
+        for row in rows:
+            self.assertEqual(row["lookup_state"], "unresolved")
+            self.assertNotIn("case_name", row)
+            self.assertEqual(row["candidates"][0]["id"], 11)
 
     def test_cli_writes_linked_jsonl_and_refuses_existing_output(self):
         with tempfile.TemporaryDirectory() as tmp:

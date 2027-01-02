@@ -952,7 +952,7 @@ const EXIST_SCHEMA = {
         properties: {
           citation: { type: 'string' },
           exists: { type: 'boolean' },
-          clusterId: { type: 'integer', description: 'CourtListener cluster_id of a matched blank-page decision, if known' },
+          clusterId: { type: 'integer', description: 'CourtListener cluster_id of the confirmed decision, if known' },
           caseName: { type: 'string' },
           dateFiled: { type: 'string' },
           corrected: { type: 'string', description: 'corrected reporter citation if the cited one is a typo (e.g. "03 U.S. 95" -> "303 U.S. 95")' },
@@ -1287,10 +1287,11 @@ real, and catching reporter typos. Do NOT read opinions here — this is existen
 STEP 1 — run the deterministic CourtListener lookup on ALL of them at once, via Bash or PowerShell (load with
 ToolSearch "select:Bash,PowerShell" if needed):
   ${PY} "${CHECK_CITE}" ${batch.map((c) => `"${c}"`).join(' ')}
-It returns, per citation: found (bool), case_name, date_filed.
+It returns found, lookup_state and, for a match, case_name, date_filed and any cluster_id.
 
 STEP 2 — for each citation:
-- found + a sensible case name -> exists=true, basis "courtlistener-api", echo caseName/dateFiled
+- found + a sensible case name -> exists=true, basis "courtlistener-api", copy cluster_id to
+  clusterId if available, echo caseName/dateFiled
   EXACTLY as the lookup printed them (case_name, date_filed), even if you expected another case or
   year: the workflow compares them with the draft's own case name and year, so never replace them.
 - NOT found -> a citation that will not resolve is a SEARCH problem, never evidence of a bad cite:
@@ -1301,14 +1302,12 @@ STEP 2 — for each citation:
   ${existNameFile(batch)} ${NAME_FILE},
   where <n> is the citation's position in the list above (1, 2, ...), then run:
     ${PY} "${CL_TOOLS}" find --name-file ${existNameFile(batch)} --cite "<citation>" --year <year if known>
-  It returns (a) candidates — opinions whose caption matches, with their citations, court and
-  date; a candidate whose court/date/parties match the draft's cite settles existence
-  (exists=true, basis "courtlistener-api", note "resolved by name search; no reporter cite on
-  the CourtListener record" and carry the candidate's own citation if it differs); and (b)
-  citers_of_cite — opinions whose TEXT cites the citation string: a later opinion citing
-  "397 F. Supp. 3d 126" by name proves the cite is real even when the opinion itself is not in
-  the index (exists=true, basis "courtlistener-api", note which citing opinion confirmed it).
-  Only if both come back empty, do ONE web search ("<volume> <reporter> <page>" or the case
+  Inspect candidates, especially when lookup_state is ambiguous. Confirm the decision against
+  the parties, court, date and any printed docket. Never select the first result by default.
+  For one confirmed match return exists=true, basis "courtlistener-api", its cluster_id as
+  clusterId and a note naming the name-search route and any different citation.
+  The citers_of_cite results may repeat a miscitation. Inspect the decision before confirming it.
+  If identity remains unsettled, do ONE web search ("<volume> <reporter> <page>" or the case
   name) to confirm. If it resolves, exists=true, basis "web". If the citation looks malformed
   (e.g. a volume with a digit dropped, "03 U.S. 95"), propose the corrected citation.
 - Recent F.4th / regional-reporter cites (decision plausibly <18 months old from the volume/year):
@@ -2579,9 +2578,9 @@ const historyCases = CASE_CITES.map((cite) => {
     cite,
     caseName: ex.caseName || '',
     dateFiled: ex.dateFiled || '',
-    exists: ex.exists !== false,
+    exists: ex.exists === true,
     scotus: SCOTUS_RE.test(cite),
-    cluster: blankCases.has(cite) && ex.exists === true && Number.isSafeInteger(ex.clusterId) && ex.clusterId > 0 ? ex.clusterId : null,
+    cluster: ex.exists === true && Number.isSafeInteger(ex.clusterId) && ex.clusterId > 0 ? ex.clusterId : null,
     draftHasHistory: texts.some((t) => HISTORY_RE.test(t)),
     draftTexts: texts.slice(0, 3).map((t) => t.slice(0, 220)),
     notes: [...new Set(LEDGER.filter((x) => x.k === 'case' && x.case && norm(x.case) === norm(cite)).map((x) => x.n))].slice(0, 8),
@@ -2661,7 +2660,8 @@ FOR EACH CASE, via Bash or PowerShell (load with ToolSearch "select:Bash,PowerSh
    distinct_cases_returned into treatmentRoutes with most_recent_citing_date.
 3. If the cite does not resolve, the tool says so: run
      ${PY} "${CL_TOOLS}" find --name-file ${historyNameFile(batch)} --cite "<cite>" --year <year>
-   and retry with cluster:<id> from the matching candidate. If nothing resolves, status
+   and retry with cluster:<id> only after inspecting the decision and confirming its identity.
+   Never use the first candidate by default. If nothing resolves, status
    "not-resolved" — that is a coverage gap, not evidence about the case.
 
 WHAT COUNTS AS A FINDING (historyFinding) — only these:

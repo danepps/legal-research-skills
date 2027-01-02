@@ -147,6 +147,19 @@ class CaseIdentityGates(unittest.TestCase):
         self.screen('Alpha v. Beta', '2000-01-01')
         self.assertIn('caption must occur', self.base.validate().stderr)
 
+    def test_ambiguous_screen_needs_independent_identity_evidence(self):
+        response = [{'citation': '1 F.3d 2', 'status': 300, 'clusters': [{'id': 12}]}]
+        with patch.object(check_cite, 'request_json', return_value=response), patch.object(
+                check_cite, 'search', return_value={'status': 'checked', 'results': []}):
+            row = check_cite.screen_units([self.unit])[0]
+        fixtures.write_rows(self.run / 'case-identity-checks.jsonl', [row])
+        self.assertIn('unconfirmed lookup needs opened identity_evidence', self.base.validate().stderr)
+        self.base.verdict['identity_evidence'] = {'evidence_opened': True,
+            'evidence_location': 'first page of the official opinion', 'evidence': 'Alpha v. Beta, 1 F.3d 2',
+            'reason': 'The first page confirms both parties and the year.'}
+        result = self.base.validate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_unscreened_access_is_disclosed_and_verified_only_with_opened_record(self):
         row = {'unit_id': 'U1', 'source_id': 'S1', 'lookup_state': 'not_screened',
                'reason': 'API unavailable.', 'unlock_path': 'Inspect the official record.'}

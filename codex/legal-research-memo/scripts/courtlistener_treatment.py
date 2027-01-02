@@ -54,6 +54,7 @@ PROBE = (
 
 # The identity helper is bundled in this skill as well as cite-check so manual
 # installations remain self-contained.
+from case_identity import cluster_for_history
 from check_cite import (request_json, party_tokens, phrase, search, fetch_pages,
                         opinion_row, decision_key, dedupe_decisions)
 
@@ -83,15 +84,11 @@ def name_phrases(name):
 
 
 def resolve_cluster(target):
-    if target.casefold().startswith("cluster:"):
-        cluster_id = int(target.split(":", 1)[1])
-    else:
+    data = None
+    if not target.casefold().startswith("cluster:"):
         data = request_json(f"{BASE}/api/rest/v4/citation-lookup/",
                             urllib.parse.urlencode({"text": target}).encode())
-        candidates = {int(c["id"]) for row in data or [] for c in row.get("clusters") or []}
-        if len(candidates) != 1:
-            raise ValueError("citation unresolved or ambiguous; run check_cite.py --name, inspect candidates, then supply cluster:ID")
-        cluster_id = candidates.pop()
+    cluster_id = cluster_for_history(target, data)
     return request_json(f"{BASE}/api/rest/v4/clusters/{cluster_id}/")
 
 

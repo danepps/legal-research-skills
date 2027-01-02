@@ -163,8 +163,10 @@ extraction when `body`; use null with `caption_in_draft: none`. `draft_year` is 
 four-digit string/integer occurring in `draft_citation_text`, or null when absent.
 The lead checks that it is the decision year, not another parenthetical's date.
 
-Run `python3 "<skill-dir>/scripts/check_cite.py" --units-file "RUN_DIR/citation-units.jsonl" --output "RUN_DIR/case-identity-checks.jsonl"`. Each request contains one unit's reporter
-cite; input association never depends on API offsets or batch result order.
+Run `python3 "<skill-dir>/scripts/check_cite.py" --units-file "RUN_DIR/citation-units.jsonl" --output "RUN_DIR/case-identity-checks.jsonl"`. The helper reuses a successful lookup for an
+identical reporter citation in this run. It compares each occurrence's own
+caption and year and saves one row per unit. Search each blank page separately
+by caption and docket. A shared blank page cannot identify a decision.
 Non-case units are ignored. For an individual lookup use `--name-file` and `--year`;
 plain `--input-file` text batches do not infer either field. Link individual rows
 to their `unit_id`, `source_id`, and `lookup_citation` before ledger use.
@@ -234,7 +236,9 @@ form), record `unit_id`, `source_id`, `lookup_state: not_screened`, `reason`, an
 Case identity U1: not_screened; <reason>; <unlock_path>
 ```
 
-A verified unscreened unit also needs `identity_evidence` with
+When a screen is ambiguous, rate limited, unresolved or absent from the index,
+set `identity_confirmed: true` only with independent evidence. The verdict then
+needs the same record as a verified unscreened unit, `identity_evidence` with
 `evidence_opened: true`, `evidence_location`, `evidence`, and `reason`, explaining
 direct inspection of caption, reporter and year. Otherwise keep the verdict
 partial/unverified under the ordinary limits rules. API failure does not bar

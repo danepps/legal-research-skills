@@ -1,5 +1,6 @@
 """Offline reconciliation of draft-grounded case screens and their resolutions."""
 from check_cite import compare_identity
+from case_identity import blank_page
 
 
 def present(value):
@@ -53,6 +54,13 @@ def validate_identity(manifest, units, verdicts, rows, corpus, report, errors):
             continue
         if not present(unit.get('lookup_citation')) or row.get('lookup_citation') != unit.get('lookup_citation'):
             errors.append(f'case identity {uid}: lookup_citation differs from unit')
+        if row['lookup_state'] == 'matched':
+            if (blank_page(row.get('lookup_citation')) or row.get('lookup_status', 200) != 200
+                    or row.get('ambiguous_matches')):
+                errors.append(f'case identity {uid}: blank or ambiguous citation cannot be a matched lookup')
+        elif (verdict.get('identity_confirmed') is True
+              and not opened_record(verdict.get('identity_evidence'))):
+            errors.append(f'case identity {uid}: unconfirmed lookup needs opened identity_evidence')
         if 'draft_case_name' not in unit or 'draft_year' not in unit:
             errors.append(f'case identity {uid}: unit needs explicit draft_case_name and draft_year')
         name, year = unit.get('draft_case_name'), unit.get('draft_year')

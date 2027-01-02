@@ -28,8 +28,8 @@ Deterministic helpers that upgrade case verification and retrieval:
             full-text searchable with no reporter citation attached. Searches
             the case name as a phrase (caseName field), and, given the
             citation string, searches the full text for opinions CITING that
-            string — their text confirms the case is real and names its
-            parties and court. An unresolved citation is a search problem,
+            string — their text may help identify the parties and court,
+            but may repeat a miscitation. An unresolved citation is a search problem,
             never evidence of fabrication.
   pdf     — resolve a case to its PDF: CourtListener's stored copy
             (storage.courtlistener.com) when present, else the court's own
@@ -75,6 +75,13 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+# Also support python -I and PYTHONSAFEPATH.
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
+from case_identity import (blank_page, cluster_for_history, decision_key, dedupe_decisions,
+                           docket_core, lookup_details, object_id, positive_id, recap_twin)
 
 BASE = "https://www.courtlistener.com"
 TOKEN_FILE = os.path.expanduser("~/.config/courtlistener/token")
@@ -149,7 +156,7 @@ def get_token():
         if os.environ.get(var):
             return os.environ[var].strip()
     try:
-        with open(TOKEN_FILE) as f:
+        with open(TOKEN_FILE, encoding="utf-8") as f:
             return f.read().strip() or None
     except OSError:
         return None
@@ -281,15 +288,8 @@ def attachments_of(description):
 
 
 def dedupe_rows(rows):
-    """One row per decision: by cluster_id, else by normalized case name + date."""
-    seen, out = set(), []
-    for r in rows:
-        key = r.get("cluster_id") or (norm(r.get("case")) + "|" + (r.get("date") or ""))
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(r)
-    return out
+    """Keep namesakes separate unless a decision identifier links them."""
+    return dedupe_decisions(rows)
 
 
 def is_scotus_cite(cite):
@@ -317,11 +317,9 @@ def row_of(r, route):
 def lookup_cite(cite):
     data = urllib.parse.urlencode({"text": cite}).encode()
     rows = request(f"{BASE}/api/rest/v4/citation-lookup/", data=data)
-    for row in rows or []:
-        for cl in row.get("clusters") or []:
-            return {"cluster_id": cl["id"], "case_name": cl.get("case_name"),
-                    "date_filed": cl.get("date_filed"), "status": row.get("status")}
-    return {"cluster_id": None, "status": (rows or [{}])[0].get("status") if rows else None}
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        return {"cluster_id": None, "lookup_state": "ambiguous" if rows else "unresolved"}
+    return {"cluster_id": None, "status": rows[0].get("status"), **lookup_details(rows[0], cite)}
 
 
 def search_by_name(name, year=None, limit=10):
@@ -335,40 +333,45 @@ def search_by_name(name, year=None, limit=10):
 
 
 def resolve_cluster(target, name=None, year=None):
-    """'cluster:123', a reporter cite, or (fallback) a case name -> dict with cluster_id, case_name, date_filed, how."""
+    """Resolve an inspected cluster ID or a reporter cite, with optional caption corroboration."""
     if target and target.lower().startswith("cluster:"):
-        cid = int(target.split(":", 1)[1])
         try:
+            cid = cluster_for_history(target)
             c = request(f"{BASE}/api/rest/v4/clusters/{cid}/?fields=id,case_name,date_filed")
             return {"cluster_id": cid, "case_name": c.get("case_name"), "date_filed": c.get("date_filed"), "how": "cluster-id"}
         except (urllib.error.URLError, urllib.error.HTTPError, ValueError) as e:
             print(f"cluster fetch failed: {e}", file=sys.stderr)
             return None
-    if target:
-        try:
-            hit = lookup_cite(target)
-        except (urllib.error.URLError, urllib.error.HTTPError, ValueError) as e:
-            print(f"citation lookup failed: {e}", file=sys.stderr)
-            hit = {"cluster_id": None}
-        if hit.get("cluster_id"):
-            hit["how"] = "citation-lookup"
-            return hit
+    if not target or blank_page(target):
+        print("Inspect name and docket candidates with find, then supply cluster:ID", file=sys.stderr)
+        return None
+    try:
+        hit = lookup_cite(target)
+    except (urllib.error.URLError, urllib.error.HTTPError, ValueError) as e:
+        print(f"citation lookup failed: {e}", file=sys.stderr)
+        hit = {"cluster_id": None}
+    if hit.get("lookup_state") == "ambiguous":
+        print("Ambiguous citation. Inspect candidates with find, then supply cluster:ID", file=sys.stderr)
+        return None
+    if hit.get("cluster_id"):
+        hit["how"] = "citation-lookup"
+        return hit
     if name:
         try:
-            _, _, rows = search_by_name(name, year=year, limit=10)
+            _, total, rows = search_by_name(name, year=year, limit=10)
         except (urllib.error.URLError, urllib.error.HTTPError, ValueError) as e:
             print(f"name search failed: {e}", file=sys.stderr)
-            rows = []
-        # prefer a row carrying the cite we were given, else the only/first row
-        want = norm(target) if target else ""
-        for r in rows:
-            if want and any(norm(c) == want for c in r.get("cites") or []):
-                return {"cluster_id": r["cluster_id"], "case_name": r["case"], "date_filed": r["date"], "how": "name-search (cite matched)"}
-        if len(rows) == 1 or (rows and not want):
-            r = rows[0]
-            return {"cluster_id": r["cluster_id"], "case_name": r["case"], "date_filed": r["date"], "how": "name-search (single candidate)"}
-        if rows:
-            print(f"name search returned {len(rows)} candidates and none carries {target!r}; run `find` and pick one (cluster:<id>)", file=sys.stderr)
+        else:
+            # A lone caption hit does not identify the decision. The fallback
+            # must corroborate the exact reporter citation on a unique cluster.
+            matches = {positive_id(r["cluster_id"]): r for r in rows
+                       if any(norm(c) == norm(target) for c in r.get("cites") or [])}
+            if total == len(rows) and len(matches) == 1 and None not in matches:
+                cid, r = next(iter(matches.items()))
+                return {"cluster_id": cid, "case_name": r["case"], "date_filed": r["date"],
+                        "how": "name-search (cite matched)"}
+            if rows:
+                print("Inspect the candidate records from find, then supply cluster:ID", file=sys.stderr)
     return None
 
 
@@ -446,7 +449,8 @@ def cmd_citing(args):
                             "with_treatment_language": name_probe_total,
                             "not_in_graph": len(name_only)},
         },
-        "distinct_cases_returned": len(combined),
+        "distinct_cases_returned": sum(decision_key(r) is not None for r in combined),
+        "unkeyed_rows": sum(decision_key(r) is None for r in combined),
         "rows_returned": len(recent) + len(probe) + len(name_rows) + len(name_probe),
         "total_citing": total,
         "most_recent_citing_date": max([r["date"] for r in recent + name_rows if r.get("date")] or [None]),
@@ -535,29 +539,17 @@ def fetch_entries(docket_id, after, max_entries, newest_first=False):
     return total, out[:max_entries], more
 
 
-DOCKET_CORE_RE = re.compile(r"(?:(\d{1,2}):)?(\d{2})-([a-z]{2,3})-(\d{3,6})", re.IGNORECASE)
-
-
-def docket_core(docket_number):
-    """'Civil Action No. 14-cv-14176-ADB' / '1:14-cv-14176' -> '14-cv-14176' (the part every record shares)."""
-    m = DOCKET_CORE_RE.search(docket_number or "")
-    if not m:
-        return None
-    _office, yy, kind, num = m.groups()
-    return f"{yy}-{kind.lower()}-{num}"
-
-
-def find_recap_docket(court_id, docket_number):
-    """The RECAP docket record (the one that carries entries) for a court + docket number, or None.
-    CourtListener often holds two records for one case — the scraper's (no entries) and RECAP's."""
+def find_recap_docket(court_id, docket_number, linked_id=None):
+    """Find a unique same-court RECAP twin of the scraper's empty docket."""
     core = docket_core(docket_number)
     if not core or not court_id:
         return None
     got = search({"type": "d", "q": f'docketNumber:"{core}"', "court": court_id, "order_by": "dateFiled asc"})
-    rows = got.get("results") or []
-    rows.sort(key=lambda r: (r.get("dateTerminated") is None, r.get("dateFiled") or ""))
-    return {"docket_id": rows[0].get("docket_id"), "docket_number": rows[0].get("docketNumber"),
-            "date_terminated": rows[0].get("dateTerminated"), "candidates": len(rows)} if rows else None
+    row = recap_twin(got, court_id, core, linked_id)
+    if not row:
+        return None
+    return {"docket_id": int(object_id(row["docket_id"])), "docket_number": row["docketNumber"],
+            "date_terminated": row.get("dateTerminated"), "candidates": len(got["results"])}
 
 
 def cmd_history(args):
@@ -608,7 +600,7 @@ def cmd_history(args):
                 if not entries:
                     # The cluster's docket record is often the scraper's empty twin of the RECAP
                     # docket; find the record that carries entries by court + docket number.
-                    alt = find_recap_docket(dk.get("court_id"), dk.get("docket_number"))
+                    alt = find_recap_docket(dk.get("court_id"), dk.get("docket_number"), dk["id"])
                     if alt and alt["docket_id"] and alt["docket_id"] != dk["id"]:
                         c2, e2, m2 = fetch_entries(alt["docket_id"], date_filed, args.max_entries)
                         if e2:
@@ -673,7 +665,7 @@ def cmd_find(args):
            "note": ("A citation that will not resolve is a search problem, not evidence that the case does not "
                     "exist: CourtListener's citation metadata is uneven, and a case can be present and full-text "
                     "searchable with no reporter citation attached. Opinions whose text cites the citation string "
-                    "confirm it is real and name its parties and court. Opinions that postdate the model's "
+                    "may repeat a miscitation. Inspect the decision before relying on it. Opinions after the model's "
                     "training data are real.")}
     errors = []
     if args.cite:
@@ -782,7 +774,7 @@ def main(argv):
         p.add_argument("--name-file", help="UTF-8 file holding the case name (WIN9), in place of "
                        + ("the NAME argument" if p is p3 else "--name"))
     args = ap.parse_args(argv)
-    from utf8_stdio import text_argument  # imported here so that importing this module needs no path set-up
+    from utf8_stdio import text_argument
     try:
         args.name = text_argument(args.name, args.name_file,
                                   "the case name as an argument" if args.cmd == "find" else "--name", "--name-file")
@@ -794,12 +786,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    # python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
-    import os
-    import sys
-    _here = os.path.dirname(os.path.realpath(__file__))
-    if _here not in sys.path:
-        sys.path.insert(0, _here)
     from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
     use_utf8()
     sys.exit(main(sys.argv[1:]))
