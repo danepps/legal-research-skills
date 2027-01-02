@@ -7,7 +7,9 @@ def words(text):
     parts = re.split(r"([^\w]+|_+)", unicodedata.normalize("NFKC", text).casefold())
     for i in range(1, len(parts), 2):
         if parts[i-1][-1:].isdigit() and parts[i+1][:1].isdigit():
-            parts[i] = re.sub(r"[‐-―−﹘﹣－]", "-", re.sub(r"\s+", "", parts[i]))
+            # Whitespace can separate two figures. "1 2" is different from
+            # "12", as is "1, 234" from "1,234". Only fold dash variants.
+            parts[i] = re.sub(r"[‐-―−﹘﹣－]", "-", parts[i])
         else:
             parts[i] = " "
     return " ".join("".join(parts).split())

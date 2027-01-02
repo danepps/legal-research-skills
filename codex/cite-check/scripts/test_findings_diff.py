@@ -25,8 +25,11 @@ class DiffTests(unittest.TestCase):
             row = dict(quote=prefix + words, source=source + volume)
             result = f.diff({"items": [item]}, {"coverage": {"quote": {"checked": [row]}}})
             self.assertEqual(len(result[expected]), 1)
-        self.assertFalse(comparison.covered({"quote": {"checked": [{"quote": "awarded 10.50", "source": "Smith"}]}},
-                                            dict(item, quote="awarded 1050", source="Smith")))
+        for draft, checked in (("1050", "10.50"), ("1 2", "12"), ("1, 234", "1,234")):
+            self.assertNotEqual(text_hash(draft), text_hash(checked))
+            self.assertFalse(comparison.covered(
+                {"quote": {"checked": [{"quote": checked, "source": "Smith"}]}},
+                dict(item, quote=draft, source="Smith")))
 
     def test_saved_word_complaint_in_native_snapshots(self):
         import hashlib
