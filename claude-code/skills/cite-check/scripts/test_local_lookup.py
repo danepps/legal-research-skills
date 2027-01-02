@@ -62,6 +62,30 @@ class LocalTests(unittest.TestCase):
         self.assertEqual(hit["citedFirstPage"], "41")
         self.assertEqual(zotero_lookup.parse_cite(cite)["authors"], "Mina Vale")
 
+    def test_title_parentheticals_distinguish_local_and_zotero_hits(self):
+        cite = CITE.replace("Rivers,", "Rivers (Part II),").rstrip(".") + " (discussing other sources)."
+        source = dict(SOURCE, cite=cite)
+        fields = zotero_lookup.parse_cite(cite)
+        self.assertEqual(fields["title"], "Copper Lanterns and Silent Rivers (Part II)")
+        self.assertNotIn("discussing", fields["text"])
+        self.file()
+        self.assertEqual(zotero_lookup.without_local_hits([source], self.lookup()), [source])
+        result = run([source], [self.folder], self.cache)
+        self.assertFalse(result["sources"]["copper"]["matched"])
+        self.file(text=TEXT.replace("Rivers\n", "Rivers (Part II)\n"))
+        result = run([source], [self.folder], self.cache)
+        self.assertTrue(result["sources"]["copper"]["matched"])
+        self.assertEqual(zotero_lookup.without_local_hits([source], result), [])
+
+    def test_chapter_edition_and_year(self):
+        source = dict(SOURCE, kind="book", cite="Mina Vale, A Revised Theory, in Legal Papers 234 (3d ed. 2024).")
+        for label, expected in (("2d ed. 2024", False), ("3d ed. 2010", False), ("3d ed. 2024", True)):
+            with self.subTest(label=label):
+                self.file(text="A Revised Theory\nMina Vale\n" + label)
+                result = run([source], [self.folder], self.cache)
+                self.assertEqual(result["sources"]["copper"]["matched"], expected)
+                self.assertEqual(zotero_lookup.without_local_hits([source], result), [] if expected else [source])
+
     def test_clean_match_and_verification(self):
         path = self.file(); before = path.read_bytes()
         result = self.lookup(); hit = result["sources"]["copper"]

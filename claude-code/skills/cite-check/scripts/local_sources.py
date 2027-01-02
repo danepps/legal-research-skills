@@ -702,7 +702,7 @@ def identity(fields, entry):
         if not (seen['journal'] and seen['volume'] == fields.get('volume') and seen['first']):
             result['strong'] = False
             result['reasons'].append('short or common title: the page does not show the cited journal, volume and first page')
-    if result['strong'] and fields.get('pattern')=='book':
+    if result['strong'] and fields.get('pattern') in ('book', 'chapter'):
         head='\n'.join(lines[:12])
         observed=editions(head); wanted=fields.get('edition')
         years=re.findall(r'\b(?:1[6-9]|20)\d{2}\b',head)

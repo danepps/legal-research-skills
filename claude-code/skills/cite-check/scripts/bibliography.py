@@ -37,13 +37,7 @@ def clean_cite(cite: str) -> str:
     s = render_inline(cite or "").strip()
     s = HEREINAFTER_RE.sub("", s)
     s = SIGNAL_RE.sub("", s).strip()
-    # drop proposition parentheticals (keep the year parenthetical)
-    prev = None
-    while prev != s:
-        prev = s
-        s = PAREN_RE.sub("", s)
-    s = re.sub(r"\s+", " ", s).strip().rstrip(".;,")
-    return s
+    return re.sub(r"\s+", " ", s).strip().rstrip(".;,")
 
 
 def last_names(authors: str) -> list[str]:
@@ -75,6 +69,13 @@ def parse_cite(cite: str, kind: str = "") -> dict:
         if m:
             f.update(authors=m.group("authors"), title=m.group("title"), year=m.group("year"),
                      first=m.group("page") or "", pattern="book")
+    # Parentheses in a title can distinguish works, e.g. "(Part II)".
+    # Strip explanatory parentheticals only outside the parsed citation.
+    end = m.end() if m else 0
+    tail = s[end:]
+    while (shorter := PAREN_RE.sub("", tail)) != tail:
+        tail = shorter
+    f["text"] = (s[:end] + tail).strip().rstrip(".;,")
     if f["pattern"] == "book" and IN_BOOK_RE.search(f["title"]):
         # 2026-11-12: "Author, Chapter Title, in The Oxford Handbook of ..." parsed the
         # whole tail as the title and matched the Handbook's own record (no PDF) instead of the
