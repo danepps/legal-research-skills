@@ -250,6 +250,7 @@ from xml.etree import ElementTree as ET
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+from quote_evidence import quote_pair, quote_rechecked
 import md_render  # noqa: E402  (Markdown as a reader sees it; shared with extract_cites.py)
 
 # Raise when an earlier item would come out in no list, or in two (diff's conservation check). The
@@ -317,17 +318,20 @@ def label_key_141(item):
 
 
 def key_of(item):
-    """Stable identity of a finding, independent of footnote numbering. A saved key is used as it
-    is, except a metadata key the code before 1.6.43 wrote from the label (label_key_141, the
-    function 1.6.41 used, or legacy_key) on an item that names its source: that item is keyed
-    again as it would be now, so a file saved by 1.6.41 with explicit keys and a current file with
-    the same finding agree, whatever the label's length."""
+    """Use saved keys except for quotations and pre-1.6.43 metadata label keys.
+
+    The old keys for long quotations can collide on the first 160/80 characters.
+    Recompute from the complete fields whenever the finding supplies both.
+    """
     kind = item.get("kind") or ""
-    if item.get("key") and not (kind in ("metadata", "metadata-confirm") and meta_source(item)
-                                and item["key"] in (legacy_key(item), label_key_141(item))):
+    have_quote = kind == "quote" and item.get("quote") and item.get("source")
+    old_meta = (kind in ("metadata", "metadata-confirm") and meta_source(item)
+                and item.get("key") in (legacy_key(item), label_key_141(item)))
+    if item.get("key") and not have_quote and not old_meta:
         return item["key"]
     if kind == "quote":
-        basis = f"{norm(item.get('quote'))[:160]}|{norm(item.get('source'))[:80]}|{item.get('verdict') or ''}"
+        quote, source = quote_pair(item)
+        basis = f"{quote}|{source}|{item.get('verdict') or ''}"
     elif kind == "form":
         basis = f"{norm(item.get('find'))}|{norm(item.get('problem'))[:60]}"
     elif kind in ("existence", "history", "treatment", "secondary"):
@@ -410,10 +414,6 @@ def _groups(d):
 
 
 SUPPORT_KINDS = ("support", "support-confirm")
-
-
-def _q(s, width):
-    return norm(s)[:width].strip()
 
 
 # ---- pin complaints (fourth review) ----------------------------------------------------------
@@ -844,21 +844,8 @@ def covered(coverage, item, at=None, free=()):
     checked = cov.get("checked")
     checked = checked if isinstance(checked, list) else []
     if kind == "quote":
-        # the same words of the same source judged again; or, for a complaint about the words, on a
-        # whole-draft pass, the source's own words at that place (the finding's sourceText) judged
-        # as a quotation of the same source, with no complaint about that quotation now: the
-        # misquotation was corrected to what the source says
-        quote, source = _q(item.get("quote"), 160), _q(item.get("source"), 80)
-        if not quote:
-            return False
-        if any(isinstance(c, dict) and _q(c.get("quote"), 160) == quote and _q(c.get("source"), 80) == source for c in checked):
-            return True
-        said = norm(item.get("sourceText"))
-        if not (whole and said and item.get("verdict") != "pincite_off"):
-            return False
-        busy = getattr(free, "cur_quotes", set())
-        return any(isinstance(c, dict) and _q(c.get("source"), 80) == source and len(_q(c.get("quote"), 160)) >= 20
-                   and _q(c.get("quote"), 160) in said and (_q(c.get("quote"), 160), source) not in busy for c in checked)
+        return quote_rechecked(item, checked, whole, getattr(free, "cur_quotes", set()),
+                               legacy_excerpts=cov.get("identity") != "full-v1")
     if kind in ("existence", "secondary"):
         cite = norm(item.get("cite") or item.get("source"))
         return bool(cite) and any(isinstance(c, str) and norm(c) == cite for c in checked)
@@ -1564,7 +1551,7 @@ def diff(prev, cur, prev_meta=None, cur_meta=None, cur_confirm=None, draft=None)
             if missing is not None:
                 reason = "the draft lacks text the current run reported (%s)" % missing[:60]
     free.present = (lambda s: bool(compact(s)) and compact(s) in found) if draft is not None and reason is None else None
-    free.cur_quotes = {(_q(c.get("quote"), 160), _q(c.get("source"), 80)) for c in cur_all if c.get("kind") == "quote"}
+    free.cur_quotes = {quote_pair(c) for c in cur_all if c.get("kind") == "quote"}
     free.cur_cm = {(norm(c.get("cite")), c.get("field") or "") for c in cur_all if c.get("kind") == "case-metadata"}
     seen_again = lambda p: rechecked(p) and (read_notes is None or not where(p)[0] or where(p)[0] in read_notes)
     # (sixth review) A supra complaint left unpaired while the current run reports an unpaired

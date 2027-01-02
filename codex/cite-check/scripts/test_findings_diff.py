@@ -16,6 +16,18 @@ from utf8_stdio import use_utf8
 
 
 class DiffTests(unittest.TestCase):
+    def test_complete_quote_and_source_for_rechecks(self):
+        prefix = "The river bends slowly toward the mill. " * 5
+        source = "Vera Vale, " + "An annotated history of navigable waters and municipal authority " * 2
+        item = dict(kind="quote", quote=prefix + "No.", source=source + "I", verdict="quote_mismatch")
+        for words, volume, expected in (("Yes.", "I", "not_rechecked"), ("No.", "II", "not_rechecked"),
+                                        ("No.", "I", "resolved")):
+            row = dict(quote=prefix + words, source=source + volume)
+            result = f.diff({"items": [item]}, {"coverage": {"quote": {"checked": [row]}}})
+            self.assertEqual(len(result[expected]), 1)
+        self.assertFalse(comparison.covered({"quote": {"checked": [{"quote": "awarded 10.50", "source": "Smith"}]}},
+                                            dict(item, quote="awarded 1050", source="Smith")))
+
     def test_saved_word_complaint_in_native_snapshots(self):
         import hashlib
         with tempfile.TemporaryDirectory() as tmp:

@@ -2,20 +2,11 @@
 from collections import defaultdict
 import hashlib
 import re
-import unicodedata
+
+from quote_evidence import words
 
 WORD_VERDICTS = {"mismatch", "not_found_in_sources", "quote_mismatch", "not_found_in_sources_checked"}
 MISSED_WORD_VERDICTS = WORD_VERDICTS | {"misattributed"}
-
-
-def words(text):
-    parts = re.split(r"([^\w]+|_+)", unicodedata.normalize("NFKC", text).casefold())
-    for i in range(1, len(parts), 2):
-        if parts[i-1][-1:].isdigit() and parts[i+1][:1].isdigit():
-            parts[i] = re.sub(r"[‐-―−﹘﹣－]", "-", re.sub(r"\s+", "", parts[i]))
-        else:
-            parts[i] = " "
-    return " ".join("".join(parts).split())
 
 
 def text_hash(text):

@@ -927,7 +927,7 @@ const SEGMENT_SCHEMA = {
         properties: {
           id: { type: 'integer', description: 'the unit id, echoed exactly' },
           footnote: { type: 'integer', description: 'the unit\'s footnote number, echoed exactly (for a body quote, the footnote that carries its citation)' },
-          quote: { type: 'string', description: 'the quoted text, echoed (short)' },
+          quote: { type: 'string', description: 'the unit’s entire quoted text, copied exactly without shortening' },
           source: { type: 'string', description: 'the FULL citation of the specific work this quote hangs on (author or case name, title, volume, reporter/journal, first page), copied as printed from the note where that full citation appears. NEVER "Id." and never a "supra" short form: walk the chain to the full cite.' },
           kind: { type: 'string', enum: ['case', 'statute', 'article', 'book', 'internet', 'unknown'] },
           pincite: { type: 'string', description: 'the page/section the quote is pinned to, resolved through the chain (e.g. an "Id. at 522" inherits the antecedent work at p. 522)' },
@@ -4087,9 +4087,10 @@ const coverage = {
   footnotes: PARTIAL_NOTES,
   quote: {
     all: covQuoteAll,
+    identity: 'full-v1',
     checked: uniqueRows(quoteCovered.map((f) => {
       const q = resById.get(f.id)
-      return { quote: norm((q && q.quote) || '').slice(0, 160).trim(), source: norm(f.sourceIdentified || f.source).slice(0, 80).trim() }
+      return { quote: (q && q.quote) || '', source: f.sourceIdentified || f.source || '' }
     })),
   },
   existence: { all: covCaseAll, checked: [...new Set(existence.filter((e) => typeof e.exists === 'boolean').map((e) => e.citation))] },
