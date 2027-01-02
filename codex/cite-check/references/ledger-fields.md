@@ -128,7 +128,10 @@ check does not invalidate an otherwise verified assigned-source quotation.
 `See infra Part II.` It requires `unit_kind: internal_reference`, a verdict
 `reason`, a source row with `status: not_applicable`, and an `internal_target`
 object containing a target `paragraph_number` and its exact extracted `text`.
-It cannot have linked quote checks. Use `metadata_only` as the basis for this
+For a standalone note pointer such as `See supra notes 1–2 and accompanying text.`,
+record the paragraph containing the first target note's marker. Every referenced
+note must exist and have a body anchor. Named or pincited short forms require
+source resolution. An internal pointer cannot have linked quote checks. Use `metadata_only` as the basis for this
 internal structural inspection. A body pointer cannot target its own paragraph.
 Supra citations to external authorities, retrieval failures, and suspected
 misquotations do not qualify.
@@ -163,8 +166,10 @@ extraction when `body`; use null with `caption_in_draft: none`. `draft_year` is 
 four-digit string/integer occurring in `draft_citation_text`, or null when absent.
 The lead checks that it is the decision year, not another parenthetical's date.
 
-Run `python3 "<skill-dir>/scripts/check_cite.py" --units-file "RUN_DIR/citation-units.jsonl" --output "RUN_DIR/case-identity-checks.jsonl"`. Each request contains one unit's reporter
-cite; input association never depends on API offsets or batch result order.
+Run `python3 "<skill-dir>/scripts/check_cite.py" --units-file "RUN_DIR/citation-units.jsonl" --output "RUN_DIR/case-identity-checks.jsonl"`. The helper reuses a successful lookup for an
+identical reporter citation in this run. It compares each occurrence's own
+caption and year and saves one row per unit. Search each blank page separately
+by caption and docket. A shared blank page cannot identify a decision.
 Non-case units are ignored. For an individual lookup use `--name-file` and `--year`;
 plain `--input-file` text batches do not infer either field. Link individual rows
 to their `unit_id`, `source_id`, and `lookup_citation` before ledger use.
@@ -234,7 +239,9 @@ form), record `unit_id`, `source_id`, `lookup_state: not_screened`, `reason`, an
 Case identity U1: not_screened; <reason>; <unlock_path>
 ```
 
-A verified unscreened unit also needs `identity_evidence` with
+When a screen is ambiguous, rate limited, unresolved or absent from the index,
+set `identity_confirmed: true` only with independent evidence. The verdict then
+needs the same record as a verified unscreened unit, `identity_evidence` with
 `evidence_opened: true`, `evidence_location`, `evidence`, and `reason`, explaining
 direct inspection of caption, reporter and year. Otherwise keep the verdict
 partial/unverified under the ordinary limits rules. API failure does not bar
@@ -258,7 +265,11 @@ excerpt or fuzzy hint should replace the full source passage.
 
 A verified quoted unit with a `pincite` needs a matching quote-check row with
 that exact pin and `pincite_ok: true`, or a direct `pincite_verification` record on
-its verdict. Verified nonquotation units with pins require that record, except v7 support
+its verdict. For a page list, the checker compares the quotation against the listed
+pages and ranges individually. When a pin includes a footnote, `pincite_ok`
+assesses only the page. The `footnote_requires_separate_verification` warning
+requires direct inspection of the note and a `pincite_verification` record to
+confirm the full pin. Verified nonquotation units with pins require that record, except v7 support
 judgments, whose `support.locator_read` can disclose a nearby passage without
 certifying the original pin:
 
@@ -278,6 +289,22 @@ Use an identified convention from the protocol, excluding `unknown` and
 `unpaginated`. This is a recorded direct inspection, not a workaround for an
 unrecoverable pin. Keep those verdicts `partial` with an unlock path. Page
 corrections still need integer `page_delta` and the prescribed audit.
+
+In `347 U.S. 483, 74 S. Ct. 686, 692`, the page `692` belongs to
+`74 S. Ct. 686`. Screening and support rows identify that reporter in
+`pincite_citation`. A bare `Id.` inherits the reporter along with the page
+in the support pass. Confirm the page by inspecting that reporter directly.
+Include `"pincite_citation": "74 S. Ct. 686"` in the verdict’s
+`pincite_verification` record, alongside the exact pin, confirmation,
+page convention, evidence location and passage. Use `printed_page`,
+`star_or_header_precedes` or `footer_follows` as appropriate. A numerical
+comparison alone leaves the pin unjudged on recheck.
+
+For a support unit with `pincite_citation`, check the passage using that
+reporter's pagination. Record the citation in `support.pincite_citation`
+alongside `locator_read`. An independent audit must also record
+`pincite_citation` alongside `page_reread`. If that pagination is unavailable,
+mark the check unverifiable and say which reporter is needed.
 
 `verifier-audit.jsonl` requires `verdict_id`, `audit_status` (`confirmed`, `revised`,
 or `retracted`), and `evidence`. Add auditor identity/session and notes when

@@ -188,5 +188,28 @@ with tempfile.TemporaryDirectory() as td:
         check(len(qi) == 1 and ("sourceText" in qi[0]) == want_text and (qi[0].get("ledgerKey") or qi[0].get("sourceKey")),
               "%s: sourceText %s, and the ledger key carried (%s)" % (verdict, "exported" if want_text else "not exported (a pin complaint)", qi))
 
+    print("complete quote identities survive export and comparison")
+    prefix = "The river bends slowly toward the mill. " * 5
+    work = "Vera Vale, " + "An annotated history of navigable waters and municipal authority " * 2
+    def long_run(tag, words, source, complaint=False):
+        custom = {"resolutions": {qid: dict(cq["resolutions"][qid], quote=words)},
+                  "sourceIdentified": {"": source},
+                  "verdicts": {qid: {"verdict": "mismatch", "severity": "high"}} if complaint else {}}
+        r, path, _, _ = flow(td, tag, QD.replace(MQ + ".", words), custom=custom)
+        check(r["coverage"]["quote"]["checked"] == [{"quote": words, "source": source}],
+              tag + " keeps the entire checked quotation and source")
+        return path
+
+    prior = long_run("adverse", prefix + "No.", work + "I", True)
+    for tag, ending, volume, complaint, outcome in (
+            ("same", "No.", "I", False, "resolved"),
+            ("other-quote", "Yes.", "I", False, "not_rechecked"),
+            ("other-work", "No.", "II", False, "not_rechecked"),
+            ("other-finding", "Yes.", "I", True, "not_rechecked")):
+        current = long_run(tag, prefix + ending, work + volume, complaint)
+        result = diff(prior, current)
+        check(len(result[outcome]) == 1 and len(result["new"]) == int(complaint),
+              "%s: %s (%s)" % (tag, outcome, result["counts"]))
+
 print("%d failure(s)" % fails if fails else "all passed")
 sys.exit(1 if fails else 0)

@@ -16,89 +16,17 @@ _here = os.path.dirname(os.path.realpath(__file__))
 if _here not in sys.path:
     sys.path.insert(0, _here)
 
-from extract_cites import REPORTER as REPORTER_ANY, CASE_CITE, normalize as _clean
+from extract_cites import PAGE_LOCATORS, CASE_CITE, normalize as _clean
 
-_SIGNAL_AFTER_PERIOD = re.compile(
-    r"(?<!\bcf)(?<!\be\.g)\.\s+(?=(?:See|Cf\.|But\s+(?:see|cf\.)|Compare|Accord|Contra|"
-    r"E\.g\.,|Id\.)[\s,])")
-
-
-_SENTENCE_AFTER_CITE = re.compile(r"(?<=[)\d])\.\s+(?=[A-Z*_])")
+from citation_clauses import (clause_spans, internal_reference, outer_supras, outside,
+                              signal_of, split_clauses, supra_pin)
+from supra import LEADING_ID
+from md_render import render_inline
 
 _PAREN = re.compile(r"\([^()]*\)")
 # A journal token may carry several periods ("L.J.", "B.C."); see the Claude-side
 # citation_ledger.py note (2026-10-26) — the one-period token missed every Yale L.J. cite.
 JOURNAL = re.compile(r"\b(\d{1,4})\s+((?:[A-Z][A-Za-z'&]*(?:\.[A-Za-z'&]+)*\.?\s+){1,7}?)(\d{1,5})\b")
-
-def outside(text, end):
-    depth, quote = 0, []
-    for ch in text[:end]:
-        if ch == '“': quote.append(ch)
-        elif ch == '”' and quote: quote.pop()
-        elif ch == '"':
-            if quote and quote[-1] == '"': quote.pop()
-            else: quote.append(ch)
-        elif not quote:
-            if ch == '(': depth += 1
-            elif ch == ')': depth = max(0, depth - 1)
-    return not depth and not quote
-
-
-def _depth_split(text, sep=";"):
-    """Split only at top-level separators outside nested double quotations."""
-    parts, start, depth, quotes = [], 0, 0, []
-    for index, ch in enumerate(text):
-        if ch == '“': quotes.append(ch)
-        elif ch == '”' and quotes: quotes.pop()
-        elif ch == '"':
-            if quotes and quotes[-1] == '"': quotes.pop()
-            else: quotes.append(ch)
-        elif not quotes:
-            if ch == '(': depth += 1
-            elif ch == ')': depth = max(0, depth - 1)
-            elif ch == sep and not depth:
-                parts.append(text[start:index])
-                start = index + 1
-    parts.append(text[start:])
-    return parts
-
-
-def _signal_split(clause):
-    """Split at ". See ..." style breaks that sit outside parentheses."""
-    out, start = [], 0
-    breaks = sorted({(m.start(), m.end()) for pat in (_SIGNAL_AFTER_PERIOD, _SENTENCE_AFTER_CITE)
-                     for m in pat.finditer(clause)})
-    for left, right in breaks:
-        if not outside(clause, left):
-            continue  # inside a parenthetical
-        out.append(clause[start:left + 1])
-        start = right
-    out.append(clause[start:])
-    return out
-
-
-def _split_compare_with(clause):
-    # Keep draft text verbatim: the second fragment starts with the actual "with".
-    if not re.match(r"^[*_]*compare\b", clause, re.I):
-        return [clause]
-    for match in re.finditer(r"\bwith\s+", clause, re.I):
-        if outside(clause, match.start()):
-            left, right = clause[:match.start()].rstrip(" ,"), clause[match.start():].strip()
-            if left and right:
-                return [left, right]
-    return [clause]
-
-
-def split_clauses(text):
-    text = re.sub(r"^\s*\.?\s*", "", text or "")  # Word's leading ". "
-    clauses = []
-    for part in _depth_split(text):
-        for c in _signal_split(part):
-            c = c.strip()
-            if c:
-                clauses.extend(_split_compare_with(c))
-    return clauses
-
 
 def _strip_parens(s):
     prev = None
@@ -107,32 +35,8 @@ def _strip_parens(s):
     return s
 
 
-SIGNAL_PATTERN = (r"see,?\s+e\.g\.,?|see\s+also\s+generally|see\s+also|see\s+generally|but\s+see|but\s+cf\.|"
-                  r"cf\.|see|compare\s+with|compare|with|accord|contra|e\.g\.,?")
-SIGNAL_RE = re.compile(r"^(" + SIGNAL_PATTERN + r")(?=[\s,])", re.I)
-SIGNAL_INNER = re.compile(r"\b(" + SIGNAL_PATTERN + r")(?=[\s,])", re.I)
-
-
-def signal_of(clause):
-    text = re.sub(r"[*_]", "", clause or "").strip()
-    match = SIGNAL_RE.match(text)
-    if not match:
-        match = next((m for m in SIGNAL_INNER.finditer(text)
-                      if outside(text, m.start()) and not re.search(r"\d", text[:m.start()])), None)
-    if not match:
-        return ""
-    signal = re.sub(r"\s+", " ", match.group(1).lower()).rstrip(",")
-    if signal == "with": return "compare with"
-    if signal == "see also generally": return "see generally"
-    return "see, e.g." if signal.replace(",", "") == "see e.g." else signal
-
-
-_PIN_TAIL = (r"(\d{1,4}(?:\s*[–-]\s*\d{1,4})?(?:\s*(?:&|,)\s*\d{1,4}(?:\s*[–-]\s*\d{1,4})?)*"
-             r"(?:\s*(?:&\s*)?nn?\.\s*\d+(?:\s*[–-]\s*\d+)?)?)")
-AT_PIN = re.compile(r"(?:(?<=[,.])|^)\s*at\s+" + _PIN_TAIL)
-SHORT_CASE = re.compile(r"\b\d{1,4}\s+(?:%s)\s+at\s+" % REPORTER_ANY + _PIN_TAIL + r"\b")
-CASE_PIN = re.compile(r"\b\d{1,4}\s+(?:%s)\s+(?:\([^)]{1,24}\)\s+)?\d{1,4},\s*" % REPORTER_ANY
-                      + _PIN_TAIL)
+_PIN_TAIL = PAGE_LOCATORS.tail
+SHORT_CASE = PAGE_LOCATORS.short
 SECTION_PIN = re.compile(r"§§?\s*[\w.\-–]+(?:\([\w]+\))*")
 RULE_PIN = re.compile(r"\bR\.\s+(?:[A-Z][a-z]*\.\s+)*(\d+[A-Za-z]?(?:\([\w]+\))*)")
 USC_PIN = re.compile(r"U\.\s?S\.\s?C\.\s+(\d+[A-Za-z]?(?:[\-–]\d+)?(?:\([\w]+\))*)")
@@ -141,25 +45,30 @@ PARA_PIN = re.compile(r"¶¶?\s*\d+(?:\s*[–-]\s*\d+)?")
 BOOK_PIN = re.compile(r"(?<!No\.)(?<!no\.)(?<!Vol\.)(?<!vol\.)\s" + _PIN_TAIL + r"\s*\((?=[^()]*\d{4}\))")
 
 
-def locate(clause, kind):
-    """The pincite / locator this instance points at, as printed ("431", "820–21",
-    "§ 1983", "¶ 12"), or "" for a whole-work cite. A whole-work cite is the one the
-    support pass cannot read at a page, so the distinction drives its scope."""
+def _locator(clause, kind):
+    """Return the printed locator and the parallel citation, if it supplies the page."""
     outer = _strip_parens(clause)
-    m = AT_PIN.search(outer)
-    if m:
-        return _clean(m.group(1))
-    if kind in ("case", "case-short"):
-        short = SHORT_CASE.search(outer)
-        if short:
-            return _clean(short.group(1))
+    page, reporter = PAGE_LOCATORS.find(outer, kind)
+    if page:
+        return page, reporter
+    return _other_locator(clause, kind, outer), ""
+
+
+def locate(clause, kind):
+    """Return the printed locator, or an empty string for whole-work support."""
+    return _locator(clause, kind)[0]
+
+
+def _other_locator(clause, kind, outer):
+    if kind == "supra":
+        page = supra_pin(clause, outer_supras(clause), _PIN_TAIL)
+        if page:
+            return page
+    if kind == "case":
         for paren in parentheticals(clause):
             slip = re.match(r"\s*slip op\.,?\s+at\s+" + _PIN_TAIL, paren, re.I)
             if slip:
                 return _clean(slip.group(1))
-        m = CASE_PIN.search(outer)
-        if m:
-            return _clean(m.group(1))
     if kind in {"statute", "rule"} or "§" in outer:
         m = SECTION_PIN.search(clause)
         if m: return _clean(m.group(0)).rstrip(".")
@@ -253,25 +162,61 @@ def opinion_note(clause):
     return ""
 
 
-
 def kind_of(text):
+    return _kind(render_inline(text), text)
+
+
+def _kind(text, raw):
     outer = _strip_parens(text)
-    if re.search(r"\b(?:id|ibid)\.", outer, re.I): return "id"
-    if re.search(r"supra\s+note", outer, re.I): return "supra"
+    if LEADING_ID.match(text): return "id"
+    if internal_reference(text): return "internal"
+    if outer_supras(text): return "supra"
     if CASE_CITE.search(outer) or SHORT_CASE.search(outer): return "case"
     if STATUTE.search(outer): return "statute"
     if re.search(r"\bv\.\s+.*\bNo\.\s*\d", outer): return "case"
-    if re.search(r"https?://|www\.", outer): return "internet"
+    if re.search(r"https?://|www\.", raw): return "internet"
     if JOURNAL.search(outer): return "article"
     if re.search(r"\([^()]*\b\d{4}\)", text): return "book"
     return "text"
 
 
-def screen_clause(text, kind=None):
-    kind = kind or kind_of(text)
-    return {"draft_citation_text": text, "kind_hint": kind, "signal": signal_of(text),
-            "pincite": locate(text, kind), "parenthetical": proposition_parenthetical(text),
-            "opinion_note": opinion_note(text)}
+def screen_clause(text, kind=None, rendered=None):
+    shown = render_inline(text) if rendered is None else rendered
+    kind = kind or _kind(shown, text)
+    refs = outer_supras(shown)
+    pin, pin_cite = _locator(shown, "supra" if refs else kind)
+    row = {"draft_citation_text": text, "rendered": shown, "kind_hint": kind, "signal": signal_of(text),
+           "pincite": pin, **({"pincite_citation": pin_cite} if pin_cite else {}), "parenthetical": proposition_parenthetical(shown),
+           "opinion_note": opinion_note(shown)}
+    if refs:
+        row["xref_notes"] = [n for r in refs for n in r["notes"]]
+        if len(refs) == 1 and refs[0]["name"]:
+            row["xref_name"] = refs[0]["name"]
+    return row
+
+
+def reviewed_pin_citation(unit, units):
+    """A reviewed bare Id. may already carry its antecedent's page."""
+    if not unit.get("pincite"):
+        return ""
+    pin = str(unit["pincite"])
+    seen = set()
+    while unit.get("xref_status") == "resolved" and unit.get("antecedent_unit_id"):
+        own = screen_clause(unit.get("draft_citation_text", ""))
+        if own["kind_hint"] != "id" or own["pincite"]:
+            break
+        target = unit["antecedent_unit_id"]
+        prior = units.get(target)
+        if target in seen or not prior or prior.get("source_id") != unit.get("source_id"):
+            return ""
+        if prior.get("pincite") and str(prior["pincite"]) != pin:
+            return ""
+        seen.add(target)
+        unit = prior
+    hint = screen_clause(unit.get("draft_citation_text") or "")
+    if hint["pincite"] == pin and str(unit.get("pincite")) == pin:
+        return hint.get("pincite_citation", "")
+    return ""
 
 
 def prose_clauses(text):
@@ -292,10 +237,11 @@ def prose_clauses(text):
 def screen_extraction(data):
     rows = []
     for note in data.get("footnotes", []):
-        for clause in split_clauses(note["text"]):
+        for span in clause_spans(note["text"], markdown=data.get("input_format", "md") in {"md", "markdown"}):
             rows.append({"screen_id": f"C{len(rows)+1}", "footnote_number": note.get("number"),
+                         "start": span["start"], "end": span["end"],
                          "note_id": note.get("note_id"), "anchor": note.get("anchor"),
-                         **screen_clause(clause)})
+                         **screen_clause(span["text"], rendered=span["rendered"])})
     return rows
 
 

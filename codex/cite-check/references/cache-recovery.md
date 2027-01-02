@@ -18,6 +18,11 @@ identified source and retain the same source ID. Focused runs may use a minimal
 `resolution-context.jsonl` containing out-of-scope antecedent units (same fields);
 these are context only, never additional checked coverage or verdicts.
 
+For a supra range or list, review every target. Keep a separate citation unit
+with the corresponding antecedent for each target at that location. Repeat
+the full draft citation or transcribe the exact portion naming that target.
+If the targets cannot be distinguished, leave the reference unresolved.
+
 When a supra note number is stale, search earlier full citations using the named
 author and title. Treat that as candidate discovery, not automatic resolution:
 two works by the same author remain ambiguous. Inspect the full citation, title,

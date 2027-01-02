@@ -10,6 +10,9 @@ metadata, and checks the Claude Code plugin manifests. Exits non-zero if anythin
 codex/ and the root test_codex_*.py files), for a quick local run. No CI job uses it:
 the Windows job runs the Codex test programs too. The other checks, which read the
 Codex files without running them, still run.
+
+--sync-cite-check copies the shared Python modules into their standalone
+packages and exits. The ordinary test run only checks the copies.
 """
 from __future__ import annotations
 
@@ -226,6 +229,42 @@ def check_local_source_parity(root: Path = ROOT) -> list[str]:
     return failures
 
 
+# Pure helpers ship in every package that needs them. Runtime imports never
+# cross package boundaries. Keep one editable source per module on the Claude side.
+CITE_CHECK_MODULES = (
+    "bibliography.py", "brief_citations.py", "case_reporters.py", "citation_clauses.py",
+    "local_sources.py", "md_render.py", "quote_evidence.py", "quote_matching.py",
+    "quote_spans.py", "supra.py",
+)
+
+
+def cite_check_copies(root: Path):
+    claude = root / "claude-code/skills"
+    codex = root / "codex"
+    for name in CITE_CHECK_MODULES:
+        yield claude / "cite-check/scripts" / name, codex / "cite-check/scripts" / name
+    for skill in ("cite-check", "legal-research-memo"):
+        yield claude / "legal-research/case_identity.py", codex / skill / "scripts/case_identity.py"
+
+
+def check_cite_check_parity(root: Path = ROOT, *, sync: bool = False) -> list[str]:
+    failures = []
+    copies = list(cite_check_copies(root))
+    for source, destination in copies:
+        try:
+            expected = source.read_bytes()
+            if sync and (not destination.exists() or destination.read_bytes() != expected):
+                destination.write_bytes(expected)
+                print(f"  Updated {destination.relative_to(root)}")
+            if destination.read_bytes() != expected:
+                failures.append(f"{destination.relative_to(root)} differs from {source.relative_to(root)}"
+                                " (run run_tests.py --sync-cite-check)")
+        except OSError as exc:
+            failures.append(f"{destination.relative_to(root)}: {exc}")
+    print(f"  {len(copies)} bundled Cite-check helpers checked, {len(failures)} diverged")
+    return failures
+
+
 def check_skill_settings_parity(root: Path = ROOT) -> list[str]:
     """The standalone memo package adds only its script path and UTF-8 startup."""
     failures = []
@@ -370,9 +409,14 @@ def check_bluebook_form_parity(root: Path = ROOT) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv == ["--sync-cite-check"]:
+        errors = check_cite_check_parity(sync=True)
+        for error in errors:
+            print(error, file=sys.stderr)
+        return int(bool(errors))
     unknown = [a for a in argv if a != "--skip-codex"]
     if unknown:
-        print(f"usage: run_tests.py [--skip-codex]  (unknown: {' '.join(unknown)})", file=sys.stderr)
+        print(f"usage: run_tests.py [--skip-codex | --sync-cite-check]  (unknown: {' '.join(unknown)})", file=sys.stderr)
         return 2
     skip_codex = "--skip-codex" in argv
     # Test output can carry any character; print it as UTF-8 wherever stdout is a pipe.
@@ -383,6 +427,7 @@ def main(argv: list[str] | None = None) -> int:
         ("Test programs", lambda: run_test_programs(skip_codex)),
         ("Python compile", compile_python),
         ("Local-source helper parity", check_local_source_parity),
+        ("Cite-check package parity", check_cite_check_parity),
         ("Skill settings parity", check_skill_settings_parity),
         ("Symbol-spacing detector parity", check_symbol_spacing_parity),
         ("Bluebook-form parity", check_bluebook_form_parity),

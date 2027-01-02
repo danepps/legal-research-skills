@@ -66,6 +66,32 @@ class LocalTests(unittest.TestCase):
         (self.run / "local-lookup.json").write_text(json.dumps(lookup), encoding="utf-8")
         apply_lookup(self.run, self.manifest, self.sources, lookup)
 
+    def test_signal_and_hereinafter_are_not_authors(self):
+        self.file()
+        cite = "*See*, e.g., " + CITE.rstrip(".") + " [hereinafter Vale, Lanterns]."
+        self.sources[0]["canonical_citation"] = cite
+        self.assertTrue(self.lookup()["sources"]["S1"]["matched"])
+        fields = parse_citation(cite)
+        self.assertEqual((fields["authors"], fields["first"]), ("Mina Vale", "41"))
+
+    def test_title_parentheticals_distinguish_local_copies(self):
+        cite = CITE.replace("Rivers,", "Rivers (Part II),").rstrip(".") + " (discussing other sources)."
+        self.sources[0]["canonical_citation"] = cite
+        fields = parse_citation(cite)
+        self.assertEqual(fields["title"], "Copper Lanterns and Silent Rivers (Part II)")
+        self.assertNotIn("discussing", fields["text"])
+        self.file()
+        self.assertFalse(self.lookup()["sources"]["S1"]["matched"])
+        self.file(text=TEXT.replace("Rivers\n", "Rivers (Part II)\n"))
+        self.assertTrue(self.lookup()["sources"]["S1"]["matched"])
+
+    def test_chapter_edition_and_year(self):
+        self.sources[0].update(source_type="book", canonical_citation="Mina Vale, A Revised Theory, in Legal Papers 234 (3d ed. 2024).")
+        for label, expected in (("2d ed. 2024", False), ("3d ed. 2010", False), ("3d ed. 2024", True)):
+            with self.subTest(label=label):
+                self.file(text="A Revised Theory\nMina Vale\n" + label)
+                self.assertEqual(self.lookup()["sources"]["S1"]["matched"], expected)
+
     def test_clean_match_contract_and_skip_zotero(self):
         original = self.file(); before = digest(original)
         lookup = self.lookup(); self.apply(lookup)

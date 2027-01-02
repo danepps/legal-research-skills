@@ -24,36 +24,16 @@ if _here not in sys.path:
 
 import md_render
 import bluebook_form
-from case_reporters import reporter_patterns
+from case_reporters import PageLocators, reporter_patterns
+from quote_spans import FN_MARKER, block_text, pair_markers, quotation_spans, sentence_span
 import draft_typeface as typeface
-from supra import read_supras, supra_names_target
+from supra import LEADING_ID, check_supra, read_supras
 from symbol_spacing import collect_symbol_spacing, skipped_symbol_spacing, TEXT_LIMITATION
 
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-FN_MARKER = re.compile(r"\[\[FN:([^\]]+)\]\]")
-# Nested typographic double quotes need a stack, not a non-greedy regex.
-def quotation_spans(text: str):
-    stack: list[str] = []
-    start = 0
-    for index, character in enumerate(text):
-        if character not in '“”"':
-            continue
-        opens = character == '“' or (character == '"' and (
-            not stack or (index > 0 and text[index - 1].isspace()
-                          and index + 1 < len(text) and text[index + 1].isalnum())))
-        if opens:
-            if not stack:
-                start = index
-            stack.append(character)
-        elif stack and ((character == '”' and stack[-1] == '“')
-                        or (character == '"' and stack[-1] == '"')):
-            stack.pop()
-            if not stack:
-                yield start, index + 1, text[start + 1:index]
-
 REPORTER_NAMES, REPORTER, CASE_CITE, BLANK_CASE = reporter_patterns(bluebook_form)
-LEADING_ID = re.compile(r"^\s*(?:(?:but\s+)?(?:see(?:\s+also)?|cf\.|accord|contra)\s*[,;]?\s*)?(?:e\.g\.,?\s*)?(?:id\.|ibid\.)", re.IGNORECASE)
+PAGE_LOCATORS = PageLocators(REPORTER)
 DELETED_TAGS = {W + "del", W + "moveFrom"}
 BLUEBOOK_LIMITATION = "Bluebook citation-form checks could not run because an abbreviation-table data file was missing or unreadable."
 
@@ -212,29 +192,16 @@ def quote_rows(paragraphs: list[str], id_to_number: dict, min_words: int,
     rows: list[dict] = []
     notes_by_key = {str(note_key(row)): row for row in notes or []}
     for paragraph_number, paragraph in enumerate(paragraphs, 1):
-        spans = list(quotation_spans(paragraph))
         block = paragraph_number in (blocks or set())
-        if block:
-            spans = [(0, len(paragraph), paragraph.strip('“”"'))]
+        spans = [(0, len(paragraph), block_text(paragraph))] if block else quotation_spans(paragraph)
         for start, end, marked_quote in spans:
             quote = normalize(FN_MARKER.sub("", marked_quote))
             if len(quote.split()) < min_words:
                 continue
-            left, right = sentence_bounds(paragraph, start, end)
-            if block:
-                left, right = 0, len(paragraph)
+            left, right = (0, len(paragraph)) if block else sentence_span(paragraph, start, end)
             context = paragraph[left:right]
-            contained = list(FN_MARKER.finditer(paragraph, start, end))
-            after = FN_MARKER.search(paragraph, end, right)
-            before = list(FN_MARKER.finditer(paragraph, left, start))
-            primary = contained[-1] if contained else after or (before[-1] if before else None)
-            inferred = False
-            if primary is None:
-                after = FN_MARKER.search(paragraph, end)
-                before = list(FN_MARKER.finditer(paragraph, 0, start))
-                primary = after or (before[-1] if before else None)
-                inferred = primary is not None
-            key = primary.group(1) if primary else None
+            key, evidence = pair_markers(paragraph, (left, right), start, end, block=block)
+            inferred = evidence["footnote_basis"] in ("paragraph-after", "paragraph-before")
             home = notes_by_key.get(key, {})
             references = [int(v) if v.isdigit() else v for v in FN_MARKER.findall(context)]
             rows.append({
@@ -243,7 +210,7 @@ def quote_rows(paragraphs: list[str], id_to_number: dict, min_words: int,
                 "body_context_with_refs": context, "supporting_footnote_numbers": references,
                 "primary_supporting_footnote": home.get("number", int(key) if key and key.isdigit() else None),
                 "primary_supporting_note_id": home.get("note_id"),
-                "primary_inferred_from_paragraph": inferred, "block_quote": block,
+                "primary_inferred_from_paragraph": inferred, "block_quote": block, **evidence,
             })
     return rows
 
@@ -491,12 +458,13 @@ def extract_document(path: Path, min_quote_words: int = 8, include_deleted: bool
     body_quotes = quote_rows(paragraphs, id_to_number, min_quote_words, parsed["footnotes"], set(parsed.get("block_quote_paragraphs", [])))
     footnote_quotes: list[dict[str, object]] = []
     for footnote in parsed["footnotes"]:
-        for _, _, marked in quotation_spans(str(footnote["text"])):
+        for start, end, marked in quotation_spans(str(footnote["text"])):
             quote = normalize(marked)
             if len(quote.split()) >= min_quote_words:
                 footnote_quotes.append(
                     {
                         "quote_id": f"FQ{len(footnote_quotes) + 1}",
+                        "quote_span": [start, end],
                         "footnote_number": footnote["number"],
                         "note_id": footnote.get("note_id"),
                         "quote": quote,
@@ -507,26 +475,19 @@ def extract_document(path: Path, min_quote_words: int = 8, include_deleted: bool
     notes_by_number = {item["number"]: item for item in parsed["footnotes"] if isinstance(item["number"], int)}
     supra_problem_candidates = []
     render = md_render.render_inline if input_format in {"md", "markdown"} else str
+    targets = {n: render(row["text"]) for n, row in notes_by_number.items()}
     supra_refs = []
     for footnote in parsed["footnotes"]:
         shown = render(footnote["text"])
         footnote.update(cross_reference_metadata(shown))
-        # Markdown rendering strips a blank first page as emphasis marks.
-        if shown != footnote["text"]:
-            blanks = {m.group(0) for m in BLANK_CASE.finditer(footnote["text"])}
-            footnote["case_cites"] = sorted(set(footnote["case_cites"]) | blanks)
         for ref in read_supras(shown):
-            entry = {"footnote": note_key(footnote), "name": ref["name"], "notes": ref["notes"], "status": ref["read"]}
+            status, failed = check_supra(ref, targets)
+            entry = {"footnote": note_key(footnote), "name": ref["name"], "notes": ref["notes"], "status": status}
             if ref["read"] == "unread":
                 entry["context"] = ref["context"]
-            if ref["notes"]:
-                targets = [notes_by_number.get(n) for n in ref["notes"]]
-                right = any(t and supra_names_target(ref["name"], render(t["text"])) for t in targets)
-                if ref["name"]:
-                    entry["status"] = "right" if right else "broken"
-                if not any(targets) or entry["status"] == "broken":
-                    supra_problem_candidates.append({"footnote_number": footnote["number"], "target_note": ref["notes"][0],
-                        "name_hint": ref["name"] or None, "reason": "name_not_found_in_target" if any(targets) else "missing_target"})
+            for n in failed:
+                supra_problem_candidates.append({"footnote_number": footnote["number"], "target_note": n,
+                    "name_hint": ref["name"] or None, "reason": "name_not_found_in_target" if n in targets else "missing_target"})
             supra_refs.append(entry)
     unique_case_cites = sorted(
         {cite for footnote in parsed["footnotes"] for cite in footnote.get("case_cites", [])}

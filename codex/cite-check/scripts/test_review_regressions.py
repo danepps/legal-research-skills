@@ -244,7 +244,10 @@ class MatcherTests(unittest.TestCase):
         self.assertEqual(lookup_state({"status": 429}), "rate_limited")
         self.assertEqual(lookup_state({"status": 300}), "ambiguous")
         self.assertEqual(lookup_state({"status": 200, "clusters": [{}, {}]}), "ambiguous")
-        self.assertEqual(lookup_state({"status": 200, "clusters": [{}]}), "matched")
+        # A successful request can still return no usable decision identity.
+        self.assertEqual(lookup_state({"status": 200, "clusters": [{}]}), "unresolved")
+        self.assertEqual(lookup_state({"status": 200, "clusters": [{"id": 11}]}), "matched")
+        self.assertEqual(lookup_state({"status": 200, "clusters": [{"case_name": "A v. B"}]}), "matched")
 
 
 class CompletionTests(unittest.TestCase):
@@ -253,13 +256,15 @@ class CompletionTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.addCleanup(self.temp.cleanup)
 
-    def ready(self, body_only=False, custom=False, internal=False):
+    def ready(self, body_only=False, custom=False, internal=None, citation='Authority One, 1 U.S. 1, 2 (2000).'):
         draft = self.root / ("draft.docx" if custom else "draft.md")
         if custom:
+            first = internal or "Author Authority."
             create_docx(draft, '<w:p><w:r><w:t>Part II. Internal discussion.</w:t></w:r>' + ref(1, True) + '<w:r><w:t>*</w:t></w:r>' + ref(2) + '</w:p>',
-                        note(1, "See infra Part II." if internal else "Author Authority.") + note(2, "Main Authority."))
+                        note(1, first) + note(2, "Main Authority."))
         else:
-            draft.write_text(('“' + QUOTE + '.” (Authority One, at 2).' if body_only else '“' + QUOTE + '.”[^1]\n\n[^1]: Authority One, 1 U.S. 1, 2 (2000).'), encoding="utf-8")
+            draft.write_text(('“' + QUOTE + '.” (Authority One, at 2).' if body_only
+                              else '“' + QUOTE + '.”[^1]\n\n[^1]: ' + citation), encoding="utf-8")
         directory = self.root / 'run'
         result = run("init_run.py", draft, "--run-dir", directory)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -343,17 +348,33 @@ class CompletionTests(unittest.TestCase):
         self.assertIn('not_applicable is restricted', error)
         self.assertIn('complete_with_limits', error)
 
-    def test_internal_reference_can_be_not_applicable_without_retrieval(self):
-        directory = self.ready(custom=True, internal=True)
+    def internal_fixture(self, text):
+        directory = self.ready(custom=True, internal=text)
         paragraph = json.loads((directory / 'extraction.json').read_text(encoding="utf-8"))['paragraphs'][0]
         units = read_rows(directory / 'citation-units.jsonl'); units[0].update(unit_kind='internal_reference', internal_target={'paragraph_number': 1, 'text': paragraph})
         verdicts = read_rows(directory / 'verdicts.jsonl'); verdicts[0].update(status='not_applicable', reason='An internal pointer, not an external authority.')
         sources = read_rows(directory / 'source-ledger.jsonl'); sources[0].update(status='not_applicable', verification_basis='metadata_only')
         rows(directory / 'citation-units.jsonl', units); rows(directory / 'verdicts.jsonl', verdicts); rows(directory / 'source-ledger.jsonl', sources)
+        return directory
+
+    def test_internal_reference_can_be_not_applicable_without_retrieval(self):
+        directory = self.internal_fixture("See infra Part II.")
         self.assert_valid(directory)
+        units = read_rows(directory / 'citation-units.jsonl')
         units[0]['internal_target']['text'] = 'Invented target'
         rows(directory / 'citation-units.jsonl', units)
         self.assertIn('not_applicable is restricted', self.validate(directory).stderr)
+
+    def test_internal_note_pointer_requires_anchored_destination(self):
+        self.assert_valid(self.internal_fixture("See supra note 1 and accompanying text."))
+
+    def test_missing_second_note_disqualifies_a_pointer(self):
+        directory = self.internal_fixture("See supra notes 1–2 and accompanying text.")
+        self.assertIn("not_applicable is restricted", self.validate(directory).stderr)
+
+    def test_named_supra_cannot_bypass_source_review(self):
+        directory = self.internal_fixture("Amar, supra note 1.")
+        self.assertIn("not_applicable is restricted", self.validate(directory).stderr)
 
     def test_weak_quote_evidence_and_false_metadata_records_rejected(self):
         directory = self.ready()
@@ -366,6 +387,43 @@ class CompletionTests(unittest.TestCase):
         error = self.validate(directory).stderr
         self.assertIn('secondary reproductions', error)
         self.assertIn('not search results', error)
+
+    def test_page_number_alone_cannot_confirm_a_parallel_reporter(self):
+        directory = self.ready(citation='Authority One, 1 U.S. 1, 5 S. Ct. 1, 2 (2000).')
+        units = read_rows(directory / 'citation-units.jsonl')
+        units[0]['pincite'] = '2'
+        rows(directory / 'citation-units.jsonl', units)
+        checks = read_rows(directory / 'quote-checks.jsonl')
+        checks[0].update(pincite='2', pincite_ok=True, pinJudgment='confirmed')
+        rows(directory / 'quote-checks.jsonl', checks)
+        error = 'needs direct pincite verification in 5 S. Ct. 1'
+        self.assertIn(error, self.validate(directory).stderr)
+        verdicts = read_rows(directory / 'verdicts.jsonl')
+        direct = {'pincite': '2', 'confirmed': True, 'pagination_convention': 'printed_page',
+                  'evidence_location': 'Source page 2', 'evidence': QUOTE, 'pincite_citation': '1 U.S. 1'}
+        verdicts[0]['pincite_verification'] = direct
+        rows(directory / 'verdicts.jsonl', verdicts)
+        self.assertIn(error, self.validate(directory).stderr)
+        direct['pincite_citation'] = '5 S. Ct. 1'
+        rows(directory / 'verdicts.jsonl', verdicts)
+        self.assert_valid(directory)
+
+    def test_page_match_cannot_confirm_the_footnote(self):
+        directory = self.ready()
+        pin = '2 & n.4'
+        units = read_rows(directory / 'citation-units.jsonl')
+        units[0]['pincite'] = pin
+        rows(directory / 'citation-units.jsonl', units)
+        checks = read_rows(directory / 'quote-checks.jsonl')
+        checks[0].update(pincite=pin, pincite_ok=True, pinJudgment='not_judged')
+        rows(directory / 'quote-checks.jsonl', checks)
+        self.assertIn('needs explicit footnote verification', self.validate(directory).stderr)
+        verdicts = read_rows(directory / 'verdicts.jsonl')
+        verdicts[0]['pincite_verification'] = {
+            'pincite': pin, 'confirmed': True, 'pagination_convention': 'printed_page',
+            'evidence_location': 'Source page 2, footnote 4', 'evidence': QUOTE}
+        rows(directory / 'verdicts.jsonl', verdicts)
+        self.assert_valid(directory)
 
     def test_nonpage_pin_can_use_explicit_authoritative_confirmation(self):
         directory = self.ready()

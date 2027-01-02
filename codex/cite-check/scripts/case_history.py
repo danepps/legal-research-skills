@@ -20,6 +20,7 @@ _here = os.path.dirname(os.path.realpath(__file__))
 if _here not in sys.path:
     sys.path.insert(0, _here)
 
+from case_identity import cluster_for_history, docket_core, object_id, recap_twin
 from check_cite import (BASE, API, request_json, fetch_pages, search, name_query,
                         phrase, opinion_row, dedupe_decisions)
 
@@ -49,24 +50,11 @@ def flags(text):
     return [label for label, pattern in HISTORY_PATTERNS.items() if re.search(pattern, text or "", re.I | re.S)]
 
 
-def docket_core(text):
-    match = re.search(r"(?<!\d)(\d{2})\s*-?\s*(cv|cr|mc|md|bk|ap)\s*-?\s*(\d+)\b", text or "", re.I)
-    return "-".join(match.groups()).lower() if match else None
-
-
-def object_id(value):
-    return str(value).rstrip("/").split("/")[-1] if value is not None else None
-
-
 def resolve(target):
-    if target.lower().startswith("cluster:"):
-        cid = int(target.split(":", 1)[1])
-    else:
+    rows = None
+    if not target.lower().startswith("cluster:"):
         rows = request_json(API, urllib.parse.urlencode({"text": target}).encode())
-        candidates = {int(c["id"]) for r in rows or [] for c in r.get("clusters") or []}
-        if len(candidates) != 1:
-            raise ValueError("unresolved/ambiguous citation; use check_cite.py --name and inspect candidates before supplying cluster:ID")
-        cid = candidates.pop()
+    cid = cluster_for_history(target, rows)
     return request_json(f"{BASE}/api/rest/v4/clusters/{cid}/")
 
 
@@ -133,18 +121,15 @@ def build_history(target, limit=100):
                     if core:
                         candidates = search(f"docketNumber:{phrase(core)}", type="d", court=court_id, limit=5)
                         docket["recap_search"] = candidates
-                        matching = [r for r in candidates["results"] if object_id(r.get("court_id")) == court_id
-                                    and docket_core(r.get("docketNumber")) == core
-                                    and object_id(r.get("docket_id")) != docket_id and r.get("docket_id")]
-                        ids = {object_id(r["docket_id"]) for r in matching}
-                        if len(ids) == 1 and not candidates.get("truncated"):
-                            alternate = ids.pop()
-                            replacement = entries(alternate, date, limit)
-                            docket.update(replacement, docket_id=alternate, resolved_by="recap_search")
-                        elif ids or candidates.get("truncated"):
-                            docket.update(status="partial", reason="Ambiguous or truncated RECAP docket search; inspect candidates before choosing a twin")
-                        elif candidates["status"] != "checked":
-                            docket.update(status="partial", reason="RECAP twin search unavailable")
+                        try:
+                            twin = recap_twin(candidates, court_id, meta["docket_number"], docket_id)
+                        except ValueError as exc:
+                            docket.update(status="partial", reason=str(exc))
+                        else:
+                            if twin:
+                                alternate = object_id(twin["docket_id"])
+                                replacement = entries(alternate, date, limit)
+                                docket.update(replacement, docket_id=alternate, resolved_by="recap_search")
                     else:
                         docket.update(status="partial", reason="Empty linked docket and no supported docket-number core for twin search")
                 if docket.get("truncated"):

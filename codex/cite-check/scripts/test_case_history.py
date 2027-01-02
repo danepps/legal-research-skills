@@ -44,6 +44,18 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(entries.call_args.args[0], '20')
         self.assertEqual(packet['later_opinions']['results'][0]['reviewing_jurisdiction'], 'requires_manual_verification')
 
+    def test_other_office_does_not_supply_the_docket(self):
+        other = {"court_id": "mad", "docketNumber": "2:14-cv-14176", "docket_id": 20}
+        def search(query, **filters):
+            return {"status": "checked", "results": [other] if filters.get("type") == "d" else []}
+        with (patch.object(h, "resolve", return_value=self.cluster),
+              patch.object(h, "request_json", side_effect=self.api),
+              patch.object(h, "entries", return_value={"results": [], "truncated": False}) as entries,
+              patch.object(h, "search", side_effect=search)):
+            packet = h.build_history("cluster:1")
+        self.assertEqual(entries.call_count, 1)
+        self.assertEqual(packet["docket"]["docket_id"], "10")
+
     def test_recap_search_request_uses_court_parameter(self):
         def response(url, data=None):
             params = parse_qs(urlparse(url).query)

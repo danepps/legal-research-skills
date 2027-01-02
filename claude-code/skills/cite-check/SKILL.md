@@ -67,7 +67,10 @@ Possible cases without a recognized reporter remain unchecked. Each unit include
 sits in (or, for a mid-sentence marker, the clause before it), the full footnote, its Bluebook
 signal, its pincite (a bare `Id.` inherits its antecedent's page; a bare `Author, supra note N`
 does not — it is the whole work), its proposition parenthetical and any separate-opinion note the
-draft gives. `scripts/prepare_support_units.py` builds them deterministically. An agent fetches
+draft gives. When a page belongs to a parallel reporter, `pincite_citation` names that reporter.
+A bare `Id.` inherits both the page and its reporter. If the available copy lacks that
+reporter's pagination, mark the support check `unverifiable`.
+`scripts/prepare_support_units.py` builds the units deterministically. An agent fetches
 each source once (a source a verify agent already fetched for a quote gets its support units
 folded into that agent), reads the pincited page with `verify_quotes.py --page`, and judges the
 claim **through its signal** (a `but see` cite claims contrary authority; `cf.` claims analogy;
@@ -674,16 +677,33 @@ session leave it out: do not look for a memory.md, and do not build one from the
    U.S. Reports pincites are flagged as *probable* syllabus and routed to the LOC bound volume,
    where the verify agent confirms which section the passage actually sits in. **A source is
    always a full citation** (2026-11-12): any resolution left on a bare `Id.` or a `supra` short
-   form is completed from the citation ledger, which resolves every chain, including a stale
+   form is checked against the citation ledger, which can resolve chains, including a stale
    `supra` number matched by author name (`xn`); the quote is then keyed by the ledger key, the
    same key the Zotero pre-lookup used. Units with no resolution, or still on an unresolvable
    cross-reference, are re-asked once in chunks of 7; anything left is verified on its own,
    keyed by footnote, never pooled with other `Id.`s.
+   Treat standalone links to the draft's own notes and accompanying text as internal.
+   For an external `supra`, match the author and short title to the same work.
+   Prefer a declared short form. A short title can be a consecutive phrase
+   anywhere in the work's title when the author is named. Keep suffixes such
+   as “Jr.” with their authors. If the author appears but the short title is
+   unconfirmed, flag the reference for review. A title mismatch alone does
+   not establish renumbering.
+   Review all targets of a `supra` range or list individually. If a single source cannot
+   be established, keep the reference unresolved. When `attribution_review_required`
+   is true, inspect the marker positions and the surrounding text before assigning a source.
+   A footnote inside a quotation may belong to the author being quoted.
 2. **Existence** — `check_cite.py` over the unique reporter cites (CourtListener paces at
    60/min). For a blank first page such as `601 U.S. ___`, keep the case in the inventory.
    Search by the printed case name and docket number when available. Confirm the decision
    against an opened record and disclose any unresolved identity. A slip-opinion pin cannot
-   supply the missing first page. Investigate a lookup miss before drawing any conclusion.
+   supply the missing first page. For ambiguous results, inspect the candidate decisions
+   before giving history or treatment tools a specific `cluster:ID`. Use the reporter
+   citation for an unambiguous lookup. For a cluster lookup, compare the returned
+   ID, full caption and decision day with the inspected decision. Allow harmless
+   differences in spacing, punctuation and timestamp format. Leave duplicate
+   replies and truncated or ambiguous docket searches unchecked. Investigate
+   a lookup miss before drawing any conclusion.
    CourtListener's citation metadata is uneven and a case can be present with no reporter cite
    attached, so the agent runs `cl_case_tools.py find` (caption search, plus a search for later
    opinions whose text cites the citation string) BEFORE any web escalation. Inspect the
@@ -714,10 +734,14 @@ session leave it out: do not look for a memory.md, and do not build one from the
    presence in the fetched text (typographic folding, marked ellipses/brackets honored) and reports
    the printed page of the match — agent judgment is reserved for substance. Manuscripts get a **version-drift** check (quote
    present in the cited draft but gone/moved in the current SSRN version → `superseded-source`).
+   An `inline_hyphen_candidate` needs inspection of the original page or a cleaner copy.
+   Leave the quotation unverifiable and the pin unjudged until the text is confirmed.
+   For a list such as `7, 9`, check the listed pages individually. For `2 & n.4`,
+   `pincite_ok` covers page 2 only. Read footnote 4 before confirming the full pin.
    **Local/Zotero text sweep**: before support, every quote still unverifiable, unverdicted or
    unresolved goes through `scripts/zotero_sweep.py`, which walks the quote's footnote in the
    ledger and runs `verify_quotes.py` against every local or Zotero text the merged pre-lookup holds for any source
-   that note cites or cross-refers to, even with `zotero:false`. Notes name the copy and version. A unique match can replace the verdict (pincite not judged); multiple matches all remain visible with attribution unresolved. A unique match in a different work is flagged for an attribution check.
+   that note cites or cross-refers to, even with `zotero:false`. Notes name the copy and version. A unique match can replace the verdict only when attribution is clear and the verifier requires no further judgment. Pincites stay unjudged. Multiple matches remain visible with attribution unresolved. A unique match in a different work is flagged for an attribution check.
 3b. **Support** (opt-in, 2026-10-24) — the support units whose source a verify agent fetched
    anyway were already judged inside that agent; the rest are bundled by unique source (one
    agent per multi-unit source, three single-unit sources per agent) and read at the pincite
@@ -760,7 +784,8 @@ session leave it out: do not look for a memory.md, and do not build one from the
    contradicts; **treatment flags** (a later case says this one was overruled / abrogated /
    limited) are reported separately because the draft may cite the case as history or as a
    foil. Eight cases per agent, low effort, and a hard tool-call cap; `history:false` skips it; it launches only the batches that fit
-   the budget left after verify and support, and the report lists the rest as not checked. Advisory throughout: RECAP is crowd-sourced, incomplete
+   the budget left after verify and support. The report lists unchecked cases, including
+   cases for which the existence pass returned no answer. Advisory throughout: RECAP is crowd-sourced, incomplete
    and federal-only; docket text is the clerk's language; Supreme Court dockets are not on
    PACER; no hits is not proof of good law.
 5. **Report** — a graded, footnote-numbered report in the "needs your attention first" style: a
@@ -788,7 +813,9 @@ support, findings, spend, … }`.
   not report is "resolved" only if this run checked that thing again: the `findings` object's
   `coverage` (1.6.38), `support.read` and `history.cases` say what it checked. That takes positive
   evidence that this run examined the same thing and found it right; a whole-draft pass that
-  simply does not mention a finding is not that. By kind: a quotation, the same words of the same
+  simply does not mention a finding is not that. The quotation comparison uses the full
+  checked text and source. An older record cut at the excerpt limit cannot establish a recheck.
+  By kind: a quotation, the same words of the same
   source judged again (or, on a whole-draft run, the source's own words that the earlier finding
   gave, judged as a quotation of that source with no complaint now: the misquotation was
   corrected); a case or secondary source, its cite or key on the pass's list of what it checked; a

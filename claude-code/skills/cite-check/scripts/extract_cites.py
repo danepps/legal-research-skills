@@ -43,14 +43,15 @@ import json
 import os
 import re
 import sys
-import unicodedata
 import zipfile
 from xml.etree import ElementTree as ET
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
-from case_reporters import reporter_patterns
+from case_reporters import PageLocators, reporter_patterns
+from supra import LEADING_ID, SIGNAL_PREFIX, check_supra, read_supras, sentence_spans, supra_names_target
+from quote_spans import FN_MARKER as FN_PLACEHOLDER, block_text, pair_markers, quotation_spans, sentence_span
 import md_render  # noqa: E402  (Markdown as a reader sees it; shared with findings_diff.py)
 
 # Shared citation-FORM library (Bluebook typeface + short forms + the .docx
@@ -75,21 +76,10 @@ W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 MIN_QUOTE_WORDS = 8
 # [[FN:<xml id>]] for a numbered footnote reference, [[FN:*]] for a custom-mark
 # (author's note) reference, which Word does not number.
-FN_PLACEHOLDER = re.compile(r"\[\[FN:(-?\d+|\*)\]\]")
 QUOTE_PAT = re.compile(r"[“\"](.+?)[”\"]")  # curly or straight double quotes
-# Single-quote quotations (British style, or a draft nesting the other way).
-# The opener must follow start-of-text / whitespace / an opening bracket or
-# quote, and the closer must precede punctuation, whitespace, a footnote marker
-# or the end — so apostrophes ("plaintiff’s", "’90s") never open or close one.
-SINGLE_QUOTE_PAT = re.compile(r"(?<![^\s(\[“\"])‘(.+?)’(?=[\s.,;:!?)\]”\"\[]|$)")
-# A Bluebook signal that may sit in front of "id." ("See, e.g., id. at 5",
-# "Cf. id.", "But see id."). citation_ledger.py imports this so the two scripts
-# never disagree about what an Id. note is.
-SIGNAL_PREFIX = (r"(?:(?:but\s+)?(?:see|cf\.|compare|accord|contra|e\.g\.)"
-                 r"(?:\s+(?:also|generally))?,?(?:\s*e\.g\.,?)?\s+)?")
-LEADING_ID = re.compile(SIGNAL_PREFIX + r"id\.", re.IGNORECASE)
 
 REPORTER_NAMES, REPORTER_ANY, CASE_CITE, BLANK_CASE = reporter_patterns(citeform)
+PAGE_LOCATORS = PageLocators(REPORTER_ANY)
 
 
 def iter_case_cites(text):
@@ -107,30 +97,7 @@ def find_case_cites(text):
     return sorted({cite for _, _, cite in iter_case_cites(text)})
 
 
-# ---- supra cross-references (seventh review, 2026-12-12) --------------------
-# A DETECTOR and a READER, kept apart. The detector is crude on purpose: the word "supra" in any
-# case. The reader takes "Name, supra note N" (and "n. N", "nn. N–M", "fn. N", "notes N, M",
-# "supra, note N") with the name immediately before it, on the text as a reader sees it (a
-# Markdown note through md_render.render_inline, so '*supra*', '*Arbor*' and a link around the
-# name change nothing). A reading counts only when it is complete: the number list must end at
-# a space, punctuation or the end ('note 2a', 'note 2.1' are not read). A detector hit followed
-# within a few words by a note word or a digit that the reader cannot read is 'unread': the
-# workflow then declares no whole-draft supra coverage, and the comparison resolves no supra
-# complaint (findings_diff.py). "supra Part II", "supra text", "supra at 5" name no note and
-# are not note references ('other').
-SUPRA_WORD = re.compile(r"\bsupra\b", re.IGNORECASE)
-_NUM_SEP = r"(?:\s*(?:[-‐‑‒–—―−]|,|&|\band\b)\s*)"
-SUPRA_AFTER = re.compile(
-    r"\s*,?\s*(?:notes?|nn?\.?|fns?\.?|footnotes?)\s*(\d{1,5}(?:" + _NUM_SEP + r"\d{1,5}){0,30})"
-    r"(?![\w])(?![.,]\d)", re.IGNORECASE)
-SUPRA_NEAR = re.compile(r"\s*,?\s*(?:\S+\s+){0,3}?(?:notes?\b|nn?\.|nn?\s*\d|fns?\b|footnotes?\b|\d)", re.IGNORECASE)
-# the name before "supra": up to three words, the last of them capitalised, optionally joined
-# by '&' / 'and', optionally followed by 'et al.', then an optional comma
-_NAME_TOK = r"[^\W\d_][\w'’\-.]*"
-SUPRA_BEFORE = re.compile(
-    r"(" + _NAME_TOK + r"(?:\s+(?:&|and)\s+" + _NAME_TOK + r"|\s+" + _NAME_TOK + r"){0,3})"
-    r"(?:\s+et\s+al\.?)?\s*,?\s*$")
-# kept for callers that imported them; the reader above replaces them here
+# Kept for callers importing the old patterns. The reader lives in supra.py.
 SUPRA = re.compile(r"supra\s+note[s]?\s+(\d+)", re.IGNORECASE)
 SUPRA_WITH_NAME = re.compile(
     r"([A-Z][A-Za-z'\-]{1,}(?:\s+&\s+[A-Z][A-Za-z'\-]{1,}|\s+[A-Z][A-Za-z'\-]{1,}){0,2}),?\s+"
@@ -197,52 +164,6 @@ def _clean(s):
     return re.sub(r"\s+", " ", s or "").strip()
 
 
-# ---- sentence segmentation (framing context for body quotes) ----------------
-# Legal prose is dense with period-bearing abbreviations that must NOT end a
-# sentence. Protect them, split, then restore.
-_ABBR = [
-    "U.S.", "U. S.", "S. Ct.", "L. Ed.", "F.2d", "F.3d", "F. Supp.", "e.g.", "i.e.",
-    "cf.", "id.", "Id.", "No.", "Nos.", "art.", "arts.", "ch.", "pp.", "para.",
-    "sec.", "Rev.", "L.J.", "L. Rev.", "J.L.", "Ass'n", "Corp.", "Co.", "Inc.",
-    "Ltd.", "Bros.", "Mr.", "Mrs.", "Ms.", "Dr.", "Prof.", "Jr.", "Sr.", "St.",
-    "Ct.", "Cir.", "Dist.", "Dep't", "Comm'n", "Vol.", "Nat'l", "Int'l", "Univ.",
-    "ed.", "eds.", "vs.", "v.",
-]
-_INITIAL = re.compile(r"\b([A-Z])\.")  # single-letter initials, e.g. "A. Scalia"
-# Each abbreviation is protected only as a whole token: a plain substring replace turned
-# every sentence ending in "-ed." / "-id." / "-ch." / "-art." ("underprivileged. Daryl",
-# "was paid. The", "such. Which") into "ed." / "id." / "ch." / "art." and glued the next
-# sentence on (found in the 2026-10-26 sample run — n.23's anchor carried two sentences).
-_ABBR_RE = re.compile(r"(?<![A-Za-z'])(?:" + "|".join(re.escape(a) for a in
-                      sorted(_ABBR, key=len, reverse=True)) + r")")
-# A sentence may end ".”[[FN:12]] " — the footnote marker(s) belong to the
-# sentence they follow and must not block the split (they did: every quoted
-# sentence came back with its neighbors attached).
-_SENT_SPLIT = re.compile(r"(?<=[.!?])([\)\"”]?(?:\[\[FN:[^\]]+\]\])*)\s+(?=[\"“\[A-Z0-9])")
-
-
-def sentence_spans(text):
-    """Return (start, end) spans of sentences in text, abbreviation-aware."""
-    protected = _ABBR_RE.sub(lambda m: m.group(0).replace(".", "\x00"), text)
-    protected = _INITIAL.sub(lambda m: m.group(1) + "\x00", protected)
-    spans = []
-    start = 0
-    for m in _SENT_SPLIT.finditer(protected):
-        spans.append((start, m.end(1)))   # closing quote + markers stay with the sentence
-        start = m.end()
-    spans.append((start, len(text)))
-    return [(s, e) for (s, e) in spans if text[s:e].strip()]
-
-
-def sentence_span(para, qstart, qend):
-    """(start, end) of the sentence(s) of `para` overlapping [qstart, qend)."""
-    spans = sentence_spans(para)
-    hit = [(s, e) for (s, e) in spans if s < qend and e > qstart]
-    if not hit:
-        return max(0, qstart - 240), min(len(para), qend + 120)
-    return hit[0][0], hit[-1][1]
-
-
 def surrounding_sentence(para, qstart, qend):
     """The sentence(s) of `para` overlapping the quote span [qstart, qend),
     with [[FN:id]] placeholders stripped. Captures the draft's own framing verb
@@ -253,176 +174,19 @@ def surrounding_sentence(para, qstart, qend):
 
 
 def pair_footnote(para, sent, qstart, qend):
-    """(xml id, basis) of the footnote a quote hangs on: the first marker after
-    the quote's END inside its sentence ("sentence-after"); else the last marker
-    BEFORE the quote inside the sentence ("As Smith argued,[n] ‘…’",
-    "sentence-before"); else the same two searches over the whole paragraph
-    ("paragraph-after" / "paragraph-before" — a GUESS the downstream resolver
-    must treat as such, since the note may support a different sentence); else
-    (None, None). A marker inside the quote is reported separately
-    (footnotes_in_quote), never as the supporting note — it usually supports
-    the first half only."""
-    s, e = sent
-    m = FN_PLACEHOLDER.search(para, qend, e)
-    if m:
-        return m.group(1), "sentence-after"
-    before = None
-    for m in FN_PLACEHOLDER.finditer(para, s, qstart):
-        before = m
-    if before:
-        return before.group(1), "sentence-before"
-    m = FN_PLACEHOLDER.search(para, qend)
-    if m:
-        return m.group(1), "paragraph-after"
-    before = None
-    for m in FN_PLACEHOLDER.finditer(para, 0, qstart):
-        before = m
-    if before:
-        return before.group(1), "paragraph-before"
-    return None, None
+    """Return the supporting marker candidate and the basis of this suggestion."""
+    fid, evidence = pair_markers(para, sent, qstart, qend)
+    return fid, evidence["footnote_basis"]
 
 
 # ---- footnote cross-reference pre-parse -------------------------------------
-def _surname(s):
-    s = unicodedata.normalize("NFKD", str(s or ""))
-    return re.sub(r"[^a-z]", "", "".join(ch for ch in s if not unicodedata.combining(ch)).lower())
-
-
-_SIGNAL_WORDS = {"see", "cf", "but", "accord", "compare", "contra", "eg", "also", "generally", "id", "and", "with"}
-
-
-def _claimed_name(prefix):
-    """The name a supra reference claims, read from the text just before 'supra': the
-    capitalised words ending there ('Mara Vale', 'Birch & Vale', 'Harbor Policy Institute', a
-    short title 'Tide Law'), leading signals dropped; '' when none ('See supra note 3')."""
-    m = SUPRA_BEFORE.search(prefix[-160:])
-    if not m:
-        return ""
-    toks = m.group(1).split()
-    if len(toks) >= 2 and toks[-2] == "et" and toks[-1].rstrip(".") == "al":
-        toks = toks[:-2]
-    keep = []
-    for i in range(len(toks) - 1, -1, -1):
-        t = toks[i]
-        if t in ("&", "and"):
-            if keep and i > 0 and toks[i - 1][:1].isupper():
-                keep.append(t)
-                continue
-            break
-        if not t[:1].isupper():
-            break
-        keep.append(t)
-    keep.reverse()
-    while keep and (_surname(keep[0]) in _SIGNAL_WORDS or keep[0] in ("&", "and")):
-        keep.pop(0)
-    return " ".join(keep)
-
-
-def read_supras(text):
-    """Every supra cross-reference in one note's text (already as a reader sees it): a list of
-    {name, notes, read, start} where `read` is 'read' (a name and its note numbers),
-    'unnamed' (note numbers, no name before 'supra'), 'unread' (a supra followed by a note word
-    or a number the reader could not read completely) or 'other' (no note named: 'supra Part
-    II'). `context` holds the 60 characters before an unread one."""
-    out = []
-    for m in SUPRA_WORD.finditer(text):
-        after = SUPRA_AFTER.match(text, m.end())
-        clause = text[:m.start()]
-        cut = max(clause.rfind(";"), clause.rfind("("))
-        prefix = clause[cut + 1:] if cut >= 0 else clause
-        if after:
-            notes = [int(n) for n in re.findall(r"\d{1,5}", after.group(1))]
-            name = _claimed_name(prefix)
-            out.append({"name": name, "notes": notes, "read": "read" if name else "unnamed", "start": m.start()})
-        elif SUPRA_NEAR.match(text, m.end()):
-            out.append({"name": "", "notes": [], "read": "unread", "start": m.start(),
-                        "context": _clean(text[max(0, m.start() - 60):m.end() + 20])})
-        else:
-            out.append({"name": _claimed_name(prefix), "notes": [], "read": "other", "start": m.start()})
-    return out
-
-
-_LEAD_SIGNAL = re.compile(r"^\s*(?:(?:but\s+)?(?:see|cf\.?|compare|accord|contra|e\.\s?g\.)(?:\s+(?:also|generally))?,?\s*"
-                          r"(?:e\.\s?g\.,?\s*)?)+", re.IGNORECASE)
-_MID_SIGNAL = re.compile(r"(?:^|[\s,])(?:but\s+)?(?:see|cf\.|compare|accord|contra)\b(?:\s+(?:also|generally))?,?", re.IGNORECASE)
-_HEREINAFTER = re.compile(r"\[\s*hereinafter\s+([^\]]{1,200})\]", re.IGNORECASE)
-_ARTICLES = {"the", "a", "an"}
-
-
-def target_heads(text):
-    """Where a 'Name, supra' may find its name in the target note: (author words, title first
-    words, short titles). For each citation clause (sentences, then ';', then each signal starts
-    a clause), signals dropped: every word of the part before the first comma (the author, an
-    institution, or a case's parties); the first word, articles skipped, of the part after it
-    (the title, for a short-title supra); and each '[hereinafter ...]' short title."""
-    authors, firsts, shorts = set(), set(), []
-    for s, e in sentence_spans(text or ""):
-        for clause in text[s:e].split(";"):
-            pieces = [clause]
-            cuts = [mm.end() for mm in _MID_SIGNAL.finditer(clause)]
-            pieces += [clause[c:] for c in cuts]
-            for piece in pieces:
-                piece = _LEAD_SIGNAL.sub("", piece)
-                segs = [x for x in piece.split(",")]
-                if not segs or not segs[0].strip():
-                    continue
-                authors |= {_surname(w) for w in re.split(r"[\s&]+", segs[0]) if _surname(w)}
-                if len(segs) > 1:
-                    words = [_surname(w) for w in segs[1].split() if _surname(w)]
-                    words = [w for w in words if w not in _ARTICLES]
-                    if words:
-                        firsts.add(words[0])
-    for m in _HEREINAFTER.finditer(text or ""):
-        words = [_surname(w) for w in m.group(1).split() if _surname(w)]
-        if words:
-            shorts.append(words)
-    return authors, firsts, shorts
-
-
-def supra_names_target(name, target_text):
-    """Does the target note name the work 'Name, supra' claims? Yes when the claimed name's
-    surname (the last word of its first author) is a whole word of an author position, when its
-    first word is the first word of a title (a short-title supra), or when it is a hereinafter
-    short title. A surname found only inside the title ('The Legacy of Park'), in a longer word
-    ('Parking', 'Parker') or in a parenthetical is not enough (seventh review)."""
-    first_group = re.split(r"\s+(?:&|and)\s+", name.strip())[0].split()
-    if not first_group:
-        return False
-    surname, first = _surname(first_group[-1]), _surname(first_group[0])
-    if not surname:
-        return False
-    authors, firsts, shorts = target_heads(target_text)
-    claimed = [_surname(w) for w in name.split() if _surname(w) and _surname(w) not in ("and",)]
-    return (surname in authors or first in firsts
-            or any(sh[:len(claimed)] == claimed or sh[0] == first for sh in shorts))
-
-
-# Bluebook introductory signals that can sit in front of an author name and must
-# not be mistaken for it when checking a supra target.
-_SIGNALS = {"see", "cf", "but", "accord", "compare", "contra", "eg", "also",
-            "and", "e.g", "id", "in", "of"}
-
-
-def _name_key(name):
-    """Leading author surname of a 'supra' antecedent, signals stripped."""
-    toks = re.split(r"\s+", name.split("&")[0].strip())
-    while toks and _surname(toks[0]) in _SIGNALS:
-        toks.pop(0)
-    return _surname(toks[0]) if toks else ""
-
-
 def parse_refs(text, shown=None):
-    """Deterministic cross-reference pre-parse of one footnote's text: whether
-    it opens with 'Id.', and each 'supra note N' with the name it claims. `shown` is
-    the note as a reader sees it (a Markdown note without its inline markup, seventh
-    review); the Id. and supra readers read that, the case-cite reader the text."""
+    """Read Id., supra and case citations on the displayed text of a note."""
     shown = text if shown is None else shown
-    body = re.sub(r"^\s*\.?\s*", "", shown)  # strip Word's leading ". "
-    leading_id = bool(LEADING_ID.match(body))
     refs = read_supras(shown)
-    supra = [{"name": r["name"], "note": r["notes"][0]} for r in refs if r["read"] in ("read", "unnamed")]
-    return {"leading_id": leading_id, "supra": supra, "supra_refs": refs,
-            "cases": find_case_cites(text)}
+    supra = [{"name": r["name"], "note": n} for r in refs for n in r["notes"]]
+    return {"leading_id": bool(LEADING_ID.match(shown)), "supra": supra, "supra_refs": refs,
+            "cases": find_case_cites(shown)}
 
 
 # ---- .docx parsing ----------------------------------------------------------
@@ -517,13 +281,11 @@ def parse_body_xml(root):
         for node in iter_nodes(p):
             if node.tag != W + "r":
                 continue
-            ref = node.find(W + "footnoteReference")
-            if ref is None:
-                continue
-            if is_custom_mark(ref):
-                extra["custom_marks"][ref.get(W + "id")] = custom_mark_label(node)
-            else:
-                order.append(ref.get(W + "id"))
+            for ref in node.findall(W + "footnoteReference"):
+                if is_custom_mark(ref):
+                    extra["custom_marks"][ref.get(W + "id")] = custom_mark_label(node)
+                else:
+                    order.append(ref.get(W + "id"))
     return paras, order, has_ins, has_del, extra
 
 
@@ -590,71 +352,41 @@ def _num(id2num, fid):
 
 
 def quote_matches(text):
-    """(start, end, inner_text, marks) for every double- or single-quoted
-    span of >= MIN_QUOTE_WORDS words; a single-quote span nested inside a
-    double-quoted one is the inner quotation, not a separate quote."""
-    found = []
-    for m in QUOTE_PAT.finditer(text):
-        found.append((m.start(), m.end(), m.group(1), "double"))
-    for m in SINGLE_QUOTE_PAT.finditer(text):
-        if any(a <= m.start() and m.end() <= b for a, b, _, _ in found):
-            continue
-        found.append((m.start(), m.end(), m.group(1), "single"))
-    found.sort()
-    return [(a, b, q, k) for a, b, q, k in found
-            if len(_clean(FN_PLACEHOLDER.sub("", q)).split()) >= MIN_QUOTE_WORDS]
-
-
-def _strip_wrapping_quotes(q):
-    if len(q) >= 2 and q[0] in "“\"‘" and q[-1] in "”\"’":
-        return q[1:-1].strip()
-    return q
+    """Outer quotations at the minimum word count, excluding marker text."""
+    return [(start, end, raw, "single" if text[start] == "‘" else "double")
+            for start, end, raw in quotation_spans(text)
+            if len(FN_PLACEHOLDER.sub("", raw).split()) >= MIN_QUOTE_WORDS]
 
 
 def find_body_quotes(paras, id2num, block_paras=()):
-    """Quotations >= MIN_QUOTE_WORDS words, each with the rendered number of the
-    footnote it hangs on and the full surrounding body sentence. Block-quote
-    paragraphs are one quotation each (block_quote: true), framed by the last
-    sentence of the preceding paragraph and pinned to the block's last marker."""
+    """Keep marked paragraph offsets, rendered note numbers and framing text."""
     quotes = []
     for i, para in enumerate(paras):
-        if i in block_paras:
-            clean_q = _strip_wrapping_quotes(_clean(FN_PLACEHOLDER.sub("", para)))
+        block = i in block_paras
+        spans = [(0, len(para), block_text(para), "none")] if block else quote_matches(para)
+        for qs, qe, raw, marks_kind in spans:
+            clean_q = _clean(FN_PLACEHOLDER.sub("", raw))
             if len(clean_q.split()) < MIN_QUOTE_WORDS:
                 continue
-            marks = [m.group(1) for m in FN_PLACEHOLDER.finditer(para)]
-            framing = ""
-            if i > 0:
-                s, e = sentence_spans(paras[i - 1])[-1]
-                framing = _clean(FN_PLACEHOLDER.sub("", paras[i - 1][s:e]))
-            fid = marks[-1] if marks else None
+            sent = (0, len(para)) if block else sentence_span(para, qs, qe)
+            fid, evidence = pair_markers(para, sent, qs, qe, block=block, numbers=id2num)
+            inside = [m["note"] for m in evidence["footnote_markers"]
+                      if m["position"] == "inside" and isinstance(m["note"], int)]
+            if block:
+                framing = ""
+                if i > 0:
+                    s, e = sentence_spans(paras[i - 1])[-1]
+                    framing = _clean(FN_PLACEHOLDER.sub("", paras[i - 1][s:e]))
+                if _num(id2num, fid) and inside:
+                    inside.pop()  # the terminal block marker is the home note
+            else:
+                framing = _clean(FN_PLACEHOLDER.sub("", para[sent[0]:sent[1]]))
             quotes.append({
-                "para": i,
-                "quote": clean_q,
-                "sentence": framing,
+                "para": i, "quote": clean_q, "sentence": framing, **evidence,
                 "footnote": _num(id2num, fid),
-                "footnote_basis": "block-last-marker" if fid else None,
                 "footnote_xml_id": fid if fid != "*" else None,
-                "footnotes_in_quote": [n for n in (_num(id2num, x) for x in marks[:-1]) if n],
-                "block_quote": True,
-                "quote_marks": "none",
-            })
-            continue
-        for qs, qe, raw, marks_kind in quote_matches(para):
-            clean_q = _clean(FN_PLACEHOLDER.sub("", raw))
-            sent = sentence_span(para, qs, qe)
-            fid, basis = pair_footnote(para, sent, qs, qe)
-            inside = [m.group(1) for m in FN_PLACEHOLDER.finditer(raw)]
-            quotes.append({
-                "para": i,
-                "quote": clean_q,
-                "sentence": _clean(FN_PLACEHOLDER.sub("", para[sent[0]:sent[1]])),
-                "footnote": _num(id2num, fid),
-                "footnote_basis": basis,
-                "footnote_xml_id": fid if fid != "*" else None,
-                "footnotes_in_quote": [n for n in (_num(id2num, x) for x in inside) if n],
-                "block_quote": False,
-                "quote_marks": marks_kind,
+                "footnotes_in_quote": inside,
+                "block_quote": block, "quote_marks": marks_kind,
             })
     return quotes
 
@@ -662,8 +394,9 @@ def find_body_quotes(paras, id2num, block_paras=()):
 def find_footnote_quotes(notes_by_num):
     quotes = []
     for num, text in notes_by_num.items():
-        for _, _, raw, marks_kind in quote_matches(text):
-            quotes.append({"footnote": num, "quote": _clean(raw), "quote_marks": marks_kind})
+        for start, end, raw, marks_kind in quote_matches(text):
+            quotes.append({"footnote": num, "quote": _clean(raw), "quote_marks": marks_kind,
+                           "quote_span": [start, end]})
     return quotes
 
 
@@ -982,12 +715,12 @@ def main(argv):
     body_quotes = find_body_quotes(paras, id2num, extra.get("block_paras", set()))
     footnote_quotes = find_footnote_quotes(notes_by_num)
 
-    # Deterministic broken-supra pass: a "Name, supra note N" whose target note
-    # N does not name Name as its author or title (supra_names_target) is a
-    # renumbering break (the classic post-edit error). Report candidates; the
-    # report stage confirms. (seventh review) Every supra reference detected is
-    # also listed in supra_refs with what was found: 'right' (read, and a listed
-    # target names it), 'broken', 'unnamed' (no name to check), 'unread' (could
+    # Report possible broken references separately from uncertain short titles.
+    # Every supra reference detected is
+    # also listed in supra_refs with what was found: 'right' (read, and all listed
+    # targets name it), 'ambiguous' (multiple works fit), 'title-unconfirmed'
+    # (the author is present but the short title needs review), 'broken',
+    # 'unnamed' (no name to check), 'unread' (could
     # not be read: no coverage can be claimed for it) or 'other' (names no note).
     # The workflow exports the 'right' ones as the positive evidence that lets
     # the findings comparison resolve an earlier supra complaint.
@@ -995,16 +728,15 @@ def main(argv):
     supra_problems, supra_refs = [], []
     for num in sorted(refs_by_num):
         for r in refs_by_num[num]["supra_refs"]:
-            entry = {"footnote": num, "name": r["name"], "notes": r["notes"], "status": r["read"]}
-            if r["read"] == "read":
-                right = any(supra_names_target(r["name"], shown_by_num.get(n, "")) for n in r["notes"])
-                entry["status"] = "right" if right else "broken"
-                if not right:
-                    tgt = notes_by_num.get(r["notes"][0], "")
+            status, failed = check_supra(r, shown_by_num)
+            entry = {"footnote": num, "name": r["name"], "notes": r["notes"], "status": status}
+            if r["name"]:
+                for n in failed:
+                    tgt = notes_by_num.get(n, "")
                     supra_problems.append({
                         "footnote": num,
                         "claims": r["name"],
-                        "supra_note": r["notes"][0],
+                        "supra_note": n,
                         "target_has_name": False,
                         "target_excerpt": tgt[:160],
                         "target_text": tgt,

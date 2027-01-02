@@ -2,20 +2,28 @@
 from collections import defaultdict
 import hashlib
 import re
-import unicodedata
+
+from quote_evidence import words
+from support_screen import reviewed_pin_citation
 
 WORD_VERDICTS = {"mismatch", "not_found_in_sources", "quote_mismatch", "not_found_in_sources_checked"}
 MISSED_WORD_VERDICTS = WORD_VERDICTS | {"misattributed"}
+PAGE_CONVENTIONS = {"printed_page", "star_or_header_precedes", "footer_follows"}
+PAGINATION_CONVENTIONS = PAGE_CONVENTIONS | {"paragraph_number", "section_number", "unpaginated", "unknown"}
 
 
-def words(text):
-    parts = re.split(r"([^\w]+|_+)", unicodedata.normalize("NFKC", text).casefold())
-    for i in range(1, len(parts), 2):
-        if parts[i-1][-1:].isdigit() and parts[i+1][:1].isdigit():
-            parts[i] = re.sub(r"[‐-―−﹘﹣－]", "-", re.sub(r"\s+", "", parts[i]))
-        else:
-            parts[i] = " "
-    return " ".join("".join(parts).split())
+def confirmed_pin(verdict: dict, pin: object, reporter: str = "") -> bool:
+    """Direct inspection must identify the reporter when the pin is on a parallel."""
+    record = verdict.get("pincite_verification")
+    if not isinstance(record, dict) or record.get("confirmed") is not True:
+        return False
+    if reporter and record.get("pincite_citation") != reporter:
+        return False
+    conventions = PAGE_CONVENTIONS if reporter else PAGINATION_CONVENTIONS - {"unknown", "unpaginated"}
+    return (str(record.get("pincite", "")) == str(pin)
+            and record.get("pagination_convention") in conventions
+            and all(isinstance(record.get(k), str) and record[k].strip()
+                    for k in ("evidence_location", "evidence")))
 
 
 def text_hash(text):
@@ -75,7 +83,14 @@ def collect(prepared, checks, units, sources, verdicts):
                    and not check.get("requires_judgment"))
         judgment = "not_judged"
         pages_ok = usable_pages(source)
-        if matched and pin and pages_ok and str(check.get("pincite") or "") == pin:
+        reporter = reviewed_pin_citation(unit, units)
+        if reporter:
+            # A match or miss in the primary reporter cannot settle this page.
+            if (matched and pages_ok and verdict.get("status") == "verified"
+                    and verdict.get("category") not in {"pincite_error", "pincite_off"}
+                    and confirmed_pin(verdict, pin, reporter)):
+                judgment = "confirmed"
+        elif matched and pin and pages_ok and str(check.get("pincite") or "") == pin:
             if (check.get("pinJudgment") == "confirmed" and check.get("pincite_ok") is True
                     and verdict.get("status") == "verified"
                     and verdict.get("category") not in {"pincite_error", "pincite_off"}):

@@ -36,6 +36,12 @@ Two parallel implementations live here, one per runtime. They share a design phi
 | [`claude-code/`](https://github.com/danepps/legal-research-skills/tree/main/claude-code) | Claude Code (Anthropic) | A plugin named `legal-research`, listed by the marketplace catalog at [`.claude-plugin/marketplace.json`](https://github.com/danepps/legal-research-skills/blob/main/.claude-plugin/marketplace.json); Claude Code copies it into its plugin cache |
 | [`codex/`](https://github.com/danepps/legal-research-skills/tree/main/codex) | Codex CLI (OpenAI) | A plugin named `legal-research`, listed by the catalog at [`.agents/plugins/marketplace.json`](https://github.com/danepps/legal-research-skills/blob/main/.agents/plugins/marketplace.json); Codex caches it. Manual symlinks from `~/.agents/skills/` still work |
 
+## Maintaining the shared Cite-check helpers
+
+Both plugins include the parsing, case-identity and quotation helpers they need. Each installation works on its own. The editable copies are in `claude-code/skills/cite-check/scripts` and, for CourtListener identity, `claude-code/skills/legal-research/case_identity.py`. The list in `run_tests.py` names the Codex destinations, including the memo skill.
+
+After changing one of those helpers, run `python3 run_tests.py --sync-cite-check` from the repository root using the available Python interpreter. Review and commit the updated copies together. Running `python3 run_tests.py` without the flag checks the copies without writing them. The paired tests also check what each host actually extracts and reports from the same examples. Keep workflow budgeting, coverage selection, evidence storage and report formats in the host-specific code.
+
 ## What the skills share
 
 The skills differ in detail but follow the same house rules, which came out of real failures on real drafts:

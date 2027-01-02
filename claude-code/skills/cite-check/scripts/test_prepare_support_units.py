@@ -123,6 +123,18 @@ check(compact[0]["claim"] == "The Court reaffirmed the principle two decades lat
       "compact form carries claim + source key")
 check(sorted(picked) == [u["id"] for u in units if u["note"] in (2, 3)], "--footnotes 2-3 picks the right unit ids")
 
+parallel = psu.build_units({"footnotes": {str(n): {"text": text} for n, text in enumerate((
+    "Brown v. Board, 347 U.S. 483, 495 (1954).",
+    "Brown v. Board, 347 U.S. 483, 74 S. Ct. 686, 692 (1954).",
+    "Id.", "Id.", "Id. at 496.", "Id."), 1)}})
+check(len(parallel) == 6 and {u["key"] for u in parallel} == {"347 u s 483"},
+      "a parallel reporter supplies pagination without duplicating the support unit or changing its source")
+check([(u["pincite"], u.get("pincite_citation")) for u in parallel] ==
+      [("495", None)] + [("692", "74 S. Ct. 686")] * 3 + [("496", None)] * 2,
+      "a bare Id. inherits both the page and its reporter until an explicit pin replaces them")
+check([u.get("pinCite") for u in psu.compact(parallel)] == [u.get("pincite_citation") for u in parallel],
+      "compact support units preserve the parallel reporter")
+
 print("screener regressions (Codex review, 2026-10-25)")
 sc = lambda c: (cl.classify(c)[0], cl.signal_of(c), cl.locate(c, cl.classify(c)[0]), cl.proposition_parenthetical(c), cl.opinion_note(c))
 k, sig, pin, par, op = sc("See Smith v. Jones, No. 19-123 (S.D.N.Y. Mar. 3, 2020).")

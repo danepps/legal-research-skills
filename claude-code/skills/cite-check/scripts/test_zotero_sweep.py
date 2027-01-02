@@ -50,6 +50,27 @@ with tempfile.TemporaryDirectory() as td:
     check(res[3]["page_in_file"] == 2 and "creature of positive law" in res[3]["matched"], "page in file and excerpt reported")
     check(not res[4]["found"] and res[4]["tried"] == [txt], "Id. quote tried against the same text, not found")
     check(not res[5]["found"] and res[5]["tried"] == [], "source with no text on disk: nothing tried")
+    import zotero_sweep
+    with open(ex, encoding="utf-8") as f:
+        extract = json.load(f)
+    with open(lk, encoding="utf-8") as f:
+        lookup = json.load(f)
+    extract["footnote_quotes"][0]["attribution_review_required"] = True
+    row = zotero_sweep.sweep(extract, lookup, [by_note[3]])["results"][0]
+    check(row.get("needsReview") and row["attributionUnresolved"] and len(row["matches"]) == 1
+          and "status" not in row, "a single match cannot clear uncertain attribution")
+    extract["footnote_quotes"][0]["attribution_review_required"] = False
+    with open(txt, "w", encoding="utf-8") as source:
+        source.write("property is a creature of positive law and nothing more than that. " * 2)
+    row = zotero_sweep.sweep(extract, lookup, [by_note[3]])["results"][0]
+    check(row.get("needsReview") and row["matches"][0]["requires_judgment"] and "status" not in row,
+          "a repeated passage remains available for inspection without clearing the quotation")
+    with open(txt, "w", encoding="utf-8") as source:
+        source.write("property is a crea-ture of positive law and nothing more than that")
+    row = zotero_sweep.sweep(extract, lookup, [by_note[3]])["results"][0]
+    check(not row["found"] and row.get("needsReview") and row["inlineHyphenCandidates"] == [
+          {"key": "86 va l rev 885", "candidate": "property is a crea-ture of positive law and nothing more than that"}],
+          "preserve inline candidates for review without reporting a match")
     bad = subprocess.run([sys.executable, os.path.join(HERE, "zotero_sweep.py"), ex], capture_output=True, text=True, encoding="utf-8")
     check(bad.returncode == 2, "usage error exits 2")
 

@@ -2,6 +2,11 @@
 import re
 import unicodedata
 
+# Shared by the note parser and the citation ledger, after rendering.
+SIGNAL_PREFIX = (r"(?:(?:but\s+)?(?:see|cf\.|compare|accord|contra|e\.g\.)"
+                 r"(?:\s+(?:also|generally))?,?(?:\s*e\.g\.,?)?\s+)?")
+LEADING_ID = re.compile(r"^\s*\.?\s*" + SIGNAL_PREFIX + r"(?:id|ibid)\.", re.I)
+
 SUPRA_WORD = re.compile(r"\bsupra\b", re.IGNORECASE)
 _NUM_SEP = r"(?:\s*(?:[-‐‑‒–—―−]|,|&|\band\b)\s*)"
 SUPRA_AFTER = re.compile(
@@ -10,10 +15,16 @@ SUPRA_AFTER = re.compile(
 SUPRA_NEAR = re.compile(r"\s*,?\s*(?:\S+\s+){0,3}?(?:notes?\b|nn?\.|nn?\s*\d|fns?\b|footnotes?\b|\d)", re.IGNORECASE)
 # the name before "supra": up to three words, the last of them capitalised, optionally joined
 # by '&' / 'and', optionally followed by 'et al.', then an optional comma
-_NAME_TOK = r"[^\W\d_][\w'’\-.]*"
+_SUFFIX = r"(?i:jr|sr)\.?"
+_NAME_TOK = r"[^\W\d_][\w'’\-.]*(?:,\s+" + _SUFFIX + r"(?=\s|,|$))?"
+# The comma in "Hart, Jr. & Sacks" belongs to the author field. Preserve it
+# in the displayed claim and ignore it only when splitting authors from title.
+_SUFFIX_COMMA = re.compile(r",\s+(?=" + _SUFFIX + r"(?:\s+(?:&|and)\s+|\s*,|\s*$))")
 SUPRA_BEFORE = re.compile(
     r"(" + _NAME_TOK + r"(?:\s+(?:&|and)\s+" + _NAME_TOK + r"|\s+" + _NAME_TOK + r"){0,3})"
     r"(?:\s+et\s+al\.?)?\s*,?\s*$")
+
+
 def _clean(s):
     return re.sub(r"\s+", " ", s or "").strip()
 
@@ -39,7 +50,7 @@ _ABBR_RE = re.compile(r"(?<![A-Za-z'])(?:" + "|".join(re.escape(a) for a in
 # A sentence may end ".”[[FN:12]] " — the footnote marker(s) belong to the
 # sentence they follow and must not block the split (they did: every quoted
 # sentence came back with its neighbors attached).
-_SENT_SPLIT = re.compile(r"(?<=[.!?])([\)\"”]?(?:\[\[FN:[^\]]+\]\])*)\s+(?=[\"“\[A-Z0-9])")
+_SENT_SPLIT = re.compile(r'(?<=[.!?])((?:[)"”’]|\[\[FN:[^\]]+\]\])*)\s+(?=["“‘\[A-Z0-9])')
 
 
 def sentence_spans(text):
@@ -55,15 +66,49 @@ def sentence_spans(text):
     return [(s, e) for (s, e) in spans if text[s:e].strip()]
 
 
-def _surname(s):
+def top_level(text):
+    """Positions outside parentheses, nested double quotations and link labels."""
+    depth, brackets, quotes = 0, 0, []
+    for i, ch in enumerate(text):
+        if not depth and not brackets and not quotes:
+            yield i
+        if ch == '“':
+            quotes.append(ch)
+        elif ch == '”' and quotes:
+            quotes.pop()
+        elif ch == '"':
+            if quotes and quotes[-1] == '"':
+                quotes.pop()
+            else:
+                quotes.append(ch)
+        elif not quotes:
+            if ch == '(':
+                depth += 1
+            elif ch == ')':
+                depth = max(0, depth - 1)
+            elif ch == '[':
+                brackets += 1
+            elif ch == ']':
+                brackets = max(0, brackets - 1)
+
+
+def outside(text, index):
+    return index in top_level(text)
+
+
+def _fold(s):
     s = unicodedata.normalize("NFKD", str(s or ""))
-    return re.sub(r"[^a-z]", "", "".join(ch for ch in s if not unicodedata.combining(ch)).lower())
+    return "".join(ch for ch in s if not unicodedata.combining(ch)).lower()
+
+
+def _surname(s):
+    return re.sub(r"[^a-z]", "", _fold(s))
 
 
 _SIGNAL_WORDS = {"see", "cf", "but", "accord", "compare", "contra", "eg", "also", "generally", "id", "and", "with"}
 
 
-def _claimed_name(prefix):
+def _claimed_head(prefix):
     """The name a supra reference claims, read from the text just before 'supra': the
     capitalised words ending there ('Mara Vale', 'Birch & Vale', 'Harbor Policy Institute', a
     short title 'Tide Law'), leading signals dropped; '' when none ('See supra note 3')."""
@@ -90,6 +135,18 @@ def _claimed_name(prefix):
     return " ".join(keep)
 
 
+def _claimed_name(prefix):
+    """Preserve the whole 'Author, Short Title' claim, including words like 'of'."""
+    before, comma, title = prefix[-240:].rstrip().rstrip(",").rpartition(",")
+    if comma:
+        author = _claimed_head(before)
+        title = _clean(title)
+        if (author and title[:1].isupper() and not _MID_SIGNAL.match(title)
+                and not re.search(r"[;()\[\]]", title)):
+            return f"{author}, {title}"
+    return _claimed_head(prefix)
+
+
 def read_supras(text):
     """Every supra cross-reference in one note's text (already as a reader sees it): a list of
     {name, notes, read, start} where `read` is 'read' (a name and its note numbers),
@@ -108,19 +165,20 @@ def read_supras(text):
             after = None
         if after:
             numbers = after.group(1)
-            plural = re.search(r"(?:notes|nn|fns)\.?\s*$", text[m.end():after.start(1)], re.I)
+            plural = re.search(r"(?:notes|nn|fns|footnotes)\.?\s*$", text[m.end():after.start(1)], re.I)
             # A comma and a page after singular "note 4" are a pin.
             if not plural:
                 numbers = numbers.split(",")[0]
             notes = []
-            for segment in re.split(r"\s*(?:,|&|\band\b)\s*", numbers):
+            for segment in re.split(r"\s*(?:,|&|\band\b)\s*", numbers, flags=re.I):
                 bounds = [int(n) for n in re.findall(r"\d+", segment)]
-                if len(bounds) == 2 and not bounds[0] <= bounds[1] <= bounds[0] + 1000:
+                if len(bounds) > 2 or not bounds[0] <= bounds[-1] <= bounds[0] + 1000:
                     break
                 notes.extend(range(bounds[0], bounds[-1] + 1))
             else:
                 name = _claimed_name(prefix)
-                out.append({"name": name, "notes": notes, "read": "read" if name else "unnamed", "start": m.start()})
+                out.append({"name": name, "notes": notes, "read": "read" if name else "unnamed", "start": m.start(),
+                            "end": after.start(1) + len(numbers)})
                 continue
             out.append({"name": "", "notes": [], "read": "unread", "start": m.start(), "context": text[m.start():after.end()]})
             continue
@@ -136,69 +194,173 @@ _LEAD_SIGNAL = re.compile(r"^\s*(?:(?:but\s+)?(?:see|cf\.?|compare|accord|contra
                           r"(?:e\.\s?g\.,?\s*)?)+", re.IGNORECASE)
 _MID_SIGNAL = re.compile(r"(?:^|[\s,])(?:but\s+)?(?:see|cf\.|compare|accord|contra)\b(?:\s+(?:also|generally))?,?", re.IGNORECASE)
 _HEREINAFTER = re.compile(r"\[\s*hereinafter\s+([^\]]{1,200})\]", re.IGNORECASE)
+# A new signal after a complete citation starts its own work even when the
+# draft uses a comma instead of a semicolon. Both extractors use this boundary.
+CITE_COMMA = re.compile(r"(?<=\)),\s+[*_\[]*(?:(?:but\s+)?(?:see|cf\.)|accord|contra)(?=[\s,*_\]])", re.I)
 _ARTICLES = {"the", "a", "an"}
 
 
-def target_heads(text):
-    """Where a 'Name, supra' may find its name in the target note: (author words, title first
-    words, short titles). For each citation clause (sentences, then ';', then each signal starts
-    a clause), signals dropped: every word of the part before the first comma (the author, an
-    institution, or a case's parties); the first word, articles skipped, of the part after it
-    (the title, for a short-title supra); and each '[hereinafter ...]' short title."""
-    authors, firsts, shorts = set(), set(), []
-    for s, e in sentence_spans(text or ""):
-        for clause in text[s:e].split(";"):
-            pieces = [clause]
-            cuts = [mm.end() for mm in _MID_SIGNAL.finditer(clause)]
-            pieces += [clause[c:] for c in cuts]
-            for piece in pieces:
-                piece = _LEAD_SIGNAL.sub("", piece)
-                segs = [x for x in piece.split(",")]
-                if not segs or not segs[0].strip():
-                    continue
-                head = segs[0].split()
-                starts_with_article = _surname(head[0]) in _ARTICLES
-                followed_by_reporter = len(segs) > 1 and re.match(r"\s*\d+\s+[A-Za-z]", segs[1])
-                if (starts_with_article or followed_by_reporter) and "v." not in head:
-                    title = head[1:] if starts_with_article else head
-                    if title:
-                        firsts.add(_surname(title[0]))
-                    attribution = re.match(r"^(?:As\s+)?(.+?)\s+(?:explains?|argues?|writes?|observes?|notes?)\s+in\s+(.+)$", segs[0])
-                    if attribution:
-                        authors.update(_surname(w) for w in attribution[1].split())
-                        firsts.add(_surname(attribution[2].split()[0]))
-                    editor = re.search(r"\(([^()]+?)\s+eds?\.$", segs[0])
-                    if editor:
-                        authors.update(_surname(w) for w in editor[1].split())
-                else:
-                    authors.update(_surname(w) for w in head)
-                if len(segs) > 1 and not followed_by_reporter:
-                    words = [_surname(w) for w in segs[1].split() if _surname(w)]
-                    words = [w for w in words if w not in _ARTICLES]
-                    if words:
-                        firsts.add(words[0])
-    for m in _HEREINAFTER.finditer(text or ""):
-        words = [_surname(w) for w in m.group(1).split() if _surname(w)]
-        if words:
-            shorts.append(words)
-    return authors, firsts, shorts
+def _words(text):
+    """Keep connectors and numbers. Rule 11 and Rule 37 are different titles."""
+    return [w for part in _fold(text).replace("&", " and ").split()
+            if (w := re.sub(r"[^a-z0-9]", "", part))]
+
+
+def _title_words(text):
+    words = _words(text)
+    return words[1:] if words and words[0] in _ARTICLES else words
+
+
+def _target_clauses(text):
+    """Split only at outer boundaries, before examining names or signals."""
+    if not text:
+        return
+    stops = {end for _, end in sentence_spans(text)}
+    commas = {m.start() for m in CITE_COMMA.finditer(text)}
+    start = 0
+    for i in top_level(text):
+        separator = text[i] == ";" or i in commas
+        if separator or i in stops:
+            if clause := text[start:i].strip():
+                yield _LEAD_SIGNAL.sub("", clause).strip()
+            start = i + 1 if separator else i
+    if clause := text[start:].strip():
+        yield _LEAD_SIGNAL.sub("", clause).strip()
+
+
+def _target_pieces(text):
+    for clause in _target_clauses(text):
+        yield clause
+        for signal in _MID_SIGNAL.finditer(clause):
+            if outside(clause, signal.start()):
+                yield clause[signal.end():].strip()
+
+
+def _author_token(words, i):
+    """Keep a suffix with the preceding name, even when coauthors follow."""
+    token = _surname(words[i])
+    if i and re.fullmatch(_SUFFIX, words[i]):
+        return _surname(words[i - 1]) + " " + token
+    return token
+
+
+def _author_names(text):
+    words = text.split()
+    return {_author_token(words, i) for i in range(len(words))}
+
+
+def _target_head(piece):
+    """Author positions and title words in one citation, excluding parentheticals."""
+    segs = _SUFFIX_COMMA.sub(" ", piece).split(",")
+    head = segs[0].split()
+    if not head:
+        return set(), []
+    starts_with_article = _surname(head[0]) in _ARTICLES
+    followed_by_reporter = len(segs) > 1 and re.match(r"\s*\d+\s+[A-Za-z]", segs[1])
+    if (starts_with_article or followed_by_reporter) and "v." not in head:
+        authors = set()
+        title = segs[0]
+        attribution = re.match(r"^(?:As\s+)?(.+?)\s+(?:explains?|argues?|writes?|observes?|notes?)\s+in\s+(.+)$", title)
+        if attribution:
+            authors.update(_author_names(attribution[1]))
+            title = attribution[2]
+        editor = re.search(r"\(([^()]+?)\s+eds?\.$", segs[0])
+        if editor:
+            authors.update(_author_names(editor[1]))
+    else:
+        authors = _author_names(segs[0])
+        title = segs[1] if len(segs) > 1 and not followed_by_reporter else ""
+    return authors, _title_words(re.split(r"[\[(]", title)[0])
+
+
+def _claim_matches(name, target_text):
+    """Check author and short title together within each citation."""
+    author, comma, short = _SUFFIX_COMMA.sub(" ", name).partition(",")
+    required = set()
+    for group in re.split(r"\s+(?:&|and)\s+", author.strip()):
+        words = group.split()
+        if not words or not (surname := _author_token(words, len(words) - 1)):
+            return
+        required.add(surname)
+    wanted = _title_words(short)
+    # A compound name cannot match a standalone title on its first word alone.
+    compound = len(required) > 1 or any(" " in word for word in required)
+    prefix = _title_words(author) if compound else [_surname(author.split()[0])]
+    for piece in _target_pieces(target_text):
+        authors, title = _target_head(piece)
+        by_author = required <= authors
+        if comma:
+            # "Canons" in "Nondelegation Canons", but never "Delegation"
+            # inside "Nondelegation". Keep every tie for manual review.
+            by_title = bool(wanted) and any(title[i:i + len(wanted)] == wanted
+                                            for i in range(len(title) - len(wanted) + 1))
+            yield by_author, by_title
+        else:
+            # Without a named author, retain the stricter title-start rule.
+            yield by_author or bool(prefix and title[:len(prefix)] == prefix), True
+
+
+def supra_match(name, target_text):
+    """Rank an explicit hereinafter above an author and title match."""
+    if not name:
+        return 0
+    claimed = _words(name)
+    if claimed and any(claimed == _words(m[1]) and outside(target_text, m.start())
+                       for m in _HEREINAFTER.finditer(target_text or "")):
+        return 2
+    return int(any(author and title for author, title in _claim_matches(name, target_text)))
+
+
+def title_mismatch(name, candidates):
+    """Explain a failed match when the author is present in the named note."""
+    if not name or "," not in _SUFFIX_COMMA.sub(" ", name):
+        return None
+    parts = [pair for text in candidates for pair in _claim_matches(name, text)]
+    if any(author for author, _ in parts):
+        return "different-work" if any(title for _, title in parts) else "title-unconfirmed"
+    return None
 
 
 def supra_names_target(name, target_text):
-    """Does the target note name the work 'Name, supra' claims? Yes when the claimed name's
-    surname (the last word of its first author) is a whole word of an author position, when its
-    first word is the first word of a title (a short-title supra), or when it is a hereinafter
-    short title. A surname found only inside the title ('The Legacy of Park'), in a longer word
-    ('Parking', 'Parker') or in a parenthetical is not enough (seventh review)."""
-    first_group = re.split(r"\s+(?:&|and)\s+", name.strip())[0].split()
-    if not first_group:
-        return False
-    surname, first = _surname(first_group[-1]), _surname(first_group[0])
-    if not surname:
-        return False
-    authors, firsts, shorts = target_heads(target_text)
-    claimed = [_surname(w) for w in name.split() if _surname(w) and _surname(w) not in ("and",)]
-    return (surname in authors or first in firsts
-            or claimed in shorts)
+    return bool(supra_match(name, target_text))
 
 
+def matching_works(name, candidates):
+    """Retain ties for review, preferring an explicit hereinafter over a title phrase."""
+    if not name:
+        return list(candidates)
+    scores = [(supra_match(name, text), text) for text in candidates]
+    best = max((score for score, _ in scores), default=0)
+    return [text for score, text in scores if score and score == best]
+
+
+def check_supra(ref, targets):
+    """Check every referenced note. A name in one cannot clear the others.
+
+    targets maps printed numbers to rendered text. With several named authors
+    and several notes, each note must name at least one of those authors.
+    """
+    if not ref["notes"]:
+        return ref["read"], []
+    names = [ref["name"]]
+    if len(ref["notes"]) > 1 and "," not in _SUFFIX_COMMA.sub(" ", ref["name"]):
+        names = re.split(r"\s+(?:&|and)\s+", ref["name"])
+    if not ref["name"]:
+        return "unnamed", [n for n in ref["notes"] if not targets.get(n)]
+    failed, ambiguous, unconfirmed = [], False, False
+    for n in ref["notes"]:
+        pieces = {piece.rstrip(".") for piece in _target_clauses(targets.get(n))}
+        matches = [matching_works(name, pieces) for name in names]
+        if not any(matches):
+            if title_mismatch(ref["name"], pieces) == "title-unconfirmed":
+                unconfirmed = True
+            else:
+                failed.append(n)
+        if any(len(hits) > 1 for hits in matches):
+            ambiguous = True
+    if unconfirmed:
+        return "title-unconfirmed", failed
+    if failed:
+        return "broken", failed
+    # Only a uniquely identified work can clear an earlier complaint.
+    return ("ambiguous" if ambiguous else "right"), []

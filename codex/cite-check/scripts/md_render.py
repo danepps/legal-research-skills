@@ -8,7 +8,7 @@ called the unchanged complaint resolved. `render_inline` removes inline markup t
 renders it (tested against `pandoc -f markdown-smart -t html` in test_md_render.py):
 
   * emphasis, strong and strikeout marks (`*`, `_` at a word edge, `~~`) are dropped; an
-    underscore inside a word ('snake_case') and an asterisk standing alone between spaces stay;
+    underscore inside a word ('snake_case') and standalone blanks such as a missing reporter page stay;
   * a code span shows its contents, untouched by any other rule;
   * a link or an image shows its words (the address, which may hold balanced parentheses, is
     not seen); a reference link `[words][ref]` shows its words; an autolink `<https://...>`
@@ -55,7 +55,18 @@ _STRIKE = re.compile(r"~~")
 # an asterisk run is emphasis unless it stands alone between spaces (or at an edge next to a space)
 _STAR = re.compile(r"\*+")
 # an underscore run at a word edge (not between two letters or digits) is emphasis
-_UNDER = re.compile(r"(?<![^\W_])_+|_+(?![^\W_])")
+_UNDER = re.compile(r"_+")
+
+
+def _underscore(m, text):
+    left = text[m.start() - 1] if m.start() else " "
+    right = text[m.end()] if m.end() < len(text) else " "
+    # Keep snake_case and punctuation-delimited blanks such as '601 U.S. ___,'.
+    if (left.isalnum() and right.isalnum()) or (left.isspace() and (right.isspace() or right in ",.;:)]")):
+        return m.group()
+    return ""
+
+
 _REFDEF = re.compile(r"^[ ]{0,3}\[(?!\^)[^\]\n]{1,200}\]:[ \t]*\S[^\n]{0,1000}$", re.M)
 _FN_LABEL = re.compile(r"^([ ]{0,3})\[\^[^\]\s]{1,50}\]:", re.M)
 _FN_MARK = re.compile(r"\[\^[^\]\s]{1,50}\]")
@@ -92,7 +103,7 @@ def render_inline(text):
     s = _TAG.sub("", s)
     s = _STRIKE.sub("", s)
     s = _STAR.sub(lambda m: _star(m, s), s)
-    s = _UNDER.sub("", s)
+    s = _UNDER.sub(lambda m: _underscore(m, s), s)
     s = html.unescape(s)
     return re.sub(marker + r"(\d+)" + marker, lambda m: slots[int(m[1])] if len(m[1]) < 10 and int(m[1]) < len(slots) else m[0], s)
 

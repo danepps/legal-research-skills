@@ -1661,6 +1661,20 @@ for name, cov, want in (
         ("quote: another source's quotation judged", W7(quote={"all": True, "checked": [QC(RIVER_BAD, "Mason Moss, Harbor Custom")]}), "not_rechecked")):
     d71 = run_cov([QM7], [], cov)
     check("7th/1: %s: %s (%s)" % (name, want, cnt(d71)), len(d71[want]) == 1)
+# Legacy coverage truncated after normalization and could then trim one space.
+for width in (159, 160):
+    clipped = "x" * width
+    prior = dict(QM7, quote=clipped, sourceText=clipped + " extra words")
+    cov = W7(quote={"all": True, "checked": [QC(clipped)]})
+    check("a legacy prefix cannot clear a complaint", run_cov([prior], [], cov)["not_rechecked"])
+    cov["quote"]["identity"] = "full-v1"
+    check("full evidence at the old boundary still counts", run_cov([prior], [], cov)["resolved"])
+    check("old quotation keys are recomputed from saved text",
+          fd.key_of(dict(prior, key="old")) != fd.key_of(dict(prior, key="old", quote=clipped + " changed")))
+for suffix in ("o", "or"):
+    source = "s" * 78 + suffix
+    check("legacy 80-character source boundary", not fd.covered(
+        W7(quote={"checked": [QC(RIVER_BAD, source)]}), dict(QM7, source=source)))
 QM7S = dict(QM7, sourceText="As the survey shows, " + RIVER + ".")
 for name, cov, want in (
         ("the corrected words (the source's own, as the finding gave them) judged on a whole-draft pass", W7(quote={"all": True, "checked": [QC(RIVER)]}), "resolved"),

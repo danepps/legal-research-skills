@@ -29,7 +29,6 @@ import os
 import re
 import sys
 import unicodedata
-from bisect import bisect_right
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -41,32 +40,12 @@ if _here not in sys.path:
     sys.path.insert(0, _here)
 
 
-FOLD: dict[str, str] = {}
-for character in "‘’‚‛′‵“”„‟″‶'\"":
-    FOLD[character] = "'"
-for character in "‐‑‒–—―−":
-    FOLD[character] = "-"
-FOLD[" "] = " "
-LIGATURES = {
-    "…": "...",
-    "ﬀ": "ff",
-    "ﬁ": "fi",
-    "ﬂ": "fl",
-    "ﬃ": "ffi",
-    "ﬄ": "ffl",
-    "ﬅ": "st",
-    "ﬆ": "st",
-}
-PAGE_MARKER = re.compile(r"<<pg\.\s*(\d+)>>")
-# Star pagination: a bare *516, or the bracketed [*516] of Lexis-style text. A
-# bracketed marker is a page marker wherever it appears and is always treated as
-# whitespace, parallel-reporter forms ([**12], [***3]) included. A bare *N counts
-# only when the file holds a plausible page sequence.
-STAR_MARKER = re.compile(r"\[\*(\d{1,4})\]|(?<!\*)\*(?!\*)(\d{1,4})(?!\d)")
-BRACKET_STAR = re.compile(r"\[\*{1,3}\d{1,4}\]")
+from quote_matching import (BRACKET_STAR, SOFT_HYPHEN, joining_dash, normalize, page_spans,
+                            parse_pincite, printed_page, record_inline_candidate, word_diff,
+                            matching_offset, next_occurrence, occurrence_count)
+
 ELLIPSIS = re.compile(r"\.[ ]?\.[ ]?\.(?:[ ]?\.)?")
 BRACKET = re.compile(r"\[([^\][]{0,80})\]")
-PUNCTUATION = re.compile(r"[^0-9A-Za-z]+")
 MAX_CHAIN_RESTARTS = 50
 BRACKET_SLACK = 20  # a bracket may stand for up to len(inner) + this many source characters
 MAX_ELLIPSIS_GAP = 600
@@ -84,9 +63,7 @@ MAX_ELLIPSIS_GAP = 600
 # footnote calls produce are accepted with a warning instead: a word followed
 # directly by digits, and a number, a period, then one to three digits before a
 # new sentence.
-JOINING_HYPHENS = frozenset("-\u2010\u2011")
 APOSTROPHES = frozenset("'\u2019\u02bc")
-SOFT_HYPHEN = "\u00ad"  # invisible unless it ends a line, where it splits a word
 SENTENCE_OPENERS = frozenset("'\"\u2018\u201c([")
 EdgeCheck = Any
 
@@ -217,7 +194,7 @@ def is_joining_hyphen(raw: str, index: int, forward: dict[int, int]) -> bool:
     """Report whether raw[index] is one hyphen joining two word halves: a
     letter directly before it, and a letter directly after it or after a line
     or page break."""
-    if character_at(raw, index) not in JOINING_HYPHENS or not letter_precedes(raw, index):
+    if not joining_dash(raw, index) or not letter_precedes(raw, index):
         return False
     cursor, whitespace, line_break = gap_after(raw, index + 1, forward)
     return character_class(character_at(raw, cursor)) == "L" and (not whitespace or line_break)
@@ -252,7 +229,7 @@ def hyphen_joins_before(
     if raw[cursor - 1] == SOFT_HYPHEN:
         if not whitespace:  # mid-line: the cut classifier sees the adjacent letters
             return False
-    elif raw[cursor - 1] not in JOINING_HYPHENS or (whitespace and not line_break):
+    elif not joining_dash(raw, cursor - 1) or (whitespace and not line_break):
         return False
     cursor -= 1
     while cursor > 0 and is_format_character(raw[cursor - 1]):
@@ -272,7 +249,7 @@ def hyphen_joins_after(raw: str, index: int, forward: dict[int, int]) -> bool:
     while cursor < len(raw) and is_format_character(raw[cursor]):
         soft = soft or raw[cursor] == SOFT_HYPHEN
         cursor += 1
-    if cursor < len(raw) and raw[cursor] in JOINING_HYPHENS:
+    if joining_dash(raw, cursor):
         cursor += 1
         soft = False
     elif not soft:
@@ -339,225 +316,6 @@ def file_sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def page_spans(raw: str, marker_follows: bool = False) -> tuple[list[tuple[int, int, int | None]], str]:
-    explicit = [
-        (match.start(), match.end(), int(match.group(1)))
-        for match in PAGE_MARKER.finditer(raw)
-    ]
-    if explicit:
-        return explicit, "explicit_page_marker_footer" if marker_follows else "explicit_page_marker"
-    form_feeds = [(match.start(), match.end(), None) for match in re.finditer("\f", raw)]
-    if form_feeds:
-        return form_feeds, "form_feed"
-    stars = [
-        (match.start(), match.end(), int(match.group(1) or match.group(2)))
-        for match in STAR_MARKER.finditer(raw)
-    ]
-    numbers = [row[2] for row in stars]
-    if len(stars) >= 3 and all(
-        isinstance(left, int)
-        and isinstance(right, int)
-        and 0 < right - left <= 5
-        for left, right in zip(numbers, numbers[1:])
-    ):
-        return stars, "star_marker_sequence_footer" if marker_follows else "star_marker_sequence"
-    return [], "none"
-
-
-def normalize(
-    raw: str,
-    *,
-    fold: bool,
-    spans: list[tuple[int, int, int | None]] | None = None,
-    dehyphenate_line_breaks: bool = False,
-) -> tuple[str, list[int], list[tuple[int, int | None]]]:
-    """Return normalized text, normalized-to-raw offsets, and page boundaries."""
-    output: list[str] = []
-    offsets: list[int] = []
-    boundaries: list[tuple[int, int | None]] = []
-    pending_space = False
-    page_rows = spans or []
-    page_index = 0
-    parallel_stars = bool(page_rows and raw[page_rows[0][0]:].startswith(("*", "[*")))
-
-    def emit(character: str, source_index: int) -> None:
-        nonlocal pending_space
-        if pending_space and output:
-            output.append(" ")
-            offsets.append(source_index)
-        pending_space = False
-        output.append(character)
-        offsets.append(source_index)
-
-    index = 0
-    while index < len(raw):
-        if page_index < len(page_rows) and index == page_rows[page_index][0]:
-            boundaries.append(
-                (len(output) + (1 if pending_space and output else 0), page_rows[page_index][2])
-            )
-            index = page_rows[page_index][1]
-            page_index += 1
-            pending_space = True
-            continue
-        if parallel_stars:
-            parallel = re.match(r"\*{2,3}\d{1,4}(?!\d)", raw[index:]) if raw.startswith("**", index) else None
-            if parallel:
-                index += parallel.end()
-                pending_space = True
-                continue
-        character = raw[index]
-        if character.isspace():
-            pending_space = True
-            index += 1
-            continue
-        if character == "[":
-            # "[*516]" is a reporter's page marker, never text. Left in, its
-            # brackets blocked every quotation that crossed a page.
-            bracketed = BRACKET_STAR.match(raw, index)
-            if bracketed:
-                pending_space = True
-                index = bracketed.end()
-                continue
-        if fold:
-            # Compose combining sequences without losing raw-file offsets.
-            cursor = index + 1
-            while cursor < len(raw) and unicodedata.combining(raw[cursor]):
-                cursor += 1
-            if cursor > index + 1:
-                for composed in unicodedata.normalize("NFC", raw[index:cursor]):
-                    emit(composed, index)
-                index = cursor
-                continue
-            if unicodedata.category(character) == "Cf":
-                if character == SOFT_HYPHEN and output and output[-1].isalpha() and not pending_space:
-                    # A soft hyphen shows only where a line breaks inside a word.
-                    # Rejoin the halves across any whitespace (re-flowed text turns
-                    # the break into a space); stop at a page boundary, which the
-                    # loop above must record.
-                    cursor = index + 1
-                    while cursor < len(raw) and not (
-                        page_index < len(page_rows) and cursor == page_rows[page_index][0]
-                    ):
-                        if raw[cursor].isspace() or unicodedata.category(raw[cursor]) == "Cf":
-                            cursor += 1
-                        elif raw[cursor] == "[" and BRACKET_STAR.match(raw, cursor):
-                            cursor = BRACKET_STAR.match(raw, cursor).end()  # type: ignore[union-attr]
-                        else:
-                            break
-                    if (
-                        cursor < len(raw)
-                        and raw[cursor].isalpha()
-                        and not (page_index < len(page_rows) and cursor == page_rows[page_index][0])
-                    ):
-                        index = cursor
-                        continue
-                index += 1
-                continue
-            if character in "‒–—―−":
-                pending_space = True
-                index += 1
-                continue
-            character = FOLD.get(character, character)
-            if character == "­":
-                index += 1
-                continue
-            if character in LIGATURES:
-                for folded_character in LIGATURES[character]:
-                    emit(folded_character, index)
-                index += 1
-                continue
-            if ord(character) > 127:
-                decomposed = unicodedata.normalize("NFKC", character)
-                if decomposed != character and decomposed.isascii():
-                    for folded_character in decomposed:
-                        emit(folded_character, index)
-                    index += 1
-                    continue
-            if character == "-":
-                previous_is_letter = bool(output) and output[-1].isalpha() and not pending_space
-                dash_count = 1
-                cursor = index + 1
-                while cursor < len(raw) and FOLD.get(raw[cursor], raw[cursor]) == "-":
-                    dash_count += 1
-                    cursor += 1
-                whitespace_start = cursor
-                crossed_line = False
-                while cursor < len(raw):
-                    if raw[cursor].isspace():
-                        crossed_line = crossed_line or raw[cursor] in "\n\r\f\v"
-                        cursor += 1
-                    elif raw[cursor] == "[" and BRACKET_STAR.match(raw, cursor):
-                        # A bracketed page marker in the gap of a word broken at a line end.
-                        cursor = BRACKET_STAR.match(raw, cursor).end()  # type: ignore[union-attr]
-                        crossed_line = True
-                    else:
-                        break
-                had_whitespace = cursor > whitespace_start
-                if (
-                    previous_is_letter
-                    and cursor < len(raw)
-                    and raw[cursor].isalpha()
-                    and dash_count == 1
-                    and (not had_whitespace or crossed_line)
-                ):
-                    # An inline hyphen can change meaning (re-signed/resigned).
-                    # Preserve it. Only a separate line-break view may remove
-                    # a hyphen whose following whitespace crosses a line.
-                    if not (crossed_line and dehyphenate_line_breaks):
-                        emit("-", index)
-                    index = cursor if had_whitespace else index + 1
-                    continue
-                pending_space = True
-                index = cursor
-                continue
-        emit(character, index)
-        index += 1
-    return "".join(output), offsets, boundaries
-
-
-def printed_page(
-    boundaries: list[tuple[int, int | None]],
-    marker: str,
-    first_page: int | None,
-    position: int,
-) -> int | None:
-    if not boundaries:
-        return None
-    if marker.endswith("_footer"):
-        return next((page for offset, page in boundaries if offset > position), None)
-    boundary_index = bisect_right([row[0] for row in boundaries], position) - 1
-    if boundary_index < 0:
-        explicit = boundaries[0][1]
-        if explicit is not None:
-            return explicit - 1
-        return first_page
-    explicit = boundaries[boundary_index][1]
-    if explicit is not None:
-        return explicit
-    if marker != "form_feed" or first_page is None:
-        return None
-    first_boundary_starts_after_text = boundaries[0][0] > 0
-    return first_page + boundary_index + (1 if first_boundary_starts_after_text else 0)
-
-
-def parse_pincite(value: object) -> tuple[int, int] | None:
-    if value in (None, ""):
-        return None
-    text = str(value).strip()
-    matched = re.fullmatch(r"(?:at\s+)?\*?(\d+)(?:\s*[-–]\s*(\d+))?(?:\s+n\.\s*\d+)?", text, re.IGNORECASE)
-    if not matched:
-        return None
-    numbers = [part for part in matched.groups() if part is not None]
-    start = int(numbers[0])
-    end = start
-    if len(numbers) > 1:
-        endpoint = numbers[1]
-        if int(endpoint) < start and len(endpoint) < len(numbers[0]):
-            endpoint = numbers[0][: len(numbers[0]) - len(endpoint)] + endpoint
-        end = max(start, int(endpoint))
-    return start, end
 
 
 def marked_segments(quote: str) -> list[str]:
@@ -661,54 +419,6 @@ def match_marked(
     return None
 
 
-def next_occurrence(source: str, needle: str, cursor: int = 0, edge: EdgeCheck = None) -> int:
-    """Return the next occurrence on source-token boundaries, or -1."""
-    while True:
-        found = source.find(needle, cursor)
-        if found < 0 or edge is None or edge(found, found + len(needle)) != "inside":
-            return found
-        cursor = found + 1
-
-
-def occurrence_count(source: str, needle: str, edge: EdgeCheck = None) -> int:
-    count = 0
-    cursor = 0
-    while count < 5:
-        found = next_occurrence(source, needle, cursor, edge)
-        if found < 0:
-            break
-        count += 1
-        cursor = found + max(1, len(needle))
-    return count
-
-
-def matching_offset(
-    source: str,
-    needle: str,
-    boundaries: list[tuple[int, int | None]],
-    marker: str,
-    first_page: int | None,
-    pincite: object,
-    edge: EdgeCheck = None,
-) -> int:
-    """Prefer an actual occurrence on the cited page when text is repeated.
-
-    With edge, an occurrence that begins or ends inside a source token is not
-    an occurrence at all."""
-    first = next_occurrence(source, needle, 0, edge)
-    pin = parse_pincite(pincite)
-    if first < 0 or pin is None:
-        return first
-    position = first
-    while position >= 0:
-        page = printed_page(boundaries, marker, first_page, position)
-        end_page = printed_page(boundaries, marker, first_page, position + len(needle) - 1)
-        if page is not None and end_page is not None and page <= pin[1] and end_page >= pin[0]:
-            return position
-        position = next_occurrence(source, needle, position + max(1, len(needle)), edge)
-    return first
-
-
 def closest_passage(
     source: str, offsets: list[int], raw: str, probe: str
 ) -> tuple[float, str, str]:
@@ -750,37 +460,6 @@ def closest_passage(
     return best_ratio, raw[raw_start:raw_end].strip(), source[start:end]
 
 
-def word_diff(quote: str, source_window: str) -> dict[str, Any]:
-    draft_words = quote.split()
-    source_words = source_window.split()
-    draft_keys = [PUNCTUATION.sub("", word).casefold() for word in draft_words]
-    source_keys = [PUNCTUATION.sub("", word).casefold() for word in source_words]
-    matcher = SequenceMatcher(None, draft_keys, source_keys, autojunk=False)
-    result: dict[str, Any] = {}
-    for operation, i1, i2, j1, j2 in matcher.get_opcodes():
-        if operation == "equal":
-            cosmetic = [
-                f"{left} ~ {right}"
-                for left, right in zip(draft_words[i1:i2], source_words[j1:j2])
-                if left != right
-            ]
-            if cosmetic:
-                result.setdefault("cosmetic", []).extend(cosmetic)
-        elif operation == "delete":
-            result.setdefault("draft_only", []).extend(draft_words[i1:i2])
-        elif operation == "insert":
-            if j1 != 0 and j2 != len(source_words):
-                result.setdefault("source_only", []).extend(source_words[j1:j2])
-        else:
-            result.setdefault("changed", []).append(
-                {
-                    "draft": " ".join(draft_words[i1:i2]),
-                    "source": " ".join(source_words[j1:j2]),
-                }
-            )
-    return result
-
-
 def pin_evidence(result: dict[str, Any]) -> dict[str, str]:
     """Only judge a located quotation on usable printed pages."""
     pin = parse_pincite(result.get("pincite"))
@@ -788,7 +467,8 @@ def pin_evidence(result: dict[str, Any]) -> dict[str, str]:
     end = result.get("page_end", start)
     if (pin and start is not None and end is not None and not result.get("requires_judgment")
             and result.get("status") in {"verbatim", "normalized", "altered"}):
-        if result.get("pincite_ok") is True and pin[0] <= start <= end <= pin[1]:
+        if (result.get("pincite_ok") is True and not pin.has_note
+                and any(lo <= start <= end <= hi for lo, hi in pin.ranges)):
             return {"pinJudgment": "confirmed"}
         if result.get("pincite_ok") is False:
             return {"pinJudgment": "elsewhere", "pinFoundAt": str(start) if start == end else f"{start}-{end}"}
@@ -871,17 +551,17 @@ def check_quote(
         segments = marked_segments(folded_quote)
         marked = ELLIPSIS.search(folded_quote) or BRACKET.search(folded_quote)
         if marked and segments:
-            marked_match = match_marked(
-                folded_source,
-                [segment_pattern(segment) for segment in segments],
-                edges_in(True),
-                [bracket_edges(segment) for segment in segments],
-            )
-            # An empty match (a bare "[T]" against an empty file) locates nothing.
-            if marked_match and marked_match[1] > marked_match[0]:
+            patterns = [segment_pattern(segment) for segment in segments]
+            free = [bracket_edges(segment) for segment in segments]
+            for key in (True, "dehyphenated"):
+                if key not in views:
+                    continue
+                marked_match = match_marked(views[key][0], patterns, edges_in(key), free)
+                if not marked_match or marked_match[1] <= marked_match[0]:  # a bare "[T]" can match nothing
+                    continue
                 start, end, gaps, matched_segments = marked_match
                 status = "altered"
-                selected_view = True
+                selected_view = key
                 span = (start, end)
                 result["alteration_reviewed"] = False
                 result["requires_judgment"] = True
@@ -893,6 +573,7 @@ def check_quote(
                 ]
                 if any(gap > MAX_ELLIPSIS_GAP for gap in gaps):
                     result["warnings"].append("large_gap_between_ellipsis_segments")
+                break
 
     if status is None:
         result["status"] = "not_found"
@@ -916,6 +597,7 @@ def check_quote(
                 "the quotation occurs in this file only inside a longer source word or "
                 "number; partial_token_match shows the source wording"
             )
+        record_inline_candidate(result, raw, views[True], folded_quote, edges_in(True))
         return result
 
     result["status"] = status
@@ -951,13 +633,14 @@ def check_quote(
         result["warnings"].append("non_page_pincite_requires_separate_verification")
     if parsed_pin:
         result["pincite"] = str(pincite)
+        if parsed_pin.has_note:
+            result["warnings"].append("footnote_requires_separate_verification")
         if page is None:
             result["pincite_ok"] = None
             result["warnings"].append("pincite_not_judged_without_page_mapping")
         else:
-            low, high = parsed_pin
             page_end = int(result.get("page_end", page))
-            result["pincite_ok"] = any(low <= value <= high for value in range(page, page_end + 1))
+            result["pincite_ok"] = parsed_pin.overlaps(page, page_end)
             if marker == "form_feed":
                 result["warnings"].append("printed_page_depends_on_asserted_first_page")
     result.update(pin_evidence(result))
@@ -1023,6 +706,7 @@ def artifact_rows(
             "hint",
             "word_diff",
             "partial_token_match",
+            "inline_hyphen_candidate",
             "reason",
             "requires_judgment",
             "alteration_reviewed",
@@ -1063,7 +747,7 @@ def read_pages(raw: str, request: str, first_page: int | None = None,
                marker_follows: bool = False, limit: int = 12000) -> str:
     """Read raw page text using exactly the matcher's boundary detection."""
     requested = parse_pincite(request)
-    if requested is None:
+    if requested is None or len(requested.ranges) != 1:
         raise ValueError("--page requires a printed page or range, for example 431-32")
     spans, marker = page_spans(raw, marker_follows)
     if not spans:
@@ -1090,7 +774,7 @@ def read_pages(raw: str, request: str, first_page: int | None = None,
             end = spans[index + 1][0] if index + 1 < len(spans) else len(raw)
             pages.append((number, raw[right:end]))
     available = {number for number, _ in pages}
-    low, high = requested
+    low, high = requested.ranges[0]
     if not available or high - low + 1 > len(available) or any(n not in available for n in range(low, high + 1)):
         extent = f"{min(available)}-{max(available)}" if available else "none"
         raise ValueError(f"Requested page(s) {request} unavailable; available page range: {extent} (gaps may exist).")

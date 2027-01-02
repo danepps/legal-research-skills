@@ -31,7 +31,8 @@ Match tiers, reported per quote as `status`:
               ellipsis omissions (segments in document order, gaps bounded)
               and [bracketed] changes wildcarded
   not_found   no match; `hint` carries the closest source passage when one
-              scores near enough — the draft-vs-hint diff IS the finding
+              scores near enough. An inline_hyphen_candidate gives the raw
+              passage and offsets for review, without confirming the quote.
 
 Every tier matches WHOLE source tokens. A quote that begins or ends inside a
 source word or number is not a match ("eligible" is not in a source that says
@@ -45,55 +46,20 @@ Exit codes: 0 = every quote matched (any tier); 1 = at least one not_found;
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 import unicodedata
-from bisect import bisect_right
 from difflib import SequenceMatcher
-from functools import lru_cache
 
-# Typographic folds (single char -> replacement). All quote marks fold to a
-# single apostrophe: Bluebook legitimately shifts nested quotation levels
-# (interior doubles become singles), so mark LEVEL is not a matchable fact.
-FOLD = {}
-for _c in "‘’‚‛′‵“”„‟″‶'\"":
-    FOLD[_c] = "'"
-for _c in "‐‑‒–—―−":
-    FOLD[_c] = "-"
-FOLD[" "] = " "
+# Memo checks also load this script by path.
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
+from quote_matching import (BRACKET_STAR as BRACKET_STAR_RE, joining_dash, normalize as normalize_source,
+                            page_spans, parse_pincite, printed_page, record_inline_candidate,
+                            word_diff, matching_offset)
 
-# Dashes that may JOIN two word halves (a hyphenated word, or pdftotext's
-# line-end hyphenation): the ASCII hyphen-minus, U+2010 hyphen, U+2011
-# non-breaking hyphen. En/em dashes, the horizontal bar and the minus sign are
-# always punctuation — a closed-up em dash ("knows—or") is the standard
-# typographic form in law reviews and opinions, and folding it into a joiner
-# turned "knows—or" into "knowsor", which no draft spelling could match.
-JOIN_DASHES = frozenset("-\u2010\u2011")
-# An INLINE hyphen between letters (no whitespace after it) is ambiguous: a wrap
-# hyphen that a re-flowed source left inline ("estab-lished") or a meaningful
-# one ("re-signed" is not "resigned"). It joins its halves only when (a) the
-# joined token actually occurs in the other text being compared and (b) the
-# left half is not a bare English prefix — a prefix hyphen is exactly where
-# joining changes meaning, and "re-signed"/"resigned" both yield a token the
-# draft contains, so (a) alone cannot tell them apart. Otherwise it is a word
-# boundary, and the difference surfaces in word_diff. Hyphens at a line wrap
-# (newline after them) always join, as before.
-HYPHEN_PREFIXES = frozenset(
-    "re pre co non un de anti pro sub inter intra multi post semi self ex quasi over "
-    "under counter cross bi tri mid mis dis trans super ultra pseudo neo vice "
-    "extra pan uni".split())
-_JOIN_HALVES = re.compile(r"([A-Za-z]+)[-\u2010\u2011]([A-Za-z]+)")
-
-LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi",
-             "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st"}
-
-PG_MARKER_RE = re.compile(r"<<pg\.\s*(\d+)>>")
-# Star pagination: a bare *516, or the bracketed [*516] that Lexis-style text
-# carries. A bracketed marker is a page marker wherever it appears, so it is
-# always treated as whitespace ([**12] and [***3], parallel reporters, too); a
-# bare *N counts only when the file holds a plausible page sequence.
-STAR_MARKER_RE = re.compile(r"\[\*{2,3}\d{1,4}\]|\[\*(\d{1,4})\]|\*(\d{1,4})")
-BRACKET_STAR_RE = re.compile(r"\[\*{1,3}\d{1,4}\]")
 # 3-4 dots with optional single spaces (covers "...", ". . .", four-dot close).
 ELLIPSIS_RE = re.compile(r"\.[ ]?\.[ ]?\.(?:[ ]?\.)?")
 BRACKET_RE = re.compile(r"\[([^\][]{0,80})\]")
@@ -225,7 +191,7 @@ def _letter_before(raw, j):
 def _hyphen_joins_at(raw, k, fwd):
     """Is raw[k] ONE hyphen joining two word halves: a letter right before it,
     and a letter right after it or after a line or page break?"""
-    if _at(raw, k) not in JOIN_DASHES or not _letter_before(raw, k):
+    if not joining_dash(raw, k) or not _letter_before(raw, k):
         return False
     j, ws, brk = _gap_after(raw, k + 1, fwd)
     return _cls(_at(raw, j)) == "L" and (not ws or brk)
@@ -254,7 +220,7 @@ def _hyphen_before(raw, a, back, fwd=None):
     if raw[j - 1] == SOFT_HYPHEN:
         if not ws:                  # mid-line: the views drop it and the letters touch
             return False
-    elif raw[j - 1] not in JOIN_DASHES or (ws and not brk):
+    elif not joining_dash(raw, j - 1) or (ws and not brk):
         return False
     j -= 1
     while j > 0 and _is_cf(raw[j - 1]):
@@ -274,7 +240,7 @@ def _hyphen_after(raw, b, fwd):
     while j < n and _is_cf(raw[j]):
         soft = soft or raw[j] == SOFT_HYPHEN
         j += 1
-    if j < n and raw[j] in JOIN_DASHES:
+    if joining_dash(raw, j):
         j, soft = j + 1, False
     elif not soft:
         return False
@@ -322,218 +288,18 @@ def token_context(norm, omap, raw, s, e):
 
 
 def find_page_spans(raw):
-    """Spans in the raw text that are page boundaries: (start, end, printed_no).
-
-    Explicit <<pg. N>> markers win (they carry their own numbers); then form
-    feeds (physical pages, numbered via --first-page; printed_no None); then
-    star pagination (*N, as CAP/CourtListener official-reporter text carries),
-    accepted only when it looks like a real page sequence — at least three
-    markers, strictly ascending in small steps — so footnote asterisks and
-    stray *N text fall back to "none" rather than mis-paginate.
-    """
-    spans = [(m.start(), m.end(), int(m.group(1))) for m in PG_MARKER_RE.finditer(raw)]
-    if spans:
-        return spans, "pg-markers"
-    spans = [(m.start(), m.end(), None) for m in re.finditer("\f", raw)]
-    if spans:
-        return spans, "form-feed"
-    stars = [(m.start(), m.end(), int(m.group(1) or m.group(2)))
-             for m in STAR_MARKER_RE.finditer(raw) if m.group(1) or m.group(2)]
-    nums = [s[2] for s in stars]
-    if len(stars) >= 3 and all(0 < b - a <= 5 for a, b in zip(nums, nums[1:])):
-        return stars, "star"
-    return [], "none"
-
-
-def _tokens(text):
-    return set(re.findall(r"[a-z0-9]+", text.lower()))
-
-
-def source_join_candidates(raw):
-    """Joined forms of every inline letter-hyphen-letter pair in the source."""
-    return {(a + b).lower() for a, b in _JOIN_HALVES.findall(raw)}
-
-
-def _inline_join_ok(norm, raw, j, join_tokens):
-    """Whether the inline hyphen just before raw[j] may join its halves."""
-    k = len(norm)
-    while k > 0 and norm[k - 1].isalpha():
-        k -= 1
-    left = "".join(norm[k:]).lower()
-    m = j
-    while m < len(raw) and raw[m].isalpha():
-        m += 1
-    right = raw[j:m].lower()
-    if left in HYPHEN_PREFIXES:
-        return False
-    return bool(join_tokens) and (left + right) in join_tokens
+    spans, marker = page_spans(raw)
+    return spans, {"form_feed": "form-feed", "star_marker_sequence": "star",
+                   "explicit_page_marker": "pg-markers", "none": "none"}[marker]
 
 
 def normalize(raw, fold, page_spans=(), join_tokens=None):
-    """Collapse whitespace (and optionally fold typography) with an offset map.
-
-    Returns (norm, omap, bounds): omap[i] = raw index of norm[i]; bounds =
-    [(norm_pos, printed_no)] for each page boundary, boundary owning the text
-    that FOLLOWS it (page starts at the boundary). `join_tokens` is the token
-    set of the OTHER text, consulted for inline hyphens (see HYPHEN_PREFIXES).
-    """
-    norm, omap, bounds = [], [], []
-    pending_ws = False
-    spans = list(page_spans)
-    si = 0
-
-    def emit(ch, src):
-        nonlocal pending_ws
-        if pending_ws and norm:
-            norm.append(" ")
-            omap.append(src)
-        pending_ws = False
-        norm.append(ch)
-        omap.append(src)
-
-    i, n = 0, len(raw)
-    while i < n:
-        if si < len(spans) and i == spans[si][0]:
-            # A page boundary behaves like whitespace; text after it is on the
-            # new page, so record the position the NEXT emitted char will get.
-            bounds.append((len(norm) + (1 if (pending_ws and norm) else 0), spans[si][2]))
-            i = spans[si][1]
-            si += 1
-            pending_ws = True
-            continue
-        c = raw[i]
-        if c.isspace():
-            pending_ws = True
-            i += 1
-            continue
-        if c == "[":
-            mk = BRACKET_STAR_RE.match(raw, i)
-            if mk:
-                # "[*516]" is a reporter's page marker, never text. Left in, its
-                # brackets blocked every quote that crossed a page.
-                pending_ws = True
-                i = mk.end()
-                continue
-        if unicodedata.category(c) == "Cf":
-            # Format characters are never printed: soft hyphen, zero-width
-            # space/joiner/non-joiner, BOM, word joiner. Word output is full of
-            # U+200B, and one of them inside a quote blocked every match tier.
-            if c == SOFT_HYPHEN and norm and norm[-1].isalpha() and not pending_ws:
-                # A soft hyphen shows only where a line breaks inside a word
-                # (pdftotext output is full of them). The halves are one word at
-                # every tier: without this "un<SHY>\nnecessary" read "un necessary".
-                # Any whitespace after it counts, since re-flowed or pasted text
-                # turns the line break into a space.
-                j, k, crossed = i + 1, si, []
-                while j < n:
-                    if k < len(spans) and j == spans[k][0]:
-                        crossed.append(spans[k][2])
-                        j, k = spans[k][1], k + 1
-                    elif raw[j].isspace() or unicodedata.category(raw[j]) == "Cf":
-                        j += 1
-                    elif raw[j] == "[" and BRACKET_STAR_RE.match(raw, j):
-                        j = BRACKET_STAR_RE.match(raw, j).end()
-                    else:
-                        break
-                if j < n and raw[j].isalpha():
-                    bounds.extend((len(norm), no) for no in crossed)
-                    si, i = k, j
-                    continue
-            i += 1
-            continue
-        if fold:
-            raw_c = c
-            c = FOLD.get(c, c)
-            if c in LIGATURES:
-                for ch in LIGATURES[c]:
-                    emit(ch, i)
-                i += 1
-                continue
-            if ord(c) > 127:
-                d = unicodedata.normalize("NFKC", c)
-                if d != c and d.isascii():
-                    for ch in d:
-                        emit(ch, i)
-                    i += 1
-                    continue
-            if c == "-":
-                # Dashes are unmatchable facts across draft/source: pdftotext
-                # breaks words at line ends ("juris-\ndiction"), drafts close
-                # them up, and an em dash may be typed as "--". Rule: a SINGLE
-                # hyphen between letters (with at most a line break inside)
-                # joins the halves, so "well-settled" == "wellsettled" ==
-                # "well-\nsettled"; any other dash run is punctuation and
-                # equivalent to a space, so "knows — or" == "knows--or".
-                prev_alpha = bool(norm) and norm[-1].isalpha() and not pending_ws
-                ndash, j = 1, i + 1
-                while j < n and FOLD.get(raw[j], raw[j]) == "-":
-                    ndash += 1
-                    j += 1
-                ws_start = j
-                crossed_nl = False
-                while j < n:
-                    if si < len(spans) and j == spans[si][0]:
-                        bounds.append((len(norm), spans[si][2]))
-                        j = spans[si][1]
-                        si += 1
-                        crossed_nl = True
-                    elif raw[j].isspace():
-                        crossed_nl = crossed_nl or raw[j] in "\n\r\f\v"
-                        j += 1
-                    elif raw[j] == "[" and BRACKET_STAR_RE.match(raw, j):
-                        j = BRACKET_STAR_RE.match(raw, j).end()   # a page marker in the gap
-                        crossed_nl = True
-                    else:
-                        break
-                had_ws = j > ws_start
-                if (prev_alpha and j < n and raw[j].isalpha() and ndash == 1
-                        and raw_c in JOIN_DASHES and (not had_ws or crossed_nl)):
-                    if not had_ws and not _inline_join_ok(norm, raw, j, join_tokens):
-                        pending_ws = True      # meaningful hyphen: word boundary
-                        i = j
-                        continue
-                    i = j if had_ws else i + 1
-                    continue
-                pending_ws = True
-                i = j
-                continue
-        emit(c, i)
-        i += 1
-    return "".join(norm), omap, bounds
+    # Keep the memo interface. Inline hyphens are never joined for a match.
+    return normalize_source(raw, fold=fold, spans=page_spans, strip_format=True)
 
 
 def page_of(bounds, first_page, pos):
-    """Printed page number at normalized offset pos, or None if no bounds."""
-    if not bounds:
-        return None
-    idx = bisect_right([b[0] for b in bounds], pos) - 1
-    if idx < 0:
-        # Text before the first boundary. With numbered markers at page
-        # starts, that text belongs to the page before the first marker.
-        first = bounds[0][1]
-        return (first - 1) if first is not None else first_page
-    numbered = bounds[idx][1]
-    if numbered is not None:
-        return numbered
-    return first_page + idx + 1 if bounds[0][1] is None and bounds[0][0] > 0 else first_page + idx
-
-
-def parse_pincite(pin):
-    """'516', '516-17', '516–517', '461 n.4' -> (start, end) or None."""
-    if not pin:
-        return None
-    nums = re.findall(r"\d+", str(pin).split("n.")[0] or str(pin))
-    if not nums:
-        return None
-    start = int(nums[0])
-    end = start
-    if len(nums) > 1:
-        e = nums[1]
-        # "516-17" style: graft the start's prefix onto a shortened endpoint.
-        if int(e) < start and len(e) < len(nums[0]):
-            e = nums[0][: len(nums[0]) - len(e)] + e
-        end = max(start, int(e))
-    return (start, end)
+    return printed_page(bounds, "form_feed", first_page, pos)
 
 
 def segments_of(quote_norm):
@@ -650,27 +416,13 @@ def count_occurrences(src_norm, needle):
     return len(find_occurrences(src_norm, needle))
 
 
-def choose_occurrence(occ, length, bounds, first_page, pr):
-    """Among repeated matches, prefer the first whose printed page range
-    intersects the cited pincite range `pr` = (lo, hi); else the first.
-    Returns (chosen_start, pages_per_occurrence, chosen_index)."""
+def occurrence_pages(occ, length, bounds, first_page):
     pages = []
     for o in occ:
         a = page_of(bounds, first_page, o)
-        b = page_of(bounds, first_page, o + max(1, length) - 1)
+        b = page_of(bounds, first_page, o + length - 1)
         pages.append(a if a == b else (a, b))
-    pick = 0
-    if pr and bounds:
-        lo, hi = pr
-        for idx, o in enumerate(occ):
-            a = page_of(bounds, first_page, o)
-            b = page_of(bounds, first_page, o + max(1, length) - 1)
-            if a is None or b is None:
-                continue
-            if a <= hi and b >= lo:
-                pick = idx
-                break
-    return occ[pick], pages, pick
+    return pages
 
 
 def fuzzy_hint(src_norm, omap, raw, probe):
@@ -714,56 +466,12 @@ def fuzzy_hint(src_norm, omap, raw, probe):
     return best_r, raw[a:b].strip(), src_norm[s:e]
 
 
-PUNCT_STRIP_RE = re.compile(r"[^0-9a-zA-Z]+")
-
-
-def word_diff(probe, window):
-    """Word-level diff of the draft quote vs the closest source window.
-
-    Separates SUBSTANTIVE differences (whole words on one side only, or
-    genuinely different words) from COSMETIC ones (same word modulo
-    punctuation/case — the OCR-noise signature). Insertions at the window's
-    edges are surrounding context, not differences, and are ignored.
-    """
-    a, b = probe.split(), window.split()
-    # Align on punctuation-stripped lowercase tokens so OCR punctuation can't
-    # break the alignment ("suffice" still anchors to "suffice.'"); compare
-    # the ORIGINAL tokens inside equal runs to surface the cosmetic noise.
-    ka = [PUNCT_STRIP_RE.sub("", w).lower() for w in a]
-    kb = [PUNCT_STRIP_RE.sub("", w).lower() for w in b]
-    sm = SequenceMatcher(None, ka, kb, autojunk=False)
-    draft_only, source_only, changed, cosmetic = [], [], [], []
-    for op, i1, i2, j1, j2 in sm.get_opcodes():
-        if op == "equal":
-            cosmetic += [f"{x} ~ {y}" for x, y in zip(a[i1:i2], b[j1:j2]) if x != y]
-        elif op == "delete":
-            draft_only += a[i1:i2]
-        elif op == "insert":
-            if j1 == 0 or j2 == len(b):
-                continue
-            source_only += b[j1:j2]
-        else:
-            changed.append({"draft": " ".join(a[i1:i2]), "source": " ".join(b[j1:j2])})
-    out = {}
-    if draft_only:
-        out["draft_only"] = draft_only
-    if source_only:
-        out["source_only"] = source_only
-    if changed:
-        out["changed"] = changed
-    if cosmetic:
-        out["cosmetic"] = cosmetic
-    return out
-
-
 def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
-    """views = {False: (norm, omap, bounds), True: (...), "src_tokens": set}
-    keyed by fold. `fold_view(tokens)` returns the folded source view whose
-    inline hyphens may join against the given quote tokens (cached in prepare_source)."""
+    """Check plain, folded and line-break views built by prepare_source."""
     quote = unicodedata.normalize("NFC", quote)
     out = {"quote": quote if len(quote) <= 240 else quote[:240] + "…", "warnings": []}
     q_plain = normalize(quote, fold=False)[0]
-    q_fold = normalize(quote, fold=True, join_tokens=views.get("src_tokens"))[0]
+    q_fold = normalize(quote, fold=True)[0]
     pr = parse_pincite(pincite)
     if "page_jumps" not in views:
         views["page_jumps"] = span_jumps(find_page_spans(raw)[0], raw)
@@ -785,18 +493,23 @@ def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
         if occ:
             status, mv = "verbatim", views[False]
             span = (occ[0], occ[0] + len(q_plain))
-    q_tokens = _tokens(q_fold)
-    fsrc_norm, fomap, fbounds = fold_view(q_tokens) if fold_view else views[True]
-    fview = (fsrc_norm, fomap, fbounds)
+    fview = views[True]
+    fsrc_norm, fomap, _ = fview
     if status is None and q_fold:
-        rejected = []
-        occ = find_occurrences(fsrc_norm, q_fold, edge=edges_in(fview), partial=rejected)
-        if rejected and partial is None:
-            partial = (fview, rejected[0], len(q_fold))
-        if occ:
-            status, mv = "normalized", (fsrc_norm, fomap, fbounds)
-            span = (occ[0], occ[0] + len(q_fold))
-            out["note"] = "matches after typographic folding only — identical as printed"
+        for key in (True, "dehyphenated"):
+            if key not in views:
+                continue
+            view = views[key]
+            rejected = []
+            occ = find_occurrences(view[0], q_fold, edge=edges_in(view), partial=rejected)
+            if rejected and partial is None:
+                partial = (view, rejected[0], len(q_fold))
+            if occ:
+                status, mv = "normalized", view
+                span = (occ[0], occ[0] + len(q_fold))
+                out["note"] = ("matched after line-break dehyphenation" if key == "dehyphenated"
+                               else "matched after typographic folding")
+                break
     if status is None:
         segs = segments_of(q_fold)
         # A quote with only a LEADING or TRAILING ellipsis has one segment but
@@ -805,11 +518,17 @@ def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
         marked = (len(segs) > 1 or BRACKET_RE.search(q_fold)
                   or ELLIPSIS_RE.search(q_fold))
         if segs and marked:
-            res = chain_match(fsrc_norm, [segment_regex(s) for s in segs],
-                              edge=edges_in(fview), free=[segment_free_edges(s) for s in segs])
-            if res and res[1] > res[0]:   # an empty match (a bare "[T]") locates nothing
+            patterns = [segment_regex(s) for s in segs]
+            free = [segment_free_edges(s) for s in segs]
+            for key in (True, "dehyphenated"):
+                if key not in views:
+                    continue
+                view = views[key]
+                res = chain_match(view[0], patterns, edge=edges_in(view), free=free)
+                if not res or res[1] <= res[0]:  # a bare "[T]" can match nothing
+                    continue
                 s, e, gaps = res
-                status, span, mv = "altered", (s, e), (fsrc_norm, fomap, fbounds)
+                status, span, mv = "altered", (s, e), view
                 out["note"] = ("matches with the draft's marked alterations honored "
                                f"({len(segs)} segment(s), gaps {gaps or 'n/a'})")
                 for seg in segs:
@@ -818,6 +537,7 @@ def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
                 for g in gaps:
                     if g > MAX_GAP_WARN:
                         out["warnings"].append(f"large_gap({g} chars between ellipsis segments)")
+                break
 
     if status is None:
         out["status"] = "not_found"
@@ -844,6 +564,7 @@ def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
                             "punctuation/case noise (common in OCR'd scans)")
         else:
             out["reason"] = "no similar passage in this source text"
+        record_inline_candidate(out, raw, fview, q_fold, edges_in(fview))
         return out
 
     out["status"] = status
@@ -854,7 +575,10 @@ def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
         # printed on pp. 10 and 15 and pinned to 15 used to report p. 10 and a
         # false pincite_ok), and always say where the others are.
         length = span[1] - span[0]
-        chosen, pages, pick = choose_occurrence(occ, length, bounds, first_page, pr)
+        # Cap the displayed list, never the search for the cited occurrence.
+        pages = occurrence_pages(occ, length, bounds, first_page)
+        chosen = matching_offset(norm, norm[span[0]:span[1]], bounds, "form_feed",
+                                 first_page, pincite, edges_in(mv))
         span = (chosen, chosen + length)
         out["occurrences"] = len(occ) if len(occ) < OCCURRENCE_LIMIT else "%d+" % OCCURRENCE_LIMIT
         if bounds:
@@ -862,7 +586,7 @@ def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
             out["warnings"].append(
                 "multiple_matches(%s) on pages %s — %s"
                 % (out["occurrences"], pages,
-                   "reported the one inside the pincite" if pr and pick > 0 or (pr and bounds and pick == 0 and pages and _page_in(pages[0], pr))
+                   "reported the one inside the pincite" if chosen != occ[0] or _page_in(pages[0], pr)
                    else ("none falls inside the pincite; page reported for the first" if pr
                          else "page reported for the first")))
         else:
@@ -872,21 +596,21 @@ def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
         out["occurrences"] = 1
     s, e = span
     a, b = omap[s], omap[e - 1] + 1
+    while b < len(raw) and unicodedata.combining(raw[b]):
+        b += 1
     out["match_excerpt"] = raw[a:b][:280]
+    out["match_start"], out["match_end"] = a, b
     if status != "altered" and match_edges(norm, omap, raw, s, e, jumps) == "digits":
+        out["requires_judgment"] = True
         out["warnings"].append(
             "match_abuts_digits — the source continues with digits directly after the "
             "match (\"%s\"); usually a flattened footnote call, but confirm the quote "
             "does not cut a number or identifier short" % raw[max(a, b - 12):b + 8].strip())
-    if status == "normalized":
-        # Inline hyphens inside the MATCHED passage that were joined to reach
-        # the match: say so, since "estab-lished" may equally be a real hyphen.
-        used = sorted({(x + y).lower() for x, y in _JOIN_HALVES.findall(raw[a:b])} & q_tokens)
-        if used:
-            out["note"] += " (inline hyphen(s) joined as wrap artifacts: %s)" % ", ".join(used)
-            out["warnings"].append("inline_hyphen_joined(%s) — a hyphen inside the matched "
-                                   "source passage was treated as a line-wrap artifact; "
-                                   "confirm it is not a meaningful hyphen" % ", ".join(used))
+    if status == "altered" or len(occ) > 1:
+        out["requires_judgment"] = True
+    if pincite and not pr:
+        out.update(pincite=pincite, pincite_ok=None)
+        out["warnings"].append("non_page_pincite_requires_separate_verification")
     pg = page_of(bounds, first_page, s)
     if pg is not None:
         out["page"] = pg
@@ -895,10 +619,10 @@ def check_quote(raw, views, first_page, quote, pincite, fold_view=None):
             out["page_end"] = pg_end
     if pr:
         out["pincite"] = pincite
+        if pr.has_note:
+            out["warnings"].append("footnote_requires_separate_verification")
         if pg is not None:
-            lo, hi = pr
-            match_pages = range(pg, (out.get("page_end") or pg) + 1)
-            out["pincite_ok"] = any(lo <= p <= hi for p in match_pages)
+            out["pincite_ok"] = pr.overlaps(pg, out.get("page_end") or pg)
         else:
             out["pincite_ok"] = None
             out["warnings"].append("pincite not judged — no page boundaries in source text")
@@ -909,7 +633,7 @@ def _page_in(page, pr):
     if page is None or pr is None:
         return False
     a, b = page if isinstance(page, tuple) else (page, page)
-    return a is not None and b is not None and a <= pr[1] and b >= pr[0]
+    return a is not None and b is not None and pr.overlaps(a, b)
 
 
 def print_page(raw, spec, first_page, max_chars):
@@ -961,16 +685,11 @@ def prepare_source(raw):
     """Build the same page map and normalized views for CLI and memo checks."""
     spans, marker = find_page_spans(raw)
     views = {fold: normalize(raw, fold=fold, page_spans=spans) for fold in (False, True)}
-    views["src_tokens"] = _tokens(views[True][0])
-    views["src_candidates"] = source_join_candidates(raw)
+    views["dehyphenated"] = normalize_source(raw, fold=True, spans=spans, dehyphenate_line_breaks=True)
     views["page_jumps"] = span_jumps(spans, raw)
-    @lru_cache(maxsize=2)
-    def joined(jt):
-        return normalize(raw, fold=True, page_spans=spans, join_tokens=jt)
 
     def fold_view(tokens):
-        jt = frozenset(tokens & views["src_candidates"])
-        return joined(jt) if jt else views[True]
+        return views[True]
 
     return spans, marker, views, fold_view
 
@@ -994,7 +713,7 @@ def main(argv):
         data = open(args.source, "rb").read()
         # NFC so a decomposed accent (e + U+0301) matches its composed form;
         # ligatures and "…" are left to the fold pass (NFC keeps them).
-        raw = unicodedata.normalize("NFC", data.decode("utf-8", "replace"))
+        raw = data.decode("utf-8", "replace")
     except OSError as e:
         print(f"cannot read source: {e}", file=sys.stderr)
         return 2
@@ -1041,12 +760,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    # python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
-    import os
-    import sys
-    _here = os.path.dirname(os.path.realpath(__file__))
-    if _here not in sys.path:
-        sys.path.insert(0, _here)
     from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
     use_utf8()
     sys.exit(main(sys.argv[1:]))

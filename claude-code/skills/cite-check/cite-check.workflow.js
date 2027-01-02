@@ -216,7 +216,7 @@ const blankCites = [...blankCases.keys()]
 const CASE_CITES = reporterCites.concat(blankCites)
 const SUPRA_PROBLEMS = (A.supraProblems || []).filter((s) => inSelection(s.footnote))
 // Seventh review: every supra reference the extractor detected, with what it found ('right',
-// 'broken', 'unnamed', 'unread', 'other'; extract_cites.py supra_refs). The findings export's
+// 'broken', 'ambiguous', 'title-unconfirmed', 'unnamed', 'unread', 'other'; extract_cites.py supra_refs). The findings export's
 // supra coverage is built from it: the references read and judged right are the positive evidence
 // findings_diff.py needs to resolve an earlier supra complaint, and an unread one means the run
 // cannot claim to have read every supra reference. null when the lead did not pass the list (an
@@ -787,6 +787,10 @@ the closest source passage. Rules:
   "altered_marked" (unless the marked alterations misrepresent the source — that judgment is yours).
   Do NOT overrule it by re-comparing characters yourself; your judgment is for SUBSTANCE (framing
   fidelity, meaning, metadata, honesty of alterations), not character comparison.
+- If inline_hyphen_candidate appears, the only candidate needs a hyphen removed inside a
+  printed line. Inspect the original page or a cleaner copy for a line wrap and rerun on
+  confirmed text. A meaningful hyphen can change the words. If uncertain, return unverifiable
+  and explain what needs checking. Leave the pin unjudged.
 - not_found with a close hint: read the word_diff before concluding anything. draft_only /
   source_only / changed words are SUBSTANTIVE — a dropped or altered word is the candidate finding;
   copy the exact source language from the hint into sourceText. Entries under "cosmetic" are
@@ -907,6 +911,11 @@ DISCIPLINE (each rule mirrors a false finding the quote pass once produced):
   for the proposition's key terms. Name what you searched.
 - Pages: use the verifier's --page output, not footer/star markers by eye; if the file has no
   page boundaries, say so in locator and read a targeted excerpt instead.
+${SUPPORT_UNITS.some((u) => u.pinCite) ? `- PARALLEL REPORTER: before using --page, confirm the file shows the named reporter's
+  pagination. It can differ from the first reporter's pagination. Only after reading that
+  reporter, put its exact label (volume, reporter and first page if shown) in pinciteCitation
+  and the page you read in locator. If the named pagination is unavailable or uncertain, return
+  unverifiable for that unit. A keyword search alone cannot establish it.` : ''}
 - Scholarship cited for "scholars argue X": a source that reports X is supported; cited for X
   itself, a source that only REPORTS X is supported_qualified (reported view).
 - Never judge from memory. Sources that postdate your training data are real. A paywall or bot
@@ -927,7 +936,7 @@ const SEGMENT_SCHEMA = {
         properties: {
           id: { type: 'integer', description: 'the unit id, echoed exactly' },
           footnote: { type: 'integer', description: 'the unit\'s footnote number, echoed exactly (for a body quote, the footnote that carries its citation)' },
-          quote: { type: 'string', description: 'the quoted text, echoed (short)' },
+          quote: { type: 'string', description: 'the unit’s entire quoted text, copied exactly without shortening' },
           source: { type: 'string', description: 'the FULL citation of the specific work this quote hangs on (author or case name, title, volume, reporter/journal, first page), copied as printed from the note where that full citation appears. NEVER "Id." and never a "supra" short form: walk the chain to the full cite.' },
           kind: { type: 'string', enum: ['case', 'statute', 'article', 'book', 'internet', 'unknown'] },
           pincite: { type: 'string', description: 'the page/section the quote is pinned to, resolved through the chain (e.g. an "Id. at 522" inherits the antecedent work at p. 522)' },
@@ -952,7 +961,8 @@ const EXIST_SCHEMA = {
         properties: {
           citation: { type: 'string' },
           exists: { type: 'boolean' },
-          clusterId: { type: 'integer', description: 'CourtListener cluster_id of a matched blank-page decision, if known' },
+          lookupState: { type: 'string', description: 'lookup_state of the original reporter lookup, even if the name search succeeded' },
+          clusterId: { type: 'integer', description: 'CourtListener cluster_id of the decision confirmed by inspection after a name search' },
           caseName: { type: 'string' },
           dateFiled: { type: 'string' },
           corrected: { type: 'string', description: 'corrected reporter citation if the cited one is a typo (e.g. "03 U.S. 95" -> "303 U.S. 95")' },
@@ -1050,6 +1060,7 @@ const SUPPORT_VERDICT_ITEM = {
     verdict: { type: 'string', enum: SUPPORT_VERDICTS },
     posture: { type: 'string', description: 'what the supporting passage IS: holding / dicta / concurrence / dissent / plurality / arguendo / syllabus / party argument recited / author\'s thesis / reported view / statutory text / other' },
     locator: { type: 'string', description: 'the page/section you actually read, and any offset from the pincite ("passage at 437, cited 436")' },
+    pinciteCitation: { type: 'string', description: 'For a PARALLEL REPORTER unit, the citation whose pagination you read, e.g. 74 S. Ct. 686' },
     sourceText: { type: 'string', description: 'the source passage, VERBATIM (<= 400 chars) — the evidence for the verdict; required for every verdict except unverifiable/unread' },
     reason: { type: 'string', description: 'one line: what the draft claims (through its signal) vs what the source says' },
     claim: { type: 'string', description: 'the proposition you actually judged, VERBATIM from the unit (anchor.clause, anchor.sentence, the parenthetical, or the footnote\'s own prose) — never a paraphrase' },
@@ -1081,6 +1092,7 @@ const SUPPORT_REVERIFY_SCHEMA = {
     verdict: { type: 'string', enum: SUPPORT_VERDICTS },
     posture: { type: 'string' },
     locator: { type: 'string' },
+    pinciteCitation: SUPPORT_VERDICT_ITEM.properties.pinciteCitation,
     sourceText: { type: 'string' },
     searched: { type: 'string', description: 'the key terms you searched the source for, and what came back' },
     reason: { type: 'string', description: 'why the original stands or was an artifact — name the artifact class (paraphrased-claim / signal-misread / wrong-antecedent / wrong-page / clause-vs-sentence / footnote-prose / posture)' },
@@ -1150,7 +1162,10 @@ extractor paired a body quote with its footnote. "sentence-after" / "sentence-be
 "paragraph-after" / "paragraph-before" mean NO marker sat in the quote's own sentence, so the
 pairing is a paragraph-level GUESS: check whether home_note actually cites a source for this
 quote, look at the neighbouring notes in antecedents, and say in resolutionNote which note you
-settled on and why. A null footnote means no marker anywhere in the paragraph.
+settled on and why. When attribution_review_required is true, inspect footnote_markers
+and the surrounding passage. An internal note may belong to the quoted source. Explain
+the choice in resolutionNote and leave the source unknown if attribution is uncertain.
+A null footnote supplies no automatic attribution.
 
 STEP 2 — for EACH unit, determine the SPECIFIC source the quote is attributed to:
 - If the home_note gives an explicit citation and the quote sits in a parenthetical of ONE cite in a
@@ -1161,10 +1176,14 @@ STEP 2 — for EACH unit, determine the SPECIFIC source the quote is attributed 
 - If the chain runs through "supra note N", follow it: the real source is the one defined in
   supra_targets[N] (e.g. an "Id. at 522" whose antecedent says "Nelson, supra note 19" resolves to
   the work defined in note 19, at 522 — NOT to the nearest full cite of that author).
+  For a range or list, inspect each target. Never default to the first one.
 - Classify the source kind (case/statute/article/book/internet). Mark manuscript=true for any
   working paper / "forthcoming" / SSRN preprint / slip opinion. Set syllabus=true when the pincite
   is the first page of a U.S. Reports cite (syllabus_hint is a clue) or otherwise points at front
   matter.
+- For parallel citations, use the first actual pinpoint. Keep the full citation including
+  the reporter that supplies the page in source, and only the locator in pincite.
+  The volume of the next reporter is never a pinpoint.
 - THE SOURCE IS ALWAYS A FULL CITATION. Never return "Id." or a "Name, supra note N" short form in
   source — the workflow rejects those and asks again (a real run left 23 quotes on "Id." and 42 on
   supra short forms, and they never reached the text already on disk). Copy the full cite of the
@@ -1287,9 +1306,9 @@ real, and catching reporter typos. Do NOT read opinions here — this is existen
 STEP 1 — run the deterministic CourtListener lookup on ALL of them at once, via Bash or PowerShell (load with
 ToolSearch "select:Bash,PowerShell" if needed):
   ${PY} "${CHECK_CITE}" ${batch.map((c) => `"${c}"`).join(' ')}
-It returns, per citation: found (bool), case_name, date_filed.
+It returns found, lookup_state and, for a match, case_name, date_filed and any cluster_id.
 
-STEP 2 — for each citation:
+STEP 2 — for each citation, copy lookup_state to lookupState:
 - found + a sensible case name -> exists=true, basis "courtlistener-api", echo caseName/dateFiled
   EXACTLY as the lookup printed them (case_name, date_filed), even if you expected another case or
   year: the workflow compares them with the draft's own case name and year, so never replace them.
@@ -1301,14 +1320,13 @@ STEP 2 — for each citation:
   ${existNameFile(batch)} ${NAME_FILE},
   where <n> is the citation's position in the list above (1, 2, ...), then run:
     ${PY} "${CL_TOOLS}" find --name-file ${existNameFile(batch)} --cite "<citation>" --year <year if known>
-  It returns (a) candidates — opinions whose caption matches, with their citations, court and
-  date; a candidate whose court/date/parties match the draft's cite settles existence
-  (exists=true, basis "courtlistener-api", note "resolved by name search; no reporter cite on
-  the CourtListener record" and carry the candidate's own citation if it differs); and (b)
-  citers_of_cite — opinions whose TEXT cites the citation string: a later opinion citing
-  "397 F. Supp. 3d 126" by name proves the cite is real even when the opinion itself is not in
-  the index (exists=true, basis "courtlistener-api", note which citing opinion confirmed it).
-  Only if both come back empty, do ONE web search ("<volume> <reporter> <page>" or the case
+  Inspect candidates, especially when lookup_state is ambiguous. Confirm the decision against
+  the parties, court, date and any printed docket. Never select the first result by default.
+  For one confirmed match return exists=true, basis "courtlistener-api", its cluster_id as
+  clusterId, caseName and dateFiled exactly as printed, and a note naming the name-search
+  route and any different citation. Preserve the original lookupState.
+  The citers_of_cite results may repeat a miscitation. Inspect the decision before confirming it.
+  If identity remains unsettled, do ONE web search ("<volume> <reporter> <page>" or the case
   name) to confirm. If it resolves, exists=true, basis "web". If the citation looks malformed
   (e.g. a volume with a digit dropped, "03 U.S. 95"), propose the corrected citation.
 - Recent F.4th / regional-reporter cites (decision plausibly <18 months old from the volume/year):
@@ -1654,7 +1672,8 @@ const cmCompared = [] // every full-citation instance whose name or year was com
 for (const x of LEDGER) {
   if (x.k !== 'case' || !x.case) continue
   const e = cmExist.get(norm(x.case))
-  if (!e || e.exists !== true || e.basis !== 'courtlistener-api' || e.corrected || CM_ROUTE.test(e.note || '')) continue
+  if (!e || e.exists !== true || e.basis !== 'courtlistener-api' || e.corrected ||
+      (e.lookupState && e.lookupState !== 'matched') || CM_ROUTE.test(e.note || '')) continue
   const parts = cmDraftParts(x.c, x.case)
   if (!parts) continue
   const caption = (e.caseName || '').trim()
@@ -1728,7 +1747,8 @@ for (const u of supportInScope) {
 }
 const supportUnitById = new Map(SUPPORT_UNITS.map((u) => [u.id, u]))
 if (SUPPORT_ON) log(`Support pass ON (scope ${SUPPORT_SCOPE}): ${supportInScope.length} unquoted citation instances in scope across ${supportByKey.size} unique sources; ${supportOutOfScope.length} whole-work cites out of scope.`)
-const supportUnitLine = (u) => `  [support id ${u.id}] n.${u.n} | signal: ${u.sig || '(none — direct support)'} | ${u.pin ? 'at ' + u.pin : 'WHOLE WORK (no pincite)'} | ${u.k}`
+const supportPin = (pin, cite) => pin ? `${cite ? 'PARALLEL REPORTER ' + cite + ' ' : ''}at ${pin}` : ''
+const supportUnitLine = (u) => `  [support id ${u.id}] n.${u.n} | signal: ${u.sig || '(none — direct support)'} | ${supportPin(u.pin, u.pinCite) || 'WHOLE WORK (no pincite)'} | ${u.k}`
 // The fold-in block appended to a verify agent's prompt when its source carries support units.
 const supportFoldBlock = (b) => {
   const units = supportByKey.get(b.key)
@@ -1777,6 +1797,9 @@ unlock path — do NOT keep retrying):
   never guess a page).
 PIN JUDGMENT (every quote with a pin): besides pinciteFinding, set pinJudgment. "confirmed" means you
 read the cited page in a copy carrying the source's own page numbers and the quoted words are on it.
+For a page list check only the listed pages. For a pin with a footnote, read the specified note
+before confirming the pin. The checker's pincite_ok covers only the page.
+For parallel citations check the named reporter's pagination. If unavailable, use "not_judged".
 "elsewhere" means you read those page numbers and the words are on another page (give that page in
 pinFoundAt) or the pin falls outside the work. Anything else is "not_judged": no pagination, a copy
 without page numbers, a page you did not read, or any doubt. A quote you mark pincite_off is
@@ -1861,6 +1884,8 @@ For EACH, fetch the source once (${MIRROR_CAP} attempts max), check the one quot
 verdict per the schema. Echo each sourceKey and each quote id exactly. For a quote with a pin, set
 pinJudgment: "confirmed" only if you read the cited page with the source's own page numbers and the
 words are on it; "elsewhere" (with pinFoundAt) if they are on another page; otherwise "not_judged".
+Check only the pages listed. If a pin includes a footnote, read the note before confirming the pin.
+Use the pagination of the reporter that supplies the pin. If unavailable, return "not_judged".
 
 SOURCES:
 ${chunk.map((b) => `- key ${b.key} | ${b.kind} | ${b.source}\n    [id ${b.quotes[0].id}] @ ${b.quotes[0].pincite || '(no pincite)'} — "${b.quotes[0].quote}"${b.kind === 'case' || b.kind === 'statute' ? '' : `\n    ${zoteroLine(b.key, b.source)}`}`).join('\n')}
@@ -2016,6 +2041,10 @@ const SWEEP_SCHEMA = {
   properties: { results: { type: 'array', items: { type: 'object', required: ['id', 'found'], properties: {
     id: { type: 'integer' }, footnote: { type: 'integer' }, found: { type: 'boolean' }, status: { type: 'string' },
     file: { type: 'string' }, key: { type: 'string' }, item: { type: 'string' }, library: { type: 'string' },
+    needsReview: { type: 'boolean' },
+    inlineHyphenCandidates: { type: 'array', items: { type: 'object', properties: {
+      key: { type: 'string' }, candidate: { type: 'string' },
+    } } },
     attributionUnresolved: { type: 'boolean' }, matches: { type: 'array', items: { type: 'object' } },
     origin: { type: 'string' }, fileName: { type: 'string' }, versionNote: { type: 'string' },
     title: { type: 'string' }, page_in_file: { type: 'integer' }, matched: { type: 'string' },
@@ -2040,7 +2069,18 @@ exactly as printed (omit a field the row does not have). Do not add, drop, or ch
 ${TOOL_CAP(3)}`, { label: `zotero-sweep:${k}`, phase: 'Verify', schema: SWEEP_SCHEMA, model: VERIFY_MODEL, effort: 'low' })))
     const want = new Set(sweepIds)
     for (const o of outs.filter(Boolean)) for (const r of (o.results || [])) {
-      if (!r.found || !want.has(r.id) || sweptIds.has(r.id)) continue
+      if (!want.has(r.id) || sweptIds.has(r.id)) continue
+      if (r.needsReview || r.inlineHyphenCandidates?.length || r.matches?.some((m) => m.requires_judgment)) {
+        const hint = r.inlineHyphenCandidates?.[0]
+        const note = hint
+          ? "Possible hyphenated match in " + hint.key + ". Inspect the original page before joining words."
+          : "Inspect the candidate passage and confirm attribution in context before accepting the match."
+        const prior = verdictNow.get(r.id)
+        if (prior) prior.note = [prior.note, note].filter(Boolean).join(' ')
+        degradation.push(`Quote ${r.id} (n.${r.footnote ?? UNIT_NOTES.get(r.id) ?? '?'}), text sweep inconclusive. ${note}`)
+        continue
+      }
+      if (!r.found) continue
       const matches = r.matches || (r.matched ? [r] : [])
       const usable = matches.filter((m) => m.origin !== 'local' || localIdentityChecks.some((c) => c.key === m.key && c.status === 'confirmed'))
       if (!usable.length) continue
@@ -2237,6 +2277,7 @@ const checkSupportResult = (u, r, reviewer = false) => {
     if (!reviewer && !FULL_TEXT_BASES.has(r.basis || '')) gaps.push(`basis "${r.basis || 'unstated'}" is not full text`)
     if (!(r.sourceText || '').trim()) gaps.push('no source passage')
     if (!(r.locator || '').trim()) gaps.push('no locator')
+    if (u.pinCite && r.pinciteCitation !== u.pinCite) gaps.push(`pagination of ${u.pinCite} not confirmed`)
   }
   if (ADVERSE_VERDICTS.has(r.verdict) && !(r.searched || '').trim()) gaps.push('no source search reported')
   return gaps
@@ -2259,6 +2300,7 @@ for (const sv of supportRaw) {
   const basis = sv.claim ? claimBasisOf(u, sv.claim) : ''
   supportFindings.push({
     id: sv.id, i: u.i, footnote: u.n, kind: u.k, signal: u.sig, pincite: u.pin, scope: u.scope,
+    ...(u.pinCite ? { pinCite: u.pinCite } : {}),
     source: u.src, claim: basis ? sv.claim : (u.claim || ''), claimBasis: basis || (u.claim ? 'anchor' : ''),
     claimNote: sv.claim && !basis ? 'the agent\'s claim text was not verbatim in the unit; the unit\'s own anchor is shown' : '',
     searched: sv.searched || '', sourceIdentified: sv.sourceIdentified || '', rejected,
@@ -2381,6 +2423,7 @@ cited for. Support verdicts are judgment calls and the quote pass showed five of
 were checker artifacts; re-derive this one from the FULL context and do not defer to the first checker.
 
 THE SUPPORT UNIT ID IS ${f.id} — return exactly that number in the id field.
+${f.pinCite ? 'Check ' + supportPin(f.pincite, f.pinCite) + ' independently and report pinciteCitation.' : ''}
 
 STEP 1 — load the unit (proposition sentence, preceding sentence, clause before a mid-sentence
 marker, FULL footnote, footnote prose, signal, parenthetical, opinion note), via Bash or PowerShell:
@@ -2434,7 +2477,9 @@ for (const f of supportFindings) {
   // The reviewer's result is held to the same evidence rule as the first checker's: an upheld
   // adverse verdict needs the reviewer's own passage and the search it rests on; a corrected
   // read verdict needs a passage and a locator. Otherwise the finding counts as NOT re-verified.
-  const gaps = final ? checkSupportResult(supportUnitById.get(f.id), { verdict: final, sourceText: rv.sourceText, locator: rv.locator || f.locator, searched: rv.searched || f.searched }, true) : ['no valid verdict']
+  const gaps = final ? checkSupportResult(supportUnitById.get(f.id), { verdict: final, sourceText: rv.sourceText,
+    pinciteCitation: rv.pinciteCitation, locator: f.pinCite ? rv.locator : rv.locator || f.locator,
+    searched: rv.searched || f.searched }, true) : ['no valid verdict']
   if (gaps.length) { f.reverifyGaps = gaps.join('; '); continue }
   f.reverified = true
   // an "artifact" means the finding dissolved entirely (the cite supports the claim); a downgrade
@@ -2523,6 +2568,7 @@ for (const x of LEDGER) {
   }
   if (XREF_KINDS.has(x.k)) {
     x.d = x.xs === 'resolved' ? 'xref' : 'unresolved-xref'
+    if (x.xref_notes?.length > 1) x.why = 'multiple supra targets require individual review'
     if (vs.some((v) => FINDING_V.has(v))) x.d = 'finding'
     else if (sd && x.xs === 'resolved') x.d = sd
     continue
@@ -2567,21 +2613,70 @@ log(`Ledger: ${LEDGER.length} citation instances — ${JSON.stringify(ledgerCoun
 mark('History')
 const HISTORY_RE = /\b(aff'd|affirmed|rev'd|reversed|vacated|cert\.?\s*(denied|granted|dismissed)|overruled|abrogated|superseded|modified|reh'g|rehearing|en banc|withdrawn|amended|substituted|remanded|appeal (dismissed|docketed|filed)|petition for cert)/i
 const SCOTUS_RE = /\b\d+\s+(U\.?\s?S\.?|S\.?\s?Ct\.?|L\.?\s?Ed\.?(\s?2d)?)\s+(?:\d+|_+|[-–—]+)/i
-const existByCite = new Map(existence.map((e) => [norm(e.citation), e]))
+// Keep the volume, first page and entire blank-page label. Allow spacing inside the
+// reporter ("Ill. 2d"/"Ill.2d"), but only use a reformatted echo if one request fits.
+const historyText = (s) => typeof s === 'string' ? s.normalize('NFC').toLowerCase().trim()
+  .replace(/\s+/g, ' ').replace(/[‘’]/g, "'").replace(/[‐‑–—]/g, '-') : ''
+const historyKey = (cite) => historyText(cite).replace(/^(\d+) (.+?) (\d+|_+|-+)(?= \[n\.|$)/,
+  (_, volume, reporter, page) => volume + ' ' + reporter.replace(/ /g, '') + ' ' + page)
+const historyLabels = new Set(CASE_CITES)
+const historyAliases = new Map()
+for (const cite of CASE_CITES) {
+  const key = historyKey(cite)
+  historyAliases.set(key, historyAliases.has(key) ? null : cite)
+}
+const historyLabel = (cite) => historyLabels.has(cite) ? cite : historyAliases.get(historyKey(cite))
+const existByCite = new Map()
+for (const e of existence) {
+  const label = historyLabel(e.citation)
+  if (label) existByCite.set(label, existByCite.has(label) ? null : e)
+}
+// Compare the complete caption, including every party and number. The looser draft
+// comparison (cmNameMatches) can succeed on a single shared party.
+const historyCaption = (s) => historyText(s).replace(/ v\. /g, ' v ')
+  .replace(/\b([a-z])\. *(?=[a-z]\.)/g, '$1') // U. S. / U.S. / US
+  .replace(/(\p{L})\.(?=[\s,]|$)/gu, '$1').replace(/, /g, ' ')
+// Search dates may include a time. Compare the recorded calendar day, without a
+// timezone conversion or guesses about incomplete or ambiguous numeric dates.
+function historyDay(value) {
+  if (typeof value !== 'string') return ''
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[t ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/i.exec(value.trim())
+  if (!m || !cmYearOf(m[1])) return ''
+  const [year, month, day] = m.slice(1).map(Number)
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+  const days = [0, 31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  return day > 0 && day <= days[month] ? [year, month, day].join('-') : ''
+}
 const draftTextsFor = (cite) => {
   const k = norm(cite)
   return LEDGER.filter((x) => x.k === 'case' && x.case && norm(x.case) === k).map((x) => x.c)
 }
 const historyCases = CASE_CITES.map((cite) => {
-  const ex = existByCite.get(norm(cite)) || {}
+  const ex = existByCite.get(cite) || {}
   const texts = draftTextsFor(cite)
+  // A reporter lookup is repeatable. Only use an inspected cluster when the
+  // reporter was unavailable or ambiguous, and corroborate it in the tool output.
+  const blank = blankCases.has(cite)
+  const needsCluster = blank || ex.lookupState === 'ambiguous' ||
+    (ex.basis === 'courtlistener-api' && ex.lookupState && ex.lookupState !== 'matched')
+  const cluster = needsCluster && ex.basis === 'courtlistener-api' &&
+    Number.isSafeInteger(ex.clusterId) && ex.clusterId > 0 ? ex.clusterId : null
+  let deferred = ''
+  if (!casePassRan) deferred = 'existence pass skipped (budget)'
+  else if (typeof ex.exists !== 'boolean') deferred = 'no answer from the existence pass (agent failure or omitted citation)'
+  else if (!ex.exists || ex.basis === 'unconfirmed') deferred = 'existence unconfirmed'
+  else if (needsCluster && (!cluster || !/\p{L}/u.test(historyCaption(ex.caseName)) || !historyDay(ex.dateFiled))) {
+    deferred = (blank ? 'blank first page' : 'reporter lookup ' + ex.lookupState) +
+      ' and no confirmed CourtListener cluster with caption and date'
+  }
   return {
     cite,
     caseName: ex.caseName || '',
     dateFiled: ex.dateFiled || '',
-    exists: ex.exists !== false,
+    deferred,
+    skipped: typeof ex.exists !== 'boolean',
     scotus: SCOTUS_RE.test(cite),
-    cluster: blankCases.has(cite) && ex.exists === true && Number.isSafeInteger(ex.clusterId) && ex.clusterId > 0 ? ex.clusterId : null,
+    cluster,
     draftHasHistory: texts.some((t) => HISTORY_RE.test(t)),
     draftTexts: texts.slice(0, 3).map((t) => t.slice(0, 220)),
     notes: [...new Set(LEDGER.filter((x) => x.k === 'case' && x.case && norm(x.case) === norm(cite)).map((x) => x.n))].slice(0, 8),
@@ -2599,6 +2694,9 @@ const HISTORY_SCHEMA = {
         properties: {
           cite: { type: 'string', description: 'the citation, echoed exactly' },
           status: { type: 'string', enum: ['checked', 'not-resolved', 'tool-error', 'skipped'] },
+          originClusterId: { type: 'integer', description: 'cluster_id returned by the history or citing tool for a cluster lookup' },
+          originName: { type: 'string', description: 'case_name returned by the tool for a cluster lookup' },
+          originDate: { type: 'string', description: 'date_filed returned by the tool for a cluster lookup' },
           subsequentHistory: { type: 'string', description: 'the subsequent history found, in Bluebook order with cites, e.g. "aff\'d, 980 F.3d 157 (1st Cir. 2020), rev\'d, 600 U.S. 181 (2023)"; empty if none was found' },
           historyBasis: { type: 'string', enum: ['docket+opinions', 'opinions-only', 'docket-only', 'none-found', 'not-checked'], description: 'what the history rests on' },
           historyFinding: { type: 'string', description: 'ONLY when the draft\'s citation omits history you found (or states history the record contradicts): one line, quoting the draft\'s cite text and giving the history to add. Empty otherwise.' },
@@ -2626,6 +2724,12 @@ CASES (echo each cite exactly as given):
 ${batch.map((c) => `- cite: ${c.cite}${c.caseName ? ` | name: ${c.caseName}` : ''}${c.dateFiled ? ` | decided: ${c.dateFiled}` : ''} | ${c.scotus ? 'SUPREME COURT (no docket pass; treatment only)' : 'lower court (history + treatment)'} | draft cite text already carries history words: ${c.draftHasHistory ? 'YES' : 'no'} | cited in notes ${c.notes.join(', ') || '?'}\n    draft cite(s): ${c.draftTexts.map((t) => JSON.stringify(t)).join(' || ') || '(none captured)'}`).join('\n')}
 
 ${batch.filter((c) => c.cluster).map((c) => `For ${c.cite}, substitute "cluster:${c.cluster}" for "<cite>" in both commands. Never put a bracketed label on the command line. Echo the original label in the result.`).join('\n')}
+Use the reporter citation for all other cases. Check origin.case_name and origin.date_filed
+from history and case.case_name and case.date_filed from citing against the supplied
+name and date. Check the court and printed docket against the draft when available.
+For a cluster lookup copy cluster_id, case_name and date_filed from the tool output to
+originClusterId, originName and originDate. If the tools disagree, or the decision is
+uncertain, return "not-resolved" and explain the gap. Do not report another case's history.
 FOR EACH CASE, via Bash or PowerShell (load with ToolSearch "select:Bash,PowerShell" if needed):
 0. Every case with a name above — write the name once to
      ${historyNameFile(batch)}
@@ -2659,9 +2763,10 @@ FOR EACH CASE, via Bash or PowerShell (load with ToolSearch "select:Bash,PowerSh
    cases are noise, and so is a row where THIS case is the one doing the overruling or
    disapproving: set treatmentFlag false, leave treatment empty, and say what you set aside in note. Copy routes.* counts and
    distinct_cases_returned into treatmentRoutes with most_recent_citing_date.
-3. If the cite does not resolve, the tool says so: run
+3. If a reporter cite does not resolve, the tool says so: run
      ${PY} "${CL_TOOLS}" find --name-file ${historyNameFile(batch)} --cite "<cite>" --year <year>
-   and retry with cluster:<id> from the matching candidate. If nothing resolves, status
+   and retry with cluster:<id> only after inspecting the decision and confirming its identity.
+   Never use the first candidate by default. If nothing resolves, status
    "not-resolved" — that is a coverage gap, not evidence about the case.
 
 WHAT COUNTS AS A FINDING (historyFinding) — only these:
@@ -2692,13 +2797,12 @@ Pace yourself; on a 429 rate-limit, wait and retry once — then move on and mar
 ${tempFiles(slotOf('h', JSON.stringify(batch)))}
 ${TOOL_CAP(4 + 4 * batch.length)}`
 const historyBatches = []
-const historyTargets = HISTORY_ON ? historyCases.filter((c) => c.exists && (!blankCases.has(c.cite) || c.cluster)) : []
+const historyScope = HISTORY_ON ? historyCases : []
+const historyTargets = historyScope.filter((c) => !c.deferred)
 for (let i = 0; i < historyTargets.length; i += HISTORY_BATCH) historyBatches.push(historyTargets.slice(i, i + HISTORY_BATCH))
-let historyResults = []
-if (HISTORY_ON) for (const c of historyCases) {
-  if (blankCases.has(c.cite) && !c.cluster) historyResults.push({ cite: c.cite, status: 'not-resolved',
-    coverage: 'blank first page and no confirmed CourtListener cluster for history or treatment', confidence: 'low' })
-}
+const historyResults = historyScope.filter((c) => c.deferred).map((c) => ({
+  cite: c.cite, status: c.skipped ? 'skipped' : 'not-resolved', coverage: c.deferred, confidence: 'low',
+}))
 let historyRan = false
 const historySynth = new Set() // cites the workflow marked not checked itself (already in `degradation`)
 // Advisory, so it runs last and launches only the batches that fit what is left after the report
@@ -2711,15 +2815,34 @@ if (historyBatches.length && !tight(RESERVE_REPORT + COST.history)) {
     if (!r) { log(`history batch ${i} died — retrying once`); r = await hAgent(b, i) }
     return r
   }), historyBatches.map(() => COST.history), RESERVE_REPORT)
-  const droppedCites = new Set(histDropped.flatMap((j) => historyBatches[j].map((c) => norm(c.cite))))
-  for (const o of outs.filter(Boolean)) historyResults.push(...(o.cases || []))
-  const got = new Set(historyResults.map((h) => norm(h.cite)))
-  const missed = historyTargets.filter((c) => !got.has(norm(c.cite)))
-  for (const c of missed) historySynth.add(norm(c.cite))
-  for (const c of missed) historyResults.push({ cite: c.cite, status: 'skipped', coverage: droppedCites.has(norm(c.cite)) ? 'not launched (budget: history runs last, after the quote and support passes)' : 'no result returned (agent failure)', confidence: 'low' })
+  const droppedCites = new Set(histDropped.flatMap((j) => historyBatches[j].map((c) => c.cite)))
+  // An answer cannot establish coverage for another batch or a deferred case.
+  for (const [i, o] of outs.entries()) for (const c of historyBatches[i]) {
+    const rows = (o?.cases || []).filter((h) => historyLabel(h?.cite) === c.cite)
+    if (rows.length > 1) {
+      historyResults.push({ cite: c.cite, status: 'not-resolved', confidence: 'low',
+        coverage: 'multiple history results returned for the same citation' })
+      continue
+    }
+    if (!rows.length) continue
+    const h = rows[0]
+    if (h.status === 'checked' && c.cluster && (h.originClusterId !== c.cluster ||
+        historyCaption(h.originName) !== historyCaption(c.caseName) || historyDay(h.originDate) !== historyDay(c.dateFiled))) {
+      historyResults.push({ cite: c.cite, status: 'not-resolved', confidence: 'low',
+        coverage: 'history tool did not corroborate the inspected cluster, caption and decision date' })
+    } else historyResults.push({ ...h, cite: c.cite })
+  }
+  const got = new Set(historyResults.map((h) => h.cite))
+  const missed = historyTargets.filter((c) => !got.has(c.cite))
+  for (const c of missed) historySynth.add(c.cite)
+  for (const c of missed) historyResults.push({ cite: c.cite, status: 'skipped', coverage: droppedCites.has(c.cite) ? 'not launched (budget: history runs last, after the quote and support passes)' : 'no result returned (agent failure)', confidence: 'low' })
   if (droppedCites.size) degradation.push(`subsequent-history / treatment pass: ${droppedCites.size} case cite(s) not launched (budget; history runs last) — listed as not checked`)
   if (missed.length > droppedCites.size) degradation.push(`${missed.length - droppedCites.size} case cite(s) got no subsequent-history result (agent failure) — listed as not checked`)
 } else if (historyBatches.length) {
+  for (const c of historyTargets) {
+    historySynth.add(c.cite)
+    historyResults.push({ cite: c.cite, status: 'skipped', coverage: 'history pass skipped (budget)', confidence: 'low' })
+  }
   degradation.push(`subsequent-history / treatment pass skipped for ${historyTargets.length} case cites (budget)`)
 } else if (!HISTORY_ON && CASE_CITES.length) {
   degradation.push('subsequent-history / treatment pass turned off by the caller (history:false)')
@@ -2787,12 +2910,12 @@ const unreadTreatment = historyTruncated.filter((h) => treatmentReading(h) === f
 const conflictingTreatment = historyTruncated.filter((h) => treatmentReading(h) === null)
 if (unreadTreatment.length) degradation.push(`subsequent-history / treatment pass: the citing output was not read in full for ${unreadTreatment.length} case cite(s) (${unreadTreatment.map((h) => h.cite).join('; ')}), so treatment for ${unreadTreatment.length === 1 ? 'it is' : 'them is'} unchecked`)
 if (conflictingTreatment.length) degradation.push(`subsequent-history / treatment pass: conflicting reading-completeness claims for ${conflictingTreatment.length} case cite(s) (${conflictingTreatment.map((h) => h.cite).join('; ')}); clarify treatmentReadInFull; treatment is unchecked`)
-const historyByCite = new Map(historyResults.map((h) => [norm(h.cite), h]))
+const historyByCite = new Map(historyResults.map((h) => [h.cite, h]))
 const historyFindings = historyResults.filter((h) => h.status === 'checked' && h.historyFinding)
 const treatmentFlags = historyResults.filter((h) => h.status === 'checked' && h.treatment)
 const historyUnchecked = historyResults.filter((h) => h.status !== 'checked')
 const histLine = (h) => {
-  const c = historyCases.find((x) => norm(x.cite) === norm(h.cite)) || {}
+  const c = historyCases.find((x) => x.cite === h.cite) || {}
   return `- ${h.cite}${c.notes && c.notes.length ? ` (n.${c.notes.join(', n.')})` : ''}` +
     (h.historyFinding ? `\n    history: ${h.historyFinding}` : '') +
     (h.subsequentHistory && !h.historyFinding ? `\n    record shows: ${h.subsequentHistory}` : '') +
@@ -2800,7 +2923,7 @@ const histLine = (h) => {
     `\n    basis: ${h.historyBasis || 'n/a'}; ${h.coverage || ''}; routes: ${h.treatmentRoutes || 'n/a'}; confidence ${h.confidence || '?'}` +
     (h.note ? `\n    note: ${h.note}` : '')
 }
-log(`History: ${historyResults.length}/${historyTargets.length} cases checked — ${historyFindings.length} missing-history findings, ${treatmentFlags.length} treatment flags, ${historyUnchecked.length} not checked.`)
+log(`History: ${historyResults.length - historyUnchecked.length}/${historyScope.length} cases checked — ${historyFindings.length} missing-history findings, ${treatmentFlags.length} treatment flags, ${historyUnchecked.length} not checked.`)
 
 
 // ===========================================================================
@@ -3333,9 +3456,9 @@ const counts = {
   },
   history: {
     ran: historyRan,
-    casesTargeted: historyTargets.length,
+    casesTargeted: historyScope.length,
     casesChecked: historyResults.filter((h) => h.status === 'checked').length,
-    lowerCourtCases: historyTargets.filter((c) => !c.scotus).length,
+    lowerCourtCases: historyScope.filter((c) => !c.scotus).length,
     missingHistory: historyFindings.length,
     treatmentFlags: treatmentFlags.length,
     notChecked: historyUnchecked.length,
@@ -3366,15 +3489,14 @@ if (secUnconfirmed.length) degradation.push(`${secUnconfirmed.length} secondary 
   if (rest.length) degradation.push(`${rest.length} citation instance(s) were not reached by any pass (no case cite or source key the existence pass could check) — listed as UNCHECKED in section J`)
 }
 {
-  // history entries the agents themselves marked not checked; the workflow's own "skipped"
-  // entries (budget, dead agent) are already in `degradation`
-  const own = historyUnchecked.filter((h) => !historySynth.has(norm(h.cite)))
+  // Include deferred cases. Skipped history batches already have a line above.
+  const own = historyUnchecked.filter((h) => !historySynth.has(h.cite))
   const why = (h) => `${h.cite}${(h.note || h.coverage) ? ': ' + String(h.note || h.coverage).slice(0, 120) : ''}`
   const errs = own.filter((h) => h.status === 'tool-error')
   const unres = own.filter((h) => h.status === 'not-resolved')
   const other = own.filter((h) => h.status !== 'tool-error' && h.status !== 'not-resolved')
   if (errs.length) degradation.push(`subsequent-history / treatment: ${errs.length} case cite(s) not checked because the CourtListener tool returned an error (${listCites(errs.map(why), 3)}) — re-run later or check on Westlaw / KeyCite`)
-  if (unres.length) degradation.push(`subsequent-history / treatment: ${unres.length} case cite(s) not checked because the history tools could not resolve the cite (${listCites(unres.map((h) => h.cite))})`)
+  if (unres.length) degradation.push(`subsequent-history / treatment: ${unres.length} case cite(s) not checked because we could not resolve the cite (${listCites(unres.map(why), 3)})`)
   if (other.length) degradation.push(`subsequent-history / treatment: ${other.length} case cite(s) not checked (${listCites(other.map(why), 3)})`)
 }
 {
@@ -3415,8 +3537,9 @@ const fmtFinding = (f) => {
     `\n    basis: ${f.basis || 'unstated'}`
 }
 
+const supportPinLabel = (f) => f.pinCite ? ` (${f.pinCite} at ${f.pincite})` : f.pincite ? ' at ' + f.pincite : ''
 const fmtSupport = (f) => `- n.${f.footnote} [${f.verdict}${f.severity === 'high' ? ', HIGH' : ''}${['contradicted', 'not_supported'].includes(f.verdict) && !f.reverified ? ', SINGLE-CHECKER — not re-verified' : ''}] ` +
-  `${f.signal ? f.signal + ' ' : ''}${(f.sourceIdentified || f.source || '').slice(0, 240)}${f.pincite ? ' at ' + f.pincite : ''}` +
+  `${f.signal ? f.signal + ' ' : ''}${(f.sourceIdentified || f.source || '').slice(0, 240)}${supportPinLabel(f)}` +
   `\n    cited for (draft${f.claimBasis ? ', ' + f.claimBasis : ''}): "${(f.claim || '').slice(0, 260)}"` +
   (f.claimNote ? `\n    note: ${f.claimNote}` : '') +
   (f.sourceText ? `\n    source says: "${f.sourceText.slice(0, 400)}"` : '') +
@@ -3688,8 +3811,15 @@ const urlFindings = verifyResults.map((v) => v.urlFinding).filter(Boolean)
 const supraReport = SUPRA_PROBLEMS.map((s) => `- n.${s.footnote}: "${s.claims}, supra note ${s.supra_note}" — target note ${s.supra_note} does not name ${s.claims} (holds: "${(s.target_excerpt || '').slice(0, 90)}…")`).join('\n')
 // Seventh review: a supra reference the deterministic check could not read is not checked; the
 // report says so (section I) rather than implying every supra reference was looked at.
-const supraUnread = (SUPRA_REFS || []).filter((s) => s.status === 'unread')
-const supraUnreadReport = supraUnread.map((s) => `- n.${s.footnote}: "${String(s.context || '').slice(0, 100)}" — a supra reference the check could not read (not checked; section I)`).join('\n')
+const supraUnread = (SUPRA_REFS || []).filter((s) => ['unread', 'ambiguous', 'title-unconfirmed'].includes(s.status))
+const supraUnreadReport = supraUnread.map((s) => {
+  const notes = (s.notes || []).join(', ')
+  if (s.status === 'title-unconfirmed')
+    return `- n.${s.footnote}: "${s.name}" — the cited notes (${notes}) include the author. Confirm the short title and intended work.`
+  if (s.status === 'ambiguous')
+    return `- n.${s.footnote}: "${s.name}" matches multiple works in the cited notes (${notes}). Confirm the intended work.`
+  return `- n.${s.footnote}: "${String(s.context || '').slice(0, 100)}" — a supra reference the check could not read (not checked; section I)`
+}).join('\n')
 
 // A partial pass (SKILL.md passes the chosen footnotes and their unitIds) must
 // say so in the title and TL;DR: the 2026-10-26 sample run of footnotes 1–30 came back headed
@@ -3728,7 +3858,7 @@ REPORT STRUCTURE (adapt section letters as the findings warrant; omit empty sect
   quotes, superseded-source${SUPPORT_ON ? ', and CONTRADICTED support findings' : ''}), each with draft text vs. source text and the fix. These are the ones
   that would embarrass in print.
 - **B. Verbatim slips (smaller)** — real but minor (a dropped word, a spelling, an unmarked comma).
-- **C. Broken supra references** — from the deterministic supra check below (a renumbering artifact).
+- **C. Broken supra references** — from the deterministic supra check below. Only attribute a break to renumbering when the draft supports it.
 - **Case name or year does not match the reporter cite** — its own section, under exactly that
   heading, right after C (keep the letters of the other sections). From the CASE NAME / YEAR
   block below: one item per line given there, keeping the draft's citation text as the find-string
@@ -3773,8 +3903,7 @@ REPORT STRUCTURE (adapt section letters as the findings warrant; omit empty sect
   the coverage limits plainly. Section J covers detected footnote citations. List all exceptions
   below. Identify which quotations were verified against fetched text and which case cites
   and unquoted secondary sources were checked for existence and metadata${SUPPORT_ON ? `, and the unquoted cites in scope (${SUPPORT_SCOPE === 'all' ? 'pincited and whole-work' : 'pincited or parenthetical cites; bare whole-work cites were not read'}) were read for proposition support through their signals — a judgment, re-derived by a second checker for every not-supported/contradicted verdict` : ` ONLY — whether an unquoted cite actually supports its proposition
-  was NOT assessed (the opt-in support pass did not run)`}; subsequent history and treatment were checked against CourtListener's
-  opinion index and the RECAP docket archive (federal, incomplete), not Shepard's/KeyCite.
+  was NOT assessed (the opt-in support pass did not run)`}. ${historyRan ? "For the cases checked in G, identify CourtListener's opinion index and the RECAP docket archive (federal, incomplete) as the sources used for history and treatment." : "State that subsequent history and treatment were not checked."}
 
 CRITICAL — do not resurrect checker artifacts: ${counts.artifactsCaught} high-severity findings were
 re-derived and found to be CHECKER ARTIFACTS (verbatim after all). They are EXCLUDED from the
@@ -3827,7 +3956,7 @@ ${metaFindingsSoft.map((m) => `- ${m}`).join('\n') || '(none)'}
 
 === BROKEN SUPRA REFERENCES (section C) — deterministic, high-confidence ===
 ${supraReport || '(none)'}
-SUPRA REFERENCES NOT READ (section I, one line each: not checked this run — check by hand):
+SUPRA REFERENCES NEEDING REVIEW (section I, one line each, check by hand):
 ${supraUnreadReport || '(none)'}
 
 === CASE EXISTENCE ===
@@ -3841,7 +3970,7 @@ ${citeMeta.map(citeMetaLine).join('\n') || '(none)'}
 ${urlFindings.map((u) => `- ${u}`).join('\n') || '(none)'}
 
 === SUBSEQUENT HISTORY & TREATMENT (section G — advisory) ===
-${historyRan ? `${counts.history.casesChecked} of ${counts.history.casesTargeted} case cites checked (${counts.history.lowerCourtCases} lower-court cases got the docket/same-litigation pass; Supreme Court cites got the treatment probe only).` : `PASS DID NOT RUN (${degradation.find((d) => /history/.test(d)) || 'no case cites'}) — say so in section G in one sentence.`}
+${historyRan ? `${counts.history.casesChecked} of ${counts.history.casesTargeted} case cites checked. The scope includes ${counts.history.lowerCourtCases} lower-court cases. Supreme Court cites receive the treatment probe only.` : `PASS DID NOT RUN (${degradation.find((d) => /history/.test(d)) || 'no case cites'}). List each unchecked case below with the reason.`}
 ADD SUBSEQUENT HISTORY (the draft's cite omits an outcome the record shows):
 ${historyFindings.map(histLine).join('\n') || '(none)'}
 TREATMENT FLAGS (a later case says this one was overruled / abrogated / limited — the author must confirm how the draft uses it):
@@ -3906,7 +4035,7 @@ UNCHECKED (no pass reached them):
 ${LEDGER.filter((x) => x.d === 'unchecked').map(ledgerLine).join('\n') || '(none)'}
 UNVERIFIABLE (existence could not be confirmed from free sources; quote-level unverifiables are already in section I):
 ${LEDGER.filter((x) => x.d === 'unverifiable').map(ledgerLine).join('\n') || '(none)'}
-UNRESOLVED CROSS-REFERENCES (Id./supra/short form with no findable antecedent — usually a renumbering break; overlaps section C where the deterministic supra check also fired):
+UNRESOLVED CROSS-REFERENCES (Id./supra/short form without a unique antecedent. Check sections C and I for details):
 ${LEDGER.filter((x) => x.d === 'unresolved-xref').map(ledgerLine).join('\n') || '(none)'}
 
 === CITATION FORM (own section, AFTER the substance sections) ===
@@ -4008,7 +4137,7 @@ const findingItems = [
   ...historyFindings.map((h) => ({ kind: 'history', cite: h.cite, label: h.historyFinding.slice(0, 200) })),
   ...supportFindings.filter((f) => !f.artifact && !f.unaudited && ['contradicted', 'not_supported', 'overstated'].includes(f.verdict)).map((f) => ({
     kind: f.verdict === 'overstated' ? 'support-confirm' : 'support', footnote: f.footnote, verdict: f.verdict, severity: f.severity,
-    source: f.source, claim: f.claim, label: `${f.verdict}: ${(f.source || '').slice(0, 60)}${f.pincite ? ' at ' + f.pincite : ''} — "${(f.claim || '').slice(0, 100)}"`,
+    source: f.source, claim: f.claim, label: `${f.verdict}: ${(f.source || '').slice(0, 60)}${supportPinLabel(f)} — "${(f.claim || '').slice(0, 100)}"`,
   })),
   ...treatmentFlags.map((h) => ({ kind: 'treatment', cite: h.cite, label: h.treatment.slice(0, 200) })),
 ]
@@ -4087,9 +4216,10 @@ const coverage = {
   footnotes: PARTIAL_NOTES,
   quote: {
     all: covQuoteAll,
+    identity: 'full-v1',
     checked: uniqueRows(quoteCovered.map((f) => {
       const q = resById.get(f.id)
-      return { quote: norm((q && q.quote) || '').slice(0, 160).trim(), source: norm(f.sourceIdentified || f.source).slice(0, 80).trim() }
+      return { quote: (q && q.quote) || '', source: f.sourceIdentified || f.source || '' }
     })),
   },
   existence: { all: covCaseAll, checked: [...new Set(existence.filter((e) => typeof e.exists === 'boolean').map((e) => e.citation))] },
@@ -4163,7 +4293,7 @@ return {
     history: {
       on: HISTORY_ON, ran: historyRan,
       cases: historyCases.map((c) => {
-        const h = historyByCite.get(norm(c.cite))
+        const h = historyByCite.get(c.cite)
         const checked = !!h && h.status === 'checked'
         const historyChecked = checked && ['docket+opinions', 'opinions-only', 'docket-only', 'none-found'].includes(h.historyBasis)
         const treatmentChecked = checked && treatmentReading(h) === true && !h.treatmentLimit

@@ -714,6 +714,7 @@ with tempfile.TemporaryDirectory() as d:
 
     # (b): the real verifier's text with check_quote raising on one quotation, loaded in process.
     (d / "raising").mkdir()
+    (d / "raising" / "quote_matching.py").write_bytes(REAL_VERIFIER.with_name("quote_matching.py").read_bytes())
     (d / "raising" / "verify_quotes.py").write_text(REAL_VERIFIER.read_text(encoding="utf-8") + RAISING, encoding="utf-8")
     (d / "runner.py").write_text(RUNNER, encoding="utf-8")
     memo.write_text(MEMO_RAISE, encoding="utf-8")
@@ -2036,6 +2037,14 @@ check(cmq.filed_ident("Order, Fern v. Pines, No. 22-345")[4] != cmq.filed_ident(
       and cmq.filed_ident("Order, Fern v. Pines, No. 22–8")[4] == cmq.filed_ident("Order, Fern v. Pines, No. 22-8")[4]
       and cmq.filed_ident("Order, Fern v. Pines, No. 23 Civ. 1234")[4] == cmq.filed_ident("Order, Fern v. Pines, No. 23 Civ 1234")[4],
       "W3: dockets compare with their structure; an en dash is a hyphen, a period is not identity")
+check(cmq.page_ranges("347 U.S. 483, 74 S. Ct. 686, 98 L. Ed. 873") == [],
+      "Parallel reporter volumes alone supply no memo pins")
+check(cmq.page_ranges("601 U.S. 5, 144 S. Ct. ___, 2024 WL 1234567") == [],
+      "Blank reporter pages and Westlaw years supply no memo pins")
+check(cmq.page_ranges("347 U.S. 483, 490–91, 495, 74 S. Ct. 686, 692") == [(490, 491), (495, 495), (692, 692)],
+      "Memo pins retain page lists from both reporters and exclude the intervening volume")
+check(cmq.page_ranges("347 U.S. 483, 74 S. Ct. at 692") == [(692, 692)],
+      "A short parallel supplies only its stated page")
 # W4. Every history phrase begins a later decision; two cites joined by an unknown phrase are not parallel
 for ph in ("on reconsideration", "on reh'g", "on rehearing", "on remand", "modified", "vacated", "rev'd", "aff'd", "affirmed", "reversed",
            "vacated and remanded", "reconsideration denied", "on appeal", "and", "see also"):

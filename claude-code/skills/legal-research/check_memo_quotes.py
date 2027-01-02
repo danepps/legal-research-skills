@@ -1325,14 +1325,22 @@ def opinion_section(text, quote):
     return found.pop() if found else None
 
 
+_NEXT_PIN = re.compile(r",\s*(\d{1,5}(?!\d)(?:\s*[-–]\s*\d{1,5})?)")
+_PARALLEL_VOLUME = re.compile(r"\d{1,4}\s+(?:" + REPORTER + r"|WL\b)(?=[\s\d,_–—-])")
+
+
 def page_ranges(text):
     """Page ranges named in a footnote: the pin after a full cite and every "at N" or "at N-M"."""
     out = []
     spans = [m.group(1) for m in re.finditer(r"\bat\s+(\d{1,5}(?:\s*[-–]\s*\d{1,5})?)", text)]
-    for m in CITE.finditer(text):
-        tail = re.match(r",\s*((?:\d{1,5}(?:\s*[-–]\s*\d{1,5})?(?:,\s*)?)+)", text[m.end():])
-        if tail:
-            spans += re.findall(r"\d{1,5}(?:\s*[-–]\s*\d{1,5})?", tail.group(1))
+    for cite in CITE.finditer(text):
+        pos = cite.end()
+        while pin := _NEXT_PIN.match(text, pos):
+            # A parallel reporter starts its own list of pins.
+            if _PARALLEL_VOLUME.match(text, pin.start(1)):
+                break
+            spans.append(pin[1])
+            pos = pin.end()
     for s in spans:
         a, _, b = re.sub(r"\s", "", s).replace("–", "-").partition("-")
         lo = int(a)

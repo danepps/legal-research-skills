@@ -23,6 +23,8 @@ _here = os.path.dirname(os.path.realpath(__file__))
 if _here not in sys.path:
     sys.path.insert(0, _here)
 
+from case_identity import decision_keys, decision_key, dedupe_decisions, lookup_state, lookup_details
+
 BASE = "https://www.courtlistener.com"
 API = BASE + "/api/rest/v4/citation-lookup/"
 TOKEN_FILE = Path("~/.config/courtlistener/token").expanduser()
@@ -231,60 +233,9 @@ def opinion_row(result):
     return {"cluster_id": result.get("cluster_id"), "case_name": html.unescape(re.sub(r"<[^>]+>", "", result.get("caseName") or "")),
             "date_filed": result.get("dateFiled"), "court": result.get("court_citation_string") or result.get("court"),
             "court_id": result.get("court_id"), "citations": result.get("citation") or [],
+            "docket_number": result.get("docketNumber"),
             "absolute_url": result.get("absolute_url"), "opinion_ids": [o["id"] for o in result.get("opinions") or [] if o.get("id")],
             "snippet": snippet[:1000]}
-
-
-def decision_keys(row):
-    keys = []
-    if row.get("cluster_id") is not None:
-        keys.append("cluster:" + str(row["cluster_id"]))
-    # Slip/bound versions can be separate clusters. Shared reporter identity,
-    # exact date and exact court are stronger than caption similarity.
-    if row.get("court_id") and row.get("date_filed"):
-        for cite in row.get("citations") or []:
-            normalized = re.sub(r"[^a-z0-9]", "", str(cite).casefold())
-            if normalized:
-                keys.append(f"cite:{row['court_id']}:{row['date_filed']}:{normalized}")
-    if row.get("absolute_url"):
-        keys.append("url:" + row["absolute_url"])
-    return keys
-
-
-def decision_key(row):
-    return next(iter(decision_keys(row)), None)
-
-
-def dedupe_decisions(rows):
-    # Union overlapping IDs/citations, including a later row bridging two groups.
-    parents = list(range(len(rows)))
-    aliases = {}
-    def root(i):
-        while parents[i] != i:
-            parents[i] = parents[parents[i]]
-            i = parents[i]
-        return i
-    for i, row in enumerate(rows):
-        for key in decision_keys(row):
-            if key in aliases:
-                parents[root(i)] = root(aliases[key])
-            aliases[key] = i
-    groups = {}
-    for i, row in enumerate(rows):
-        group = root(i)
-        if group not in groups:
-            groups[group] = dict(row)
-            groups[group]["cluster_ids"] = [row["cluster_id"]] if row.get("cluster_id") is not None else []
-        else:
-            old = groups[group]
-            for field in ("routes", "signals", "opinion_ids", "citations"):
-                if field in row or field in old:
-                    old[field] = list(dict.fromkeys([*old.get(field, []), *row.get(field, [])]))
-            if row.get("cluster_id") is not None and row["cluster_id"] not in old["cluster_ids"]:
-                old["cluster_ids"].append(row["cluster_id"])
-            if row.get("snippet") and row["snippet"] != old.get("snippet"):
-                old["additional_snippets"] = list(dict.fromkeys([*old.get("additional_snippets", []), row["snippet"]]))
-    return list(groups.values())
 
 
 def fallback_searches(citation, name=None, limit=10):
@@ -296,19 +247,6 @@ def fallback_searches(citation, name=None, limit=10):
         route["results"] = [opinion_row(r) for r in route["results"]]
     return {"caption": caption, "citation_text": cited,
             "interpretation": "Candidate matches and citing passages corroborate identity only after inspection; repeated citations can repeat errors. Unconfirmed is never fabricated."}
-
-
-def lookup_state(result):
-    status = result.get("status")
-    if len(result.get("clusters") or []) > 1 or status == 300:
-        return "ambiguous"
-    if status == 200 and result.get("clusters"):
-        return "matched"
-    if status == 404:
-        return "not_found_in_index"
-    if status == 429:
-        return "rate_limited"
-    return "unresolved"
 
 
 def screen(text, name=None, limit=10, year=None):
@@ -326,18 +264,12 @@ def screen(text, name=None, limit=10, year=None):
         results = [{"citation": text, "error_message": error or "No citations recognized"}]
     output = []
     for result in results:
-        state = lookup_state(result)
+        details = lookup_details(result, text if len(results) == 1 else "")
+        state = details["lookup_state"]
         row = {"citation": result.get("citation") or text,
                "found": True if state == "matched" else False if state == "not_found_in_index" else None,
-               "lookup_state": state, "lookup_status": result.get("status"),
+               **details, "lookup_status": result.get("status"),
                "verification_scope": "identity_only", "routes_tried": ["citation_lookup"]}
-        clusters = result.get("clusters") or []
-        if clusters:
-            first = clusters[0]
-            row.update(case_name=first.get("case_name"), date_filed=first.get("date_filed"),
-                       url=urllib.parse.urljoin(BASE, first.get("absolute_url") or ""))
-            if len(clusters) > 1:
-                row["ambiguous_matches"] = len(clusters)
         if result.get("error_message"):
             row["error"] = result["error_message"]
         row["identity_comparison"] = compare_identity(
@@ -364,13 +296,25 @@ def screen_units(units, limit=10):
         if "draft_case_name" not in unit or "draft_year" not in unit:
             raise ValueError(f"{uid}: supply draft_case_name and draft_year (null if absent)")
         compare_identity(unit["draft_case_name"], unit["draft_year"], None, None)
-    output = []
+    # Reuse only successful reporter lookups. A fallback search depends on
+    # the individual caption, and a blank page never creates a matched row.
+    output, matched = [], {}
     for unit in cases:
-        rows = screen(unit["lookup_citation"], unit["draft_case_name"], limit, unit["draft_year"])
-        if len(rows) != 1:
-            raise ValueError(f"{unit['unit_id']}: lookup_citation must identify one citation")
-        output.append(dict(rows[0], unit_id=unit["unit_id"], source_id=unit.get("source_id"),
-                           lookup_citation=unit["lookup_citation"]))
+        cite = unit["lookup_citation"]
+        name, year = unit["draft_case_name"], unit["draft_year"]
+        if cite in matched:
+            row = matched[cite]
+            comparison = compare_identity(name, year, row.get("case_name"), row.get("date_filed"))
+            row = dict(row, identity_comparison=comparison)
+        else:
+            rows = screen(cite, name, limit, year)
+            if len(rows) != 1:
+                raise ValueError(f"{unit['unit_id']}: lookup_citation must identify one citation")
+            row = rows[0]
+            if row["lookup_state"] == "matched":
+                matched[cite] = row
+        output.append(dict(row, unit_id=unit["unit_id"], source_id=unit.get("source_id"),
+                           lookup_citation=cite))
     return output
 
 

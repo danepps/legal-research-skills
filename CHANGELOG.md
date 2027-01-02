@@ -2,6 +2,18 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.66 (2027-01-02)
+
+- Cite-check keeps decisions with blank reporter pages separate and leaves ambiguous CourtListener matches and docket searches for review. Repeated citations still get separate caption and year checks.
+- Claude and Codex read `supra` ranges, page numbers, Markdown signals and bibliographic fields consistently. A second citation introduced by italicized *See* gets its own support review candidate.
+- Both skills distinguish footnotes inside a quotation from notes following it.
+- Cite-check recovers complete quotations after a stray opening mark and accepts mixed straight and curly quotation marks. It matches marked edits across words split at line breaks and treats the en dash in “Sarbanes–Oxley” like a hyphen. Removing a hyphen within a line still requires review.
+- Cite-check keeps parallel citations separate from page numbers. In `347 U.S. 483, 74 S. Ct. 686`, 74 is a volume. If only the second reporter supplies a page, the support check uses that reporter’s pagination. Short forms and `Id.` follow the same rule. The syllabus hint and memo quotation checker also skip parallel volumes.
+- A page list such as `7, 9` excludes page 8. For `2 & n.4`, Cite-check checks the page and flags the footnote for separate verification.
+- Links to the draft’s own notes stay internal. For `supra` citations, Cite-check recognizes names such as “Hart, Jr. & Sacks” and can match “Sunstein, Canons” to *Nondelegation Canons*. If the author appears but the title is uncertain, Cite-check asks for review. Ambiguous references stay unresolved.
+- Claude lists cases with unchecked history when the existence check fails or the budget runs out. It accepts spacing changes in an unambiguous reporter citation. For CourtListener cluster lookups it checks the ID, full caption and decision day, allowing differences in typography and timestamp formatting.
+- A new Claude run retains the complete checked quotation and source. An older finding stays unconfirmed when the only evidence of a recheck is a matching excerpt.
+
 ## 1.6.65 (2027-01-02)
 
 - Cite-check distinguishes cases in the same reporter volume by first page, including citations such as `10 Ill. 2d 5` and `10 Ill. 2d 300`. It keeps their quotations separate and leaves ambiguous short forms unresolved.

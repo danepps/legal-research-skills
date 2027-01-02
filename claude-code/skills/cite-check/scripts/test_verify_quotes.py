@@ -105,7 +105,7 @@ for label, q in (("spaced em dash", "knows \u2014 or reasonably should know \u20
     check("closed-up em dash in the source matches a draft's %s" % label,
           rep["results"][0]["status"] in ("verbatim", "normalized"))
 rc, rep = run("It is well-settled that the rule applies.", ["It is wellsettled that the rule applies"])
-check("a real hyphen still joins its halves", rep["results"][0]["status"] == "normalized")
+check("a real hyphen is not silently dropped", rep["results"][0]["status"] == "not_found")
 
 print("inline hyphens (CLAUDE-03 regression)")
 HY = ("The contract was re-signed by the parties after the estab-\n"
@@ -115,7 +115,7 @@ r = rep["results"][0]
 check("meaningful hyphen: source 're-signed' vs draft 'resigned' -> not_found",
       r["status"] == "not_found")
 check("...and word_diff surfaces it as a changed word",
-      any(c.get("draft") == "resigned" and c.get("source") == "re signed"
+      any(c.get("draft") == "resigned" and c.get("source") == "re-signed"
           for c in r.get("word_diff", {}).get("changed", [])))
 rc, rep = run(HY, ["The contract was re-signed by the parties"])
 check("same hyphen on both sides -> verbatim", rep["results"][0]["status"] == "verbatim")
@@ -125,8 +125,9 @@ check("hyphen at a line wrap still joins (normalized), no inline warning",
       and not any("inline_hyphen" in w for w in rep["results"][0]["warnings"]))
 rc, rep = run(HY, ["it was established practice"])
 r = rep["results"][0]
-check("inline wrap hyphen 'estab-lished' vs draft 'established' -> normalized, flagged",
-      r["status"] == "normalized" and any("inline_hyphen_joined(established)" in w for w in r["warnings"]))
+check("inline wrap hyphen 'estab-lished' vs draft 'established' -> candidate for review",
+      r["status"] == "not_found" and r["requires_judgment"]
+      and r["inline_hyphen_candidate"]["excerpt"] == "it was estab-lished practice")
 rc, rep = run("The pre-trial order was entered.", ["The pretrial order was entered"])
 check("prefix hyphen ('pre-trial' vs 'pretrial') is a word boundary -> not_found",
       rep["results"][0]["status"] == "not_found")

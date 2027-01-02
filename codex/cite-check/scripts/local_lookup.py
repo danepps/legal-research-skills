@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -20,29 +19,17 @@ _here = os.path.dirname(os.path.realpath(__file__))
 if _here not in sys.path:
     sys.path.insert(0, _here)
 
+from bibliography import parse_cite
 from local_sources import (digest, discover_folders, index_folders, match, protect_output,
-                           version_evidence, words, write_json, editions, extract_chosen, public_candidate)
+                           version_evidence, write_json, editions, extract_chosen, public_candidate)
 from source_options import validate_plan
 
 KINDS = {"article", "book", "other", "internet", "secondary", "scholarship"}
-ARTICLE = re.compile(r"^(?P<authors>.+?),\s+(?P<title>.+?),\s+(?P<volume>\d+)\s+"
-                     r"(?P<journal>[A-Z][A-Za-z.&'’\-\s]+?)\s+(?P<first>\d+)"
-                     r"(?:,\s*[\d\s–-]+)?\s*\((?P<year>(?:1[6-9]|20)\d{2})\)")
-BOOK = re.compile(r"^(?P<authors>.+?),\s+(?P<title>.+?)(?:\s+\d+(?:[–-]\d+)?)?"
-                  r"\s*\([^)]*?\b(?P<year>(?:1[6-9]|20)\d{2})\)")
 
 
 def parse_citation(cite):
-    cite = re.sub(r"^(?:(?:See|see|also|Cf\.|cf\.|But|but)\s+)+", "", cite.strip()).rstrip(".;")
-    parsed = ARTICLE.match(cite) or BOOK.match(cite)
-    fields = {"title": "", "authors": "", "lastNames": [], "journal": "", "volume": "", "first": "", "year": ""}
-    if parsed:
-        fields.update(parsed.groupdict())
-        fields["pattern"] = "article" if fields["journal"] else "book"
-        fields["edition"] = next(iter(editions(cite)), "")
-        fields["title"] = fields["title"].split(", in ", 1)[0]
-        authors = re.sub(r"\s+et\s+al\.?", "", fields["authors"])
-        fields["lastNames"] = [words(n)[-1] for n in re.split(r"\s*(?:&|\band\b|,)\s*", authors) if words(n)]
+    fields = parse_cite(cite)
+    fields["edition"] = next(iter(editions(cite)), "")
     return fields
 
 

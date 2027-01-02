@@ -5,7 +5,7 @@ Usage:
     python3 check_cite.py "347 U.S. 483" "Brown v. Board of Education, 347 U.S. 483 (1954)" ...
 
 Prints a JSON array, one entry per citation the API recognized in the input:
-    citation, found (bool), case_name, date_filed, url, ambiguous_matches, error
+    citation, found (bool), lookup_state, case_name, date_filed, url, candidates, error
 
 Exit codes: 0 = lookup ran (check per-citation "found"); 1 = API/network failure
 (caller should fall back to web verification); 2 = usage error.
@@ -25,6 +25,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+# Also support python -I and PYTHONSAFEPATH.
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
+from case_identity import lookup_details
+
 API = "https://www.courtlistener.com/api/rest/v4/citation-lookup/"
 TOKEN_FILE = os.path.expanduser("~/.config/courtlistener/token")
 
@@ -34,7 +40,7 @@ def get_token():
         if os.environ.get(var):
             return os.environ[var].strip()
     try:
-        with open(TOKEN_FILE) as f:
+        with open(TOKEN_FILE, encoding="utf-8") as f:
             return f.read().strip() or None
     except OSError:
         return None
@@ -77,19 +83,8 @@ def main(argv):
 
     out = []
     for r in results if isinstance(results, list) else []:
-        row = {
-            "citation": r.get("citation"),
-            "found": r.get("status") == 200,
-        }
-        clusters = r.get("clusters") or []
-        if clusters:
-            c0 = clusters[0]
-            row["case_name"] = c0.get("case_name")
-            row["date_filed"] = c0.get("date_filed")
-            if c0.get("absolute_url"):
-                row["url"] = "https://www.courtlistener.com" + c0["absolute_url"]
-            if len(clusters) > 1:
-                row["ambiguous_matches"] = len(clusters)
+        details = lookup_details(r, cites[0] if len(cites) == 1 else "")
+        row = {"citation": r.get("citation"), "found": details["lookup_state"] == "matched", **details}
         if r.get("error_message"):
             row["error"] = r["error_message"]
         out.append(row)
@@ -105,12 +100,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    # python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
-    import os
-    import sys
-    _here = os.path.dirname(os.path.realpath(__file__))
-    if _here not in sys.path:
-        sys.path.insert(0, _here)
     from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
     use_utf8()
     sys.exit(main(sys.argv[1:]))

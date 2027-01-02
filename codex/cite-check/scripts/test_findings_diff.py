@@ -16,6 +16,21 @@ from utf8_stdio import use_utf8
 
 
 class DiffTests(unittest.TestCase):
+    def test_complete_quote_and_source_for_rechecks(self):
+        prefix = "The river bends slowly toward the mill. " * 5
+        source = "Vera Vale, " + "An annotated history of navigable waters and municipal authority " * 2
+        item = dict(kind="quote", quote=prefix + "No.", source=source + "I", verdict="quote_mismatch")
+        for words, volume, expected in (("Yes.", "I", "not_rechecked"), ("No.", "II", "not_rechecked"),
+                                        ("No.", "I", "resolved")):
+            row = dict(quote=prefix + words, source=source + volume)
+            result = f.diff({"items": [item]}, {"coverage": {"quote": {"checked": [row]}}})
+            self.assertEqual(len(result[expected]), 1)
+        for draft, checked in (("1050", "10.50"), ("1 2", "12"), ("1, 234", "1,234")):
+            self.assertNotEqual(text_hash(draft), text_hash(checked))
+            self.assertFalse(comparison.covered(
+                {"quote": {"checked": [{"quote": checked, "source": "Smith"}]}},
+                dict(item, quote=draft, source="Smith")))
+
     def test_saved_word_complaint_in_native_snapshots(self):
         import hashlib
         with tempfile.TemporaryDirectory() as tmp:
@@ -139,6 +154,38 @@ class DiffTests(unittest.TestCase):
         meta = dict(finding, kind="metadata", field="pin", **{"pass": "verify"})
         self.assertEqual(len(f.diff(before, export([old], [], [meta]))["still_open"]), 1)
 
+    def test_parallel_numeric_match_does_not_clear_a_pin_complaint(self):
+        unit = dict(source_id="S", unit_id="U", pincite="692", footnote_number=1,
+                    draft_citation_text="Brown v. Board, 347 U.S. 483, 74 S. Ct. 686, 692 (1954).")
+        source = dict(status="retrieved", canonical_citation="Brown v. Board, 347 U.S. 483")
+        row = dict(prepared_unit_id="P", footnote_number=1, quote="The bell rings twice")
+        receipt = dict(row, unit_id="U", source_id="S", status="verbatim", pincite_ok=True,
+                       pinJudgment="confirmed", pincite="692")
+        verdict = dict(status="verified", category="verified_quote")
+        units = {"U": unit}
+
+        def compare(expected, bucket):
+            occ, checked, _ = collect([row], [receipt], units, {"S": source}, {"U": verdict})
+            self.assertEqual(checked[0]["judgment"], expected)
+            old = dict(occ[0], pin="691")
+            finding = dict(old, kind="quote", verdict="pincite_off", quote=row["quote"], sourceKey=old["source"])
+            def export(occurrences, verified, items):
+                return {"coverage": {"partial": False, "metadata": {
+                    "occurrences": occurrences, "verified": verified}}, "items": items}
+            result = f.diff(export([old], [], [finding]), export(occ, checked, []))
+            self.assertEqual(len(result[bucket]), 1, result)
+
+        compare("not_judged", "not_rechecked")
+        units["prior"] = dict(unit, unit_id="prior")
+        unit.update(draft_citation_text="Id.", antecedent_unit_id="prior", xref_status="resolved")
+        compare("not_judged", "not_rechecked")
+        receipt.update(pinJudgment="elsewhere", pincite_ok=False, pinFoundAt="495")
+        compare("not_judged", "not_rechecked")
+        verdict["pincite_verification"] = dict(pincite="692", confirmed=True, pagination_convention="printed_page",
+                                                evidence_location="74 S. Ct. 692", evidence=row["quote"],
+                                                pincite_citation="74 S. Ct. 686")
+        compare("confirmed", "resolved")
+
     def test_metadata_words_and_unknown_locations(self):
         bell = {"quote": "bell rings twice", "pin": "18"}
         other = {"quote": "a silent harbor", "pin": "17"}
@@ -198,6 +245,22 @@ class DiffTests(unittest.TestCase):
         target = "Lena Vale, Tide Law [hereinafter Coastal Tides]"
         self.assertTrue(supra_names_target("Coastal Tides", target))
         self.assertFalse(supra_names_target("Coastal Fraud", target))
+
+    def test_unresolved_supra_cannot_clear_an_earlier_finding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            manifest = dict(scope="standard", status="complete", draft_sha256="a")
+            (run / "run-manifest.json").write_bytes(json.dumps(manifest).encode("utf-8"))
+            for ledger in ("citation-units", "source-ledger", "quote-checks", "verdicts"):
+                (run / (ledger + ".jsonl")).touch()
+            for status, name in [("ambiguous", "Amar"), ("title-unconfirmed", "Sunstein, Cost of Rights")]:
+                with self.subTest(status=status):
+                    ref = dict(footnote=3, name=name, notes=[2], status=status)
+                    (run / "extraction.json").write_bytes(json.dumps({"supra_refs": [ref]}).encode("utf-8"))
+                    coverage = f.snapshot(run)["coverage"]["supra"]
+                    self.assertFalse(coverage["all"])
+                    self.assertEqual(coverage["unread"], 1)
+                    self.assertEqual(coverage["checked"], [])
 
     def test_exported_quote_passage_and_reporter_key(self):
         with tempfile.TemporaryDirectory() as tmp:

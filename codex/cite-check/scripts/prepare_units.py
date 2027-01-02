@@ -15,15 +15,11 @@ _here = os.path.dirname(os.path.realpath(__file__))
 if _here not in sys.path:
     sys.path.insert(0, _here)
 
-from extract_cites import cross_reference_metadata
+from extract_cites import PAGE_LOCATORS, cross_reference_metadata
 
 
 ANTECEDENT_DEPTH = 3
-US_PINCITE = re.compile(r"\b(\d+)\s+U\.\s?S\.\s+(\d+),\s*(\d+)")
-
-
-def syllabus_hint(text: str) -> bool:
-    return any(match.group(2) == match.group(3) for match in US_PINCITE.finditer(text))
+syllabus_hint = PAGE_LOCATORS.syllabus_hint
 
 
 def preceding_notes(notes: dict[int, dict], number: int, depth: int = ANTECEDENT_DEPTH) -> dict[str, str]:
@@ -92,6 +88,8 @@ def build_prepared_units(data: dict, footnotes: set[int] | None = None) -> list[
                 "syllabus_hint": syllabus_hint(str(home.get("text", ""))),
                 "primary_inferred_from_paragraph": row.get("primary_inferred_from_paragraph", False),
                 "block_quote": row.get("block_quote", False),
+                **{k: row[k] for k in ('quote_span', 'footnote_markers', 'attribution_review_required', 'footnote_basis')
+                   if k in row},
             }
         )
 

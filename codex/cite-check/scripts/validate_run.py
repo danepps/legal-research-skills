@@ -22,9 +22,14 @@ from findings_diff import snapshot, diff, render
 from typeface_report import assemble, split_report_in_use
 from findings_comparison import read_draft
 from extract_cites import note_key, occurs_in_draft
+from citation_clauses import internal_notes
+from md_render import render_inline
 from verify_docx_ooxml import VERIFICATION_METHOD
 from prepare_run_options import resolved_selection
 from symbol_spacing import validate_symbol_spacing
+from quote_matching import parse_pincite
+from quotation_coverage import PAGINATION_CONVENTIONS, confirmed_pin
+from support_screen import reviewed_pin_citation
 
 
 REQUIRED_FILES = (
@@ -39,15 +44,6 @@ REQUIRED_FILES = (
 HIGH_SEVERITY = {"critical", "high"}
 AUDIT_STATUSES = {"confirmed", "revised", "retracted"}
 CAPTION_LOCATIONS = {"footnote", "body", "none"}
-PAGINATION_CONVENTIONS = {
-    "printed_page",
-    "star_or_header_precedes",
-    "footer_follows",
-    "paragraph_number",
-    "section_number",
-    "unpaginated",
-    "unknown",
-}
 VERIFICATION_BASES = {
     "primary_full_text",
     "authoritative_reproduction",
@@ -123,15 +119,6 @@ def page_delta(value: object) -> int | None:
     if isinstance(value, str) and re.fullmatch(r"[+-]?\d+", value.strip()):
         return int(value)
     return None
-
-
-def confirmed_pin(verdict: dict, pin: object) -> bool:
-    record = verdict.get("pincite_verification")
-    return (isinstance(record, dict) and record.get("confirmed") is True
-            and str(record.get("pincite", "")) == str(pin)
-            and record.get("pagination_convention") in PAGINATION_CONVENTIONS - {"unknown", "unpaginated"}
-            and nonempty_string(record.get("evidence_location"))
-            and nonempty_string(record.get("evidence")))
 
 
 def validate_review(run, manifest, units, sources, verdicts, corpus, report, final_status, errors):
@@ -616,10 +603,20 @@ def main() -> int:
                                 and 1 <= target_number <= len(paragraphs)
                                 and target.get("text") == paragraphs[target_number - 1]
                                 and not (unit.get("location") == "body" and unit.get("paragraph_number") == target_number))
+                pointer = render_inline(unit.get("draft_citation_text"))
+                targets = internal_notes(pointer)
                 internal_syntax = re.fullmatch(
                     r"\s*(?:see\s+)?(?:infra|supra)\s+(?:part|section|§|appendix)\s+[\w.()-]+\.?\s*",
-                    str(unit.get("draft_citation_text", "")), re.IGNORECASE,
+                    pointer, re.IGNORECASE,
                 )
+                if targets:
+                    # A note pointer is internal only when every destination exists
+                    # and the recorded paragraph actually anchors the first target.
+                    anchors = {n.get("number"): (n.get("anchor") or {}).get("paragraph_number")
+                               for n in extraction.get("footnotes", []) if not n.get("unreferenced")}
+                    internal_syntax = (anchors.get(targets[0]) == target_number
+                                       and all(anchors.get(n) and n != unit.get("footnote_number")
+                                               for n in targets))
                 if (unit.get("unit_kind") != "internal_reference"
                         or not nonempty_string(verdict.get("reason"))
                         or not target_valid or not internal_syntax
@@ -644,7 +641,8 @@ def main() -> int:
                 support_locator_note = (support_enabled and isinstance(support, dict)
                                         and support.get("verdict") in {"supported", "supported_qualified"}
                                         and nonempty_string(support.get("locator_read")))
-                if unit.get("pincite") and not has_quote and not support_locator_note and not confirmed_pin(verdict, unit["pincite"]):
+                if (unit.get("pincite") and not has_quote and not support_locator_note
+                        and not confirmed_pin(verdict, unit["pincite"], reviewed_pin_citation(unit, unit_by_id_for_basis))):
                     errors.append(f"verified nonquotation unit requires pincite_verification: {unit.get('unit_id')}")
             unavailable_source = source.get("status") == "unavailable" or source.get("verification_basis") == "unavailable"
             # An unavailable sibling-source check does not erase a successful
@@ -730,6 +728,11 @@ def main() -> int:
                 if status not in QUOTE_CHECK_STATUSES:
                     errors.append(f"quote-checks.jsonl row {index}: invalid status {status!r}")
                     continue
+                if check.get("inline_hyphen_candidate") and (
+                    status != "not_found" or check.get("requires_judgment") is not True
+                    or check.get("pinJudgment") != "not_judged" or check.get("pincite_ok") is not None
+                ):
+                    errors.append(f"quote-checks.jsonl row {index}: inline hyphen candidate cannot verify text or page")
                 if status == "unavailable":
                     if not nonempty_string(check.get("reason")):
                         errors.append(
@@ -779,10 +782,10 @@ def main() -> int:
                 verdict = verdict_by_unit.get(unit_id)
                 if verdict is None:
                     continue
-                if (prepared_row.get("primary_inferred_from_paragraph")
+                if ((prepared_row.get("primary_inferred_from_paragraph") or prepared_row.get("attribution_review_required"))
                         and verdict.get("status") == "verified"
                         and unit_by_id.get(unit_id, {}).get("attribution_reviewed") is not True):
-                    errors.append(f"paragraph-inferred attribution needs explicit review: {unit_id}")
+                    errors.append(f"uncertain attribution needs explicit review: {unit_id}")
                 adequate_matches = [
                     check
                     for check in checks
@@ -814,8 +817,14 @@ def main() -> int:
                         for check in adequate_matches
                         if str(check.get("pincite", "")) == str(unit_pin)
                     ]
-                    if confirmed_pin(verdict, unit_pin):
+                    parsed_pin = parse_pincite(unit_pin)
+                    reporter = reviewed_pin_citation(unit_by_id[unit_id], unit_by_id)
+                    if confirmed_pin(verdict, unit_pin, reporter):
                         pass
+                    elif reporter:
+                        errors.append(f"verified quotation unit {unit_id} needs direct pincite verification in {reporter}")
+                    elif parsed_pin and parsed_pin.has_note:
+                        errors.append(f"verified quotation unit {unit_id} needs explicit footnote verification")
                     elif not pin_checks:
                         errors.append(
                             f"verified quotation unit {unit_id} lacks a check for its pincite"

@@ -63,8 +63,9 @@ python3 "<skill-dir>/scripts/case_history.py" --citation-file "RUN_DIR/citation.
 ```
 
 The helper fetches post-decision entries with `docket=<id>` and
-`date_filed__gte=<decision date>`, newest first within a disclosed cap. Same-day
-entries require sequencing. For an empty linked scraper docket it searches
+`date_filed__gte=<decision date>`, oldest first. At the cap it also requests
+the newest entries and discloses any remaining gap. Same-day entries require
+sequencing. For an empty linked scraper docket it searches
 `type=d` using the `yy-type-number` core and exact court, and follows a unique,
 untruncated RECAP candidate. Ambiguous twins require inspection. It also searches
 later opinions by caption words. This second search works even where RECAP has no

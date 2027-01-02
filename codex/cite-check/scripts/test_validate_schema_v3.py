@@ -162,9 +162,18 @@ def main() -> int:
         )
         assert valid.returncode == 0, valid.stdout + valid.stderr
 
+        check = json.loads((run / "quote-checks.jsonl").read_text(encoding="utf-8"))
+        # A proposed inline join cannot be promoted by changing its tier.
+        candidate = dict(check, status="normalized", requires_judgment=True,
+                         inline_hyphen_candidate={"excerpt": "the limita-tions period"})
+        write_jsonl(run / "quote-checks.jsonl", [candidate])
+        unsafe = subprocess.run([sys.executable, VALIDATOR, run, "--require-ready"],
+                                capture_output=True, encoding="utf-8")
+        assert unsafe.returncode == 1
+        assert "inline hyphen candidate cannot verify" in unsafe.stderr
+
         # A sibling source's match is evidence of possible misattribution, not
         # a match in the authority that the citation unit actually names.
-        check = json.loads((run / "quote-checks.jsonl").read_text(encoding="utf-8"))
         sibling = dict(source, source_id="S2", canonical_citation="Different Authority")
         write_jsonl(run / "source-ledger.jsonl", [source, sibling])
         write_jsonl(run / "quote-checks.jsonl", [dict(check, source_id="S2")])

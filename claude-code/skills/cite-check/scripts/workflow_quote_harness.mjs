@@ -124,6 +124,7 @@ console.log(JSON.stringify({
   reportTitle: (reportPrompt.match(/- Title \+ TL;DR: (".*?")/) || [])[1] || '',
   reportPartial: (reportPrompt.match(/PARTIAL PASS\.[^\n]*/) || [])[0] || '',
   reportScope: section('=== SCOPE OF THIS PARTIAL PASS', '=== RUN LIMITS'),
+  reportSupra: section('SUPRA REFERENCES NEEDING REVIEW', '=== CASE EXISTENCE'),
   reportLedgerHeader: (reportPrompt.match(/\d+ citation instances inventoried across [^\n]*/) || [])[0] || '',
   ledger: Object.fromEntries(out.ledger.map((x) => [x.n, x.d])),
   spend: { projected: out.spend.projected, cap: out.spend.softCap },

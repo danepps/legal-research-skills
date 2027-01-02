@@ -76,7 +76,7 @@ class RunTests(unittest.TestCase):
             p=subprocess.run([sys.executable,str(HERE/name),*map(str,args)],capture_output=True,text=True, encoding="utf-8")
             self.assertEqual(p.returncode,0,p.stdout+p.stderr)
             return p
-        draft=self.root/'quoted.md';draft.write_text('The author writes “'+QUOTE+'”[^1]\n\n[^1]: '+CITE, encoding="utf-8")
+        draft=self.root/'quoted.md';draft.write_text('The author writes “'+QUOTE+'[^1]”\n\n[^1]: '+CITE, encoding="utf-8")
         run=self.root/'ready';command('init_run.py',draft,'--run-dir',run)
         manifest=json.loads((run/'run-manifest.json').read_text(encoding="utf-8"))
         prepared=json.loads((run/'prepared-units.jsonl').read_text(encoding="utf-8"))
@@ -101,6 +101,14 @@ class RunTests(unittest.TestCase):
         report+='\n'.join(disclosure_lines(lookup))+'\n'+(run/'cache-recovery.md').read_text(encoding="utf-8")
         (run/'report.md').write_text(report, encoding="utf-8")
         (run/'findings.json').write_text(json.dumps(findings_diff.snapshot(run)), encoding="utf-8")
+        self.assertTrue(prepared["attribution_review_required"])
+        bad = subprocess.run([sys.executable, HERE/'validate_run.py', run, '--require-ready'],
+                             capture_output=True, encoding="utf-8")
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn('uncertain attribution needs explicit review', bad.stderr)
+        unit["attribution_reviewed"] = True
+        rows('citation-units', [unit])
+        command('cache_recovery.py', run)
         command('validate_run.py',run,'--require-ready')
         verdict['pincite_verification']['confirmed']=True;rows('verdicts',[verdict])
         bad=subprocess.run([sys.executable,str(HERE/'validate_run.py'),str(run),'--require-ready'],capture_output=True,text=True, encoding="utf-8")

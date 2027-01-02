@@ -66,6 +66,22 @@ class RecoveryTests(unittest.TestCase):
             'evidence': 'Words occur in B; draft attribution still unresolved.'}])
         self.assertEqual(validate_recovery(self.run, report), [])
 
+    def test_inline_hyphen_candidate_needs_review(self):
+        path = self.run / 'S2.txt'
+        path.write_text('The exact pas-sage appears here.', encoding="utf-8")
+        self.sources[1]['source_sha256'] = file_sha256(path)
+        self.save()
+        result, report = self.artifact()
+        match = result['results'][0]['attempts'][1]['match']
+        self.assertEqual(match['status'], 'not_found')
+        self.assertEqual(match['inline_hyphen_candidate']['excerpt'], 'The exact pas-sage')
+        self.assertIn('possible inline hyphen join', report)
+        self.assertTrue(any('needs review' in e for e in validate_recovery(self.run, report)))
+        write(self.run, 'cache-recovery-reviews.jsonl', [{'prepared_unit_id': 'P1', 'source_id': 'S2',
+            'source_sha256': self.sources[1]['source_sha256'], 'disposition': 'context_issue',
+            'evidence': 'The scanned text is ambiguous. The original is unavailable.'}])
+        self.assertEqual(validate_recovery(self.run, report), [])
+
     def test_all_hits_retained_and_file_normalized_once(self):
         (self.run / 'S1.txt').write_text('The exact passage also appears in this source.', encoding="utf-8")
         self.sources[0]['source_sha256'] = file_sha256(self.run / 'S1.txt')
@@ -212,6 +228,42 @@ class RecoveryTests(unittest.TestCase):
         self.assertTrue(any('supra target' in e for e in resolution_errors(self.units, self.sources)))
         self.units[1]['draft_citation_text'] = 'A, supra note 1'
         self.assertEqual(resolution_errors(self.units, self.sources), [])
+
+    def test_only_internal_navigation_can_skip_source_resolution(self):
+        unit = self.units[2]
+        unit.update(unit_kind="internal_reference", draft_citation_text="See *supra* notes 1–2 and accompanying text.")
+        self.sources[2]["status"] = "retrieved"
+        self.assertTrue(any("resolution status" in e for e in resolution_errors(self.units, self.sources)))
+        self.sources[2]["status"] = "not_applicable"
+        verdict = {"unit_id": "U3", "status": "verified"}
+        self.assertTrue(any("resolution status" in e for e in resolution_errors(self.units, self.sources, [verdict])))
+        verdict["status"] = "not_applicable"
+        self.assertFalse(resolution_errors(self.units, self.sources, [verdict]))
+        for text in ("Smith, supra note 1.", "See supra note 1, at 12.", "Smith, supra notes 1–2."):
+            unit["draft_citation_text"] = text
+            self.assertTrue(any("resolution status" in e for e in resolution_errors(self.units, self.sources)))
+
+    def test_each_note_of_a_supra_range_requires_a_reviewed_antecedent(self):
+        self.units[1]["footnote_number"] = 2
+        first = dict(unit_id="U4", footnote_number=10, draft_citation_text="See *supra* notes 1–2.",
+                     source_id="S1", xref_status="resolved", antecedent_unit_id="U1")
+        self.units.append(first)
+        self.save()
+        with self.assertRaisesRegex(ValueError, "multiple supra targets"):
+            build_recovery(self.run)
+        # Reviewers can split the draft text differently for the second target.
+        self.units.append(dict(first, unit_id="U5", draft_citation_text="2.", source_id="S2",
+                               antecedent_unit_id="U2"))
+        self.save()
+        self.assertIsInstance(build_recovery(self.run), dict)
+        self.units[-1]["draft_citation_text"] = first["draft_citation_text"]
+        self.assertFalse(resolution_errors(self.units, self.sources))
+        for unrelated in ("Id. at 2.", "Other, supra note 2.", "12."):
+            self.units[-1]["draft_citation_text"] = unrelated
+            self.assertTrue(any("multiple supra targets" in e for e in resolution_errors(self.units, self.sources)))
+        self.units[-1]["draft_citation_text"] = "2."
+        self.units[-1]["footnote_number"] = 11
+        self.assertTrue(any("multiple supra targets" in e for e in resolution_errors(self.units, self.sources)))
 
     def test_legacy_bundle_preserves_old_resolution_contract(self):
         (self.run / 'run-manifest.json').write_text('{}', encoding="utf-8")

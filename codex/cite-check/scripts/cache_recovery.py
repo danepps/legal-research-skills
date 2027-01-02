@@ -161,7 +161,9 @@ def build_recovery(run):
                     raw, views, marker = files[path]
                     match = check_quote(raw, views, marker, None, {"quote": quote["quote"]})
                     # Deliberately omit page fields: the sweep does not calibrate pagination.
-                    attempt["match"] = {k: match[k] for k in ("status", "match_excerpt", "bracket_map", "warnings", "occurrences") if k in match}
+                    fields = ("status", "match_excerpt", "bracket_map", "warnings", "occurrences",
+                              "inline_hyphen_candidate")
+                    attempt["match"] = {k: match[k] for k in fields if k in match}
             attempts.append(attempt)
         results.append({"prepared_unit_id": pid, "unit_id": uid,
                         "assigned_source_id": by_id[uid]["source_id"] if uid else None,
@@ -181,6 +183,8 @@ def coverage_lines(recovery):
                 tag += f" ({a.get('library_id') or 'library unknown'}/{a.get('zotero_item_key') or 'item unknown'})"
             if a.get("match"):
                 tag += f", searched={a['match']['status']}"
+                if a["match"].get("inline_hyphen_candidate"):
+                    tag += " (possible inline hyphen join, inspect original)"
             details.append(tag)
         lines.append(f"Cache recovery {row['prepared_unit_id']} ({row['unit_id'] or 'unmapped'}): " + ("; ".join(details) or "no reachable source recorded") + ".")
     return lines
@@ -198,7 +202,8 @@ def validate_recovery(run, report):
             for attempt in row["attempts"]:
                 if attempt.get("status") == "cache_hash_mismatch":
                     errors.append(f"{attempt['source_id']}: reconcile changed cache hash before publication")
-                if attempt.get("match", {}).get("status") not in MATCHES:
+                match = attempt.get("match", {})
+                if match.get("status") not in MATCHES and not match.get("inline_hyphen_candidate"):
                     continue
                 matching = [r for r in reviews if r.get("prepared_unit_id") == row["prepared_unit_id"]
                             and r.get("source_id") == attempt["source_id"]
