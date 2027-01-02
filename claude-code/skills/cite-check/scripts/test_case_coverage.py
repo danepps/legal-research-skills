@@ -80,6 +80,26 @@ class CaseCoverage(unittest.TestCase):
         self.assertEqual([r["kind"] for r in inv["secondary_cites"]], ["article"])
         self.assertEqual([r["k"] for r in ledger.compact(inv)], ["article", "case-unparsed"])
 
+    def test_parallel_volume_is_not_a_pin(self):
+        for kind, text, pin in (
+                ("case", "Brown v. Board, 347 U.S. 483, 74 S. Ct. 686 (1954)", ""),
+                ("case", "Brown v. Board, 347 U.S. 483, 74 S. Ct. 686, 98 L. Ed. 873 (1954)", ""),
+                ("case", "Brown v. Board, 347 U.S. 483, 495, 74 S. Ct. 686, 692 (1954)", "495"),
+                ("case", "Brown v. Board, 347 U.S. 483, 74 S. Ct. 686, 692 (1954)", "692"),
+                ("case", "Doe v. Roe, 55 Mass. 10, 120 N.E.2d 30 (1954)", ""),
+                ("case", "Doe v. Roe, 10 Ill. 2d 5, 7–8, 120 N.E.2d 30 (1954)", "7–8"),
+                ("case", "Doe v. Roe, 601 U.S. 5, 144 S. Ct. ___ (2024)", ""),
+                ("case", "Doe v. Roe, 347 U.S. 483, 2020 WL 1234567 (2020)", ""),
+                ("case-short", "Brown, 347 U.S. at 495, 74 S. Ct. at 692", "495"),
+                ("id", "Id. at 495, 74 S. Ct. at 692", "495"),
+                # ordinary pincites are read as before
+                ("case", "Brown v. Board, 347 U.S. 483, 495, 497–98 & n.11 (1954)", "495, 497–98 & n.11"),
+                ("case", "A v. B, 4 Wheat. (17 U.S.) 316, 431 (1819)", "431")):
+            with self.subTest(text=text):
+                self.assertEqual(ledger.locate(text, kind), pin)
+        inv = {"footnotes": {"1": {"text": "Brown v. Board, 347 U.S. 483, 74 S. Ct. 686 (1954)."}}}
+        self.assertEqual([r["pin"] for r in ledger.compact(ledger.build_ledger(inv))], ["", ""])
+
     def workflow(self, **kwargs):
         if not shutil.which("node"):
             self.skipTest("workflow needs Node")

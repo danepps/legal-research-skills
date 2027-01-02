@@ -2,6 +2,10 @@
 
 Releases of the `legal-research` plugin for Claude Code and the companion Codex skills. Claude Code users receive a release when the version below changes (`/plugin marketplace update danepps`, or automatically if auto-update is on for the `danepps` marketplace). Codex users re-run the installer.
 
+## 1.6.66 (2027-01-02)
+
+- Cite-check no longer reads the volume of a parallel reporter as a pincite. `347 U.S. 483, 74 S. Ct. 686` used to give page 74, and the opt-in support check could then look for that page. Short forms and `Id.` citations with a parallel reporter are fixed too. The Codex skills have the same fault, and the change is handed to Codex in `reviews/2027-01-02-claude-parallel-pincite-handoff-for-codex.md`. Their version stays at 1.7.31.
+
 ## 1.6.65 (2027-01-02)
 
 - Cite-check distinguishes cases in the same reporter volume by first page, including citations such as `10 Ill. 2d 5` and `10 Ill. 2d 300`. It keeps their quotations separate and leaves ambiguous short forms unresolved.

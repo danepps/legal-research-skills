@@ -230,8 +230,12 @@ def signal_of(clause):
     return "see, e.g." if sig.replace(",", "") == "see e.g." else sig
 
 
-_PIN_TAIL = (r"(\d{1,4}(?:\s*[–-]\s*\d{1,4})?(?:\s*(?:&|,)\s*\d{1,4}(?:\s*[–-]\s*\d{1,4})?)*"
-             r"(?:\s*(?:&\s*)?nn?\.\s*\d+(?:\s*[–-]\s*\d+)?)?)")
+# A number that opens a parallel cite ("347 U.S. 483, 74 S. Ct. 686") is the next
+# reporter's volume, never a page of this one. (?!\d) keeps the match from backing up
+# to part of that number ("7" of "74").
+_PIN_NUM = r"\d{1,4}(?!\d|\s+(?:%s)\s+(?:at\s+)?[\d(_–—-])" % REPORTER_ANY
+_PIN_TAIL = (r"(%s(?:\s*[–-]\s*\d{1,4})?(?:\s*(?:&|,)\s*%s(?:\s*[–-]\s*\d{1,4})?)*"
+             r"(?:\s*(?:&\s*)?nn?\.\s*\d+(?:\s*[–-]\s*\d+)?)?)").replace("%s", _PIN_NUM)
 # "at N" counts only after a comma or a period ("Id. at 5", "Doe, supra note 3, at 50",
 # "17 U.S. at 400"), so a title such as "Brown at 50: The Legacy" is not a pincite.
 AT_PIN = re.compile(r"(?:(?<=[,.])|^)\s*at\s+" + _PIN_TAIL)
