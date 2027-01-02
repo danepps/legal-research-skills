@@ -679,6 +679,8 @@ session leave it out: do not look for a memory.md, and do not build one from the
    same key the Zotero pre-lookup used. Units with no resolution, or still on an unresolvable
    cross-reference, are re-asked once in chunks of 7; anything left is verified on its own,
    keyed by footnote, never pooled with other `Id.`s.
+   Treat standalone links to the draft's own notes and accompanying text as internal.
+   For an external `supra`, match the author and short title to the same work.
    Review all targets of a `supra` range or list individually. If a single source cannot
    be established, keep the reference unresolved. When `attribution_review_required`
    is true, inspect the marker positions and the surrounding text before assigning a source.
@@ -688,7 +690,9 @@ session leave it out: do not look for a memory.md, and do not build one from the
    Search by the printed case name and docket number when available. Confirm the decision
    against an opened record and disclose any unresolved identity. A slip-opinion pin cannot
    supply the missing first page. For ambiguous results, inspect the candidate decisions
-   before giving history or treatment tools a specific `cluster:ID`. A truncated or
+   before giving history or treatment tools a specific `cluster:ID`. Use the reporter
+   citation for an unambiguous lookup. For a cluster lookup, compare the returned
+   ID, caption and decision date with the inspected decision. A truncated or
    ambiguous docket search leaves that route unchecked. Investigate a lookup miss
    before drawing any conclusion.
    CourtListener's citation metadata is uneven and a case can be present with no reporter cite
@@ -723,6 +727,8 @@ session leave it out: do not look for a memory.md, and do not build one from the
    present in the cited draft but gone/moved in the current SSRN version → `superseded-source`).
    An `inline_hyphen_candidate` needs inspection of the original page or a cleaner copy.
    Leave the quotation unverifiable and the pin unjudged until the text is confirmed.
+   For a list such as `7, 9`, check the listed pages individually. For `2 & n.4`,
+   `pincite_ok` covers page 2 only. Read footnote 4 before confirming the full pin.
    **Local/Zotero text sweep**: before support, every quote still unverifiable, unverdicted or
    unresolved goes through `scripts/zotero_sweep.py`, which walks the quote's footnote in the
    ledger and runs `verify_quotes.py` against every local or Zotero text the merged pre-lookup holds for any source
@@ -769,7 +775,8 @@ session leave it out: do not look for a memory.md, and do not build one from the
    contradicts; **treatment flags** (a later case says this one was overruled / abrogated /
    limited) are reported separately because the draft may cite the case as history or as a
    foil. Eight cases per agent, low effort, and a hard tool-call cap; `history:false` skips it; it launches only the batches that fit
-   the budget left after verify and support, and the report lists the rest as not checked. Advisory throughout: RECAP is crowd-sourced, incomplete
+   the budget left after verify and support. The report lists unchecked cases, including
+   cases for which the existence pass returned no answer. Advisory throughout: RECAP is crowd-sourced, incomplete
    and federal-only; docket text is the clerk's language; Supreme Court dockets are not on
    PACER; no hits is not proof of good law.
 5. **Report** — a graded, footnote-numbered report in the "needs your attention first" style: a

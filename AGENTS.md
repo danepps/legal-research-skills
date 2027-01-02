@@ -5,7 +5,9 @@ For every agent and person who edits the skills, the scripts or the tests. Read 
 ## Who changes what
 
 - `claude-code/` is the Claude Code plugin. `codex/` is the Codex skill packages. They are kept in step: a change to how a skill behaves is made on both sides in the same piece of work.
-- Three files are held identical or part-identical between the two sides, and `run_tests.py` fails if they drift: `local_sources.py` and `source_options.py` under each side's `cite-check/scripts/` (identical apart from the `PROJECT_FILE` constant), and the Bluebook-form code that `claude-code/skills/legal-research/citeform.py` shares with the Codex copies. Change both copies together.
+- Edit shared Cite-check helpers in `claude-code/skills/`. The `cite_check_copies` function in `run_tests.py` lists all 12 bundled copies. Codex Cite-check ships the ten modules in `CITE_CHECK_MODULES` from `cite-check/scripts/`. Both Codex Cite-check and Legal Research Memo ship `legal-research/case_identity.py`.
+- After changing a shared helper, run `python3 run_tests.py --sync-cite-check` and include the updated Codex copies in the same commit. Each package installs independently. The normal test run checks the copies byte for byte without rewriting them.
+- Update both sides by hand for the other parity checks in `run_tests.py`, including `source_options.py` (keep each host's `PROJECT_FILE`), skill settings, symbol spacing and the Bluebook form code shared with `claude-code/skills/legal-research/citeform.py`.
 
 ## Every change must work on macOS, Linux and Windows
 

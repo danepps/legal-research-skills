@@ -128,7 +128,10 @@ check does not invalidate an otherwise verified assigned-source quotation.
 `See infra Part II.` It requires `unit_kind: internal_reference`, a verdict
 `reason`, a source row with `status: not_applicable`, and an `internal_target`
 object containing a target `paragraph_number` and its exact extracted `text`.
-It cannot have linked quote checks. Use `metadata_only` as the basis for this
+For a standalone note pointer such as `See supra notes 1–2 and accompanying text.`,
+record the paragraph containing the first target note's marker. Every referenced
+note must exist and have a body anchor. Named or pincited short forms require
+source resolution. An internal pointer cannot have linked quote checks. Use `metadata_only` as the basis for this
 internal structural inspection. A body pointer cannot target its own paragraph.
 Supra citations to external authorities, retrieval failures, and suspected
 misquotations do not qualify.
@@ -262,7 +265,11 @@ excerpt or fuzzy hint should replace the full source passage.
 
 A verified quoted unit with a `pincite` needs a matching quote-check row with
 that exact pin and `pincite_ok: true`, or a direct `pincite_verification` record on
-its verdict. Verified nonquotation units with pins require that record, except v7 support
+its verdict. For a page list, the checker compares the quotation against the listed
+pages and ranges individually. When a pin includes a footnote, `pincite_ok`
+assesses only the page. The `footnote_requires_separate_verification` warning
+requires direct inspection of the note and a `pincite_verification` record to
+confirm the full pin. Verified nonquotation units with pins require that record, except v7 support
 judgments, whose `support.locator_read` can disclose a nearby passage without
 certifying the original pin:
 

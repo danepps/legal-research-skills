@@ -4,7 +4,10 @@
 
 - Cite-check keeps decisions with blank reporter pages separate and leaves ambiguous CourtListener matches and docket searches for review. Repeated citations still get separate caption and year checks.
 - Claude and Codex read `supra` ranges, page numbers, Markdown signals and bibliographic fields consistently. A second citation introduced by italicized *See* gets its own support review candidate.
-- Both skills distinguish footnotes inside a quotation from notes following it. A possible match that depends on removing a hyphen within a line requires inspection before verification.
+- Both skills distinguish footnotes inside a quotation from notes following it.
+- Cite-check recovers complete quotations after a stray opening mark and accepts mixed straight and curly quotation marks. It matches marked edits across words split at line breaks and treats the en dash in “Sarbanes–Oxley” like a hyphen. Removing a hyphen within a line still requires review.
+- A page list such as `7, 9` excludes page 8. For `2 & n.4`, Cite-check checks the page and flags the footnote for separate verification.
+- Links to the draft’s own notes stay internal. A `supra` citation can distinguish works by the same author using a declared short name or a short title. Ambiguous references stay unresolved.
 
 ## 1.7.31 — 2027-01-02
 
