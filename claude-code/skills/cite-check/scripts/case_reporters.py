@@ -1,6 +1,8 @@
 """Case candidates shared by the two standalone Cite-check packages."""
 import re
 
+from supra import LEADING_ID
+
 # Reporters outside the form check's list, including spellings used in older
 # drafts. The Bluebook JSON has T10.1 (state names), not a T1 reporter list.
 _EXTRA = {"Fed.Cl.", "F.Cas.", "F.Appx.", "F.App'x.", "Fed.Appx.", "Fed.App'x.",
@@ -104,7 +106,11 @@ class PageLocators:
         if hit.re is self.at:
             return pin, ""
         previous = list(self.cite.finditer(outer, 0, hit.start()))
-        if not previous and kind != "id":
+        # Id. occupies the first citation's place. "Id., aff'd, ..." starts
+        # a new decision, while "Id., 74 S. Ct. at 692" names a parallel.
+        if lead := LEADING_ID.match(outer):
+            previous.insert(0, lead)
+        if not previous:
             return pin, ""
         # A subsequent decision (e.g. ", aff'd, 535 U.S. 123, 129") is a
         # different authority. Only adjacent parallel cites share a locator.

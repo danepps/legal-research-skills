@@ -143,6 +143,8 @@ class ParallelReporterTests(PairedDraft):
         ("Doe v. Roe, 123 F.3d 321 (1998)", ""),  # antecedent for the following short form
         ("Doe, 123 F.3d at 334, 74 S. Ct. at 692", "334"),
         ("347 U.S. 483, 74 S.Ct.686", ""),
+        ("Id., aff’d, 535 U.S. 123, 129 (2002)", ""),
+        ("See id., aff’d, 535 U.S. at 129", ""),
         ("347 U.S. 483, 495, 74 S. Ct. at *692", "495"),
         ("347 U.S. 483, 74 S. Ct., at 692", "692"),
         ("347 U.S. 483, 74 S. Ct. 686 at 692", "692"),

@@ -99,6 +99,12 @@ class CaseCoverage(unittest.TestCase):
             self.assertEqual(unit["key"], full["key"])
         self.assertEqual(ledger.locate("347 U.S. 483, 74 S. Ct. 686, 98 L. Ed. 873, 877", "case"), "877")
         self.assertEqual(ledger.locate("347 U.S. 483 (1954), aff’d, 535 U.S. 123, 129 (2002)", "case"), "")
+        data = {"footnotes": {"1": {"text": "Example v. Test, 123 F.3d 321, 340 (2001)."},
+                              "2": {"text": "Id., aff’d, 535 U.S. 123, 129 (2002)."}}}
+        original, later = prepare_support_units.build_units(data)
+        self.assertEqual((later["key"], later["pincite"], later["pincite_basis"]),
+                         (original["key"], "340", "inherited"))
+        self.assertNotIn("pincite_citation", later)
 
     def workflow(self, **kwargs):
         if not shutil.which("node"):
