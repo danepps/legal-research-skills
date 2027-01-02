@@ -192,6 +192,39 @@ class SupportTests(unittest.TestCase):
         units[3]['source_type'] = 'statute'; units[3]['draft_citation_text'] = '42 U.S.C. § 1983'
         self.assertEqual(build_support_units(args[1], units, args[3])[3]['scope'], 'pincited')
 
+    def test_parallel_reporter_follows_reviewed_pin_and_id(self):
+        _, extraction, units, checks, *_ = support_fixture()
+        units[1].update(draft_citation_text='Brown v. Board, 347 U.S. 483, 74 S. Ct. 686, 692 (1954).',
+                        pincite='692')
+        units[3].update(draft_citation_text='Id.', pincite='', xref_status='resolved',
+                        antecedent_unit_id='U3', source_id='S2')
+        support = build_support_units(extraction, units, checks)
+        for i, basis in ((1, 'own'), (2, 'inherited'), (3, 'inherited')):
+            self.assertEqual(support[i]['pincite'], '692')
+            self.assertEqual(support[i]['pincite_basis'], basis)
+            self.assertEqual(support[i]['pincite_citation'], '74 S. Ct. 686')
+        units[1]['pincite'] = ''
+        for row in build_support_units(extraction, units, checks)[1:4]:
+            self.assertEqual(row['scope'], 'whole-work')
+            self.assertNotIn('pincite_citation', row)
+        units[1]['pincite'] = '495'
+        self.assertNotIn('pincite_citation', build_support_units(extraction, units, checks)[1])
+
+    def test_parallel_support_and_audit_identify_the_reporter(self):
+        args = list(support_fixture())
+        args[2][1].update(draft_citation_text='But see B, 347 U.S. 483, 74 S. Ct. 686, 692 (1954).',
+                          pincite='692')
+        args[4] = build_support_units(*args[1:4])
+        for i in (1, 2):
+            args[5][i]['support'].update(locator_read='p. 692', pincite_citation='347 U.S. 483')
+        errors = self.validate(args)
+        self.assertTrue(any('support.pincite_citation' in e for e in errors))
+        self.assertTrue(any('audit must identify' in e for e in errors))
+        for i in (1, 2):
+            args[5][i]['support']['pincite_citation'] = '74 S. Ct. 686'
+        args[6][0].update(page_reread='692', pincite_citation='74 S. Ct. 686')
+        self.assertEqual(self.validate(args), [])
+
     def test_gates(self):
         for mutation, message in [
             (lambda a: a[5][2].update(severity='medium'), 'invalid disposition'),

@@ -51,6 +51,18 @@ class PairedDraft(unittest.TestCase):
         cls.units = prepare_support_units.build_units(cls.claude)
         cls.hints = [json.loads(s) for s in run(sys.executable, CODEX / "support_screen.py", codex_ex).splitlines()]
 
+    def workflow(self, scope):
+        args = dict(skillsDir=CLAUDE.parents[1].as_posix(), extractPath=self.ex.as_posix(), draftName="draft.md",
+                    footnoteCount=len(self.notes), unitCount=0, unitNotes=[], caseCites=self.claude["unique_case_cites"],
+                    supraProblems=self.claude["supra_problem_candidates"], supraRefs=self.claude["supra_refs"],
+                    ledger=citation_ledger.compact(self.ledger), secondaryCites=self.ledger["secondary_cites"],
+                    history=False, support=True, supportScope=scope, zotero=False,
+                    supportUnits=prepare_support_units.compact(self.units))
+        path = self.ex.with_name("args.json")
+        path.write_bytes(json.dumps(args).encode())
+        return json.loads(run("node", CLAUDE / "workflow_harness.mjs",
+                              CLAUDE.parent / "cite-check.workflow.js", path, "baseline").splitlines()[-1])
+
 
 class ClauseTests(PairedDraft):
     notes = NOTES
@@ -103,22 +115,77 @@ class ClauseTests(PairedDraft):
 
     @unittest.skipUnless(shutil.which("node"), "workflow needs Node")
     def test_workflow_does_not_inherit_first_target(self):
-        args = dict(skillsDir=CLAUDE.parents[1].as_posix(), extractPath=self.ex.as_posix(), draftName="draft.md",
-                    footnoteCount=len(NOTES), unitCount=0, unitNotes=[], caseCites=self.claude["unique_case_cites"],
-                    supraProblems=self.claude["supra_problem_candidates"], supraRefs=self.claude["supra_refs"],
-                    ledger=citation_ledger.compact(self.ledger), secondaryCites=self.ledger["secondary_cites"],
-                    history=False, support=True, supportScope="all", zotero=False,
-                    supportUnits=prepare_support_units.compact(self.units))
-        path = self.ex.with_name("args.json")
-        path.write_bytes(json.dumps(args).encode())
-        out = json.loads(run("node", CLAUDE / "workflow_harness.mjs",
-                             CLAUDE.parent / "cite-check.workflow.js", path, "baseline").splitlines()[-1])
+        out = self.workflow("all")
         self.assertEqual([v for k, v in out["ledger"].items() if k.startswith("4:")], ["unresolved-xref"])
         # The harness's placeholder captions trigger separate metadata findings.
         # Check the support judgments by unit ID, independently of those findings.
         verdicts = {row["id"]: row["verdict"] for row in out["findings"]}
         self.assertEqual([verdicts[u["id"]] for u in self.units if u["note"] == 6],
                          ["supported", "supported"])
+
+
+class ParallelReporterTests(PairedDraft):
+    # Both extractors read the same draft, including short forms and two controls.
+    examples = [
+        ("Brown v. Board, 347 U.S. 483, 74 S. Ct. 686 (1954)", ""),
+        ("Brown v. Board, 347 U.S. 483, 74 S. Ct. 686, 98 L. Ed. 873 (1954)", ""),
+        ("Brown v. Board, 347 U.S. 483, 495, 74 S. Ct. 686, 692 (1954)", "495"),
+        ("Brown v. Board, 347 U.S. 483, 74 S. Ct. 686, 692 (1954)", "692"),
+        ("Doe v. Roe, 55 Mass. 10, 120 N.E.2d 30 (1954)", ""),
+        ("Doe v. Roe, 10 Ill. 2d 5, 7–8, 120 N.E.2d 30 (1954)", "7–8"),
+        ("Doe v. Roe, 601 U.S. 5, 144 S. Ct. ___ (2024)", ""),
+        ("Doe v. Roe, 347 U.S. 483, 2020 WL 1234567 (2020)", ""),
+        ("Brown, 347 U.S. at 495, 74 S. Ct. at 692", "495"),
+        ("Id. at 495, 74 S. Ct. at 692", "495"),
+        ("Brown v. Board, 347 U.S. 483, 495, 497–98 & n.11 (1954)", "495, 497–98 & n.11"),
+        ("A v. B, 4 Wheat. (17 U.S.) 316, 431 (1819)", "431"),
+        ("347 U.S. 483, 495, 74 S. Ct. at 692", "495"),
+        ("Doe v. Roe, 123 F.3d 321 (1998)", ""),  # antecedent for the following short form
+        ("Doe, 123 F.3d at 334, 74 S. Ct. at 692", "334"),
+        ("347 U.S. 483, 74 S.Ct.686", ""),
+        ("347 U.S. 483, 495, 74 S. Ct. at *692", "495"),
+        ("347 U.S. 483, 74 S. Ct., at 692", "692"),
+        ("347 U.S. 483, 74 S. Ct. 686 at 692", "692"),
+    ]
+    notes = [text + "." for text, _ in examples]
+
+    def test_parallel_volumes_are_not_pincites(self):
+        compact = citation_ledger.compact(self.ledger)
+        self.assertEqual([r["footnote_number"] for r in self.hints], list(range(1, len(self.notes) + 1)))
+        for n, (text, pin) in enumerate(self.examples, 1):
+            with self.subTest(host="Claude", text=text):
+                rows = [r for r in compact if r["n"] == n]
+                self.assertEqual([r["pin"] for r in rows], [pin] + [""] * (len(rows) - 1))
+            with self.subTest(host="Codex", text=text):
+                self.assertEqual(self.hints[n - 1]["pincite"], pin)
+        self.assertEqual([r["case"] for r in compact if r["n"] == 1], ["347 U.S. 483", "74 S. Ct. 686"])
+        self.assertEqual([h["pincite_citation"] for h in self.hints[-2:]], ["74 S. Ct.", "74 S. Ct. 686"])
+
+    def test_unpinned_parallel_skips_pincited_support(self):
+        # Use the first four Brown variants as reviewed Codex units. Keep
+        # the screen's actual pin, including an empty one, through preparation.
+        folder = self.ex.parent
+        (folder / "extraction.json").write_bytes(json.dumps(self.codex).encode())
+        manifest = {"support_pass": {"enabled": True, "scope": "pincited"}}
+        (folder / "run-manifest.json").write_bytes(json.dumps(manifest).encode())
+        reviewed = [dict(h, unit_id=h["screen_id"], source_type="case", source_id="Brown")
+                    for h in self.hints[:4]]
+        (folder / "citation-units.jsonl").write_bytes("".join(json.dumps(u) + "\n" for u in reviewed).encode())
+        (folder / "quote-checks.jsonl").write_bytes(b"")
+        run(sys.executable, CODEX / "prepare_support_units.py", folder)
+        codex = [json.loads(line) for line in (folder / "support-units.jsonl").read_text(encoding="utf-8").splitlines()]
+        for units in (codex, [u for u in self.units if u["note"] <= 4]):
+            self.assertEqual([(u["scope"], u["pincite"]) for u in units],
+                             [("whole-work", ""), ("whole-work", ""), ("pincited", "495"), ("pincited", "692")])
+            self.assertEqual(units[3]["pincite_citation"], "74 S. Ct. 686")
+        self.assertEqual([u["footnote_number"] for u in codex if u.get("unread_reason") == "out_of_scope"], [1, 2])
+
+    @unittest.skipUnless(shutil.which("node"), "workflow needs Node")
+    def test_workflow_reads_only_genuine_pins(self):
+        out = self.workflow("pincited")
+        checked = {r["id"] for r in out["findings"]}
+        self.assertCountEqual([u["note"] for u in self.units if u["id"] in checked],
+                              [n for n, (_, pin) in enumerate(self.examples, 1) if pin])
 
 
 class ShortTitleTests(PairedDraft):

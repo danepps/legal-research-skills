@@ -290,6 +290,22 @@ Use an identified convention from the protocol, excluding `unknown` and
 unrecoverable pin. Keep those verdicts `partial` with an unlock path. Page
 corrections still need integer `page_delta` and the prescribed audit.
 
+In `347 U.S. 483, 74 S. Ct. 686, 692`, the page `692` belongs to
+`74 S. Ct. 686`. Screening and support rows identify that reporter in
+`pincite_citation`. A bare `Id.` inherits the reporter along with the page
+in the support pass. Confirm the page by inspecting that reporter directly.
+Include `"pincite_citation": "74 S. Ct. 686"` in the verdict’s
+`pincite_verification` record, alongside the exact pin, confirmation,
+page convention, evidence location and passage. Use `printed_page`,
+`star_or_header_precedes` or `footer_follows` as appropriate. A numerical
+comparison alone leaves the pin unjudged on recheck.
+
+For a support unit with `pincite_citation`, check the passage using that
+reporter's pagination. Record the citation in `support.pincite_citation`
+alongside `locator_read`. An independent audit must also record
+`pincite_citation` alongside `page_reread`. If that pagination is unavailable,
+mark the check unverifiable and say which reporter is needed.
+
 `verifier-audit.jsonl` requires `verdict_id`, `audit_status` (`confirmed`, `revised`,
 or `retracted`), and `evidence`. Add auditor identity/session and notes when
 available. Use `audit_status`, not `status`.

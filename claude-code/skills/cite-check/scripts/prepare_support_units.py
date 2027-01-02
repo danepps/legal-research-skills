@@ -55,18 +55,19 @@ def _walk_pincite(instances, x):
     Id.s to the first non-Id. instance and takes THAT instance's page (which may
     itself be "" — "see generally Doe, supra note 3" then "Id." is the whole work
     twice). A bare "Author, supra note N" or a full cite with no page is the whole
-    work: it never inherits the page cited in note N."""
+    work: it never inherits the page cited in note N. A parallel reporter and
+    its page travel together, even through a chain of bare Id. references."""
     if x.get("pincite"):
-        return x["pincite"], "own"
+        return x["pincite"], "own", x.get("pincite_citation")
     if x["kind"] != "id":
-        return "", ""
+        return "", "", None
     seen, cur = set(), x
     while cur["kind"] == "id" and cur.get("xref_target") is not None and cur["i"] not in seen:
         seen.add(cur["i"])
         cur = instances[cur["xref_target"]]
         if cur.get("pincite"):
-            return cur["pincite"], "inherited"
-    return "", ""
+            return cur["pincite"], "inherited", cur.get("pincite_citation")
+    return "", "", None
 
 
 def build_units(data):
@@ -90,7 +91,7 @@ def build_units(data):
                 continue
         else:
             tgt = x
-        pin, pin_basis = _walk_pincite(instances, x)
+        pin, pin_basis, pin_cite = _walk_pincite(instances, x)
         parenthetical = x.get("parenthetical") or ""
         kind = tgt["kind"]
         scope = "pincited" if (pin or parenthetical or kind in LOCATED_KINDS) else "whole-work"
@@ -109,6 +110,7 @@ def build_units(data):
             "resolved_from": None if tgt is x else "n.%d" % tgt["note"],
             "pincite": pin,
             "pincite_basis": pin_basis,
+            **({"pincite_citation": pin_cite} if pin_cite else {}),
             "parenthetical": parenthetical,
             "opinion_note": x.get("opinion_note") or "",
             "scope": scope,
@@ -131,6 +133,7 @@ def build_units(data):
 def compact(units):
     return [{"id": u["id"], "i": u["i"], "n": u["note"], "k": u["kind"], "key": u["key"],
              "src": u["source"][:200], "pin": u["pincite"], "sig": u["signal"],
+             **({"pinCite": u["pincite_citation"]} if u.get("pincite_citation") else {}),
              "scope": u["scope"],
              # the claim, for report lines, and the fields an agent's claim must be verbatim in
              # (the workflow validates every returned claim against these; --pick loads the rest)
@@ -194,7 +197,8 @@ def main(argv):
                 print("[%d] %-8s %-12s %s%s  -> %s%s" % (
                     u["id"], u["kind"], u["signal"] or "(direct)", u["cite"][:100],
                     "" if u["resolved_from"] is None else " [via %s]" % u["resolved_from"],
-                    ("at " + u["pincite"]) if u["pincite"] else "(whole work)",
+                    ((u.get("pincite_citation", "") + " at " + u["pincite"]).strip()
+                     if u["pincite"] else "(whole work)"),
                     "  ‖ " + (u["anchor"]["clause"] or u["anchor"]["sentence"])[:120]))
         return 0
     payload = json.dumps({"draft": data.get("source"), "unit_count": len(units),

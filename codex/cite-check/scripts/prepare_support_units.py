@@ -18,7 +18,7 @@ if _here not in sys.path:
     sys.path.insert(0, _here)
 
 from extract_cites import note_key, footnote_anchors, FN_MARKER
-from support_screen import kind_of, screen_clause, split_clauses, prose_clauses
+from support_screen import kind_of, screen_clause, split_clauses, prose_clauses, reviewed_pin_citation
 
 
 def read_rows(path):
@@ -57,7 +57,7 @@ def build_support_units(extraction, units, quote_checks=(), scope='pincited'):
     by_id = {u['unit_id']: u for u in units}
     notes = {note_key(n): n for n in extraction.get('footnotes', [])}
     def pin_for(unit):
-        if unit.get('pincite'): return unit['pincite'], 'own'
+        if unit.get('pincite'): return unit['pincite'], 'own', reviewed_pin_citation(unit, by_id)
         seen = set()
         current = unit
         while kind_of(current.get('draft_citation_text', '')) == 'id':
@@ -65,14 +65,15 @@ def build_support_units(extraction, units, quote_checks=(), scope='pincited'):
             if not target or target in seen or target not in by_id: break
             seen.add(target)
             current = by_id[target]
-            if current.get('pincite'): return current['pincite'], 'inherited'
-        return '', ''
+            if current.get('pincite'):
+                return current['pincite'], 'inherited', reviewed_pin_citation(current, by_id)
+        return '', '', ''
     rows = []
     for u in units:
         if not eligible(u, quoted): continue
         home = notes.get(note_key(u), {})
         text = u.get('draft_citation_text', '')
-        pin, basis = pin_for(u)
+        pin, basis, pin_citation = pin_for(u)
         screening = screen_clause(text, u.get('source_type'))
         parenthetical = u.get('parenthetical', screening['parenthetical'])
         kind = u.get('source_type')
@@ -112,6 +113,7 @@ def build_support_units(extraction, units, quote_checks=(), scope='pincited'):
                    siblings=sum(1 for sibling in units if location_key(sibling) == location_key(u)
                                 and sibling.get('unit_kind') not in {'internal_reference', 'prose', 'nested_citation'}
                                 and not sibling.get('nested')))
+        if pin_citation: row['pincite_citation'] = pin_citation
         if u.get('location') == 'body': row['body_citation_sentence'] = citation_sentence
         if not located and scope != 'all': row['unread_reason'] = 'out_of_scope'
         rows.append(row)

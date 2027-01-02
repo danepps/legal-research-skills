@@ -28,6 +28,8 @@ from verify_docx_ooxml import VERIFICATION_METHOD
 from prepare_run_options import resolved_selection
 from symbol_spacing import validate_symbol_spacing
 from quote_matching import parse_pincite
+from quotation_coverage import PAGINATION_CONVENTIONS, confirmed_pin
+from support_screen import reviewed_pin_citation
 
 
 REQUIRED_FILES = (
@@ -42,15 +44,6 @@ REQUIRED_FILES = (
 HIGH_SEVERITY = {"critical", "high"}
 AUDIT_STATUSES = {"confirmed", "revised", "retracted"}
 CAPTION_LOCATIONS = {"footnote", "body", "none"}
-PAGINATION_CONVENTIONS = {
-    "printed_page",
-    "star_or_header_precedes",
-    "footer_follows",
-    "paragraph_number",
-    "section_number",
-    "unpaginated",
-    "unknown",
-}
 VERIFICATION_BASES = {
     "primary_full_text",
     "authoritative_reproduction",
@@ -126,15 +119,6 @@ def page_delta(value: object) -> int | None:
     if isinstance(value, str) and re.fullmatch(r"[+-]?\d+", value.strip()):
         return int(value)
     return None
-
-
-def confirmed_pin(verdict: dict, pin: object) -> bool:
-    record = verdict.get("pincite_verification")
-    return (isinstance(record, dict) and record.get("confirmed") is True
-            and str(record.get("pincite", "")) == str(pin)
-            and record.get("pagination_convention") in PAGINATION_CONVENTIONS - {"unknown", "unpaginated"}
-            and nonempty_string(record.get("evidence_location"))
-            and nonempty_string(record.get("evidence")))
 
 
 def validate_review(run, manifest, units, sources, verdicts, corpus, report, final_status, errors):
@@ -657,7 +641,8 @@ def main() -> int:
                 support_locator_note = (support_enabled and isinstance(support, dict)
                                         and support.get("verdict") in {"supported", "supported_qualified"}
                                         and nonempty_string(support.get("locator_read")))
-                if unit.get("pincite") and not has_quote and not support_locator_note and not confirmed_pin(verdict, unit["pincite"]):
+                if (unit.get("pincite") and not has_quote and not support_locator_note
+                        and not confirmed_pin(verdict, unit["pincite"], reviewed_pin_citation(unit, unit_by_id_for_basis))):
                     errors.append(f"verified nonquotation unit requires pincite_verification: {unit.get('unit_id')}")
             unavailable_source = source.get("status") == "unavailable" or source.get("verification_basis") == "unavailable"
             # An unavailable sibling-source check does not erase a successful
@@ -833,8 +818,11 @@ def main() -> int:
                         if str(check.get("pincite", "")) == str(unit_pin)
                     ]
                     parsed_pin = parse_pincite(unit_pin)
-                    if confirmed_pin(verdict, unit_pin):
+                    reporter = reviewed_pin_citation(unit_by_id[unit_id], unit_by_id)
+                    if confirmed_pin(verdict, unit_pin, reporter):
                         pass
+                    elif reporter:
+                        errors.append(f"verified quotation unit {unit_id} needs direct pincite verification in {reporter}")
                     elif parsed_pin and parsed_pin.has_note:
                         errors.append(f"verified quotation unit {unit_id} needs explicit footnote verification")
                     elif not pin_checks:

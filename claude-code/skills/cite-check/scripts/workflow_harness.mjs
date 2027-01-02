@@ -79,6 +79,7 @@ const metadataSecondary = (key) => {
 const evidence = (extra = {}) => ({ posture: 'holding', locator: 'p. 436', sourceText: 'the power to tax involves the power to destroy', reason: 'stub', basis: 'authoritative-reproduction', claimBasis: 'anchor.sentence', ...extra })
 const adverseFor = (id) => (id === 0 ? 'not_supported' : id === 1 ? 'contradicted' : 'supported')
 const supportVerdict = (id) => {
+  if (CUSTOM.supportVerdicts?.[id]) return { id, ...evidence(), ...CUSTOM.supportVerdicts[id] }
   if (scenario === 'baseline') return { id, verdict: 'supported', ...evidence() }
   if (scenario === 'bad-results') {
     if (id === 0) return { id, verdict: 'supported', ...evidence({ sourceText: '' }) }          // no passage
@@ -138,7 +139,8 @@ async function agent(prompt, opts) {
     const sid = Object.entries(CUSTOM.sourceIdentified || {}).find(([k]) => key.toLowerCase().includes(k.toLowerCase()))
     if (scenario === 'custom') return { sourceKey: key, sourceIdentified: sid ? sid[1] : 'https://journal.example/arbor', fetchBasis: 'direct-full-text',
       metadataFindings: (CUSTOM.metadataFindings || []).map((text) => ({ text, differs: true })),
-      verdicts: qids.map((id) => ({ id, verdict: 'verbatim', severity: 'low', basis: 'direct-full-text', ...((CUSTOM.verdicts || {})[id] || {}) })), supportVerdicts: [] }
+      verdicts: qids.map((id) => ({ id, verdict: 'verbatim', severity: 'low', basis: 'direct-full-text', ...((CUSTOM.verdicts || {})[id] || {}) })),
+      supportVerdicts: CUSTOM.supportVerdicts ? sids.map(supportVerdict) : [] }
     return { sourceKey: key, sourceIdentified: 'CourtListener', fetchBasis: 'authoritative-reproduction',
       ...(scenario === 'metadata' ? { metadataFindings: [{ text: META_VERIFY_TEXT, differs: true }] } : {}),
       verdicts: qids.map((id) => ({ id, verdict: ['sweep', 'sweep-hyphen'].includes(scenario) ? 'unverifiable' : 'verbatim', severity: 'low', basis: 'authoritative-reproduction', ...(scenario === 'metadata' ? { pinciteFinding: 'pin confirmed at 431', pinJudgment: 'confirmed' } : {}) })),
@@ -157,6 +159,7 @@ async function agent(prompt, opts) {
   }
   if (L.startsWith('re-verify-support')) {
     const id = Number(L.split('#')[1])
+    if (CUSTOM.supportReviews?.[id]) return { id, ...CUSTOM.supportReviews[id] }
     if (scenario === 'lost-reviewer') return null
     if (scenario === 'downgrade') return { id, upheld: false, verdict: 'supported_qualified', posture: 'dissent', sourceText: 'the dissent says so', locator: 'p. 440', reason: 'posture' }
     if (scenario === 'retracted') return { id, upheld: false, verdict: 'supported', sourceText: 'the court held exactly this', locator: 'p. 431', reason: 'paraphrased-claim' }

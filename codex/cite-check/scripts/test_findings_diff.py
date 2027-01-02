@@ -154,6 +154,38 @@ class DiffTests(unittest.TestCase):
         meta = dict(finding, kind="metadata", field="pin", **{"pass": "verify"})
         self.assertEqual(len(f.diff(before, export([old], [], [meta]))["still_open"]), 1)
 
+    def test_parallel_numeric_match_does_not_clear_a_pin_complaint(self):
+        unit = dict(source_id="S", unit_id="U", pincite="692", footnote_number=1,
+                    draft_citation_text="Brown v. Board, 347 U.S. 483, 74 S. Ct. 686, 692 (1954).")
+        source = dict(status="retrieved", canonical_citation="Brown v. Board, 347 U.S. 483")
+        row = dict(prepared_unit_id="P", footnote_number=1, quote="The bell rings twice")
+        receipt = dict(row, unit_id="U", source_id="S", status="verbatim", pincite_ok=True,
+                       pinJudgment="confirmed", pincite="692")
+        verdict = dict(status="verified", category="verified_quote")
+        units = {"U": unit}
+
+        def compare(expected, bucket):
+            occ, checked, _ = collect([row], [receipt], units, {"S": source}, {"U": verdict})
+            self.assertEqual(checked[0]["judgment"], expected)
+            old = dict(occ[0], pin="691")
+            finding = dict(old, kind="quote", verdict="pincite_off", quote=row["quote"], sourceKey=old["source"])
+            def export(occurrences, verified, items):
+                return {"coverage": {"partial": False, "metadata": {
+                    "occurrences": occurrences, "verified": verified}}, "items": items}
+            result = f.diff(export([old], [], [finding]), export(occ, checked, []))
+            self.assertEqual(len(result[bucket]), 1, result)
+
+        compare("not_judged", "not_rechecked")
+        units["prior"] = dict(unit, unit_id="prior")
+        unit.update(draft_citation_text="Id.", antecedent_unit_id="prior", xref_status="resolved")
+        compare("not_judged", "not_rechecked")
+        receipt.update(pinJudgment="elsewhere", pincite_ok=False, pinFoundAt="495")
+        compare("not_judged", "not_rechecked")
+        verdict["pincite_verification"] = dict(pincite="692", confirmed=True, pagination_convention="printed_page",
+                                                evidence_location="74 S. Ct. 692", evidence=row["quote"],
+                                                pincite_citation="74 S. Ct. 686")
+        compare("confirmed", "resolved")
+
     def test_metadata_words_and_unknown_locations(self):
         bell = {"quote": "bell rings twice", "pin": "18"}
         other = {"quote": "a silent harbor", "pin": "17"}

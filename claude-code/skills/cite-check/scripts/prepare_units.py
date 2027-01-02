@@ -39,12 +39,20 @@ when at least one chosen note exists (naming any missing ones on stderr), 1 with
 (also in the printed object's "error") when none does, and 2 on a selection it cannot read.
 """
 import json
+import os
 import re
 import sys
 
+# Support isolated Python invocations as well as ordinary script execution.
+_here = os.path.dirname(os.path.realpath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
+
+from extract_cites import PAGE_LOCATORS
+
 ANTECEDENT_DEPTH = 3  # preceding non-empty notes carried for Id.-chain walking
 MAX_ID_WALK = 40      # ...and further back while those notes are themselves "Id."
-US_PINCITE = re.compile(r"\b(\d+)\s+U\.\s?S\.\s+(\d+),\s*(\d+)")
+syllabus_hint = PAGE_LOCATORS.syllabus_hint
 
 
 def preceding_notes(notes, num, depth=ANTECEDENT_DEPTH, max_walk=MAX_ID_WALK):
@@ -85,15 +93,6 @@ def supra_targets(notes, home, antecedents):
             if tgt:
                 out[n] = tgt["text"]
     return out
-
-
-def syllabus_hint(text):
-    """True if the note carries a U.S. Reports cite whose pincite equals its
-    first page (i.e. the syllabus page, e.g. '536 U.S. 181, 181')."""
-    for m in US_PINCITE.finditer(text):
-        if m.group(2) == m.group(3):
-            return True
-    return False
 
 
 def build_units(data):
@@ -313,12 +312,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    # python -I, -P or PYTHONSAFEPATH leave this folder off sys.path; the helpers beside us need it
-    import os
-    import sys
-    _here = os.path.dirname(os.path.realpath(__file__))
-    if _here not in sys.path:
-        sys.path.insert(0, _here)
     from utf8_stdio import use_utf8  # Windows: UTF-8 pipes, not the ANSI code page
     use_utf8()
     sys.exit(main(sys.argv[1:]))

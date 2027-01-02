@@ -40,7 +40,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from extract_cites import quote_matches, REPORTER_ANY, _clean, iter_case_cites, BLANK_CASE
+from extract_cites import quote_matches, PAGE_LOCATORS, _clean, iter_case_cites, BLANK_CASE
 from citation_clauses import (SIGNAL_RE, clause_spans, internal_reference, outer_supras,
                               signal_of, split_clauses, supra_pin)
 from supra import LEADING_ID, matching_works
@@ -70,20 +70,8 @@ def _strip_parens(s):
     return s
 
 
-# ---- signal / locator / parenthetical (support-pass inputs, 2026-10-24) -------
-# The introductory signal decides WHAT the cite claims (R. 1.2): no signal or "see"
-# = direct support; "see also" = additional support; "cf." = support by analogy;
-# "see generally" = background; "compare ... with" = comparison; "but see"/"contra"
-# = CONTRARY authority. A support checker that reads a "but see" cite as a support
-# claim manufactures a false finding, so the signal is recorded per instance.
-_PIN_TAIL = (r"(\d{1,4}(?:\s*[–-]\s*\d{1,4})?(?:\s*(?:&|,)\s*\d{1,4}(?:\s*[–-]\s*\d{1,4})?)*"
-             r"(?:\s*(?:&\s*)?nn?\.\s*\d+(?:\s*[–-]\s*\d+)?)?)")
-# "at N" counts only after a comma or a period ("Id. at 5", "Doe, supra note 3, at 50",
-# "17 U.S. at 400"), so a title such as "Brown at 50: The Legacy" is not a pincite.
-AT_PIN = re.compile(r"(?:(?<=[,.])|^)\s*at\s+" + _PIN_TAIL)
-SHORT_CASE = re.compile(r"\b(\d{1,4})\s+(%s)\s+at\s+" % REPORTER_ANY + _PIN_TAIL + r"\b")
-CASE_PIN = re.compile(r"\b\d{1,4}\s+(?:%s)\s+(?:\([^)]{1,24}\)\s+)?\d{1,4},\s*" % REPORTER_ANY
-                      + _PIN_TAIL)
+_PIN_TAIL = PAGE_LOCATORS.tail
+SHORT_CASE = PAGE_LOCATORS.short
 SECTION_PIN = re.compile(r"§§?\s*[\w.\-–]+(?:\([\w]+\))*")
 # a rule number ("Fed. R. Civ. P. 12(b)(6)", "Fed. R. Evid. 403", "Sup. Ct. R. 10(a)") and
 # an unsectioned code cite ("42 U.S.C. 1983") are locators too
@@ -95,31 +83,31 @@ PARA_PIN = re.compile(r"¶¶?\s*\d+(?:\s*[–-]\s*\d+)?")
 BOOK_PIN = re.compile(r"(?<!No\.)(?<!Vol\.)(?<!vol\.)\s" + _PIN_TAIL + r"\s*\((?=[^()]*\d{4}\))")
 
 
-def locate(clause, kind):
-    """The pincite / locator this instance points at, as printed ("431", "820–21",
-    "§ 1983", "¶ 12"), or "" for a whole-work cite. A whole-work cite is the one the
-    support pass cannot read at a page, so the distinction drives its scope."""
+def _locator(clause, kind):
+    """Return the printed locator and the parallel citation, if it supplies the page."""
     # A pin inside "(citing ...)" belongs to the cited case, not the outer one.
     outer = _strip_parens(clause)
-    m = AT_PIN.search(outer)
-    if m:
-        return _clean(m.group(1))
+    page, reporter = PAGE_LOCATORS.find(outer, kind)
+    if page:
+        return page, reporter
+    return _other_locator(clause, kind, outer), ""
+
+
+def locate(clause, kind):
+    """Return the printed locator, or an empty string for whole-work support."""
+    return _locator(clause, kind)[0]
+
+
+def _other_locator(clause, kind, outer):
     if kind == "supra":
         page = supra_pin(clause, outer_supras(clause), _PIN_TAIL)
         if page:
             return page
-    if kind == "case-short":
-        short = SHORT_CASE.search(outer)
-        if short:
-            return _clean(short.group(3))
     if kind == "case":
         for paren in parentheticals(clause):
             slip = re.match(r"\s*slip op\.,?\s+at\s+" + _PIN_TAIL, paren, re.I)
             if slip:
                 return _clean(slip.group(1))
-        m = CASE_PIN.search(outer)
-        if m:
-            return _clean(m.group(1))
     if kind == "statute":
         m = SECTION_PIN.search(clause)
         if m:
@@ -312,10 +300,13 @@ def classify(clause, mentions=None, refs=None):
         return "supra", None, nested, None, None
     if not cases_outer and PLACEHOLDER.search(outer):
         return "internal", None, nested, None, None
+    # A short form can precede a full parallel. Resolve that short form
+    # against its own volume before assigning its page to any decision.
+    short = SHORT_CASE.search(outer)
+    if short and not PAGE_LOCATORS.cite.search(outer, 0, short.start()):
+        return "case-short", None, cases_outer + nested, None, None
     if cases_outer:
         return "case", cases_outer[0], cases_outer[1:] + nested, None, None
-    if SHORT_CASE.search(outer):
-        return "case-short", None, nested, None, None
     if STATUTE.search(outer):
         return "statute", None, nested, None, None
     if URL.search(outer):
@@ -392,6 +383,7 @@ def build_ledger(data):
                 key = source_key(case)
             else:
                 key = source_key(span["text"])
+            pin, pin_cite = _locator(clause, kind)
             inst = {
                 **span,
                 "i": len(instances), "note": num, "order": order, "kind": kind,
@@ -401,7 +393,8 @@ def build_ledger(data):
                 "xref_note": sn, "xref_name": sname,
                 "xref_target": None, "xref_status": None,
                 # support-pass inputs (2026-10-24)
-                "pincite": locate(clause, kind),
+                "pincite": pin,
+                **({"pincite_citation": pin_cite} if pin_cite else {}),
                 "parenthetical": proposition_parenthetical(clause),
                 "opinion_note": opinion_note(clause),
             }
@@ -698,6 +691,7 @@ def compact(ledger):
              **({"xref_notes": x["xref_notes"]} if len(x.get("xref_notes", [])) > 1 else {}),
              "xs": x["xref_status"], "q": x["quoted"],
              "s": x.get("signal", ""), "pin": x.get("pincite", ""),
+             **({"pinCite": x["pincite_citation"]} if x.get("pincite_citation") else {}),
              "par": bool(x.get("parenthetical"))} for x in ledger["instances"]]
 
 

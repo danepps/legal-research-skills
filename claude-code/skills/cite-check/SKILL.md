@@ -67,7 +67,10 @@ Possible cases without a recognized reporter remain unchecked. Each unit include
 sits in (or, for a mid-sentence marker, the clause before it), the full footnote, its Bluebook
 signal, its pincite (a bare `Id.` inherits its antecedent's page; a bare `Author, supra note N`
 does not — it is the whole work), its proposition parenthetical and any separate-opinion note the
-draft gives. `scripts/prepare_support_units.py` builds them deterministically. An agent fetches
+draft gives. When a page belongs to a parallel reporter, `pincite_citation` names that reporter.
+A bare `Id.` inherits both the page and its reporter. If the available copy lacks that
+reporter's pagination, mark the support check `unverifiable`.
+`scripts/prepare_support_units.py` builds the units deterministically. An agent fetches
 each source once (a source a verify agent already fetched for a quote gets its support units
 folded into that agent), reads the pincited page with `verify_quotes.py --page`, and judges the
 claim **through its signal** (a `but see` cite claims contrary authority; `cf.` claims analogy;

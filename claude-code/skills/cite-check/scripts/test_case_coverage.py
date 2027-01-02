@@ -80,6 +80,26 @@ class CaseCoverage(unittest.TestCase):
         self.assertEqual([r["kind"] for r in inv["secondary_cites"]], ["article"])
         self.assertEqual([r["k"] for r in ledger.compact(inv)], ["article", "case-unparsed"])
 
+    def test_parallel_pin_uses_its_reporter(self):
+        # The paired draft in test_citation_clauses.py exercises the full locator table.
+        notes = [
+            "Brown v. Board, 347 U.S. 483, 74 S. Ct. 686 (1954).",
+            "Brown, 347 U.S. at 495, 74 S. Ct. 686.",
+            "Id., 74 S. Ct. at 692.",
+            "Id.",
+        ]
+        data = {"footnotes": {str(i): {"text": text} for i, text in enumerate(notes, 1)}}
+        rows = ledger.compact(ledger.build_ledger(data))
+        self.assertEqual([r["pin"] for r in rows if r["n"] == 1], ["", ""])
+        self.assertEqual([r["pinCite"] for r in rows if r["n"] == 3], ["74 S. Ct."])
+        full, short, parallel, inherited = prepare_support_units.build_units(data)
+        self.assertEqual((short["case_cite"], short["pincite"]), ("347 U.S. 483", "495"))
+        for unit in (parallel, inherited):
+            self.assertEqual((unit["pincite_citation"], unit["pincite"]), ("74 S. Ct.", "692"))
+            self.assertEqual(unit["key"], full["key"])
+        self.assertEqual(ledger.locate("347 U.S. 483, 74 S. Ct. 686, 98 L. Ed. 873, 877", "case"), "877")
+        self.assertEqual(ledger.locate("347 U.S. 483 (1954), aff’d, 535 U.S. 123, 129 (2002)", "case"), "")
+
     def workflow(self, **kwargs):
         if not shutil.which("node"):
             self.skipTest("workflow needs Node")

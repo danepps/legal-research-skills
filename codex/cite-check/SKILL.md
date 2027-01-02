@@ -115,6 +115,8 @@ Read [references/cache-recovery.md](references/cache-recovery.md) for source gro
 
 Use the exact keys in the protocol's [ledger field reference](references/ledger-fields.md). Body-only citations use `location: body`, `paragraph_number`, and the complete extracted paragraph as `body_context`, with no footnote identity. Keep every cited pincite in `pincite`; unavailable pagination requires a partial verdict, not omission of the pin. Reporter extraction and leading-Id flags are screening aids, not an exhaustive citation inventory or an automatic resolver.
 
+When a case has parallel citations, distinguish each reporter’s volume from its pincite. If the page follows a later reporter, inspect that reporter’s pagination and record its citation in [`pincite_verification.pincite_citation`](references/ledger-fields.md#quotations-pins-and-audits). A matching page number in the first reporter cannot confirm the pin. For a support check, include that citation in `support.pincite_citation` and in any independent audit of the passage.
+
 ### 4. Retrieve and verify by source bundle
 
 Prefer user-provided sources and the selected scholarly library, then official/primary sources, authoritative reproductions, repositories, and the open web. Use the manifest's library selection consistently across retrieval and worker packets. Report configured but inaccessible libraries and their remedies before retrieval and in the final limitations. Use current web research for external sources and record direct URLs or local identifiers.

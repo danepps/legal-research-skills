@@ -83,13 +83,14 @@ with tempfile.TemporaryDirectory() as td:
     ap = os.path.join(td, "args.json")
     json.dump(args, open(ap, "w", encoding="utf-8"))
 
-    def run(scenario, extra=None):
+    def run(scenario, extra=None, custom=None):
         path = ap
         if extra:
             a2 = dict(args, **extra)
             path = os.path.join(td, "args-%s.json" % scenario)
             json.dump(a2, open(path, "w", encoding="utf-8"))
-        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True, encoding="utf-8")
+        env = dict(os.environ, HARNESS_CUSTOM=json.dumps(custom), HARNESS_ALL_PROMPTS="1") if custom else None
+        p = subprocess.run([node, HARNESS, WORKFLOW, path, scenario], capture_output=True, text=True, encoding="utf-8", env=env)
         if p.returncode != 0:
             print(p.stderr[-2000:])
             raise SystemExit("harness failed for scenario %s" % scenario)
@@ -117,6 +118,36 @@ with tempfile.TemporaryDirectory() as td:
     check(sp["projected"] == expected and sp["perAgent"] == round(expected / len(r["agents"])), "spend: projected cost = cost model summed over the agents launched (%s)" % {k: sp[k] for k in ("projected", "perAgent")})
     check(sum(v["projected"] for v in sp["byPhase"].values()) == sp["projected"], "spend: per-phase projections sum to the run total")
     check("input-equivalent tokens" in sp["unit"] and "peak context" in sp["unit"], "spend: the unit is named and the notification figure explained")
+
+    print("parallel reporter pagination in a shared source bundle")
+    reporter = "74 S. Ct. 686"
+    primary = "Brown v. Board, 347 U.S. 483, 495 (1954)."
+    parallel = os.path.join(td, "parallel.json")
+    with open(parallel, "w", encoding="utf-8") as f:
+        json.dump({"footnotes": {str(n): {"text": text, "anchor": {"sentence": "Claim %d." % n}}
+                                 for n, text in enumerate((primary, "Brown v. Board, 347 U.S. 483, 74 S. Ct. 686, 692 (1954).",
+                                                           "Id.", "Id.", "Id."), 1)}}, f)
+    shared = json.loads(run_script("prepare_support_units.py", parallel, "--compact"))["units"]
+    rows = json.loads(run_script("citation_ledger.py", parallel, "--compact"))["instances"]
+    adverse = dict(verdict="not_supported", searched="terms absent", locator="p. 692", pinciteCitation=reporter)
+    reviewed = dict(adverse, upheld=True, sourceText="Independent reading")
+    custom = {"resolutions": {0: dict(source=primary, quote="words", kind="case", footnote=1)},
+              "supportVerdicts": {0: dict(verdict="supported", locator="p. 495"), 1: adverse,
+                                  2: dict(verdict="supported", pinciteCitation="347 U.S. 483"),
+                                  3: dict(verdict="supported"), 4: adverse},
+              "supportReviews": {1: reviewed, 4: dict(reviewed, pinciteCitation="347 U.S. 483")}}
+    for folded in (False, True):
+        r = run("custom", dict(extractPath=parallel, ledger=rows, supportUnits=shared, caseCites=[],
+                               secondaryCites=[], unitCount=int(folded), unitNotes=[[0, 1]] if folded else []), custom)
+        prompts = [p["prompt"] for p in r["allPrompts"] if p["label"].startswith("verify:" if folded else "support:")]
+        check(len(prompts) == 1 and prompts[0].count("PARALLEL REPORTER 74 S. Ct. 686 at 692") == 4,
+              "each parallel pin names its reporter in one %s prompt" % ("folded" if folded else "dedicated"))
+        results = {f["id"]: f for f in r["findings"]}
+        check(results[0]["verdict"] == "supported" and results[1]["reverified"] and
+              all(results[i]["rejected"] for i in (2, 3)) and results[4]["unaudited"],
+              "missing or wrong reporter evidence cannot establish support or uphold an adverse finding")
+        check(len(r["exported"]["read"]) == 2 and any("(74 S. Ct. 686 at 692)" in f["label"] for f in r["allItems"]),
+              "only the confirmed readings count and the finding names the correct reporter")
 
     print("partial pass: the workflow keeps the whole supportUnits array to the chosen notes (1.6.38)")
     sel = json.loads(run_script("prepare_units.py", ex, "--footnotes", "3"))

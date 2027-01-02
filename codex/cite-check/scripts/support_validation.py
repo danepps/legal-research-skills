@@ -208,6 +208,9 @@ def validate_support(manifest, extraction, units, quote_checks, rows, verdicts, 
         for field in ('locator_read', 'source_passage', 'posture'):
             if not isinstance(support.get(field), str) or not support[field].strip():
                 errors.append(f'support unit {uid}: missing support.{field}')
+        reporter = canonical.get('pincite_citation')
+        if reporter and support.get('pincite_citation') != reporter:
+            errors.append(f'support unit {uid}: identify the pagination of {reporter} in support.pincite_citation')
         if len(str(support.get('source_passage', ''))) > 400: errors.append(f'support unit {uid}: source_passage exceeds 400 characters')
         audit = audit_by_verdict.get(verdict.get('verdict_id'), {})
         if result in {'not_supported', 'contradicted'} or audit:
@@ -221,6 +224,8 @@ def validate_support(manifest, extraction, units, quote_checks, rows, verdicts, 
                 errors.append(f'support unit {uid}: audit evidence must address all six artifact classes')
             if audit.get('independent_rederivation') is not True or not audit.get('reviewer') or not audit.get('page_reread'):
                 errors.append(f'support unit {uid}: audit needs independent_rederivation, reviewer, page_reread')
+            if reporter and audit.get('pincite_citation') != reporter:
+                errors.append(f'support unit {uid}: audit must identify the pagination of {reporter}')
             if audit.get('audit_status') == 'confirmed' and audit.get('initial_support_verdict') != result:
                 errors.append(f'support unit {uid}: confirmed audit must preserve initial_support_verdict')
             if audit.get('audit_status') == 'retracted' and result != 'supported':

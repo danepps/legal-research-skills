@@ -65,3 +65,51 @@ def reporter_patterns(form):
     cases = re.compile("|".join((inverted, full, regional, blank, westlaw)))
     # The short-cite and pincite readers also recognize Westlaw references.
     return names, any_reporter + "|WL", cases, re.compile(blank)
+
+
+class PageLocators:
+    """Use the host's reporter vocabulary for both citation and page boundaries."""
+
+    def __init__(self, reporter):
+        # In "483, 495, 74 S. Ct. 686", stop before 74, even in a list.
+        # Reject a partial number too, so backtracking cannot rescue "7".
+        volume = rf"\b\d{{1,4}}\s+(?:{reporter})"
+        number = r"\d{1,4}(?!\d|\s+(?:%s)\s*(?:(?:,\s*)?at\s+)?[\d(_–—*\[-])" % reporter
+        page = number + r"(?:\s*[–-]\s*\d{1,4})?"
+        self.tail = (rf"({page}(?:\s*(?:&|,)\s*{page})*"
+                     r"(?:\s*(?:&\s*)?nn?\.\s*\d+(?:\s*[–-]\s*\d+)?)?)")
+        # "at N" after a comma or period, never a title like "Brown at 50".
+        self.at = re.compile(r"(?:(?<=[,.])|^)\s*at\s+" + self.tail)
+        self.short = re.compile(r"\b(\d{1,4})\s+(%s),?\s+at\s+" % reporter + self.tail + r"\b")
+        self.cite = re.compile(volume + r"(?:\s+|(?<=\.))(?:\d{1,10}\b|" + _BLANK + ")")
+        self.full = re.compile("(" + self.cite.pattern + r")(?:,\s*(?:at\s+)?|\s+at\s+)" + self.tail)
+        self.us = re.compile(r"\b\d+\s+U\.\s?S\.\s+(\d+),\s*(" + number + ")")
+
+    def syllabus_hint(self, text):
+        """A U.S. Reports pin to the first page may refer to the syllabus."""
+        return any(m[1] == m[2] for m in self.us.finditer(text))
+
+    def find(self, outer, kind):
+        """Return a page and, when it belongs to a later parallel, its citation.
+
+        Choose in reading order. Otherwise the second reporter's 'at 692'
+        can win over an earlier '483, 495' or 'F.3d at 334'.
+        """
+        patterns = (self.at, self.short, self.full) if kind in ("case", "case-short", "id") else (self.at,)
+        hits = (m for pat in patterns if (m := pat.search(outer)))
+        hit = min(hits, key=lambda m: m.start(), default=None)
+        if not hit:
+            return "", ""
+        pin = " ".join(hit[hit.lastindex].split())
+        if hit.re is self.at:
+            return pin, ""
+        previous = list(self.cite.finditer(outer, 0, hit.start()))
+        if not previous and kind != "id":
+            return pin, ""
+        # A subsequent decision (e.g. ", aff'd, 535 U.S. 123, 129") is a
+        # different authority. Only adjacent parallel cites share a locator.
+        for left, right in zip(previous, previous[1:] + [hit]):
+            if outer[left.end():right.start()].strip() != ",":
+                return "", ""
+        owner = hit[1] if hit.re is self.full else hit[1] + " " + hit[2]
+        return pin, " ".join(owner.split())

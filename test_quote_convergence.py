@@ -96,6 +96,24 @@ class QuoteConvergence(unittest.TestCase):
             return [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
         return json.loads(result)["results"]
 
+    def test_parallel_volume_cannot_trigger_a_syllabus_hint(self):
+        draft = self.root / "draft.md"
+        draft.write_bytes((
+            "“The first quotation needs its own supporting page.”[^1]\n\n"
+            "“The second quotation refers to the first page.”[^2]\n\n"
+            "[^1]: Doe v. Roe, 347 U.S. 74, 74 S. Ct. 686 (1954).\n"
+            "[^2]: Doe v. Roe, 347 U.S. 74, 74, 74 S. Ct. 686 (1954).\n"
+        ).encode("utf-8"))
+        for package in (CLAUDE, CODEX):
+            with self.subTest(package=package):
+                out = self.root / "extract.json"
+                args = ("--output", out) if package == CODEX else (out,)
+                self.command(package / "extract_cites.py", draft, *args)
+                prepared = self.command(package / "prepare_units.py", out)
+                units = ([json.loads(s) for s in prepared.splitlines()] if package == CODEX
+                         else json.loads(prepared)["units"])
+                self.assertEqual([u["syllabus_hint"] for u in units], [False, True])
+
     def test_hyphens_and_mapping(self):
         source = ("<<pg. 12>> They estab-lished a rule. Both parties re-signed a contract. "
                   "Their un-\n<<pg. 13>>usual contract controls. More words here.")

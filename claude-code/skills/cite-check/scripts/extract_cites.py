@@ -49,7 +49,7 @@ from xml.etree import ElementTree as ET
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
-from case_reporters import reporter_patterns
+from case_reporters import PageLocators, reporter_patterns
 from supra import LEADING_ID, SIGNAL_PREFIX, check_supra, read_supras, sentence_spans, supra_names_target
 from quote_spans import FN_MARKER as FN_PLACEHOLDER, block_text, pair_markers, quotation_spans, sentence_span
 import md_render  # noqa: E402  (Markdown as a reader sees it; shared with findings_diff.py)
@@ -79,6 +79,7 @@ MIN_QUOTE_WORDS = 8
 QUOTE_PAT = re.compile(r"[“\"](.+?)[”\"]")  # curly or straight double quotes
 
 REPORTER_NAMES, REPORTER_ANY, CASE_CITE, BLANK_CASE = reporter_patterns(citeform)
+PAGE_LOCATORS = PageLocators(REPORTER_ANY)
 
 
 def iter_case_cites(text):

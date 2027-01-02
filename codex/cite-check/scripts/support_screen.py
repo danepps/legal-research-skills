@@ -16,7 +16,7 @@ _here = os.path.dirname(os.path.realpath(__file__))
 if _here not in sys.path:
     sys.path.insert(0, _here)
 
-from extract_cites import REPORTER as REPORTER_ANY, CASE_CITE, normalize as _clean
+from extract_cites import PAGE_LOCATORS, CASE_CITE, normalize as _clean
 
 from citation_clauses import (clause_spans, internal_reference, outer_supras, outside,
                               signal_of, split_clauses, supra_pin)
@@ -35,12 +35,8 @@ def _strip_parens(s):
     return s
 
 
-_PIN_TAIL = (r"(\d{1,4}(?:\s*[–-]\s*\d{1,4})?(?:\s*(?:&|,)\s*\d{1,4}(?:\s*[–-]\s*\d{1,4})?)*"
-             r"(?:\s*(?:&\s*)?nn?\.\s*\d+(?:\s*[–-]\s*\d+)?)?)")
-AT_PIN = re.compile(r"(?:(?<=[,.])|^)\s*at\s+" + _PIN_TAIL)
-SHORT_CASE = re.compile(r"\b\d{1,4}\s+(?:%s)\s+at\s+" % REPORTER_ANY + _PIN_TAIL + r"\b")
-CASE_PIN = re.compile(r"\b\d{1,4}\s+(?:%s)\s+(?:\([^)]{1,24}\)\s+)?\d{1,4},\s*" % REPORTER_ANY
-                      + _PIN_TAIL)
+_PIN_TAIL = PAGE_LOCATORS.tail
+SHORT_CASE = PAGE_LOCATORS.short
 SECTION_PIN = re.compile(r"§§?\s*[\w.\-–]+(?:\([\w]+\))*")
 RULE_PIN = re.compile(r"\bR\.\s+(?:[A-Z][a-z]*\.\s+)*(\d+[A-Za-z]?(?:\([\w]+\))*)")
 USC_PIN = re.compile(r"U\.\s?S\.\s?C\.\s+(\d+[A-Za-z]?(?:[\-–]\d+)?(?:\([\w]+\))*)")
@@ -49,29 +45,30 @@ PARA_PIN = re.compile(r"¶¶?\s*\d+(?:\s*[–-]\s*\d+)?")
 BOOK_PIN = re.compile(r"(?<!No\.)(?<!no\.)(?<!Vol\.)(?<!vol\.)\s" + _PIN_TAIL + r"\s*\((?=[^()]*\d{4}\))")
 
 
-def locate(clause, kind):
-    """The pincite / locator this instance points at, as printed ("431", "820–21",
-    "§ 1983", "¶ 12"), or "" for a whole-work cite. A whole-work cite is the one the
-    support pass cannot read at a page, so the distinction drives its scope."""
+def _locator(clause, kind):
+    """Return the printed locator and the parallel citation, if it supplies the page."""
     outer = _strip_parens(clause)
-    m = AT_PIN.search(outer)
-    if m:
-        return _clean(m.group(1))
+    page, reporter = PAGE_LOCATORS.find(outer, kind)
+    if page:
+        return page, reporter
+    return _other_locator(clause, kind, outer), ""
+
+
+def locate(clause, kind):
+    """Return the printed locator, or an empty string for whole-work support."""
+    return _locator(clause, kind)[0]
+
+
+def _other_locator(clause, kind, outer):
     if kind == "supra":
         page = supra_pin(clause, outer_supras(clause), _PIN_TAIL)
         if page:
             return page
-    if kind in ("case", "case-short"):
-        short = SHORT_CASE.search(outer)
-        if short:
-            return _clean(short.group(1))
+    if kind == "case":
         for paren in parentheticals(clause):
             slip = re.match(r"\s*slip op\.,?\s+at\s+" + _PIN_TAIL, paren, re.I)
             if slip:
                 return _clean(slip.group(1))
-        m = CASE_PIN.search(outer)
-        if m:
-            return _clean(m.group(1))
     if kind in {"statute", "rule"} or "§" in outer:
         m = SECTION_PIN.search(clause)
         if m: return _clean(m.group(0)).rstrip(".")
@@ -187,14 +184,39 @@ def screen_clause(text, kind=None, rendered=None):
     shown = render_inline(text) if rendered is None else rendered
     kind = kind or _kind(shown, text)
     refs = outer_supras(shown)
+    pin, pin_cite = _locator(shown, "supra" if refs else kind)
     row = {"draft_citation_text": text, "rendered": shown, "kind_hint": kind, "signal": signal_of(text),
-           "pincite": locate(shown, "supra" if refs else kind), "parenthetical": proposition_parenthetical(shown),
+           "pincite": pin, **({"pincite_citation": pin_cite} if pin_cite else {}), "parenthetical": proposition_parenthetical(shown),
            "opinion_note": opinion_note(shown)}
     if refs:
         row["xref_notes"] = [n for r in refs for n in r["notes"]]
         if len(refs) == 1 and refs[0]["name"]:
             row["xref_name"] = refs[0]["name"]
     return row
+
+
+def reviewed_pin_citation(unit, units):
+    """A reviewed bare Id. may already carry its antecedent's page."""
+    if not unit.get("pincite"):
+        return ""
+    pin = str(unit["pincite"])
+    seen = set()
+    while unit.get("xref_status") == "resolved" and unit.get("antecedent_unit_id"):
+        own = screen_clause(unit.get("draft_citation_text", ""))
+        if own["kind_hint"] != "id" or own["pincite"]:
+            break
+        target = unit["antecedent_unit_id"]
+        prior = units.get(target)
+        if target in seen or not prior or prior.get("source_id") != unit.get("source_id"):
+            return ""
+        if prior.get("pincite") and str(prior["pincite"]) != pin:
+            return ""
+        seen.add(target)
+        unit = prior
+    hint = screen_clause(unit.get("draft_citation_text") or "")
+    if hint["pincite"] == pin and str(unit.get("pincite")) == pin:
+        return hint.get("pincite_citation", "")
+    return ""
 
 
 def prose_clauses(text):

@@ -24,7 +24,7 @@ if _here not in sys.path:
 
 import md_render
 import bluebook_form
-from case_reporters import reporter_patterns
+from case_reporters import PageLocators, reporter_patterns
 from quote_spans import FN_MARKER, block_text, pair_markers, quotation_spans, sentence_span
 import draft_typeface as typeface
 from supra import LEADING_ID, check_supra, read_supras
@@ -33,6 +33,7 @@ from symbol_spacing import collect_symbol_spacing, skipped_symbol_spacing, TEXT_
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 REPORTER_NAMES, REPORTER, CASE_CITE, BLANK_CASE = reporter_patterns(bluebook_form)
+PAGE_LOCATORS = PageLocators(REPORTER)
 DELETED_TAGS = {W + "del", W + "moveFrom"}
 BLUEBOOK_LIMITATION = "Bluebook citation-form checks could not run because an abbreviation-table data file was missing or unreadable."
 

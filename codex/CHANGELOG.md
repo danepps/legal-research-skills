@@ -6,6 +6,7 @@
 - Claude and Codex read `supra` ranges, page numbers, Markdown signals and bibliographic fields consistently. A second citation introduced by italicized *See* gets its own support review candidate.
 - Both skills distinguish footnotes inside a quotation from notes following it.
 - Cite-check recovers complete quotations after a stray opening mark and accepts mixed straight and curly quotation marks. It matches marked edits across words split at line breaks and treats the en dash in “Sarbanes–Oxley” like a hyphen. Removing a hyphen within a line still requires review.
+- Cite-check keeps parallel citations separate from page numbers. In `347 U.S. 483, 74 S. Ct. 686`, 74 is a volume. If only the second reporter supplies a page, the support check uses that reporter’s pagination. Short forms and `Id.` follow the same rule.
 - A page list such as `7, 9` excludes page 8. For `2 & n.4`, Cite-check checks the page and flags the footnote for separate verification.
 - Links to the draft’s own notes stay internal. A `supra` citation can distinguish works by the same author using a declared short name or a short title. Ambiguous references stay unresolved.
 

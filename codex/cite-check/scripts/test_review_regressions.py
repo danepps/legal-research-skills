@@ -256,14 +256,15 @@ class CompletionTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.addCleanup(self.temp.cleanup)
 
-    def ready(self, body_only=False, custom=False, internal=None):
+    def ready(self, body_only=False, custom=False, internal=None, citation='Authority One, 1 U.S. 1, 2 (2000).'):
         draft = self.root / ("draft.docx" if custom else "draft.md")
         if custom:
             first = internal or "Author Authority."
             create_docx(draft, '<w:p><w:r><w:t>Part II. Internal discussion.</w:t></w:r>' + ref(1, True) + '<w:r><w:t>*</w:t></w:r>' + ref(2) + '</w:p>',
                         note(1, first) + note(2, "Main Authority."))
         else:
-            draft.write_text(('“' + QUOTE + '.” (Authority One, at 2).' if body_only else '“' + QUOTE + '.”[^1]\n\n[^1]: Authority One, 1 U.S. 1, 2 (2000).'), encoding="utf-8")
+            draft.write_text(('“' + QUOTE + '.” (Authority One, at 2).' if body_only
+                              else '“' + QUOTE + '.”[^1]\n\n[^1]: ' + citation), encoding="utf-8")
         directory = self.root / 'run'
         result = run("init_run.py", draft, "--run-dir", directory)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -386,6 +387,26 @@ class CompletionTests(unittest.TestCase):
         error = self.validate(directory).stderr
         self.assertIn('secondary reproductions', error)
         self.assertIn('not search results', error)
+
+    def test_page_number_alone_cannot_confirm_a_parallel_reporter(self):
+        directory = self.ready(citation='Authority One, 1 U.S. 1, 5 S. Ct. 1, 2 (2000).')
+        units = read_rows(directory / 'citation-units.jsonl')
+        units[0]['pincite'] = '2'
+        rows(directory / 'citation-units.jsonl', units)
+        checks = read_rows(directory / 'quote-checks.jsonl')
+        checks[0].update(pincite='2', pincite_ok=True, pinJudgment='confirmed')
+        rows(directory / 'quote-checks.jsonl', checks)
+        error = 'needs direct pincite verification in 5 S. Ct. 1'
+        self.assertIn(error, self.validate(directory).stderr)
+        verdicts = read_rows(directory / 'verdicts.jsonl')
+        direct = {'pincite': '2', 'confirmed': True, 'pagination_convention': 'printed_page',
+                  'evidence_location': 'Source page 2', 'evidence': QUOTE, 'pincite_citation': '1 U.S. 1'}
+        verdicts[0]['pincite_verification'] = direct
+        rows(directory / 'verdicts.jsonl', verdicts)
+        self.assertIn(error, self.validate(directory).stderr)
+        direct['pincite_citation'] = '5 S. Ct. 1'
+        rows(directory / 'verdicts.jsonl', verdicts)
+        self.assert_valid(directory)
 
     def test_page_match_cannot_confirm_the_footnote(self):
         directory = self.ready()

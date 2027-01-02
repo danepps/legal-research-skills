@@ -911,6 +911,11 @@ DISCIPLINE (each rule mirrors a false finding the quote pass once produced):
   for the proposition's key terms. Name what you searched.
 - Pages: use the verifier's --page output, not footer/star markers by eye; if the file has no
   page boundaries, say so in locator and read a targeted excerpt instead.
+${SUPPORT_UNITS.some((u) => u.pinCite) ? `- PARALLEL REPORTER: before using --page, confirm the file shows the named reporter's
+  pagination. It can differ from the first reporter's pagination. Only after reading that
+  reporter, put its exact label (volume, reporter and first page if shown) in pinciteCitation
+  and the page you read in locator. If the named pagination is unavailable or uncertain, return
+  unverifiable for that unit. A keyword search alone cannot establish it.` : ''}
 - Scholarship cited for "scholars argue X": a source that reports X is supported; cited for X
   itself, a source that only REPORTS X is supported_qualified (reported view).
 - Never judge from memory. Sources that postdate your training data are real. A paywall or bot
@@ -1055,6 +1060,7 @@ const SUPPORT_VERDICT_ITEM = {
     verdict: { type: 'string', enum: SUPPORT_VERDICTS },
     posture: { type: 'string', description: 'what the supporting passage IS: holding / dicta / concurrence / dissent / plurality / arguendo / syllabus / party argument recited / author\'s thesis / reported view / statutory text / other' },
     locator: { type: 'string', description: 'the page/section you actually read, and any offset from the pincite ("passage at 437, cited 436")' },
+    pinciteCitation: { type: 'string', description: 'For a PARALLEL REPORTER unit, the citation whose pagination you read, e.g. 74 S. Ct. 686' },
     sourceText: { type: 'string', description: 'the source passage, VERBATIM (<= 400 chars) — the evidence for the verdict; required for every verdict except unverifiable/unread' },
     reason: { type: 'string', description: 'one line: what the draft claims (through its signal) vs what the source says' },
     claim: { type: 'string', description: 'the proposition you actually judged, VERBATIM from the unit (anchor.clause, anchor.sentence, the parenthetical, or the footnote\'s own prose) — never a paraphrase' },
@@ -1086,6 +1092,7 @@ const SUPPORT_REVERIFY_SCHEMA = {
     verdict: { type: 'string', enum: SUPPORT_VERDICTS },
     posture: { type: 'string' },
     locator: { type: 'string' },
+    pinciteCitation: SUPPORT_VERDICT_ITEM.properties.pinciteCitation,
     sourceText: { type: 'string' },
     searched: { type: 'string', description: 'the key terms you searched the source for, and what came back' },
     reason: { type: 'string', description: 'why the original stands or was an artifact — name the artifact class (paraphrased-claim / signal-misread / wrong-antecedent / wrong-page / clause-vs-sentence / footnote-prose / posture)' },
@@ -1174,6 +1181,9 @@ STEP 2 — for EACH unit, determine the SPECIFIC source the quote is attributed 
   working paper / "forthcoming" / SSRN preprint / slip opinion. Set syllabus=true when the pincite
   is the first page of a U.S. Reports cite (syllabus_hint is a clue) or otherwise points at front
   matter.
+- For parallel citations, use the first actual pinpoint. Keep the full citation including
+  the reporter that supplies the page in source, and only the locator in pincite.
+  The volume of the next reporter is never a pinpoint.
 - THE SOURCE IS ALWAYS A FULL CITATION. Never return "Id." or a "Name, supra note N" short form in
   source — the workflow rejects those and asks again (a real run left 23 quotes on "Id." and 42 on
   supra short forms, and they never reached the text already on disk). Copy the full cite of the
@@ -1737,7 +1747,8 @@ for (const u of supportInScope) {
 }
 const supportUnitById = new Map(SUPPORT_UNITS.map((u) => [u.id, u]))
 if (SUPPORT_ON) log(`Support pass ON (scope ${SUPPORT_SCOPE}): ${supportInScope.length} unquoted citation instances in scope across ${supportByKey.size} unique sources; ${supportOutOfScope.length} whole-work cites out of scope.`)
-const supportUnitLine = (u) => `  [support id ${u.id}] n.${u.n} | signal: ${u.sig || '(none — direct support)'} | ${u.pin ? 'at ' + u.pin : 'WHOLE WORK (no pincite)'} | ${u.k}`
+const supportPin = (pin, cite) => pin ? `${cite ? 'PARALLEL REPORTER ' + cite + ' ' : ''}at ${pin}` : ''
+const supportUnitLine = (u) => `  [support id ${u.id}] n.${u.n} | signal: ${u.sig || '(none — direct support)'} | ${supportPin(u.pin, u.pinCite) || 'WHOLE WORK (no pincite)'} | ${u.k}`
 // The fold-in block appended to a verify agent's prompt when its source carries support units.
 const supportFoldBlock = (b) => {
   const units = supportByKey.get(b.key)
@@ -1788,6 +1799,7 @@ PIN JUDGMENT (every quote with a pin): besides pinciteFinding, set pinJudgment. 
 read the cited page in a copy carrying the source's own page numbers and the quoted words are on it.
 For a page list check only the listed pages. For a pin with a footnote, read the specified note
 before confirming the pin. The checker's pincite_ok covers only the page.
+For parallel citations check the named reporter's pagination. If unavailable, use "not_judged".
 "elsewhere" means you read those page numbers and the words are on another page (give that page in
 pinFoundAt) or the pin falls outside the work. Anything else is "not_judged": no pagination, a copy
 without page numbers, a page you did not read, or any doubt. A quote you mark pincite_off is
@@ -1873,6 +1885,7 @@ verdict per the schema. Echo each sourceKey and each quote id exactly. For a quo
 pinJudgment: "confirmed" only if you read the cited page with the source's own page numbers and the
 words are on it; "elsewhere" (with pinFoundAt) if they are on another page; otherwise "not_judged".
 Check only the pages listed. If a pin includes a footnote, read the note before confirming the pin.
+Use the pagination of the reporter that supplies the pin. If unavailable, return "not_judged".
 
 SOURCES:
 ${chunk.map((b) => `- key ${b.key} | ${b.kind} | ${b.source}\n    [id ${b.quotes[0].id}] @ ${b.quotes[0].pincite || '(no pincite)'} — "${b.quotes[0].quote}"${b.kind === 'case' || b.kind === 'statute' ? '' : `\n    ${zoteroLine(b.key, b.source)}`}`).join('\n')}
@@ -2264,6 +2277,7 @@ const checkSupportResult = (u, r, reviewer = false) => {
     if (!reviewer && !FULL_TEXT_BASES.has(r.basis || '')) gaps.push(`basis "${r.basis || 'unstated'}" is not full text`)
     if (!(r.sourceText || '').trim()) gaps.push('no source passage')
     if (!(r.locator || '').trim()) gaps.push('no locator')
+    if (u.pinCite && r.pinciteCitation !== u.pinCite) gaps.push(`pagination of ${u.pinCite} not confirmed`)
   }
   if (ADVERSE_VERDICTS.has(r.verdict) && !(r.searched || '').trim()) gaps.push('no source search reported')
   return gaps
@@ -2286,6 +2300,7 @@ for (const sv of supportRaw) {
   const basis = sv.claim ? claimBasisOf(u, sv.claim) : ''
   supportFindings.push({
     id: sv.id, i: u.i, footnote: u.n, kind: u.k, signal: u.sig, pincite: u.pin, scope: u.scope,
+    ...(u.pinCite ? { pinCite: u.pinCite } : {}),
     source: u.src, claim: basis ? sv.claim : (u.claim || ''), claimBasis: basis || (u.claim ? 'anchor' : ''),
     claimNote: sv.claim && !basis ? 'the agent\'s claim text was not verbatim in the unit; the unit\'s own anchor is shown' : '',
     searched: sv.searched || '', sourceIdentified: sv.sourceIdentified || '', rejected,
@@ -2408,6 +2423,7 @@ cited for. Support verdicts are judgment calls and the quote pass showed five of
 were checker artifacts; re-derive this one from the FULL context and do not defer to the first checker.
 
 THE SUPPORT UNIT ID IS ${f.id} — return exactly that number in the id field.
+${f.pinCite ? 'Check ' + supportPin(f.pincite, f.pinCite) + ' independently and report pinciteCitation.' : ''}
 
 STEP 1 — load the unit (proposition sentence, preceding sentence, clause before a mid-sentence
 marker, FULL footnote, footnote prose, signal, parenthetical, opinion note), via Bash or PowerShell:
@@ -2461,7 +2477,9 @@ for (const f of supportFindings) {
   // The reviewer's result is held to the same evidence rule as the first checker's: an upheld
   // adverse verdict needs the reviewer's own passage and the search it rests on; a corrected
   // read verdict needs a passage and a locator. Otherwise the finding counts as NOT re-verified.
-  const gaps = final ? checkSupportResult(supportUnitById.get(f.id), { verdict: final, sourceText: rv.sourceText, locator: rv.locator || f.locator, searched: rv.searched || f.searched }, true) : ['no valid verdict']
+  const gaps = final ? checkSupportResult(supportUnitById.get(f.id), { verdict: final, sourceText: rv.sourceText,
+    pinciteCitation: rv.pinciteCitation, locator: f.pinCite ? rv.locator : rv.locator || f.locator,
+    searched: rv.searched || f.searched }, true) : ['no valid verdict']
   if (gaps.length) { f.reverifyGaps = gaps.join('; '); continue }
   f.reverified = true
   // an "artifact" means the finding dissolved entirely (the cite supports the claim); a downgrade
@@ -3482,8 +3500,9 @@ const fmtFinding = (f) => {
     `\n    basis: ${f.basis || 'unstated'}`
 }
 
+const supportPinLabel = (f) => f.pinCite ? ` (${f.pinCite} at ${f.pincite})` : f.pincite ? ' at ' + f.pincite : ''
 const fmtSupport = (f) => `- n.${f.footnote} [${f.verdict}${f.severity === 'high' ? ', HIGH' : ''}${['contradicted', 'not_supported'].includes(f.verdict) && !f.reverified ? ', SINGLE-CHECKER — not re-verified' : ''}] ` +
-  `${f.signal ? f.signal + ' ' : ''}${(f.sourceIdentified || f.source || '').slice(0, 240)}${f.pincite ? ' at ' + f.pincite : ''}` +
+  `${f.signal ? f.signal + ' ' : ''}${(f.sourceIdentified || f.source || '').slice(0, 240)}${supportPinLabel(f)}` +
   `\n    cited for (draft${f.claimBasis ? ', ' + f.claimBasis : ''}): "${(f.claim || '').slice(0, 260)}"` +
   (f.claimNote ? `\n    note: ${f.claimNote}` : '') +
   (f.sourceText ? `\n    source says: "${f.sourceText.slice(0, 400)}"` : '') +
@@ -4076,7 +4095,7 @@ const findingItems = [
   ...historyFindings.map((h) => ({ kind: 'history', cite: h.cite, label: h.historyFinding.slice(0, 200) })),
   ...supportFindings.filter((f) => !f.artifact && !f.unaudited && ['contradicted', 'not_supported', 'overstated'].includes(f.verdict)).map((f) => ({
     kind: f.verdict === 'overstated' ? 'support-confirm' : 'support', footnote: f.footnote, verdict: f.verdict, severity: f.severity,
-    source: f.source, claim: f.claim, label: `${f.verdict}: ${(f.source || '').slice(0, 60)}${f.pincite ? ' at ' + f.pincite : ''} — "${(f.claim || '').slice(0, 100)}"`,
+    source: f.source, claim: f.claim, label: `${f.verdict}: ${(f.source || '').slice(0, 60)}${supportPinLabel(f)} — "${(f.claim || '').slice(0, 100)}"`,
   })),
   ...treatmentFlags.map((h) => ({ kind: 'treatment', cite: h.cite, label: h.treatment.slice(0, 200) })),
 ]
