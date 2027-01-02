@@ -41,17 +41,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from extract_cites import quote_matches, REPORTER_ANY, _clean, iter_case_cites, BLANK_CASE
-from citation_clauses import SIGNAL_RE, clause_spans, outer_supras, signal_of, split_clauses, supra_pin
-from supra import LEADING_ID, SUPRA_WORD, supra_names_target
+from citation_clauses import (SIGNAL_RE, clause_spans, internal_reference, outer_supras,
+                              signal_of, split_clauses, supra_pin)
+from supra import LEADING_ID, matching_works
 from md_render import render_inline
 
-# Internal cross-references ("See infra Section I.D.1", "supra Part II", "infra notes 40–45
-# and accompanying text") and unfilled placeholders ("infra _") are not citations to a
-# source; they are inventoried so nothing is dropped, but never verified.
-INTERNAL = re.compile(
-    r"^(?:(?:see|cf\.|but\s+see|see\s+also|see\s+generally|accord)\s+(?:also\s+)?)?"
-    r"(?:infra|supra)\s+(?:_+|\(|(?:section|sections|part|parts|§|notes?\s+\d|nn?\.\s?\d|text|introduction|conclusion|appendix))",
-    re.IGNORECASE)
 PLACEHOLDER = re.compile(r"(?:^|\s)_{1,3}(?:\s|\.|,|$)")
 STATUTE = re.compile(r"U\.\s?S\.\s?C\.|C\.\s?F\.\s?R\.|\bStat\.\s+\d|§|U\.S\.\s+Const\.|Fed\.\s+R\.|\bR\.\s+\d")
 URL = re.compile(r"https?://|www\.")
@@ -74,36 +68,6 @@ def _strip_parens(s):
     while prev != s:
         prev, s = s, _PAREN.sub(" ", s)
     return s
-
-
-def _surname(s):
-    return re.sub(r"[^a-z]", "", (s or "").lower())
-
-
-# Signals and connectors that can precede an author name in "Author, supra".
-_NAME_SIGNALS = {"see", "cf", "but", "accord", "compare", "contra", "eg", "also",
-                 "and", "id", "in", "of", "generally", "with", "quoting", "citing"}
-
-
-def supra_name_keys(outer):
-    """Surname keys a 'supra note N' claims, from the comma-separated chunks
-    before "supra" (up to three, so "Merrill, Landscape, supra" yields both
-    "merrill" and "landscape"; "Bradley & Goldsmith, supra" yields "bradley").
-    A target note matches if ANY key appears in it."""
-    sm = SUPRA_WORD.search(outer)
-    if not sm:
-        return []
-    chunks = [c.strip() for c in outer[:sm.start()].split(",") if c.strip()][-3:]
-    keys = []
-    for c in chunks:
-        toks = [t for t in re.split(r"\s+", c.split("&")[0]) if t]
-        while toks and _surname(toks[0]) in _NAME_SIGNALS:
-            toks.pop(0)
-        if toks and toks[0][:1].isupper():
-            k = _surname(toks[-1])
-            if k:
-                keys.append(k)
-    return keys
 
 
 # ---- signal / locator / parenthetical (support-pass inputs, 2026-10-24) -------
@@ -338,13 +302,15 @@ def classify(clause, mentions=None, refs=None):
         return "case-unparsed", None, nested, None, None
     if not outer.strip(" .,") and mentions:
         return "text", None, nested, None, None
+    if not cases_outer and internal_reference(clause):
+        return "internal", None, nested, None, None
     if refs and not cases_outer:
         # The legacy scalar can only describe one unambiguous target. Never
         # let the first number of a range stand for every cited source.
         if len(refs) == 1 and len(refs[0]["notes"]) == 1:
             return "supra", None, nested, refs[0]["notes"][0], refs[0]["name"] or None
         return "supra", None, nested, None, None
-    if not cases_outer and (INTERNAL.match(outer.strip()) or PLACEHOLDER.search(outer)):
+    if not cases_outer and PLACEHOLDER.search(outer):
         return "internal", None, nested, None, None
     if cases_outer:
         return "case", cases_outer[0], cases_outer[1:] + nested, None, None
@@ -486,23 +452,23 @@ def build_ledger(data):
     }
 
 
-def _supra_by_name(instances, x, keys):
-    """Fallback for a supra whose note number is stale (2026-11-12 run: 43 of 105 supras on the
-    draft pointed two notes low after a renumbering, so an "Author, Short Title, supra note N"
-    never reached the author's full cite and every quote on it lost its Zotero text). Look for
-    the full cite by NAME instead: the earlier substantive instances whose text carries EVERY key
-    the supra names (author surname plus any short-title word). Accepted only when all such
-    instances are one source (one ledger key); two Merrill works with no title word to tell them
-    apart stay unresolved. The status is left as it was, so the stale number is still reported."""
-    if not keys:
+def _supra_matches(name, candidates):
+    """Prefer the explicitly declared form. Never break a tie by citation order."""
+    matches = set(matching_works(name, (y["rendered"] for y in candidates)))
+    return [y for y in candidates if y["rendered"] in matches]
+
+
+def _supra_by_name(instances, x):
+    """For a stale number, recover a unique earlier work without clearing the error."""
+    if not x["xref_name"]:
         return None
-    hits = [y for y in instances if y["i"] < x["i"] and not y.get("nested")
-            and y["note"] != x["xref_note"]
-            and y["kind"] not in XREF_KINDS + ("text", "internal")
-            and all(k in _surname(y["text"]) for k in keys)]
-    if not hits or len({y["key"] for y in hits}) != 1:
-        return None
-    return hits[0]["i"]
+    earlier = [y for y in instances if y["i"] < x["i"] and not y.get("nested")
+               and y["note"] != x["xref_note"]
+               and y["kind"] not in XREF_KINDS + ("text", "internal")]
+    hits = _supra_matches(x["xref_name"], earlier)
+    if len({y["key"] for y in hits}) == 1:
+        return hits[0]["i"]
+    return None
 
 
 def _resolve_xrefs(instances):
@@ -544,25 +510,16 @@ def _resolve_xrefs(instances):
             # "supra note N" must point at the note with the full citation, and on the real
             # test draft every such case was a renumbering break, not a chain to follow.
             pick = None
-            keys = supra_name_keys(_strip_parens(x["rendered"]))
-            if x["xref_name"]:
-                keys.append(_surname(x["xref_name"].split("&")[0]))
-            keys = [k for k in keys if k]
-            matches = cands
-            if keys:
-                matches = [y for y in cands if supra_names_target(x["xref_name"] or "", y["rendered"])]
-                if not matches and cands:
-                    # The note exists and holds a full cite, but not of the author
-                    # this supra names: the classic post-edit renumbering break.
-                    # Never silently fall back to "whatever is in note N".
-                    status = "name-mismatch"
+            matches = _supra_matches(x["xref_name"], cands)
+            if not matches and cands:
+                status = "name-mismatch"
             # A matching surname cannot distinguish two works in the same
             # note. Never resolve an ambiguous reference by citation order.
             if len({y["key"] for y in matches}) == 1:
                 pick = matches[0]
             x["xref_target"] = pick["i"] if pick else None
             if not matches:
-                x["xref_by_name"] = _supra_by_name(instances, x, keys)
+                x["xref_by_name"] = _supra_by_name(instances, x)
         elif x["kind"] == "case-short":
             outer = _strip_parens(x["rendered"])
             m = SHORT_CASE.search(outer)

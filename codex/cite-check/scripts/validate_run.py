@@ -22,9 +22,12 @@ from findings_diff import snapshot, diff, render
 from typeface_report import assemble, split_report_in_use
 from findings_comparison import read_draft
 from extract_cites import note_key, occurs_in_draft
+from citation_clauses import internal_notes
+from md_render import render_inline
 from verify_docx_ooxml import VERIFICATION_METHOD
 from prepare_run_options import resolved_selection
 from symbol_spacing import validate_symbol_spacing
+from quote_matching import parse_pincite
 
 
 REQUIRED_FILES = (
@@ -616,10 +619,20 @@ def main() -> int:
                                 and 1 <= target_number <= len(paragraphs)
                                 and target.get("text") == paragraphs[target_number - 1]
                                 and not (unit.get("location") == "body" and unit.get("paragraph_number") == target_number))
+                pointer = render_inline(unit.get("draft_citation_text"))
+                targets = internal_notes(pointer)
                 internal_syntax = re.fullmatch(
                     r"\s*(?:see\s+)?(?:infra|supra)\s+(?:part|section|§|appendix)\s+[\w.()-]+\.?\s*",
-                    str(unit.get("draft_citation_text", "")), re.IGNORECASE,
+                    pointer, re.IGNORECASE,
                 )
+                if targets:
+                    # A note pointer is internal only when every destination exists
+                    # and the recorded paragraph actually anchors the first target.
+                    anchors = {n.get("number"): (n.get("anchor") or {}).get("paragraph_number")
+                               for n in extraction.get("footnotes", []) if not n.get("unreferenced")}
+                    internal_syntax = (anchors.get(targets[0]) == target_number
+                                       and all(anchors.get(n) and n != unit.get("footnote_number")
+                                               for n in targets))
                 if (unit.get("unit_kind") != "internal_reference"
                         or not nonempty_string(verdict.get("reason"))
                         or not target_valid or not internal_syntax
@@ -819,8 +832,11 @@ def main() -> int:
                         for check in adequate_matches
                         if str(check.get("pincite", "")) == str(unit_pin)
                     ]
+                    parsed_pin = parse_pincite(unit_pin)
                     if confirmed_pin(verdict, unit_pin):
                         pass
+                    elif parsed_pin and parsed_pin.has_note:
+                        errors.append(f"verified quotation unit {unit_id} needs explicit footnote verification")
                     elif not pin_checks:
                         errors.append(
                             f"verified quotation unit {unit_id} lacks a check for its pincite"

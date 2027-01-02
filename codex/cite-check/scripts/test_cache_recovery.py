@@ -229,6 +229,20 @@ class RecoveryTests(unittest.TestCase):
         self.units[1]['draft_citation_text'] = 'A, supra note 1'
         self.assertEqual(resolution_errors(self.units, self.sources), [])
 
+    def test_only_internal_navigation_can_skip_source_resolution(self):
+        unit = self.units[2]
+        unit.update(unit_kind="internal_reference", draft_citation_text="See *supra* notes 1–2 and accompanying text.")
+        self.sources[2]["status"] = "retrieved"
+        self.assertTrue(any("resolution status" in e for e in resolution_errors(self.units, self.sources)))
+        self.sources[2]["status"] = "not_applicable"
+        verdict = {"unit_id": "U3", "status": "verified"}
+        self.assertTrue(any("resolution status" in e for e in resolution_errors(self.units, self.sources, [verdict])))
+        verdict["status"] = "not_applicable"
+        self.assertFalse(resolution_errors(self.units, self.sources, [verdict]))
+        for text in ("Smith, supra note 1.", "See supra note 1, at 12.", "Smith, supra notes 1–2."):
+            unit["draft_citation_text"] = text
+            self.assertTrue(any("resolution status" in e for e in resolution_errors(self.units, self.sources)))
+
     def test_each_note_of_a_supra_range_requires_a_reviewed_antecedent(self):
         self.units[1]["footnote_number"] = 2
         first = dict(unit_id="U4", footnote_number=10, draft_citation_text="See *supra* notes 1–2.",

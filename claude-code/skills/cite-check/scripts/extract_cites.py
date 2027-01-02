@@ -719,7 +719,8 @@ def main(argv):
     # renumbering break (the classic post-edit error). Report candidates; the
     # report stage confirms. (seventh review) Every supra reference detected is
     # also listed in supra_refs with what was found: 'right' (read, and all listed
-    # targets name it), 'broken', 'unnamed' (no name to check), 'unread' (could
+    # targets name it), 'ambiguous' (multiple works fit), 'broken',
+    # 'unnamed' (no name to check), 'unread' (could
     # not be read: no coverage can be claimed for it) or 'other' (names no note).
     # The workflow exports the 'right' ones as the positive evidence that lets
     # the findings comparison resolve an earlier supra complaint.

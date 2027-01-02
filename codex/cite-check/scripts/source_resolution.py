@@ -2,7 +2,7 @@
 import re
 from collections import Counter
 
-from citation_clauses import outer_supras
+from citation_clauses import internal_notes, outer_supras
 from md_render import render_inline
 from supra import LEADING_ID
 
@@ -44,19 +44,24 @@ def resolution_errors(units, sources, verdicts=()):
                 if piece == shown or (piece in shown and re.search(rf"(?<!\d){n}(?!\d)", piece))}
 
     counts = Counter(u.get("source_id") for u in units)
-    verified = {v.get("unit_id") for v in verdicts if v.get("status") == "verified"}
+    statuses = {v.get("unit_id"): v.get("status") for v in verdicts}
     for u in units:
         uid, sid = u.get("unit_id"), u.get("source_id")
         state = u.get("xref_status")
         labels = (u.get("resolved_source_label"), by_source.get(sid, {}).get("canonical_citation"))
-        if any(short_reference(label) for label in labels) and state != "unresolved":
+        pointer = (u.get("unit_kind") == "internal_reference"
+                   and by_source.get(sid, {}).get("status") == "not_applicable"
+                   and (uid not in statuses or statuses[uid] == "not_applicable")
+                   and internal_notes(render_inline(u.get("draft_citation_text"))))
+        if not pointer and any(short_reference(label) for label in labels) and state != "unresolved":
             errors.append(f"{uid}: short reference is not a resolved source identity")
         if state == "unresolved":
             if counts[sid] != 1:
                 errors.append(f"{uid}: unresolved reference must have its own source_id")
-            if uid in verified:
+            if statuses.get(uid) == "verified":
                 errors.append(f"{uid}: unresolved reference cannot be verified")
-        if short_reference(u.get("draft_citation_text")) and state not in {"resolved", "recovered", "unresolved"}:
+        if (not pointer and short_reference(u.get("draft_citation_text"))
+                and state not in {"resolved", "recovered", "unresolved"}):
             errors.append(f"{uid}: cross-reference needs explicit resolution status")
         if state not in {"resolved", "recovered"}:
             continue

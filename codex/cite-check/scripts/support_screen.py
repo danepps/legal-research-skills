@@ -18,7 +18,8 @@ if _here not in sys.path:
 
 from extract_cites import REPORTER as REPORTER_ANY, CASE_CITE, normalize as _clean
 
-from citation_clauses import clause_spans, outer_supras, outside, signal_of, split_clauses, supra_pin
+from citation_clauses import (clause_spans, internal_reference, outer_supras, outside,
+                              signal_of, split_clauses, supra_pin)
 from supra import LEADING_ID
 from md_render import render_inline
 
@@ -171,6 +172,7 @@ def kind_of(text):
 def _kind(text, raw):
     outer = _strip_parens(text)
     if LEADING_ID.match(text): return "id"
+    if internal_reference(text): return "internal"
     if outer_supras(text): return "supra"
     if CASE_CITE.search(outer) or SHORT_CASE.search(outer): return "case"
     if STATUTE.search(outer): return "statute"
@@ -190,6 +192,8 @@ def screen_clause(text, kind=None, rendered=None):
            "opinion_note": opinion_note(shown)}
     if refs:
         row["xref_notes"] = [n for r in refs for n in r["notes"]]
+        if len(refs) == 1 and refs[0]["name"]:
+            row["xref_name"] = refs[0]["name"]
     return row
 
 

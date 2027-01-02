@@ -33,14 +33,14 @@ def run(*args):
     return subprocess.run(args, encoding="utf-8", capture_output=True, check=True).stdout
 
 
-class ClauseTests(unittest.TestCase):
+class PairedDraft(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         draft = Path(tmp.name) / "draft.md"
-        body = " ".join(f"Text.[^{n}]" for n in range(1, len(NOTES) + 1))
-        draft.write_bytes((body + "\n\n" + "\n".join(f"[^{i}]: {s}" for i, s in enumerate(NOTES, 1))).encode())
+        body = " ".join(f"Text.[^{n}]" for n in range(1, len(cls.notes) + 1))
+        draft.write_bytes((body + "\n\n" + "\n".join(f"[^{i}]: {s}" for i, s in enumerate(cls.notes, 1))).encode())
         cls.ex = draft.with_suffix(".json")
         codex_ex = draft.with_suffix(".codex.json")
         run(sys.executable, CLAUDE / "extract_cites.py", draft, cls.ex)
@@ -50,6 +50,10 @@ class ClauseTests(unittest.TestCase):
         cls.ledger = citation_ledger.build_ledger(cls.claude)
         cls.units = prepare_support_units.build_units(cls.claude)
         cls.hints = [json.loads(s) for s in run(sys.executable, CODEX / "support_screen.py", codex_ex).splitlines()]
+
+
+class ClauseTests(PairedDraft):
+    notes = NOTES
 
     def test_each_supra_target_is_checked(self):
         for data in (self.claude, self.codex):
@@ -115,6 +119,63 @@ class ClauseTests(unittest.TestCase):
         verdicts = {row["id"]: row["verdict"] for row in out["findings"]}
         self.assertEqual([verdicts[u["id"]] for u in self.units if u["note"] == 6],
                          ["supported", "supported"])
+
+
+class ShortTitleTests(PairedDraft):
+    bill = "Akhil Reed Amar, The Bill of Rights as a Constitution, 100 Yale L.J. 1131 (1991)"
+    sovereignty = "Akhil Reed Amar, Of Sovereignty and Federalism, 96 Yale L.J. 1425 (1987)"
+    notes = [
+        bill + ".",
+        bill + " [hereinafter Amar, Bill of Rights]; " + sovereignty + " [hereinafter Amar, Sovereignty and Federalism].",
+        "See supra notes 1–2 and accompanying text.",
+        "Amar, Bill of Rights, supra note 2, at 1140.",
+        "Amar, Sovereignty and Federalism, supra note 2, at 1430.",
+        "See Amar, *Bill of Rights*, *supra* note 1, at 1139.",
+        "Amar, supra note 2.",
+        "Amar, supra notes 1–2.",
+        "See *supra* note 1, at 1150.",
+        "See *supra* text accompanying notes 1–2.",
+        "Amar, Another Work, 11 Yale L.J. 1 (1901); Smith, The Bill of Rights, 10 Yale L.J. 34 (1900).",
+        "Amar, Bill of Rights, supra note 11.",
+        bill + "; Akhil Reed Amar, The Bill of Rights Revisited, 101 Yale L.J. 101 (1992).",
+        "Amar, Bill of Rights, supra note 13.",
+    ]
+
+    def test_author_and_title_refer_to_one_work(self):
+        for extraction in (self.claude, self.codex):
+            refs = {r["footnote"]: r for r in extraction["supra_refs"]}
+            for n, title in [(4, "Bill of Rights"), (5, "Sovereignty and Federalism"), (6, "Bill of Rights")]:
+                self.assertEqual(refs[n]["name"], f"Amar, {title}")
+                self.assertEqual(refs[n]["status"], "right")
+            self.assertEqual(refs[12]["status"], "broken")
+            for n in (7, 14):
+                self.assertEqual(refs[n]["status"], "ambiguous")
+            self.assertEqual(len(extraction["supra_problem_candidates"]), 1)
+        units = {u["note"]: u for u in self.units}
+        for n, title, start, pin in [(4, "Bill of Rights", self.bill, "1140"),
+                                     (5, "Sovereignty and Federalism", self.sovereignty, "1430"),
+                                     (6, "Bill of Rights", self.bill, "1139")]:
+            hint = next(h for h in self.hints if h["footnote_number"] == n)
+            self.assertEqual(hint["xref_name"], f"Amar, {title}")
+            self.assertTrue(units[n]["source"].startswith(start))
+            self.assertEqual(units[n]["pincite"], pin)
+            self.assertEqual(hint["pincite"], pin)
+
+    def test_navigation_and_ambiguous_sources_are_not_verified(self):
+        citation_ledger.assign_dispositions(self.ledger)
+        ledger = {x["note"]: x for x in self.ledger["instances"]}
+        hints = {h["footnote_number"]: h for h in self.hints}
+        for n in (3, 10):
+            self.assertEqual(hints[n]["kind_hint"], "internal")
+            self.assertEqual(ledger[n]["disposition"], "internal-ref")
+        for n in (7, 8, 14):
+            self.assertEqual(hints[n]["kind_hint"], "supra")
+            self.assertEqual(ledger[n]["disposition"], "unresolved-xref")
+            self.assertIsNone(ledger[n]["xref_target"])
+            self.assertIsNone(ledger[n].get("xref_name_final"))
+        self.assertEqual(ledger[9]["xref_status"], "resolved")
+        self.assertEqual(hints[9]["kind_hint"], "supra")
+        self.assertFalse({3, 7, 8, 10, 14}.intersection(u["note"] for u in self.units))
 
 
 if __name__ == "__main__":

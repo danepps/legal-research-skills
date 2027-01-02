@@ -214,6 +214,19 @@ class DiffTests(unittest.TestCase):
         self.assertTrue(supra_names_target("Coastal Tides", target))
         self.assertFalse(supra_names_target("Coastal Fraud", target))
 
+    def test_ambiguous_supra_cannot_clear_an_earlier_finding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            manifest = dict(scope="standard", status="complete", draft_sha256="a")
+            (run / "run-manifest.json").write_bytes(json.dumps(manifest).encode("utf-8"))
+            ref = dict(footnote=3, name="Amar", notes=[2], status="ambiguous")
+            (run / "extraction.json").write_bytes(json.dumps({"supra_refs": [ref]}).encode("utf-8"))
+            for ledger in ("citation-units", "source-ledger", "quote-checks", "verdicts"):
+                (run / (ledger + ".jsonl")).touch()
+            coverage = f.snapshot(run)["coverage"]["supra"]
+            self.assertFalse(coverage["all"])
+            self.assertEqual(coverage["checked"], [])
+
     def test_exported_quote_passage_and_reporter_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp).resolve()

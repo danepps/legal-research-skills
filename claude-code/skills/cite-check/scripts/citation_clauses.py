@@ -6,7 +6,7 @@ Use the rendered text for parsing and the original slice for evidence.
 import re
 
 from md_render import render_inline
-from supra import read_supras
+from supra import SIGNAL_PREFIX, read_supras
 
 
 # Include the introductory signal in the exact slice. In 'Compare X, with Y'
@@ -114,6 +114,32 @@ def split_clauses(text):
 def outer_supras(text):
     """Read the displayed clause, ignoring references in quoted/parenthetical matter."""
     return [r for r in read_supras(text) if r["read"] != "other" and outside(text, r["start"])]
+
+
+_NOTE_POINTER = re.compile(
+    r"^\s*" + SIGNAL_PREFIX + r"(?:infra|supra)\s+(?:text\s+accompanying\s+)?", re.I)
+_INTERNAL = re.compile(
+    r"^\s*" + SIGNAL_PREFIX + r"(?:infra|supra)\s+(?:_+|\(|§|sections?\b|parts?\b|text\b|"
+    r"introduction\b|conclusion\b|appendix\b)", re.I)
+
+
+def internal_notes(text):
+    """Standalone navigation to the draft's notes. A named or pinned cite is external."""
+    prefix = _NOTE_POINTER.match(text)
+    if not prefix:
+        return []
+    # Parse both directions with the same note-list grammar. The entire
+    # remainder must be a pointer, even if the reader found a valid number.
+    pointer = "supra " + text[prefix.end():]
+    ref = read_supras(pointer)[0]
+    if ref["notes"] and re.fullmatch(r"\s*(?:and\s+accompanying\s+text)?\.?\s*",
+                                     pointer[ref["end"]:], re.I):
+        return ref["notes"]
+    return []
+
+
+def internal_reference(text):
+    return bool(_INTERNAL.match(text) or internal_notes(text))
 
 
 def supra_pin(text, refs, tail):
